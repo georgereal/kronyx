@@ -1,0 +1,178 @@
+/**
+ * `npm run eval` — standalone live-evaluation runner. Executes every scenario
+ * against a real model in a throwaway fixture, renders a markdown report into
+ * eval/results/<timestamp>/report.md (plus per-scenario analysis.json and the
+ * raw session.jsonl), diffs key metrics against the previous run, and exits
+ * non-zero when any gate fails. Options:
+ *   --scenario=<id>   run only one scenario
+ *   --no-diff         skip the previous-run comparison
+ *   --profiles        print the accumulated per-model comparison table
+ *   --backfill        re-ingest historical eval artifacts into the store (--fresh rebuilds)
+ */
+
+import { writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
+import * as path from "node:path";
+import { analyze, runLive, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
+import { backfillFromArtifacts, ingestEvalRun, profilesTable } from "./profiles";
+import { SCENARIOS, type Gate } from "./scenarios";
+
+interface ScenarioResult {
+	id: string;
+	analysis: Analysis;
+	gates: Gate[];
+}
+
+function previousResults(): Map<string, Analysis> {
+	const out = new Map<string, Analysis>();
+	const root = path.join(process.cwd(), "eval", "results");
+	if (!existsSync(root)) return out;
+	const runs = readdirSync(root).sort();
+	// RESULTS_DIR is this run's folder — compare against the one before it.
+	const prior = runs.filter((r) => r !== path.basename(RESULTS_DIR)).at(-1);
+	if (!prior) return out;
+	for (const sc of readdirSync(path.join(root, prior))) {
+		const f = path.join(root, prior, sc, "analysis.json");
+		if (existsSync(f)) out.set(sc, JSON.parse(readFileSync(f, "utf8")) as Analysis);
+	}
+	return out;
+}
+
+function delta(cur: number, prev: number | undefined, lower = true): string {
+	if (prev === undefined) return "";
+	const d = cur - prev;
+	if (d === 0) return " (=)";
+	const better = lower ? d < 0 : d > 0;
+	return ` (${d > 0 ? "+" : ""}${d}${better ? " ✓" : " ✗"} vs prev)`;
+}
+
+function renderMarkdown(results: ScenarioResult[], prev: Map<string, Analysis>, modelLabel: string): string {
+	const lines: string[] = [];
+	lines.push(`# Kronyx live eval — ${new Date().toISOString()}`);
+	lines.push("");
+	lines.push(`provider=${PROVIDER} model=${modelLabel}`);
+	lines.push("");
+	const harnessPass = results.every((r) => r.gates.filter((x) => x.kind === "harness").every((x) => x.pass));
+	lines.push(`**${harnessPass ? "HARNESS PASS" : "HARNESS FAIL"}** — ${results.map((r) => {
+		const hg = r.gates.filter((x) => x.kind === "harness");
+		const mg = r.gates.filter((x) => x.kind === "model" && !x.pass);
+		return `${r.id}: harness ${hg.filter((x) => x.pass).length}/${hg.length}${mg.length ? `, ${mg.length} model gap(s)` : ", model converged"}`;
+	}).join(" · ")}`);
+	lines.push("");
+	for (const r of results) {
+		const a = r.analysis;
+		const p = prev.get(r.id);
+		lines.push(`## ${r.id} — ${a.status} in ${(a.wallMs / 1000).toFixed(0)}s`);
+		lines.push("");
+		lines.push("| metric | value | vs previous |");
+		lines.push("|---|---|---|");
+		lines.push(`| turns | ${a.turns} |${delta(a.turns, p?.turns)}`);
+		lines.push(`| total input tokens | ${a.totalInputTokens} |${delta(a.totalInputTokens, p?.totalInputTokens)}`);
+		lines.push(`| growth ratio | ${a.inputGrowthRatio}x |${delta(a.inputGrowthRatio, p?.inputGrowthRatio)}`);
+		lines.push(`| max turn input | ${a.contextShape.maxTurnInput} |${delta(a.contextShape.maxTurnInput, p?.contextShape?.maxTurnInput)}`);
+		lines.push(`| first turn input | ${a.firstTurnInputTokens} |${delta(a.firstTurnInputTokens, p?.firstTurnInputTokens)}`);
+		lines.push(`| divergence episodes | ${a.divergence.episodes} |${delta(a.divergence.episodes, p?.divergence?.episodes)}`);
+		lines.push(`| reasoning items | ${a.reasoning.present} (${a.reasoning.emptySummary} empty) | |`);
+		lines.push("");
+		lines.push(`token curve: ${a.inputTokensPerTurn.join(" → ")}`);
+		lines.push("");
+		lines.push(`board: ${a.tasks.map((t) => `${t.title.slice(0, 50)} [${t.status}] (${t.steps.map((s) => s.status).join(",")})`).join(" · ") || "(none)"}`);
+		lines.push("");
+		lines.push(`tools: ${Object.entries(a.toolCalls).map(([n, c]) => `${n}×${c}`).join(" ")}`);
+		lines.push("");
+		lines.push("### gates");
+		lines.push("");
+		for (const x of r.gates) lines.push(`- ${x.pass ? "✅" : x.kind === "harness" ? "❌" : "◻️"} ${x.kind === "model" ? "*(model)* " : ""}${x.name}${x.detail && !x.pass ? ` — ${x.detail}` : ""}`);
+		lines.push("");
+		lines.push("### final chat text");
+		lines.push("");
+		lines.push("```");
+		lines.push(a.view.finalAssistantText.slice(0, 1200) || "(empty)");
+		lines.push("```");
+		lines.push("");
+	}
+	return lines.join("\n");
+}
+
+function renderConsole(results: ScenarioResult[], prev: Map<string, Analysis>): string {
+	const lines: string[] = [];
+	for (const r of results) {
+		const a = r.analysis;
+		const p = prev.get(r.id);
+		const failedHarness = r.gates.filter((x) => !x.pass && x.kind === "harness");
+		const failedModel = r.gates.filter((x) => !x.pass && x.kind === "model");
+		const harnessGates = r.gates.filter((x) => x.kind === "harness");
+		lines.push(`\n=== ${r.id} — ${a.status} in ${(a.wallMs / 1000).toFixed(0)}s — harness ${harnessGates.length - failedHarness.length}/${harnessGates.length}${failedModel.length ? ` | model outcome: ${failedModel.length} gap(s)` : " | model converged"} ===`);
+		lines.push(`turns=${a.turns}${delta(a.turns, p?.turns)} total-in=${a.totalInputTokens}${delta(a.totalInputTokens, p?.totalInputTokens)} growth=${a.inputGrowthRatio}x max-turn=${a.contextShape.maxTurnInput}`);
+		lines.push(`curve: ${a.inputTokensPerTurn.join(" → ")}`);
+		lines.push(`board: ${a.tasks.map((t) => `${t.title.slice(0, 40)} [${t.status}]`).join(" | ") || "(none)"}`);
+		lines.push(`tools: ${Object.entries(a.toolCalls).map(([n, c]) => `${n}×${c}`).join(" ")} | divergence=${a.divergence.episodes} reasoning=${a.reasoning.present}/${a.reasoning.emptySummary}empty`);
+		if (failedHarness.length) lines.push(`HARNESS FAILURES:\n${failedHarness.map((x) => `  ✗ ${x.name}${x.detail ? ` — ${x.detail}` : ""}`).join("\n")}`);
+		if (failedModel.length) lines.push(`model gaps (measured, not harness failures):\n${failedModel.map((x) => `  ○ ${x.name}${x.detail ? ` — ${x.detail}` : ""}`).join("\n")}`);
+	}
+	return lines.join("\n");
+}
+
+async function main() {
+	if (process.argv.includes("--profiles")) {
+		console.log(profilesTable());
+		process.exit(0);
+	}
+	if (process.argv.includes("--backfill")) {
+		console.log(backfillFromArtifacts(process.argv.includes("--fresh")));
+		process.exit(0);
+	}
+	if (!LIVE) {
+		console.error("No KRONYX_EVAL_API_KEY in .env.eval — see eval/README.md");
+		process.exit(2);
+	}
+	const only = process.argv.find((x) => x.startsWith("--scenario="))?.split("=")[1];
+	const scenarios = SCENARIOS.filter((s) => !only || s.id === only);
+	if (!scenarios.length) {
+		console.error(`unknown scenario ${only} — available: ${SCENARIOS.map((s) => s.id).join(", ")}`);
+		process.exit(2);
+	}
+	mkdirSync(RESULTS_DIR, { recursive: true });
+	const slug = (m: string) => m.replace(/[^\w.-]+/g, "_");
+	const allHarnessFailures: string[] = [];
+	const allModelGaps: string[] = [];
+	for (const evalModel of MODELS) {
+		if (MODELS.length > 1) console.log(`\n[eval] ═══ model: ${evalModel} ═══`);
+		const modelDir = path.join(RESULTS_DIR, slug(evalModel));
+		mkdirSync(modelDir, { recursive: true });
+		const results: ScenarioResult[] = [];
+		for (const sc of scenarios) {
+			console.log(`[eval] running ${sc.id} (${sc.mode} mode)…`);
+			const run = await runLive(sc.mode, sc.task, sc.id, { model: evalModel, resultsDir: modelDir });
+			const a = analyze(run);
+			// Zero-turn failures mean the model never responded — invalid id,
+			// upstream rejection. Nothing measurable happened; running the
+			// remaining scenarios would multiply noise, not signal.
+			if (a.turns === 0) {
+				console.log(`[eval] ✗ ${evalModel} unreachable — ${(a.reason ?? "no response").slice(0, 140)}`);
+				console.log(`[eval] skipping remaining scenarios for this model`);
+				writeFileSync(path.join(modelDir, sc.id, "analysis.json"), JSON.stringify(a, null, 2));
+				break;
+			}
+			writeFileSync(path.join(modelDir, sc.id, "analysis.json"), JSON.stringify(a, null, 2));
+			ingestEvalRun(PROVIDER, evalModel, sc.id, a);
+			results.push({ id: sc.id, analysis: a, gates: sc.gates(run, a) });
+			console.log(renderConsole([results.at(-1)!], new Map()));
+		}
+		const prev = process.argv.includes("--no-diff") ? new Map<string, Analysis>() : previousResults();
+		const md = renderMarkdown(results, prev, evalModel);
+		writeFileSync(path.join(modelDir, "report.md"), md);
+		writeFileSync(path.join(modelDir, "report.json"), JSON.stringify(Object.fromEntries(results.map((r) => [r.id, r.analysis])), null, 2));
+		console.log(`[eval] report: ${path.join(modelDir, "report.md")}`);
+		allHarnessFailures.push(...results.flatMap((r) => r.gates.filter((x) => !x.pass && x.kind === "harness").map((x) => `${evalModel}/${r.id}: ${x.name}`)));
+		allModelGaps.push(...results.flatMap((r) => r.gates.filter((x) => !x.pass && x.kind === "model").map((x) => `${evalModel}/${r.id}: ${x.name}`)));
+	}
+	if (allModelGaps.length) console.log(`\n[eval] model gaps (functional model issues, recorded to profiles):\n${allModelGaps.map((f) => `  ○ ${f}`).join("\n")}`);
+	console.log(allHarnessFailures.length ? `\n[eval] HARNESS FAIL — ${allHarnessFailures.length} invariant(s):\n${allHarnessFailures.map((f) => `  ✗ ${f}`).join("\n")}` : "\n[eval] PASS — harness invariants green");
+	console.log(`\n[eval] accumulated model comparison — node scripts/eval-live.mjs --profiles`);
+	process.exit(allHarnessFailures.length ? 1 : 0);
+}
+
+main().catch((err) => {
+	console.error("[eval] crashed:", err);
+	process.exit(2);
+});

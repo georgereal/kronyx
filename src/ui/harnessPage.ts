@@ -11,8 +11,8 @@ type HarnessMessage =
 	| { type: "list" }
 	| { type: "report"; session: string; runId?: string }
 	| { type: "upload"; session: string; runId: string }
-	| { type: "export"; session: string }
-	| { type: "rawEvents"; session: string }
+	| { type: "export"; session: string; runId?: string }
+	| { type: "rawEvents"; session: string; runId?: string }
 	| { type: "analytics" };
 
 /**
@@ -53,6 +53,7 @@ export function openHarnessPage(context: vscode.ExtensionContext): void {
       <button id="export" title="Export the raw event log (JSONL) for this session">JSONL ⬇</button>
     </div>
   </div>
+  <div class="prompt-bar" id="promptbar" hidden></div>
   <div class="hint" id="hint">Pick a session to see what the harness did.</div>
 </header>
 <main id="report"></main>
@@ -128,7 +129,8 @@ async function handle(message: HarnessMessage): Promise<void> {
 			try {
 				const log = await logFor(file);
 				await log.sync();
-				const report = buildHarnessReport(await log.read(), { runId: message.runId });
+				// Uploads land as one mongo doc (16MB ceiling, shared with the raw events payload) — cap the wire-input captures tighter than the local view.
+				const report = buildHarnessReport(await log.read(), { runId: message.runId, inputsBytesCap: 3 * 1024 * 1024 });
 				const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
 				upsertHarnessReport(await openStore(root), { runId: message.runId, session: message.session, report }, root);
 				void panel.webview.postMessage({ type: "queued", runId: message.runId });
@@ -142,7 +144,13 @@ async function handle(message: HarnessMessage): Promise<void> {
 			const file = dir ? path.join(dir, `${message.session.replace(/[^\w-]+/g, "-")}.jsonl`) : "";
 			try {
 				const text = await fs.readFile(file, "utf8");
-				void panel.webview.postMessage({ type: "rawEvents", session: message.session, lines: text.trim().split("\n") });
+				const lines = text.trim().split("\n");
+				// The Run Data tab is the run's own event array when scoped — same
+				// projection rule as the report, over the canonical session file.
+				const scoped = message.runId ? lines.filter((l) => {
+					try { return (JSON.parse(l) as { runId?: string }).runId === message.runId; } catch { return false; }
+				}) : lines;
+				void panel.webview.postMessage({ type: "rawEvents", session: message.session, runId: message.runId ?? "", lines: scoped });
 			} catch (err) {
 				void panel.webview.postMessage({ type: "error", text: `Raw events failed: ${err instanceof Error ? err.message : String(err)}` });
 			}
@@ -172,12 +180,23 @@ async function handle(message: HarnessMessage): Promise<void> {
 			const dir = harnessDir();
 			const file = dir ? path.join(dir, `${message.session.replace(/[^\w-]+/g, "-")}.jsonl`) : "";
 			try {
+				const runId = typeof message.runId === "string" && message.runId ? message.runId : undefined;
+				const baseName = `${message.session.replace(/[^\w-]+/g, "-")}${runId ? `-${runId.slice(0, 8)}` : ""}.jsonl`;
 				const target = await vscode.window.showSaveDialog({
-					defaultUri: vscode.Uri.file(path.join(dir ?? "", `${message.session.replace(/[^\w-]+/g, "-")}.jsonl`)),
+					defaultUri: vscode.Uri.file(path.join(dir ?? "", baseName)),
 					filters: { "JSONL event log": ["jsonl"] },
 				});
 				if (!target) break;
-				await vscode.workspace.fs.copy(vscode.Uri.file(file), target, { overwrite: true });
+				if (runId) {
+					// Scoped export: the run's own event array — the session file stays canonical.
+					const lines = (await vscode.workspace.fs.readFile(vscode.Uri.file(file))).toString().split("\n").filter(Boolean);
+					const scopedLines = lines.filter((l) => {
+						try { return (JSON.parse(l) as { runId?: string }).runId === runId; } catch { return false; }
+					});
+					await vscode.workspace.fs.writeFile(target, Buffer.from(scopedLines.join("\n") + "\n", "utf8"));
+				} else {
+					await vscode.workspace.fs.copy(vscode.Uri.file(file), target, { overwrite: true });
+				}
 				void panel.webview.postMessage({ type: "exported", path: target.fsPath });
 			} catch (err) {
 				void panel.webview.postMessage({ type: "error", text: `Export failed: ${err instanceof Error ? err.message : String(err)}` });

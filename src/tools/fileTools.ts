@@ -140,7 +140,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const prior = seenReads.get(key);
 			const turn = context?.iteration ?? 0;
 			if (prior && prior.hash === hash && prior.toolCallId && prior.toolCallId !== context?.toolCallId && turn - prior.turn <= DEDUPE_TURNS) {
-				return `${rel} (lines ${start}-${end} of ${lines.length}) is unchanged since your earlier read_file (toolCallId "${prior.toolCallId}") — reuse that result. If it was elided, recall_context with that toolCallId returns the full text.`;
+				return `${rel} (lines ${start}-${end} of ${lines.length}) is unchanged since your earlier read_file (toolCallId "${prior.toolCallId}") — you already have the full content in context. Do not re-read it: act on what you have (make the edit, run the command, write the answer). If it was elided, recall_context with that toolCallId returns the full text.`;
 			}
 			seenReads.set(key, { hash, toolCallId: context?.toolCallId, turn });
 			const width = String(end).length;

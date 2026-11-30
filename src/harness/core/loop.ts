@@ -16,7 +16,6 @@ import {
 	type LoopDetectorConfig,
 	type ModelPort,
 	type SessionEvent,
-	type Acceptance,
 	type Task,
 	type ToolCall,
 	type ToolPort,
@@ -37,11 +36,11 @@ import { defaultBehavior, type HarnessBehavior } from "./behavior";
 import { normalizeToolResult } from "../../context/ingest/normalizeToolResult";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
-import { buildHarnessContextManifest } from "../../context/adapters/harnessManifest";
+import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import { initialState, project, reduce, type HarnessState } from "./projections";
 import { callIsReadOnly, SteeringRegistry } from "../defaults/steering";
-import { inferStepSignal } from "../planning/planSeed";
+import { inferStepSignal } from "../planning/stepSignals";
 import { acceptanceProblem,
 	applyLedgerEvent,
 	checkCreate,
@@ -55,6 +54,8 @@ import { acceptanceProblem,
 	openSteps,
 	openTasks,
 	signalHits,
+	READ_ISH,
+	WRITE_ISH,
 	stepSettled,
 	tasksOfRun,
 	parseTaskCreateInput,
@@ -74,20 +75,19 @@ import { acceptanceProblem,
 const TEXT_TOOL_RETRIES = 2;
 
 /** The name of a tool the model wrote as text instead of calling it: JSON ({"name":"read_file","args":{...}}) or markup (<function=read_file> / <invoke name="read_file">). Only names this run offers count, so quoted examples of anything else never trip it. */
-const TEXT_TOOL_FORMS = [/\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"(?:args|arguments|input|parameters)"\s*:/g, /<function=([A-Za-z_][\w.-]*)\s*>/g, /<invoke\s+name="([^"]+)"/g];
+const TEXT_TOOL_FORMS = [
+	/\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"(?:args|arguments|input|parameters)"\s*:/g,
+	/<function=([A-Za-z_][\w.-]*)\s*>/g,
+	/<invoke\s+name="([^"]+)"/g,
+	// solar/upstage native format leaking through the provider as text.
+	/<\|tool_call:start\|>\s*name="([^"]+)"/g,
+];
 const textToolCall = (text: string, names: ReadonlySet<string>): string | undefined => {
 	for (const form of TEXT_TOOL_FORMS) {
 		for (const m of text.matchAll(form)) if (names.has(m[1]!)) return m[1];
 	}
 	return undefined;
 };
-
-/** A board task supplied by the host instead of the planner (e.g. a plan file's steps). */
-export interface SeedTask {
-	title: string;
-	steps: string[];
-	acceptance?: Acceptance;
-}
 
 
 /** Earlier plans rendered per run, for the planner: each run's tasks with step statuses. */
@@ -184,7 +184,7 @@ export interface HarnessDeps {
 	limits?: Partial<HarnessLimits>;
 	/** Called when a window hits maxTurns. Returning true extends the ceiling by the configured amount; false/undefined pauses. */
 	onTurnLimit?: (used: number, limit: number) => Promise<boolean>;
-	/** Rules out a steering "ask" verdict (e.g. plan.drift). True continues the
+	/** Rules out a steering "ask" verdict (e.g. a failed plan). True continues the
 	 *  run; false or absent pauses with the question as the reason. */
 	onSteerAsk?: (question: string) => Promise<boolean>;
 	loop?: Partial<LoopDetectorConfig>;
@@ -234,7 +234,7 @@ export class HarnessLoop {
 	private state: HarnessState = initialState();
 	private phases: LoopPhase[] = [];
 	private reason: string | undefined;
-	private window = { turns: 0, refusals: 0, calls: 0, nudged: false };
+	private window = { turns: 0, refusals: 0, calls: 0, externalCalls: 0, nudged: false };
 	private forceRecap = false;
 	/** Set when a task closes: the next model call writes a recap so the finished
 	 *  task's span compresses to a brief instead of staying raw in context. */
@@ -263,7 +263,7 @@ export class HarnessLoop {
 	private readonly loopCfg: LoopDetectorConfig;
 	/** Every spec the loop can handle, including harness-reserved task tools (kept for back-compat calls). */
 	private readonly tools: readonly ToolSpec[];
-	/** Specs actually offered to the model. The task board is harness-owned, so task tools are handled but never advertised — except in seeded runs, whose steps carry no signals and can only be closed by the model. */
+	/** Specs actually offered to the model. The task board is harness-owned: task creation/removal stays planner-owned and is never advertised; step status moves are the model's job. */
 	private offered: readonly ToolSpec[];
 	private readonly steering: SteeringRegistry;
 	private readonly system: string;
@@ -321,67 +321,20 @@ export class HarnessLoop {
 	 * Starts a run. `context` is per-run material (memory, workspace state) placed
 	 * at the start of this run's user message, so the system prompt stays identical.
 	 */
-	async run(text: string, context?: string, images?: ImageInput[], opts?: { plan?: boolean; seed?: SeedTask[]; notes?: string[] }): Promise<RunOutcome> {
+	async run(text: string, context?: string, images?: ImageInput[], opts?: { plan?: boolean; notes?: string[] }): Promise<RunOutcome> {
 		this.begin();
 		this.planDelivered = false;
 		await this.emit({ type: "run.status", status: "running" });
+		await this.emit({ type: "run.system", text: this.system });
 		// Internal steps the harness performed before the loop (reading AGENTS.md,
 		// parsing the plan document) are surfaced as durable notes — visible in the
 		// chat like every other harness decision, and replayed with the session.
-		await this.emit({ type: "user.input", text: context ? `${context}\n\n${text}` : text, ...(images?.length ? { images } : {}) });
+		await this.emit({ type: "user.input", text: context ? `${context}\n\n${text}` : text, prompt: text, ...(images?.length ? { images } : {}) });
 		for (const note of opts?.notes ?? []) await this.emit({ type: "steer.note", rule: "harness.step", text: note });
 		this.planDocFromTaskText(text);
-		if (opts?.seed?.length) await this.seedBoard(opts.seed);
-		else if (opts?.plan) await this.planBoard(text);
+		if (opts?.plan) await this.planBoard(text);
 		if (this.phase !== "Paused") this.enter("ModelCall");
 		return this.guarded(() => this.drive());
-	}
-
-	/**
-	 * Host-seeded board ("implement this plan"): the plan document already
-	 * declares the work, so its steps land on the ledger as this run's tasks
-	 * without a planner call. The model's scope is bounded to the seed — the
-	 * run shows only these tasks, and a seeded acceptance command becomes the
-	 * close-out gate: a failed check stalls the task and reports the failure,
-	 * so the model fixes the cause or finds an alternative instead of passing.
-	 */
-	private async seedBoard(seed: readonly SeedTask[]): Promise<void> {
-		const base = this.state.ledger.order.length;
-		let seeded = 0;
-		for (const s of seed) {
-			// Plan phases are sequential by construction — chaining dependencies is
-			// what keeps one phase active at a time. Without it every seeded task
-			// activates at once and the model works all phases in parallel while
-			// the drift detector counts that in-order work as unproductive.
-			const task: Task = {
-				id: `t${base + seeded + 1}`,
-				title: s.title,
-				acceptance: s.acceptance ?? { kind: "none" },
-				dependsOn: seeded > 0 ? [`t${base + seeded}`] : [],
-				status: "pending",
-				steps: s.steps.map((text, i) => {
-					// Seeded steps carry inferred signals where the plan names a
-					// command — the harness then auto-closes them when the work
-					// happens, and the model only manually closes what inference
-					// can't cover. State moves both ways: the board flows to the
-					// model each turn, tool evidence flows back into the board.
-					const signal = inferStepSignal(text);
-					return { id: `s${i + 1}`, text, status: "pending" as const, callIds: [], ...(signal ? { signal } : {}) };
-				}),
-				evidence: [],
-				runId: this.deps.runId,
-				planId: activePlanId(this.state.ledger, this.deps.runId) ?? nextPlanId(this.state.ledger),
-			};
-			const check = checkCreate(this.state.ledger, task);
-			if (!check.ok) {
-				await this.emit({ type: "steer.note", rule: "plan.seed", text: `Skipped an invalid seeded task "${task.title}": ${check.message}` });
-				continue;
-			}
-			await this.emit({ type: "task.created", task });
-			seeded++;
-		}
-		if (seeded) await this.emit({ type: "steer.note", rule: "plan.seed", text: `Plan seeded: ${seeded} task${seeded === 1 ? "" : "s"} on the board, one phase at a time. Work the active task's steps in order; when a step's work is done close it — task_step_update with status "done" (the harness attaches the proving calls itself).` });
-		await this.advanceBoard();
 	}
 
 	/**
@@ -403,6 +356,7 @@ export class HarnessLoop {
 	}
 
 	private planDelivered = false;
+	private planSummarySpent = false;
 
 	/** The run's writability right now — live when the host passes an accessor. */
 	private isWritable(): boolean {
@@ -437,6 +391,16 @@ export class HarnessLoop {
 			...(this.deps.model.identity?.providerId ? { providerId: this.deps.model.identity.providerId } : {}),
 			...(this.deps.model.identity?.modelId ? { modelId: this.deps.model.identity.modelId } : {}),
 		};
+		// Auxiliary calls carry their own system prompt, so the capture includes
+		// it — a regular turn's system is the run's own (logged once on run.system).
+		await this.emit({
+			type: "model.request",
+			turn: this.state.counters.turns + 1,
+			payloadMode: "full",
+			purpose,
+			system: request.system,
+			messages: captureWireMessages(request.messages),
+		});
 		const manifest = this.behavior.context.manifest ? await this.behavior.context.manifest(manifestRequest) : buildHarnessContextManifest(manifestRequest);
 		await this.emit({ type: "context.manifest", manifest });
 	}
@@ -458,10 +422,6 @@ export class HarnessLoop {
 				savedPlans = undefined;
 			}
 		}
-		// No plan-document injection here: implementation intent toward a doc is
-		// seeded deterministically upstream and never reaches the planner, and
-		// reference docs ride in the task text via @-expansion. The planner
-		// grounds free-form tasks only.
 		// The planner call is a full unstreamed model call — surface it so the
 		// gap between run start and the first task reads as work, not a hang.
 		await this.emit({ type: "steer.note", rule: "plan.start", text: "Planning this run's task board…" });
@@ -573,7 +533,7 @@ export class HarnessLoop {
 		if (this.phase !== "Paused") throw new Error(`cannot resume from ${this.phase}`);
 		this.begin();
 		await this.emit({ type: "run.status", status: "running" });
-		if (input?.trim()) await this.emit({ type: "user.input", text: input });
+		if (input?.trim()) await this.emit({ type: "user.input", text: input, prompt: input });
 		this.enter("ModelCall");
 		return this.guarded(() => this.drive());
 	}
@@ -583,7 +543,7 @@ export class HarnessLoop {
 		this.running = true;
 		this.runSpendStart = this.state.counters.inputTokens;
 		this.runStartSeq = this.state.lastSeq;
-		this.window = { turns: 0, refusals: 0, calls: 0, nudged: false };
+		this.window = { turns: 0, refusals: 0, calls: 0, externalCalls: 0, nudged: false };
 		this.phases = [];
 		this.reason = undefined;
 		this.userAsked = false;
@@ -722,10 +682,19 @@ export class HarnessLoop {
 
 	private async modelCall(): Promise<void> {
 		if (this.planDelivered) {
-			// The plan document is saved — the run's deliverable exists. End here
-			// rather than handing the model another turn it would spend implementing.
-			await this.emit({ type: "steer.note", rule: "plan.delivered", text: "Plan saved — the run ends here. Review the plan and start implementation when ready." });
-			return this.enter("Done");
+			if (this.planSummarySpent) {
+				// The plan document is saved and the closing summary is written — end
+				// here rather than handing the model another turn it would spend implementing.
+				await this.emit({ type: "steer.note", rule: "plan.delivered", text: "Plan saved — the run ends here. Review the plan and start implementation when ready." });
+				return this.enter("Done");
+			}
+			// One closing turn with tools stripped: without it a plan-mode run ends
+			// in silence — no final text in chat at all. The model summarizes the
+			// plan for the user; with nothing to call, the turn cannot become
+			// implementation, and the next pass ends the run.
+			this.planSummarySpent = true;
+			this.stripOnce = true;
+			await this.noteAll([{ rule: "plan.delivered", text: "Plan saved — the run ends with this reply. Write a short summary of what the plan contains and where it lives. Do not implement anything and do not ask questions." }]);
 		}
 		const turn = this.state.counters.turns + 1;
 		const recentTurns = this.state.messages
@@ -848,6 +817,10 @@ export class HarnessLoop {
 	 */
 	private async toolBatch(): Promise<void> {
 		this.window.calls += this.pendingCalls.length;
+		// Investigation calls only: board administration (task_create/replace/…) is
+		// bookkeeping, not evidence the model engaged with the actual work — the
+		// question-evasion gate counts just the external calls.
+		this.window.externalCalls += this.pendingCalls.filter((c) => !TASK_TOOL_SET.has(c.name) && c.name !== LOG_SLICE).length;
 		let stopped: string | undefined;
 		let group: ToolCall[] = [];
 		const flush = async () => {
@@ -958,6 +931,12 @@ export class HarnessLoop {
 		// Loop check first: detection reads history, and the call must not count itself.
 		const verdict = await this.checkLoop(call);
 		await this.emit({ type: "tool.requested", callId: call.callId, name: call.name, input: call.input });
+		if (this.planDelivered) {
+			// The closing turn is text-only — even a call the model emits anyway
+			// (tools were stripped, so it can only be a hallucinated one) never runs.
+			await this.finish(call, false, "The plan is saved and the run is ending — write the summary as text, no more tool calls.");
+			return "done";
+		}
 		if (verdict.level === "pause") {
 			this.stopReason = `loop (${verdict.reason})`;
 			await this.finish(call, false, `Stopped: repeated tool calls (${verdict.reason}). Change approach.`);
@@ -992,12 +971,25 @@ export class HarnessLoop {
 		// Read-only calls escalate warn → block but never strip/pause. Warnings are
 		// demonstrably ineffective on weaker models — the reasoning acknowledges
 		// them and the action repeats anyway, so the second offense is refused:
-		// a refusal forces a different action, a note doesn't. The first repeat
-		// still only warns, so legitimate re-reads after compaction (which need
-		// exactly one re-read, not a streak) are never blocked; and a blocked
-		// read never strips tools or kills the run.
+		// a refusal forces a different action, a note doesn't. A blocked read
+		// never strips tools or kills the run.
+		// Unchanged repeats skip the warn entirely: when the last two results for
+		// this exact fingerprint are byte-identical, the file has not changed
+		// between reads (or the dedupe stub already served), so the re-read buys
+		// literally zero information — and the dedupe stub inside the previous
+		// result already WAS the warning. Blocking outright is honest bookkeeping:
+		// the harness will not spend tokens re-serving what the model already has.
+		// A read rhythm across edits (content actually changing) produces differing
+		// hashes and keeps the gentler warn → block ladder. Re-reads after a recap
+		// are unaffected either way — the history resets there.
 		const level = this.behavior.loopControl.levelForStrikes(this.state.strikes);
-		const capped = callIsReadOnly(call.name, call.input) && level !== "none" ? (level === "warn" ? "warn" : "block") : level;
+		let unchangedRepeat = false;
+		if (callIsReadOnly(call.name, call.input) && level !== "none") {
+			const sameFp = this.state.history.filter((r) => r.fingerprint === fingerprint && r.resultHash !== undefined);
+			const tail = sameFp.slice(-2).map((r) => r.resultHash);
+			unchangedRepeat = tail.length === 2 && tail[0] === tail[1];
+		}
+		const capped = callIsReadOnly(call.name, call.input) && level !== "none" ? (level === "warn" && !unchangedRepeat ? "warn" : "block") : level;
 		await this.emit({ type: "loop.verdict", level: capped, fingerprint, reason: reason });
 		return { level: capped, fingerprint, reason };
 	}
@@ -1093,8 +1085,8 @@ export class HarnessLoop {
 			.slice(0, 4);
 		// Tracking is active once the board carries any signaled step, settled or
 		// not — a fully-worked plan doesn't license unchecked writing: post-plan
-		// writes are the purest divergence. A board that never had signals (seeded
-		// signal-less steps) predicts nothing, so nothing can diverge from it.
+		// writes are the purest divergence. A board that never had signals (a
+		// signal-less board) predicts nothing, so nothing can diverge from it.
 		const anySignals = planTasks.some((id) => (this.state.ledger.tasks[id]?.steps ?? []).some((s) => s.signal));
 		if (!anySignals) return;
 		const onPlan =
@@ -1159,11 +1151,29 @@ export class HarnessLoop {
 			for (const id of runTasks()) {
 				const task = this.state.ledger.tasks[id];
 				if (!task || task.status === "done" || task.status === "blocked") continue;
-				const step = task.steps.find((s) => !stepSettled(s));
-				const signal = step?.signal;
-				if (!step || !signal) continue;
-				if (!signalHits(signal, call)) continue;
+				// Scan ALL unsettled steps for a signal hit, not just the first.
+				// Planners naturally lead with signal-free exploration steps, and a
+				// first-only scan lets one such step deadlock every signaled step
+				// behind it: the model reads the exact file the step demands, the
+				// evidence is real, and the board cannot see it.
+				const openStepsList = task.steps.filter((st) => !stepSettled(st));
+				const hitIdx = openStepsList.findIndex((st) => st.signal && signalHits(st.signal, call));
+				if (hitIdx === -1) continue;
 				if (!(await running(id))) continue;
+				// Signal-free predecessors cascade-close on the downstream evidence:
+				// they carry no verification criteria of their own, so the only
+				// honest test of "explore the repo" is that the work demonstrably
+				// moved past it. Signaled predecessors stay open — they demand
+				// their own evidence and the ledger does not infer.
+				for (const pre of openStepsList.slice(0, hitIdx).filter((st) => !st.signal)) {
+					if (pre.status !== "in_progress" && checkStepUpdate(this.state.ledger, id, pre.id, "in_progress", [], this.state.outcomes).ok) {
+						await this.emit({ type: "step.updated", taskId: id, stepId: pre.id, to: "in_progress", callIds: [] });
+					}
+					if (checkStepUpdate(this.state.ledger, id, pre.id, "done", [call.callId], this.state.outcomes).ok) {
+						await this.emit({ type: "step.updated", taskId: id, stepId: pre.id, to: "done", callIds: [call.callId] });
+					}
+				}
+				const step = openStepsList[hitIdx]!;
 				if (step.status !== "in_progress" && checkStepUpdate(this.state.ledger, id, step.id, "in_progress", [], this.state.outcomes).ok) {
 					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "in_progress", callIds: [] });
 				}
@@ -1188,6 +1198,71 @@ export class HarnessLoop {
 				await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "done", callIds: [proof] });
 			}
 		}
+		// Mid-run completion: an acceptance-none task whose steps all closed on
+		// evidence is done NOW, not at closeout. Without this, nothing completes
+		// tasks outside stopCheck — upstream tasks linger in_progress, their
+		// dependents can never activate, and the whole chain deadlocks with the
+		// evidence already produced. Cascading: completing one task can unblock
+		// the next, so sweep until fixpoint. Command-acceptance tasks still wait
+		// for closeout — running their verify command speculatively after every
+		// call would be noise.
+		for (let guard = 0; guard < 8; guard++) {
+			let advanced = false;
+			for (const id of runTasks()) {
+				const task = this.state.ledger.tasks[id];
+				if (!task || task.origin === "divergence") continue;
+				if (task.status !== "pending" && task.status !== "in_progress") continue;
+				if (task.acceptance.kind !== "none" || !task.steps.length) continue;
+				if (!task.steps.every((s) => s.status === "done")) continue;
+				if (task.status === "pending" && !(await running(id))) continue;
+				// verified lands via the verifier.result projection — emit before the check.
+				if (!this.state.ledger.verified.includes(id)) {
+					await this.emit({ type: "verifier.result", taskId: id, ok: true, detail: "no acceptance check" });
+				}
+				if (!checkTransition(this.state.ledger, id, "done").ok) continue;
+				await this.emit({ type: "task.updated", id, to: "done" });
+				advanced = true;
+			}
+			if (!advanced) break;
+		}
+		await this.noteCompletionMomentum();
+	}
+
+	/** Completion momentum — the one advisory the evidence fully justifies. When
+	 * every step of every non-divergence task has closed on evidence, the work is
+	 * factually done, but nothing in the turn stream ever SAYS so: anxious models
+	 * (measured: solar-mini re-verified for 20+ turns after green, each command
+	 * novel so loop control correctly never fired) keep re-confirming because no
+	 * authoritative voice confirms completion. This note is evidence-readback,
+	 * not prescription — it states what the ledger knows and nothing more. A
+	 * model with genuine remaining work loses nothing by reading it. Fires once
+	 * per green state; re-arms if the board reopens (task_replace, new tasks). */
+	private momentumNoted = false;
+	private async noteCompletionMomentum(): Promise<void> {
+		const ids = tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.origin !== "divergence");
+		const withSteps = ids.filter((id) => (this.state.ledger.tasks[id]?.steps.length ?? 0) > 0);
+		if (!withSteps.length) return;
+		const allStepsDone = withSteps.every((id) => this.state.ledger.tasks[id]!.steps.every((st) => st.status === "done"));
+		if (!allStepsDone) {
+			this.momentumNoted = false;
+			return;
+		}
+		if (this.momentumNoted) return;
+		this.momentumNoted = true;
+		// Report the evidence state honestly: acceptance-command tasks formally
+		// verify at closeout, but a passing run of the acceptance command during
+		// the work is evidence worth stating — it is often the step evidence itself.
+		const verifiedCount = withSteps.filter((id) => this.state.ledger.verified.includes(id)).length;
+		const detail = verifiedCount === withSteps.length
+			? "all acceptance checks have passed"
+			: verifiedCount > 0
+				? `${verifiedCount} of ${withSteps.length} acceptance checks have passed — the rest verify when the run finishes`
+				: "acceptance checks run when the run finishes";
+		await this.emit({
+			type: "steer.note",
+			rule: "completion.momentum",
+			text: `Every step on the board is complete, and ${detail}. The evidence is in — nothing further changes the outcome. If you were about to re-verify what already passed, you don't need to: summarize what you did for the user and finish.`,
+		});
 	}
 
 	/**
@@ -1201,7 +1276,15 @@ export class HarnessLoop {
 	/** True when this run's tools can fire a step signal (read_files counts for read_file signals). */
 	private signalable(tool: string): boolean {
 		const available = new Set(this.deps.tools.specs().map((s) => s.name));
-		return available.has(tool) || (tool === "read_file" && available.has(READ_FILES));
+		if (available.has(tool) || (tool === "read_file" && available.has(READ_FILES))) return true;
+		// Interchangeability counts: a write-shaped signal is callable when ANY
+		// write-shaped tool exists (write_file satisfies edit_file evidence), and
+		// likewise for reads. Stripping the signal instead would silently break
+		// board closure in partial toolsets — the exact divergence misclassification
+		// chain where real work gets branded unplanned.
+		if (WRITE_ISH.has(tool) && [...WRITE_ISH].some((t) => available.has(t))) return true;
+		if (READ_ISH.has(tool) && [...READ_ISH].some((t) => available.has(t))) return true;
+		return false;
 	}
 
 	private async closeBoard(): Promise<void> {
@@ -1248,12 +1331,22 @@ export class HarnessLoop {
 				await this.stallTask(id, `acceptance check did not pass${failDetail ? `: ${failDetail}` : ""}`);
 				continue;
 			}
-			for (const step of this.state.ledger.tasks[id]!.steps.filter((s) => !stepSettled(s))) {
-				if (step.status !== "in_progress" && checkStepUpdate(this.state.ledger, id, step.id, "in_progress", [], this.state.outcomes).ok) {
-					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "in_progress", callIds: [] });
-				}
-				if (checkStepUpdate(this.state.ledger, id, step.id, "done", [], this.state.outcomes).ok) {
-					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "done", callIds: [] });
+			// Read-only runs never force-close unsettled steps: there is no
+			// implementation evidence to close on, and an acceptance-none task would
+			// otherwise be marked done with empty callIds after the model did
+			// literally nothing — a silent lie that hides the work entirely. Steps
+			// that already settled on real evidence (signal auto-close or the model's
+			// own evidenced close) still let the task complete here; anything else
+			// stays open for stopCheck's partitioning — the stop is refused for
+			// read-only-shaped work and write-shaped work is blocked, named.
+			if (this.isWritable()) {
+				for (const step of this.state.ledger.tasks[id]!.steps.filter((s) => !stepSettled(s))) {
+					if (step.status !== "in_progress" && checkStepUpdate(this.state.ledger, id, step.id, "in_progress", [], this.state.outcomes).ok) {
+						await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "in_progress", callIds: [] });
+					}
+					if (checkStepUpdate(this.state.ledger, id, step.id, "done", [], this.state.outcomes).ok) {
+						await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "done", callIds: [] });
+					}
 				}
 			}
 			if (checkTransition(this.state.ledger, id, "done").ok) await this.emit({ type: "task.updated", id, to: "done" });
@@ -1337,7 +1430,14 @@ export class HarnessLoop {
 						acceptance: input.acceptance,
 						dependsOn: input.dependsOn,
 						status: "pending",
-						steps: input.steps.map((s) => ({ id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(s.signal ? { signal: s.signal } : {}) })),
+						steps: input.steps.map((s) => {
+						// Same deterministic inference seeded steps get: a step naming a
+						// backticked file or command is implementation-shaped regardless of
+						// whether the model spelled the signal out — finish partitioning,
+						// auto-close and drift detection all depend on it.
+						const signal = s.signal ?? inferStepSignal(s.text);
+						return { id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(signal ? { signal } : {}) };
+					}),
 						evidence: [],
 						planId: activePlanId(this.state.ledger, this.deps.runId) ?? nextPlanId(this.state.ledger),
 					};
@@ -1391,7 +1491,10 @@ export class HarnessLoop {
 							acceptance: input.acceptance,
 							dependsOn: input.dependsOn.filter((d) => known.has(d) || ordered.some((o) => o.id === d)),
 							status: "pending",
-							steps: input.steps.map((s) => ({ id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(s.signal ? { signal: s.signal } : {}) })),
+							steps: input.steps.map((s) => {
+								const signal = s.signal ?? inferStepSignal(s.text);
+								return { id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(signal ? { signal } : {}) };
+							}),
 							evidence: [],
 							planId,
 						};
@@ -1503,14 +1606,53 @@ export class HarnessLoop {
 		return last.text.trimEnd().replace(/[*_`#>\s]+$/g, "").endsWith("?");
 	}
 
+	/** Open tasks partitioned by step shape: write/run-signaled steps are
+	 *  implementation work a read-only mode physically cannot finish; signal-free
+	 *  or read-signaled steps are exactly what ask/plan modes are for. */
+	private partitionOpenWork(ledger: Ledger, open: readonly string[]): { writeShaped: string[]; readOnlyShaped: string[] } {
+		const WRITE_STEP_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "run_command"]);
+		const writeShaped: string[] = [];
+		const readOnlyShaped: string[] = [];
+		for (const id of open) {
+			const task = ledger.tasks[id];
+			const openSteps = (task?.steps ?? []).filter((st) => st.status !== "done");
+			const needsWrites = openSteps.some((st) => st.signal !== undefined && WRITE_STEP_TOOLS.has(st.signal.tool));
+			(needsWrites ? writeShaped : readOnlyShaped).push(id);
+		}
+		return { writeShaped, readOnlyShaped };
+	}
+
 	private async stopCheck(): Promise<void> {
+		// A delivered plan ends the run regardless of board state — the plan document is
+		// the deliverable, and the stripped closing turn cannot close open work anyway.
+		// The board still settles first: closeBoard is evidence-based in read-only runs
+		// (it never force-closes unsettled steps), so investigation the model actually
+		// did closes green and work it skipped stays honestly open in the report.
+		if (this.planDelivered) {
+			await this.closeBoard();
+			return this.enter("Done");
+		}
 		// A user-directed question pauses before any board mutation — the model is
-		// waiting for an answer, not claiming the work is done.
+		// waiting for an answer, not claiming the work is done. Except in read-only
+		// runs when the question is an evasion: zero investigation (no tool calls at
+		// all) plus open work the model could finish in-mode means the question is
+		// process-dithering ("should I update the doc?", "present in chat first?"),
+		// not a genuine blocker. A question asked after real investigation is better
+		// informed anyway — fall through and treat the turn as a stop attempt.
 		const asksUser = this.endsWithUserQuestion();
-		if (asksUser) return this.pause("question");
+		const ledgerEarly: Ledger = this.state.ledger;
+		const openEarly = openTasks(ledgerEarly, this.deps.runId).filter((id) => ledgerEarly.tasks[id]?.origin !== "divergence");
+		if (asksUser) {
+			const evasive = !this.isWritable() && this.window.externalCalls === 0 && this.partitionOpenWork(ledgerEarly, openEarly).readOnlyShaped.length > 0;
+			if (!evasive) return this.pause("question");
+		}
 		await this.closeBoard();
 		const ledger: Ledger = this.state.ledger;
-		const open = openTasks(ledger, this.deps.runId);
+		// Divergence episodes are harness-synthesized bookkeeping the model never
+		// created and cannot close — they must never gate completion (the steering
+		// finish gate excludes them; the kernel check must match, or a phantom x-task
+		// blocks the finish of completed work and the model scrambles to "do" it).
+		const open = openTasks(ledger, this.deps.runId).filter((id) => ledger.tasks[id]?.origin !== "divergence");
 		if (open.length === 0) {
 			const verdict = await this.steering.run("onStop", { ledger });
 			await this.noteAll(verdict.notes);
@@ -1529,12 +1671,41 @@ export class HarnessLoop {
 			}
 		}
 		if (open.length && !this.isWritable()) {
-			// Read-only runs can't finish implementation-shaped open work — refusing
-			// the stop traps the model into implementing inside plan/ask mode, the
-			// exact inversion of what the mode is for. End honestly: blocked, named.
+			// Write/run-signaled steps genuinely cannot finish in a read-only mode,
+			// but signal-free or read-signaled steps (survey, analysis, prioritization)
+			// are exactly what ask/plan modes are FOR — ending there and blocking them
+			// is a false negative. Refuse the stop for read-only-completable work so
+			// the model finishes it in-mode; blocked-finish only the write-shaped rest.
+			const { writeShaped, readOnlyShaped } = this.partitionOpenWork(ledger, open);
+			if (readOnlyShaped.length && this.window.refusals < this.limits.maxRefusals) {
+				this.window.refusals++;
+				const names = readOnlyShaped.map((id) => `${id} "${ledger.tasks[id]?.title ?? ""}"`).join(", ");
+				// Name the concrete closure for each open step — "finish the work"
+				// alone reads as process noise to small models, which then narrate the
+				// board instead of doing the investigation that would close it.
+				const stepHints = readOnlyShaped.flatMap((id) =>
+					(ledger.tasks[id]?.steps ?? [])
+						.filter((s) => s.status !== "done" && s.status !== "blocked")
+						.map((s) =>
+							s.signal
+								? `"${s.text}" closes on a ${s.signal.tool} call${s.signal.path ? ` (${s.signal.path})` : ""} — any read/search/explore investigation call counts`
+								: `"${s.text}" is analysis — do it now in your reply text, no tool call needed`,
+						),
+				);
+				const hintText = stepHints.length ? ` Open steps and what closes them: ${stepHints.join("; ")}.` : "";
+				await this.emit({ type: "steer.note", rule: "finish.readonly.inmode", text: `These tasks are read-only work — finish them in this mode instead of ending: ${names}. Reading, searching and analyzing are all allowed here; write-shaped steps are the only ones that need a code-mode run.${hintText} Do not restate the board or describe blockers — do the investigation and answer.` });
+				await this.emit({ type: "stop.refused", openTaskIds: open });
+				return this.enter("ModelCall");
+			}
+			// Only write-shaped work remains (or the model kept refusing to do the
+			// read-only work it was given). End honestly: blocked, named, with the
+			// reason distinguishing which is which.
 			const names = open.map((id) => `${id} "${ledger.tasks[id]?.title ?? ""}"`).join(", ");
-			for (const id of open) await this.emit({ type: "task.updated", id, to: "blocked", reason: "read-only run ended — implementation belongs to a code-mode run" });
-			await this.emit({ type: "steer.note", rule: "finish.readonly", text: `Run ended in a read-only mode with task(s) not implementable here: ${names}` });
+			for (const id of open) {
+				const reason = writeShaped.includes(id) ? "read-only run ended — implementation belongs to a code-mode run" : "read-only run ended with the read-only work unfinished";
+				await this.emit({ type: "task.updated", id, to: "blocked", reason });
+			}
+			await this.emit({ type: "steer.note", rule: "finish.readonly", text: `Run ended in a read-only mode with task(s) unfinished here: ${names}` });
 			return this.enter("Verify");
 		}
 		if (this.window.refusals >= this.limits.maxRefusals) {
@@ -1559,7 +1730,11 @@ export class HarnessLoop {
 
 	private async verify(): Promise<void> {
 		const ledger: Ledger = this.state.ledger;
-		const open = openTasks(ledger, this.deps.runId);
+		// Divergence episodes are report-only bookkeeping: they never gate
+		// completion (stopCheck excludes them) and episodes open at run end stay
+		// honestly in_progress by design — the invariant must match, or any run
+		// that ever wandered fails at the finish line with the work done.
+		const open = openTasks(ledger, this.deps.runId).filter((id) => ledger.tasks[id]?.origin !== "divergence");
 		if (open.length) throw new Error(`invariant: finish reached with open tasks ${open.join(", ")}`);
 		const unverified = tasksOfRun(ledger, this.deps.runId).filter((id) => ledger.tasks[id]?.status === "done" && !ledger.verified.includes(id));
 		if (unverified.length) throw new Error(`invariant: done without a passing check: ${unverified.join(", ")}`);

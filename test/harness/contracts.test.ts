@@ -66,6 +66,8 @@ const samples: Array<Record<string, unknown>> = [
 	{ type: "user.input", text: "hi" },
 	{ type: "model.response", turn: 1, text: "ok", toolCalls: [{ callId: "c1", name: "task_create", input: { id: "t1" } }], usage: { inputTokens: 10, outputTokens: 2, cachedTokens: 4 } },
 	{ type: "model.response", turn: 2, text: "", toolCalls: [] },
+	{ type: "model.request", turn: 1, payloadMode: "full", purpose: "implementation", messages: [{ kind: "user", text: "hi", seq: 1 }, { kind: "tool", callId: "c1", name: "read_file", ok: true, output: "x", seq: 4 }] },
+	{ type: "model.request", turn: 3, payloadMode: "conversation-delta", system: "aux system", messages: [] },
 	{ type: "tool.requested", callId: "c1", name: "read_file", input: { path: "a.ts" } },
 	{ type: "tool.finished", callId: "c1", name: "read_file", ok: false, output: "missing" },
 	{ type: "tool.finished", callId: "c1", name: "run_command", ok: true, output: "exit 0", envelope, evidenceRef: envelope.evidenceRef },
@@ -162,17 +164,21 @@ describe("task_step_update input aliases", () => {
 		const { project } = await import("../../src/harness/core/projections");
 		const log = new MemoryEventLog(() => 1);
 		let calls = 0;
+		const planJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "A", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "s one" }] }],
+		});
 		const model = {
 			complete: async () => {
 				calls++;
-				return calls === 1
+				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return calls === 2
 					? { text: "", toolCalls: [{ callId: "c1", name: "task_step_update", input: { id: "t1", stepId: "s1", status: "done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }
 					: { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 			},
 		};
 		const tools = { specs: () => [], execute: async () => ({ ok: true, output: "" }) };
 		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never });
-		await loop.run("x", undefined, undefined, { seed: [{ title: "A", steps: ["s one"] }] });
+		await loop.run("x", undefined, undefined, { plan: true });
 		const state = project(await log.read());
 		expect(state.ledger.tasks.t1?.steps[0]?.status).toBe("done");
 	});
@@ -193,5 +199,29 @@ describe("run_command signal matching (token subsequence)", () => {
 		expect(signalHits(sig, { name: "run_command", input: { command: "mvn verify" } })).toBe(false);
 		expect(signalHits(sig, { name: "run_command", input: { command: "npm test" } })).toBe(false);
 		expect(signalHits(sig, { name: "run_command", input: { command: "mvn" } })).toBe(false);
+	});
+});
+
+describe("read-shaped signal interchangeability", () => {
+	it("a path-less read signal hits any read-shaped investigation call", async () => {
+		const { signalHits } = await import("../../src/harness/core/taskLedger");
+		// the session-21 failure: an explore_codebase signal deadlocked the board
+		// because the model investigated with read_file instead
+		expect(signalHits({ tool: "explore_codebase" }, { name: "read_file", input: { path: "plans/x.md" } })).toBe(true);
+		expect(signalHits({ tool: "explore_codebase" }, { name: "search_files", input: { pattern: "feature" } })).toBe(true);
+		expect(signalHits({ tool: "read_file" }, { name: "list_files", input: {} })).toBe(true);
+		expect(signalHits({ tool: "search_files" }, { name: "explore_codebase", input: {} })).toBe(true);
+	});
+
+	it("path-qualified read signals still demand the named file", async () => {
+		const { signalHits } = await import("../../src/harness/core/taskLedger");
+		expect(signalHits({ tool: "read_file", path: "Config.java" }, { name: "search_files", input: { pattern: "x" } })).toBe(false);
+		expect(signalHits({ tool: "read_file", path: "Config.java" }, { name: "read_file", input: { path: "src/Config.java" } })).toBe(true);
+	});
+
+	it("read signals never hit write or shell calls", async () => {
+		const { signalHits } = await import("../../src/harness/core/taskLedger");
+		expect(signalHits({ tool: "explore_codebase" }, { name: "write_file", input: { path: "x" } })).toBe(false);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "ls" } })).toBe(false);
 	});
 });

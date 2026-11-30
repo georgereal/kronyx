@@ -47,7 +47,13 @@ export function buildRunCloseout(input: {
 	const first = events[0]!.seq;
 	const last = events.at(-1)!.seq;
 	const user = events.find((e) => e.type === "user.input");
-	const objective = clip(user?.type === "user.input" ? user.text.replace(/\s+/g, " ").trim() : "", 500);
+	// The objective is the verbatim user prompt, never the composed text —
+	// injected context (IDE state, memory, run indexes) would otherwise enter
+	// durable closeouts and recursively re-inject into later runs' retrieval.
+	const verbatim = user?.type === "user.input"
+		? (user.prompt ?? user.text.split(/\n\s*\n/).pop() ?? user.text)
+		: "";
+	const objective = clip(verbatim.replace(/\s+/g, " ").trim(), 500);
 	const finalResponse = [...events].reverse().find((e) => e.type === "model.response" && e.text.trim());
 	const finalText = finalResponse?.type === "model.response" ? clip(finalResponse.text.trim(), 900) : "";
 	// Pure conversational turns are ephemeral: writing a durable closeout for

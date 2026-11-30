@@ -46,7 +46,11 @@ export const prefixHash = (system: string, tools: readonly ToolSpec[]): string =
 /** Task board as text, or undefined when there are no tasks. With runId, only that run's tasks. */
 export function taskBoard(state: HarnessState, runId?: string): string | undefined {
 	const { ledger } = state;
-	const ids = runId === undefined ? ledger.order : tasksOfRun(ledger, runId);
+	// Divergence episodes (x<n>) are harness-internal bookkeeping: invisible on the
+	// model-facing board — the model never created them and can't act on them, so
+	// rendering them only invites phantom-task confusion. The report still reads
+	// them from the ledger for friction analytics.
+	const ids = (runId === undefined ? ledger.order : tasksOfRun(ledger, runId)).filter((id) => ledger.tasks[id]?.origin !== "divergence");
 	if (ids.length === 0) return undefined;
 	const lines = ids.map((id) => {
 		const task = ledger.tasks[id]!;

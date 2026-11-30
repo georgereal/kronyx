@@ -3,6 +3,7 @@ import * as path from "node:path";
 import Sqlite, { type Database } from "better-sqlite3";
 import { isConversationalTask } from "./agent/taskGuard";
 import { migrateKnowledgeStore } from "./context/knowledge/sqliteKnowledgeStore";
+import { migrateModelProfiles } from "./context/knowledge/modelProfiles";
 import { migrateExecutionStateStore } from "./context/state/sqliteExecutionStateStore";
 
 export type Store = Database;
@@ -126,6 +127,7 @@ export async function openStore(root: string): Promise<Store | undefined> {
 			PRIMARY KEY(root, path, idx))`);
 		migrateKnowledgeStore(db);
 		migrateExecutionStateStore(db);
+		migrateModelProfiles(db);
 		db.exec(`CREATE TABLE IF NOT EXISTS embedding_cache(
 			hash TEXT, model TEXT, embedding BLOB, PRIMARY KEY(hash, model))`);
 	} catch (error) {

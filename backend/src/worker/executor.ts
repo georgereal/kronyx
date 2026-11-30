@@ -7,6 +7,8 @@ import type { AgentEngine } from "../../../src/agent/engine";
 import { HarnessAgentEngine } from "../../../src/harness/agentEngine";
 import { CommandVerifier } from "../../../src/harness/defaults/verifier";
 import { buildHarnessReport } from "../../../src/harness/report/report";
+import { computeBehaviorSignals } from "../../../src/harness/report/behaviorSignals";
+import { foldRunIntoProfile, type ModelProfile } from "../../../src/context/knowledge/modelProfiles";
 import { acceptsImages } from "../../../src/agent/vision";
 import { deriveMessages, type KronyxEvent } from "../../../src/agent/events";
 import { getProvider, type ProviderCreds, type SandboxHandle, type SandboxProvider } from "../../../src/sandbox/provider";
@@ -1176,14 +1178,47 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 			const events = await new MongoHarnessEventLog(this.db, job.uid, laneScope).read();
 			if (!events.length) return;
 			const eventRunId = opts.eventRunId ?? job.resumeRunId ?? job.runId;
-			const report = buildHarnessReport(events, { runId: eventRunId });
+			const report = buildHarnessReport(events, { runId: eventRunId, inputsBytesCap: 3 * 1024 * 1024 });
 			await this.db.collection("harness_reports").updateOne(
 				{ uid: job.uid, runId: opts.reportRunId ?? job.runId },
 				{ $set: { uid: job.uid, runId: opts.reportRunId ?? job.runId, session: job.sessionId, report, updatedAt: new Date() }, $setOnInsert: { at: new Date() } },
 				{ upsert: true },
 			);
+			await this.ingestModelProfile(job, events);
 		} catch (err) {
 			errlog("executor", "harness report", err);
+		}
+	}
+
+	/** Fold the run's behavioral signals into the global per-model profile
+	 *  (PLAN-020). Profiles are global — they describe the model, not the user;
+	 *  raw per-run records carry uid purely for audit, and hold only numeric
+	 *  signals, never content. */
+	private async ingestModelProfile(job: CloudJob, events: import("../../../src/harness/core/contracts/events").SessionEvent[]): Promise<void> {
+		try {
+			const providerId = this.runProvider?.providerId ?? "";
+			const modelId = this.runProvider?.modelId ?? job.modelId ?? "";
+			if (!providerId || !modelId) return;
+			const at0 = events[0]?.at ?? 0;
+			const at1 = events.at(-1)?.at ?? 0;
+			const status = events.find((e) => e.type === "run.status" && (e as { status?: string }).status !== "running") as { status?: string } | undefined;
+			const signals = computeBehaviorSignals(events, { status: status?.status ?? "unknown" }, Math.max(0, at1 - at0));
+			if (!signals.turns) return;
+			const ts = new Date().toISOString();
+			await this.db.collection("model_profile_runs").insertOne({
+				uid: job.uid, providerId, modelId, source: "production", runId: job.runId, ts, signals,
+			});
+			const existing = await this.db.collection("model_profiles").findOne({ providerId, modelId }) as (ModelProfile & { _id?: unknown }) | null;
+			const folded = foldRunIntoProfile(existing ?? undefined, {
+				providerId, modelId, source: "production", ts, signals,
+			});
+			await this.db.collection("model_profiles").updateOne(
+				{ providerId, modelId },
+				{ $set: { ...folded } },
+				{ upsert: true },
+			);
+		} catch (err) {
+			errlog("executor", "model profile ingestion", err);
 		}
 	}
 

@@ -10,14 +10,19 @@
  */
 
 import { toResponsesInput } from "../../../agent/openaiWire";
-import type { Message } from "../../core/projections";
+import { groupToolResults, type Message } from "../../core/projections";
 import { toAgentMessages } from "./responses/messages";
 
 export function toResponsesItems(messages: readonly Message[], target: { providerId: string; modelId: string }): Record<string, unknown>[] {
+	// Grouping is required even on the responses shape: OpenRouter translates to
+	// chat-completions upstream for most models, recreating the strict ordering
+	// constraint downstream — a harness note interleaved between a multi-call
+	// turn's results 400s the whole request there.
+	const grouped = groupToolResults(messages);
 	const canonicalCalls = new Set(
-		messages.flatMap((m) => (m.kind === "tool" ? [m.callId] : m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])),
+		grouped.flatMap((m) => (m.kind === "tool" ? [m.callId] : m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])),
 	);
-	return messages.flatMap((m) => {
+	return grouped.flatMap((m) => {
 		const pi = m.kind === "assistant" ? m.providerItems : undefined;
 		if (pi && pi.providerId === target.providerId && pi.modelId === target.modelId && pi.items.length)
 			return pi.items.filter((i): i is Record<string, unknown> => {

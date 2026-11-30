@@ -4,7 +4,7 @@ import type { SessionEvent } from "../../src/harness/core/contracts";
 import { toViewEvents } from "../../src/harness/core/runner";
 
 const meta = { at: 1, runId: "r" };
-const tracker = () => ({ turn: 0, runStart: 0, lastText: "", starts: new Map<string, number>(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map<string, string>(), blocked: [] as string[] });
+const tracker = () => ({ turn: 0, runStart: 0, lastText: "", starts: new Map<string, number>(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map<string, string>(), taskSteps: new Map<string, Map<string, string>>(), blocked: [] as string[] });
 const map = (e: SessionEvent) => toViewEvents(e, tracker(), 50) as RunViewEvent[];
 const mapDebug = (e: SessionEvent) => toViewEvents(e, tracker(), 50, true) as RunViewEvent[];
 
@@ -90,5 +90,101 @@ describe("completion suggestions", () => {
 		t.lastText = "Ended early.";
 		const out = toViewEvents({ ...meta, seq: 3, type: "run.status", status: "completed" }, t, 50) as RunViewEvent[];
 		expect((out[0] as { suggestions?: string[] }).suggestions).toEqual(["Finish the blocked work: wire the exporter"]);
+	});
+});
+
+describe("board echo stripping", () => {
+	it("strips board-render echo lines and their header from assistant text", async () => {
+		const { stripBoardEchoes } = await import("../../src/harness/core/runner");
+		const text = [
+			"Here is the state you asked about.",
+			"",
+			"Current board state (read-only finish plan)",
+			"- t1 [in_progress] Survey feature directions and prioritization",
+			"  - s1 [in_progress] Review existing feature set, user needs, and gaps",
+			"  - s2 [pending] Identify high-potential feature ideas",
+			"- t2 [pending] Define success metrics",
+			"",
+			"The analysis itself follows.",
+		].join("\n");
+		const out = stripBoardEchoes(text);
+		expect(out).not.toContain("t1 [in_progress]");
+		expect(out).not.toContain("s1 [in_progress]");
+		expect(out).not.toContain("Current board state");
+		expect(out).toContain("Here is the state you asked about.");
+		expect(out).toContain("The analysis itself follows.");
+	});
+
+	it("leaves ordinary content and mentions of ids without status brackets untouched", async () => {
+		const { stripBoardEchoes } = await import("../../src/harness/core/runner");
+		const text = "## Features\n- F1: caching layer — speeds up estimates\n- F2: CSV export";
+		expect(stripBoardEchoes(text)).toBe(text);
+	});
+
+	it("keeps the original when stripping would empty the text", async () => {
+		const { stripBoardEchoes } = await import("../../src/harness/core/runner");
+		const text = "- t1 [in_progress] Only the board\n  - s1 [pending] and its step";
+		expect(stripBoardEchoes(text)).toBe(text);
+	});
+
+	it("model.response assistant-text is echo-stripped before surfacing", () => {
+		const e = {
+			...meta,
+			seq: 20,
+			type: "model.response",
+			turn: 2,
+			text: "Plan follows.\n\n- t1 [in_progress] Survey\n  - s1 [pending] steps",
+			toolCalls: [],
+		} as SessionEvent;
+		const out = map(e);
+		const line = out.find((v) => v.type === "assistant-text") as { text: string } | undefined;
+		expect(line?.text).toContain("Plan follows.");
+		expect(line?.text ?? "").not.toContain("[in_progress]");
+	});
+});
+
+describe("blocked reason translation", () => {
+	const created = {
+		...meta,
+		seq: 30,
+		type: "task.created",
+		task: {
+			id: "t1",
+			title: "Survey feature directions",
+			acceptance: { kind: "none" },
+			dependsOn: [],
+			status: "pending",
+			callIds: [],
+			evidence: [],
+			steps: [
+				{ id: "s1", text: "Review existing feature set", status: "pending", callIds: [] },
+				{ id: "s2", text: "Prioritize the ideas", status: "pending", callIds: [] },
+			],
+		},
+	} as SessionEvent;
+
+	it("translates stranded-signal reasons into step text the user can read", () => {
+		const t = tracker();
+		toViewEvents(created, t, 50);
+		const out = toViewEvents({ ...meta, seq: 31, type: "task.updated", id: "t1", to: "blocked", reason: "signaled step(s) never completed: s1, s2" }, t, 50) as RunViewEvent[];
+		expect(out[0]).toMatchObject({
+			type: "info",
+			text: 'Task "Survey feature directions" is blocked — these steps were never performed: "Review existing feature set"; "Prioritize the ideas"',
+		});
+	});
+
+	it("translates dependency-cascade reasons with the dependency title", () => {
+		const t = tracker();
+		toViewEvents(created, t, 50);
+		toViewEvents({ ...meta, seq: 32, type: "task.created", task: { id: "t2", title: "Define metrics", acceptance: { kind: "none" }, dependsOn: ["t1"], status: "pending", steps: [], callIds: [], evidence: [] } as never }, t, 50);
+		const out = toViewEvents({ ...meta, seq: 33, type: "task.updated", id: "t2", to: "blocked", reason: "dependency t1 is blocked" }, t, 50) as RunViewEvent[];
+		expect((out[0] as { text: string }).text).toBe('Task "Define metrics" is blocked — it depends on "Survey feature directions", which is blocked');
+	});
+
+	it("translates read-only run-end reasons without internal phrasing", () => {
+		const t = tracker();
+		toViewEvents(created, t, 50);
+		const out = toViewEvents({ ...meta, seq: 34, type: "task.updated", id: "t1", to: "blocked", reason: "read-only run ended — implementation belongs to a code-mode run" }, t, 50) as RunViewEvent[];
+		expect((out[0] as { text: string }).text).toBe('Task "Survey feature directions" is blocked — it needs a code-mode run — this run was read-only');
 	});
 });

@@ -10,7 +10,7 @@ import { classifyRunError } from "../../agent/errorKind";
 import type { ImageInput, ModelPort, SessionEvent, ToolPort, Usage, VerifierPort } from "./contracts";
 import type { HarnessBehavior } from "./behavior";
 import type { EventLog } from "./eventLog";
-import { DEFAULT_LIMITS, HarnessLoop, type HarnessLimits, type RunOutcome, type SeedTask } from "./loop";
+import { DEFAULT_LIMITS, HarnessLoop, type HarnessLimits, type RunOutcome } from "./loop";
 import type { EmbeddingProvider, KnowledgeRecord, KnowledgeStore } from "../../context/knowledge/record";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import { persistCloseoutKnowledge, retrieveCloseoutKnowledge } from "../../context/knowledge/extractCloseout";
@@ -59,6 +59,8 @@ interface Tracker {
 	questions?: Array<{ question: string; options?: string[] }>;
 	/** Task titles by id, for rendering blocked-work suggestions. */
 	taskTitles: Map<string, string>;
+	/** Step texts by task id then step id, for translating blocked reasons into user language. */
+	taskSteps: Map<string, Map<string, string>>;
 	/** Tasks marked blocked in this run — they become deterministic next-step suggestions. */
 	blocked: string[];
 	starts: Map<string, number>;
@@ -120,14 +122,134 @@ export function extractSuggestions(text: string): { text: string; suggestions: s
 	return { text: text.slice(0, match.index).trimEnd(), suggestions };
 }
 
+/** A line mirroring the projection's board rendering: "- t1 [in_progress] Title" / "- s2 [pending] …".
+ *  Small models copy the board wholesale into answers; these lines are never user content. */
+const BOARD_ECHO_LINE = /^\s*[-*•]?\s*\*{0,2}[tsx]\d+(?:\.\d+)?\*{0,2}(?:\s+\[(?:in_progress|pending|done|blocked|skipped|stale)\]|\s*[:.–—]\s)/;
+
+/** Strips board-render echoes (and the "board state" headers introducing them) from
+ *  user-facing text. Enforcement backing the no-board-references rule: instructions
+ *  drift on small models, so lines that can only be a mirror of the harness board are
+ *  removed here. If stripping would empty the text the original is kept. */
+/** Raw tool-call syntax leaking into the text channel — some provider/model
+ * paths (notably small models behind OpenRouter) emit their native special-token
+ * format verbatim when the upstream parser fails to structure it. The model was
+ * trying to make a call, the call evaporated, and the user sees machine noise.
+ * This format can never be legitimate user content, so it is always stripped. */
+const RAW_TOOLCALL_BLOCK = /\n?[ \t]*<\|tool_call:start\|>[\s\S]*?<\|tool_call:end\|>/g;
+const RAW_TOOLCALL_RESIDUE = /\n?[ \t]*<\|(?:tool_call|tool_arg)[^|]*\|>[^\n]*/g;
+
+export function stripBoardEchoes(text: string): string {
+	if (text.includes("<|tool_")) {
+		const cleaned = text.replace(RAW_TOOLCALL_BLOCK, "").replace(RAW_TOOLCALL_RESIDUE, "").replace(/\n{3,}/g, "\n\n").trim();
+		text = cleaned.length ? cleaned : text;
+	}
+	const lines = text.split("\n");
+	const echo = lines.map((l) => BOARD_ECHO_LINE.test(l));
+	if (!echo.some(Boolean)) return stripLedgerSentences(text);
+	const drop = new Set<number>();
+	echo.forEach((is, i) => {
+		if (is) drop.add(i);
+	});
+	// A short "board"-mentioning header/lead-in directly above an echo run goes with it.
+	for (let i = 0; i < lines.length; i++) {
+		if (!echo[i] || echo[i - 1]) continue; // only the first echo of each run
+		let j = i - 1;
+		while (j >= 0 && lines[j]!.trim() === "") j--;
+		if (j >= 0 && !echo[j]) {
+			const lead = lines[j]!.trim();
+			if ((/board/i.test(lead) || /\b[tsx]\d+\b/.test(lead)) && lead.length < 140) drop.add(j);
+		}
+	}
+	const kept = lines.filter((_, i) => !drop.has(i));
+	// Collapse the blank runs the stripping leaves behind.
+	const out = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+	return out.length ? stripLedgerSentences(out) : text;
+}
+
+/** Ledger-id mention: t1/s2/x3 — the board's internal vocabulary. */
+const LEDGER_ID = /\b[tsx]\d+[a-z]?\b/g;
+
+/** Sentence-level enforcement backing the no-board-references rule. Echo LINES
+ * are handled above; the other leak shape is a prose sentence narrating ledger
+ * bookkeeping inline ("the board steps (t1/s1–s3) are satisfied", "recorded as
+ * s3b rather than s3"). Such a sentence is harness leakage by construction — but
+ * ledger ids are short and collide with real terms (AWS S3!), so a sentence is
+ * only stripped when it is unambiguously board narration: it mentions the
+ * board/steps/tasks explicitly, or it carries two or more distinct ids. Fenced
+ * code is never touched. */
+function stripLedgerSentences(text: string): string {
+	const lines = text.split("\n");
+	// Code fences stay protected — s3/x1 can be legitimate identifiers in code.
+	// The suggestions fence is NOT code: it is user-facing prose chips, so a
+	// ledger id there is always a leak. A suggestion referencing an id is
+	// meaningless to the user (they never see the board) — drop the line.
+	let fence: "code" | "suggestions" | false = false;
+	const out: string[] = [];
+	for (const line of lines) {
+		const fenceOpen = /^\s*```(\S*)/.exec(line);
+		if (fenceOpen) {
+			if (!fence) fence = fenceOpen[1] === "suggestions" ? "suggestions" : "code";
+			else fence = false;
+			out.push(line);
+			continue;
+		}
+		if (fence === "code") {
+			out.push(line);
+			continue;
+		}
+		if (fence === "suggestions") {
+			if (!LEDGER_ID.test(line) && !/\b(board|ledger)\b/i.test(line)) out.push(line);
+			LEDGER_ID.lastIndex = 0;
+			continue;
+		}
+		// Split into sentence-ish segments, keeping the delimiters.
+		const segments = line.split(/(?<=[.!?])\s+(?=[A-Z(\`"“])/);
+		const keptS = segments.filter((seg) => {
+			const idCount = (seg.match(LEDGER_ID) ?? []).length;
+			if (idCount === 0) return true;
+			const boardish = /\b(board|step|steps|task|tasks|ledger)\b/i.test(seg);
+			// A single id in otherwise plain prose is more often a real term
+			// (s3, x1) than a leak — leave it; the report still measures it.
+			return !(boardish || idCount >= 2);
+		});
+		out.push(keptS.join(" "));
+	}
+	const stripped = out.join("\n").replace(/\n{3,}/g, "\n\n").replace(/[ \t]+\n/g, "\n").trim();
+	// Never strip a text into nothing — partial leakage beats silence.
+	return stripped.length ? stripped : text;
+}
+
+/** Translates harness-internal blocked reasons into user language. The durable event
+ *  keeps the mechanism-precise reason; this is presentation-only. */
+export function translateBlockedReason(reason: string | undefined, st: Tracker, taskId: string): string {
+	if (!reason) return "";
+	const stranded = /^signaled step\(s\) never completed: (.+)$/.exec(reason);
+	if (stranded) {
+		const texts = stranded[1]!.split(/,\s*/).map((sid) => st.taskSteps.get(taskId)?.get(sid.trim())).filter((t): t is string => !!t);
+		if (texts.length) return `these steps were never performed: ${texts.map((t) => `"${t}"`).join("; ")}`;
+		return "its steps were never performed — the tool calls they needed never happened";
+	}
+	const dep = /^dependency (\S+) is blocked$/.exec(reason);
+	if (dep) {
+		const depTitle = st.taskTitles.get(dep[1]!) ?? dep[1]!;
+		return `it depends on "${depTitle}", which is blocked`;
+	}
+	if (reason === "read-only run ended — implementation belongs to a code-mode run") return "it needs a code-mode run — this run was read-only";
+	if (reason === "read-only run ended with the read-only work unfinished") return "the read-only run ended before the work was finished";
+	return reason;
+}
+
 export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug = false): RunViewEvent[] {
 	switch (e.type) {
 		case "model.response": {
 			st.turn = e.turn;
-			st.lastText = e.text;
+			// Board echoes are stripped once at ingestion — every downstream use
+			// (chat lines, the run-finished report) is user-facing.
+			const text = stripBoardEchoes(e.text);
+			st.lastText = text;
 			const out: RunViewEvent[] = [];
 			if (e.reasoning?.trim()) out.push({ type: "reasoning", iteration: e.turn, text: e.reasoning });
-			if (e.text.trim()) out.push({ type: "assistant-text", iteration: e.turn, text: e.text });
+			if (text.trim()) out.push({ type: "assistant-text", iteration: e.turn, text });
 			if (e.usage) {
 				st.usage = {
 					inputTokens: st.usage.inputTokens + e.usage.inputTokens,
@@ -173,19 +295,29 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			// task-named feeds the view's ref table so "t1" in narration and info
 			// lines resolves to the task title — independent of the debug board.
 			st.taskTitles.set(e.task.id, e.task.title);
+			const steps = st.taskSteps.get(e.task.id) ?? new Map<string, string>();
+			for (const s of e.task.steps) steps.set(s.id, s.text);
+			st.taskSteps.set(e.task.id, steps);
 			const named: RunViewEvent = { type: "task-named", id: e.task.id, title: e.task.title, steps: e.task.steps.map((s) => ({ id: s.id, text: s.text })) };
 			return e.usage ? [named, usageEvent(e.usage, st)] : [named];
 		}
-		case "step.added":
+		case "step.added": {
+			const steps = st.taskSteps.get(e.taskId) ?? new Map<string, string>();
+			steps.set(e.step.id, e.step.text);
+			st.taskSteps.set(e.taskId, steps);
 			return [{ type: "task-named", id: e.taskId, steps: [{ id: e.step.id, text: e.step.text }] }];
+		}
 		case "task.adopted":
 			return [{ type: "info", text: `Continuing task ${e.id} from an earlier run.` }];
 		case "task.updated":
 			// Blocked carries a reason the user should see; other transitions are board noise.
+			// The durable reason is mechanism-speak ("signaled step(s) never completed: s1, s2")
+			// — translate it into user language and headline the title, not the ledger id.
 			if (e.to === "blocked") {
 				const title = st.taskTitles.get(e.id) ?? e.id;
 				if (!st.blocked.includes(title)) st.blocked.push(title);
-				return [{ type: "info", text: `Task ${e.id} is blocked${e.reason ? ` — ${e.reason}` : ""}` }];
+				const reason = translateBlockedReason(e.reason, st, e.id);
+				return [{ type: "info", text: `Task "${title}" is blocked${reason ? ` — ${reason}` : ""}` }];
 			}
 			return [];
 		case "step.updated":
@@ -257,8 +389,8 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 	}
 }
 
-export async function runHarness(deps: HarnessRunDeps, task: string, displayTask?: string, opts: { resume?: boolean; resumeInput?: string; context?: string; images?: ImageInput[]; plan?: boolean; seed?: SeedTask[]; notes?: string[] } = {}): Promise<RunOutcome> {
-	const st: Tracker = { turn: 0, runStart: 0, lastText: "", starts: new Map(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map(), blocked: [] };
+export async function runHarness(deps: HarnessRunDeps, task: string, displayTask?: string, opts: { resume?: boolean; resumeInput?: string; context?: string; images?: ImageInput[]; plan?: boolean; notes?: string[] } = {}): Promise<RunOutcome> {
+	const st: Tracker = { turn: 0, runStart: 0, lastText: "", starts: new Map(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map(), taskSteps: new Map(), blocked: [] };
 	const limit = deps.limits?.maxTurns ?? DEFAULT_LIMITS.maxTurns;
 	const closeoutWrites: Promise<unknown>[] = [];
 	const log = new ObservedLog(deps.log, (e) => {
@@ -297,7 +429,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		? await retrieveCloseoutKnowledge(deps.knowledgeStore, deps.knowledgeScope, task, deps.knowledgeEmbedder).catch(() => undefined)
 		: undefined;
 	const context = [opts.context, retrievedKnowledge].filter(Boolean).join("\n\n") || undefined;
-	const outcome = await (opts.resume ? loop.resume(opts.resumeInput) : loop.run(task, context, opts.images, { plan: opts.plan, seed: opts.seed, notes: opts.notes }));
+	const outcome = await (opts.resume ? loop.resume(opts.resumeInput) : loop.run(task, context, opts.images, { plan: opts.plan, notes: opts.notes }));
 	// Closeout knowledge is the cross-task memory lane. Do not let the host tear
 	// down or report completion before the extraction write has settled.
 	await Promise.allSettled(closeoutWrites);

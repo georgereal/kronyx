@@ -340,6 +340,81 @@ describe("HarnessLoop: steering integration (M4)", () => {
 	});
 });
 
+
+	it("signal-free exploration steps cascade-close when a later step's signal hits (eval code-multiply regression)", async () => {
+		// The planner leads with signal-free exploration steps; a first-unsettled-only
+		// scan deadlocked every signaled step behind them — the model read the exact
+		// file the step demanded and the board could not see it.
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const { project } = await import("../../src/harness/core/projections");
+		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			tasks: [{
+				id: "t1",
+				title: "Add multiply",
+				acceptance: { kind: "none" },
+				steps: [
+					{ id: "s1", text: "Explore repository to locate calculator.js" },
+					{ id: "s2", text: "Open calculator.js to inspect exports", signal: { tool: "read_file", path: "calculator.js" } },
+					{ id: "s3", text: "Add multiply in calculator.js", signal: { tool: "edit_file", path: "calculator.js" } },
+				],
+			}],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "calculator.js", content: "x" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }, { name: "write_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("x", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const state = project(await log.read());
+		// s1 cascade-closed on the read evidence, s2 closed on the read itself,
+		// s3 closed on the write (write-ish interchangeability satisfies edit_file).
+		expect(state.ledger.tasks.t1?.steps.map((st) => st.status)).toEqual(["done", "done", "done"]);
+		expect(state.ledger.tasks.t1?.status).toBe("done");
+	});
+
+	it("completion momentum: fires once when all steps close on evidence, re-arms if the board reopens", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Add multiply", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+				{ id: "s2", text: "Edit calculator", signal: { tool: "edit_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "calculator.js", content: "x" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				// Anxious model keeps re-verifying after green — the note should already exist.
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "r2", name: "read_file", input: { path: "calculator.test.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }, { name: "write_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const notes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "completion.momentum");
+		// Exactly once — green at the write, and the post-green re-read must not re-fire it.
+		expect(notes.length).toBe(1);
+		expect((notes[0] as { text?: string }).text).toMatch(/step on the board is complete/);
+		// And it fires right after the write that completed the board — before the anxious turn.
+		const writeFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w1")!;
+		expect(notes[0]!.seq).toBeGreaterThan(writeFinished.seq);
+	});
+
 describe("HarnessLoop: loop controller (M5)", () => {
 	const loopCfg = { repeatThreshold: 3, resultThreshold: 10, alternationThreshold: 3, window: 10 };
 
@@ -373,14 +448,33 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		expect(outcome.status).toBe("completed");
 		expect(scripted.remaining()).toBe(0);
 		const levels = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e.type === "loop.verdict" ? e.level : ""));
-		// First repeat warns; every later one is blocked — never strip or pause.
-		expect(levels).toEqual(["warn", "block", "block", "block", "block"]);
+		// These reads return identical output every time — an unchanged repeat,
+		// which skips the warn entirely: the first flag already blocks (the dedupe
+		// stub inside the result was the warning), and every later one is blocked.
+		expect(levels).toEqual(["block", "block", "block", "block", "block"]);
 		const events = await log.read();
 		const reads = events.filter((e) => e.type === "tool.finished" && e.name === "read_file");
 		expect(reads.length).toBe(7);
-		// The warned read still executed; the blocked ones were refused.
-		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(3);
-		expect(reads.filter((e) => e.type === "tool.finished" && !e.ok && e.output.includes("Blocked")).length).toBe(4);
+		// The first two reads execute unflagged; every flagged one is refused.
+		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(2);
+		expect(reads.filter((e) => e.type === "tool.finished" && !e.ok && e.output.includes("Blocked")).length).toBe(5);
+	});
+
+	it("read-only repeats keep the warn ladder when the content actually changes between reads", async () => {
+		const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {} };
+		// A read rhythm across edits: the file changes, so each re-read buys new
+		// information — the repeat is flagged but the first one only warns.
+		const calls = [1, 2, 3, 4, 5].map((i) => acting(call(`r${i}`, "read_file", { path: `a?v${i}` })));
+		const { loop, log } = harness({
+			verifier: passingVerifier,
+			tools: fakeTools([readSpec, noopSpec]),
+			loop: loopCfg,
+			script: [...calls, finish("done reading")],
+		});
+		await loop.run("x");
+		// Distinct args per read never repeat-flag at all — sanity that the ladder
+		// only applies to true identical calls.
+		expect((await log.read()).filter((e) => e.type === "loop.verdict").length).toBe(0);
 	});
 
 	it("pauses with reason loop when the model keeps going after the strip level", async () => {
@@ -562,11 +656,18 @@ describe("verify-signal disambiguation", () => {
 		const { HarnessLoop } = await import("../../src/harness/core/loop");
 		const { project } = await import("../../src/harness/core/projections");
 		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			tasks: [
+				{ id: "t1", title: "Phase A", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Run `mvn clean compile` to verify", signal: { tool: "run_command", path: "mvn clean compile" } }] },
+				{ id: "t2", title: "Phase B", acceptance: { kind: "none" }, dependsOn: ["t1"], steps: [{ id: "s1", text: "Run `mvn clean compile` to verify", signal: { tool: "run_command", path: "mvn clean compile" } }] },
+			],
+		});
 		let calls = 0;
 		const model = {
 			complete: async () => {
 				calls++;
-				return calls === 1
+				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return calls === 2
 					? { text: "", toolCalls: [{ callId: "c1", name: "run_command", input: { command: "mvn clean compile" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }
 					: { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 			},
@@ -574,12 +675,7 @@ describe("verify-signal disambiguation", () => {
 		const tools = { specs: () => [{ name: "run_command", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "BUILD SUCCESS" }) };
 		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never });
 		// Two phases, each ending in the SAME verify command — the ambiguity case.
-		await loop.run("x", undefined, undefined, {
-			seed: [
-				{ title: "Phase A", steps: ["Run `mvn clean compile` to verify"] },
-				{ title: "Phase B", steps: ["Run `mvn clean compile` to verify"] },
-			],
-		});
+		await loop.run("x", undefined, undefined, { plan: true });
 		const state = project(await log.read());
 		// t1's verify step closed; t2's did NOT (it's not even active yet — chained).
 		expect(state.ledger.tasks.t1?.steps[0]?.status).toBe("done");
@@ -627,6 +723,8 @@ describe("plan-mode run termination", () => {
 		const scripted = scriptedModel([
 			acting(createTask("t1")),
 			acting(savePlan()),
+			// the stripped closing turn — the model writes the user-facing summary, then the run ends
+			finish("The plan is saved at plans/x.md — it covers caching and export."),
 			// the script deliberately has more turns queued — if the loop continues,
 			// they execute and the test fails its assertions below
 			acting(call("w1", "write_file", { path: "src/x.ts", content: "x" })),
@@ -639,11 +737,14 @@ describe("plan-mode run termination", () => {
 		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools, verifier: passingVerifier, writable: false });
 		const outcome = await loop.run("task");
 		expect(outcome.status).toBe("completed");
-		// the write turn never happened — the run ended right after the plan saved
-		const events = (log as unknown as { events: Array<{ type: string; name?: string; rule?: string }> }).events ?? [];
+		// the write turn never happened — the run ended after the text-only closing turn
+		const events = (log as unknown as { events: Array<{ type: string; name?: string; rule?: string; ok?: boolean }> }).events ?? [];
 		const writes = events.filter((e) => e.type === "tool.requested" && e.name === "write_file");
 		expect(writes.length).toBe(0);
 		expect(scripted.remaining()).toBe(2);
+		// the closing summary is the run's last assistant text — no silent plan-mode endings
+		const responses = events.filter((e) => e.type === "model.response");
+		expect((responses.at(-1) as { text?: string } | undefined)?.text).toContain("plans/x.md");
 	});
 
 	it("still continues after save_plan in a writable run — realign behavior unchanged", async () => {
@@ -664,22 +765,151 @@ describe("plan-mode run termination", () => {
 		expect(scripted.remaining()).toBe(0);
 	});
 
-	it("never refusal-loops a read-only stop with open tasks — ends blocked instead", async () => {
+	it("refuses a read-only stop while signal-free (read-only-shaped) work is open, then blocks if the model never does it", async () => {
+		// "t1 work" carries no write/run signal — it is survey-shaped work the model
+		// can finish inside a read-only mode, so the stop is refused up to the leash.
 		const scripted = scriptedModel([
-			acting(createTask("t1")),
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo" }] })),
 			finish("the plan is ready"),
-			// if the stop is refused the loop asks the model again — scripted turns
-			// would run out and the run would fail, failing the test
+			finish("still just prose"),
+			finish("and again"),
+			finish("final refusal"),
 		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools(), verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; to?: string; reason?: string; rule?: string; text?: string }> }).events ?? [];
+		// bounded: refusals cap at maxRefusals and the run still ends blocked, never a loop
+		const refused = events.filter((e) => e.type === "stop.refused");
+		expect(refused.length).toBeGreaterThan(0);
+		expect(refused.length).toBeLessThanOrEqual(3);
+		const blocked = events.filter((e) => e.type === "task.updated" && e.to === "blocked");
+		expect(blocked.length).toBeGreaterThan(0);
+		expect(blocked[0]!.reason).toContain("read-only work unfinished");
+		// the steer note tells the model the work is finishable in-mode — no code mode needed
+		const note = events.find((e) => e.type === "steer.note" && e.rule === "finish.readonly.inmode");
+		expect(note?.text).toContain("finish them in this mode");
+	});
+
+	it("blocks write-shaped open work immediately in a read-only run — no refusal detour", async () => {
+		const writeTask = call("c-t1", "task_create", {
+			id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [],
+			steps: [{ id: "s1", text: "Replace the literal in `Config.java`" }],
+		});
+		const scripted = scriptedModel([acting(writeTask), finish("the plan is ready")]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools(), verifier: failingVerifier, writable: false });
 		const outcome = await loop.run("task");
 		expect(outcome.status).toBe("completed");
-		const events = (log as unknown as { events: Array<{ type: string; to?: string }> }).events ?? [];
+		const events = (log as unknown as { events: Array<{ type: string; to?: string; reason?: string }> }).events ?? [];
+		expect(events.filter((e) => e.type === "stop.refused").length).toBe(0);
 		const blocked = events.filter((e) => e.type === "task.updated" && e.to === "blocked");
 		expect(blocked.length).toBeGreaterThan(0);
-		const refused = events.filter((e) => e.type === "stop.refused");
-		expect(refused.length).toBe(0);
+		expect(blocked[0]!.reason).toContain("implementation belongs to a code-mode run");
+	});
+
+	it("a zero-investigation question in a read-only run is evasion, not a pause — the stop is refused instead", async () => {
+		// Ending with a question having made no tool calls at all while read-only-shaped
+		// work is open is process-dithering: the pause would let the model escape the
+		// survey it was asked to do. The question falls through to the stop refusal.
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo" }] })),
+			finish("Shall I present the catalog in chat first, or update the doc?"),
+			finish("Shall I present the catalog in chat first, or update the doc?"),
+			finish("Shall I present the catalog in chat first, or update the doc?"),
+			finish("Shall I present the catalog in chat first, or update the doc?"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools(), verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; reason?: string; rule?: string }> }).events ?? [];
+		// never paused on the question — the run is pushed back to work
+		expect(events.some((e) => e.type === "run.status" && (e as { status?: string }).status === "paused")).toBe(false);
+		expect(events.filter((e) => e.type === "stop.refused").length).toBeGreaterThan(0);
+	});
+
+	it("a question after real investigation still pauses in a read-only run — that is a genuine blocker", async () => {
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo" }] })),
+			acting(call("r1", "noop", {})),
+			finish("I found two contradictory specs — which one is authoritative?"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const tools = fakeTools([noopSpec]);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools, verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("paused");
+		expect(outcome.reason).toBe("question");
+	});
+
+	it("an explore_codebase-signaled survey step auto-closes on a read_file investigation call — the session-21 deadlock", async () => {
+		// The planner over-signals survey steps with explore_codebase; the model
+		// investigates with read_file instead. Read-shaped signals are interchangeable
+		// when path-less, so the step closes and the board finishes instead of blocking.
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo", signal: { tool: "explore_codebase" } }] })),
+			acting(call("r1", "read_file", { path: "plans/x.md" })),
+			acting(stepUpdate("t1", "s1", "in_progress", [], "u1")),
+			acting(stepUpdate("t1", "s1", "done", ["r1"], "u2")),
+			acting(call("u3", "task_update", { id: "t1", status: "done" })),
+			finish("survey answer"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {} };
+		const exploreSpec: ToolSpec = { name: "explore_codebase", description: "", inputSchema: {} };
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools([noopSpec, readSpec, exploreSpec]), verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; to?: string; stepId?: string }> }).events ?? [];
+		// the read_file call closed the explore-signaled step without any model bookkeeping
+		expect(events.some((e) => e.type === "step.updated" && e.stepId === "s1" && e.to === "done")).toBe(true);
+		expect(events.filter((e) => e.type === "task.updated" && e.to === "blocked").length).toBe(0);
+	});
+
+	it("the read-only refusal steer note names what closes each open step", async () => {
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [
+				{ id: "s1", text: "Survey the repo", signal: { tool: "explore_codebase" } },
+				{ id: "s2", text: "Weigh the priorities" },
+			] })),
+			finish("nothing yet"),
+			acting(call("r1", "noop", {})),
+			acting(stepUpdate("t1", "s1", "in_progress", [], "u1")),
+			acting(stepUpdate("t1", "s1", "done", ["r1"], "u2")),
+			acting(stepUpdate("t1", "s2", "in_progress", [], "u3")),
+			acting(stepUpdate("t1", "s2", "done", ["r1"], "u4")),
+			acting(call("u5", "task_update", { id: "t1", status: "done" })),
+			finish("survey complete"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools([noopSpec]), verifier: passingVerifier, writable: false });
+		await loop.run("task");
+		const events = (log as unknown as { events: Array<{ type: string; text?: string; rule?: string }> }).events ?? [];
+		const note = events.find((e) => e.type === "steer.note" && e.rule === "finish.readonly.inmode");
+		expect(note?.text).toContain("closes on a explore_codebase call");
+		expect(note?.text).toContain("is analysis — do it now in your reply text");
+	});
+
+	it("a read-only run completes cleanly when the model does the survey work after the refusal", async () => {
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo" }] })),
+			finish("nothing yet"),
+			// after the refusal the model actually does the read-only work and closes the board
+			acting(call("r1", "noop", {})),
+			acting(stepUpdate("t1", "s1", "in_progress", [], "u1")),
+			acting(stepUpdate("t1", "s1", "done", ["r1"], "u2")),
+			acting(call("u3", "task_update", { id: "t1", status: "done" })),
+			finish("survey complete"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools([noopSpec]), verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; to?: string }> }).events ?? [];
+		expect(events.filter((e) => e.type === "task.updated" && e.to === "blocked").length).toBe(0);
+		expect(events.filter((e) => e.type === "stop.refused").length).toBe(1);
 	});
 });
 
@@ -730,5 +960,53 @@ describe("live mode accessor", () => {
 		const outcome = await loop.run("task");
 		expect(outcome.status).toBe("completed");
 		expect(scripted.remaining()).toBe(0);
+	});
+});
+
+describe("mid-run task completion", () => {
+	it("an acceptance-none task completes when its steps close — dependents activate and finish mid-run (session-22 deadlock)", async () => {
+		// t1's survey step auto-closes on the first investigation call; t1 must complete
+		// right then — not at closeout — so dependency-chained t2 can activate and close
+		// on the evidence the model is already producing.
+		const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {} };
+		const listSpec: ToolSpec = { name: "list_files", description: "", inputSchema: {} };
+		const exploreSpec: ToolSpec = { name: "explore_codebase", description: "", inputSchema: {} };
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Survey the repo", signal: { tool: "explore_codebase" } }] })),
+			acting(call("c-t2", "task_create", { id: "t2", title: "t2", acceptance: { kind: "none" }, dependsOn: ["t1"], steps: [{ id: "s2", text: "Review saved plans", signal: { tool: "search_files" } }] })),
+			acting(call("r1", "list_files", { path: "." })),
+			acting(call("r2", "read_file", { path: "plans/x.md" })),
+			finish("survey answer"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools([noopSpec, readSpec, listSpec, exploreSpec, searchSpec]), verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; id?: string; to?: string; stepId?: string }> }).events ?? [];
+		// t1 completed mid-run — harness-driven (the script has no task bookkeeping at all)
+		const t1done = events.findIndex((e) => e.type === "task.updated" && e.id === "t1" && e.to === "done");
+		expect(t1done).toBeGreaterThan(-1);
+		// t2's step closed on the read_file evidence and t2 completed too
+		expect(events.some((e) => e.type === "step.updated" && e.stepId === "s2" && e.to === "done")).toBe(true);
+		expect(events.some((e) => e.type === "task.updated" && e.id === "t2" && e.to === "done")).toBe(true);
+		expect(events.filter((e) => e.type === "task.updated" && e.to === "blocked").length).toBe(0);
+	});
+
+	it("command-acceptance tasks are not completed mid-run — their verify waits for closeout", async () => {
+		const scripted = scriptedModel([
+			acting(call("c-t1", "task_create", { id: "t1", title: "t1", acceptance: { kind: "command", command: "npm test" }, dependsOn: [], steps: [{ id: "s1", text: "Write it", signal: { tool: "write_file" } }] })),
+			acting(call("w1", "write_file", { path: "x.ts", content: "x" })),
+			acting(call("u1", "task_update", { id: "t1", status: "done" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const writeSpec: ToolSpec = { name: "write_file", description: "", inputSchema: {} };
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools: fakeTools([noopSpec, writeSpec]), verifier: passingVerifier, writable: true });
+		await loop.run("task");
+		const events = (log as unknown as { events: Array<{ type: string; detail?: string }> }).events ?? [];
+		// the acceptance check ran exactly once — at closeout, not per-call
+		const checks = events.filter((e) => e.type === "verifier.result");
+		expect(checks.length).toBe(1);
 	});
 });

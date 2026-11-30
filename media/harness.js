@@ -6,6 +6,7 @@
 	const runEl = /** @type {HTMLSelectElement} */ (document.getElementById("run"));
 	const reportEl = /** @type {HTMLElement} */ (document.getElementById("report"));
 	const hintEl = /** @type {HTMLElement} */ (document.getElementById("hint"));
+	const promptbarEl = /** @type {HTMLElement} */ (document.getElementById("promptbar"));
 	const refreshBtn = /** @type {HTMLButtonElement} */ (document.getElementById("refresh"));
 	const uploadBtn = /** @type {HTMLButtonElement} */ (document.getElementById("upload"));
 	const exportBtn = /** @type {HTMLButtonElement} */ (document.getElementById("export"));
@@ -306,19 +307,32 @@
 	}
 
 	function buildTiles(/** @type {any} */ r = undefined) {
-		const s = r.summary || {};
-		const el = document.createElement("div");
-		el.className = "tiles-row";
 		const tile = (/** @type {any} */ num = undefined, /** @type {any} */ lbl = undefined, /** @type {any} */ sub = undefined, /** @type {any} */ accent = undefined) =>
 			`<div class="tile accent-${esc(accent)}"><div class="num">${esc(num)}</div><div class="lbl">${esc(lbl)}</div>${sub ? `<div class="tile-sub">${esc(sub)}</div>` : ""}</div>`;
-		el.innerHTML =
-			tile(s.planVersions ?? 1, "Plan versions", undefined, "teal") +
-			tile(s.tasks?.total ?? 0, "Tasks", `${s.tasks?.completed ?? 0} completed · ${s.tasks?.changed ?? 0} changed`, "green") +
-			tile(s.steps?.total ?? 0, "Steps", `${s.steps?.completed ?? 0} completed · ${s.steps?.skipped ?? 0} skipped · ${s.steps?.replaced ?? 0} replaced`, "purple") +
-			tile(s.toolRuns?.total ?? 0, "Tool runs", `${s.toolRuns?.succeeded ?? 0} succeeded · ${s.toolRuns?.retried ?? 0} retried`, "blue") +
-			tile(s.divergences?.total ?? 0, "Divergences", `${s.divergences?.taskAdded ?? 0} new · ${s.divergences?.stepReplaced ?? 0} replaced · ${s.divergences?.unplanned ?? 0} unplanned`, "amber") +
-			tile(fmtDur(s.durationMs), "Total duration", undefined, "slate");
-		return el;
+		const row = (/** @type {any} */ s = undefined, /** @type {any} */ label = undefined) => {
+			const el = document.createElement("div");
+			el.className = "tiles-row";
+			el.innerHTML =
+				(label ? `<div class="tiles-label">${esc(label)}</div>` : "") +
+				tile(s.planVersions ?? 1, "Plan versions", undefined, "teal") +
+				tile(s.tasks?.total ?? 0, "Tasks", `${s.tasks?.completed ?? 0} completed · ${s.tasks?.changed ?? 0} changed`, "green") +
+				tile(s.steps?.total ?? 0, "Steps", `${s.steps?.completed ?? 0} completed · ${s.steps?.skipped ?? 0} skipped · ${s.steps?.replaced ?? 0} replaced`, "purple") +
+				tile(s.toolRuns?.total ?? 0, "Tool runs", `${s.toolRuns?.succeeded ?? 0} succeeded · ${s.toolRuns?.retried ?? 0} retried`, "blue") +
+				tile(s.divergences?.total ?? 0, "Divergences", `${s.divergences?.taskAdded ?? 0} new · ${s.divergences?.stepReplaced ?? 0} replaced · ${s.divergences?.unplanned ?? 0} unplanned`, "amber") +
+				tile(fmtDur(s.durationMs), "Duration", undefined, "slate");
+			return el;
+		};
+		const wrap = document.createElement("div");
+		wrap.className = "tiles-wrap";
+		if (r.scoped) {
+			// Two frames, always: the session never shrinks away, and the selection
+			// carries the run's own numbers underneath it.
+			wrap.appendChild(row(r.summary || {}, "Session"));
+			wrap.appendChild(row(r.scoped, "Selected run"));
+		} else {
+			wrap.appendChild(row(r.summary || {}, undefined));
+		}
+		return wrap;
 	}
 
 	// ---------- Plan & Tasks tab ----------
@@ -358,9 +372,23 @@
 			}
 			const card = document.createElement("div");
 			card.className = `evo-card ${p.status}`;
-			const label = plans.length === 1 ? "Plan (Final)" : `Plan ${p.id.replace("p", "v")}${p.status === "active" ? " (Final)" : ""}`;
+			const kindLabel = p.kind === "revision" ? "replan" : "new objective";
+			const label = plans.length === 1 ? `Plan (Final — ${kindLabel})` : `Plan ${p.id.replace("p", "v")}${p.status === "active" ? " (Final)" : ""} — ${kindLabel}`;
 			const statusCls = p.status === "active" ? "success" : "muted";
-			card.innerHTML = `<div class="evo-title-row"><div class="evo-title">${esc(label)}</div><span class="tl-chip ${statusCls === "success" ? "success" : "stepchip"}">${esc(p.status === "active" ? "Active" : "Superseded")}</span></div><div class="evo-when">${esc(fmtClock(p.createdAt))}</div><div class="evo-desc">${esc(p.label).slice(0, 80)}</div><div class="evo-counts">${p.taskCount} tasks · ${p.stepCount} steps</div>`;
+			card.innerHTML = `<div class="evo-title-row"><div class="evo-title">${esc(label)}</div><span class="tl-chip ${statusCls === "success" ? "success" : "stepchip"}">${esc(p.status === "active" ? "Active" : "Superseded")}</span></div><div class="evo-when">${esc(fmtClock(p.createdAt))}</div><div class="evo-desc">${esc(p.label).slice(0, 80)}</div><div class="evo-counts">${p.taskCount} tasks · ${p.stepCount} steps</div>${p.runId ? `<div class="evo-open">open this execution →</div>` : ""}`;
+			// A plan is one prompt-execution: clicking it scopes the whole report to
+			// the run that minted it — the session is an array of runs and this is
+			// how you pull one out.
+			if (p.runId) {
+				card.classList.add("evo-clickable");
+				card.title = "Open this plan's execution";
+				card.addEventListener("click", () => {
+					runId = p.runId;
+					runEl.value = p.runId;
+					hintEl.textContent = "Loading…";
+					requestReport();
+				});
+			}
 			flow.appendChild(card);
 		});
 		box.appendChild(flow);
@@ -482,6 +510,18 @@
 			const cid = row.callId ? `<span class="run-callid mono" title="${esc(row.callId)} — click to copy" data-callid="${esc(row.callId)}">${esc(row.callId.slice(0, 8))}</span>` : "";
 			const statusChip = row.kind === "tool" ? `<span class="tl-chip ${row.ok === false ? "failed" : "success"}">${row.ok === false ? "Failed" : "Success"}</span>` : row.kind === "step" ? `<span class="tl-chip stepchip">${esc(row.detail?.includes("done") ? "Completed" : row.detail?.includes("in_progress") ? "Running" : "Updated")}</span>` : "";
 			item.innerHTML = `<div class="tl-rowhead"><span class="tl-when">${esc(fmtClock(row.at))}</span><span class="tl-seq mono">${row.seq}</span><span class="tl-kind">${esc(row.kind)}</span><span class="tl-label">${esc(row.label)}</span>${statusChip}${row.detail ? `<span class="tl-detail2">${esc(row.detail).slice(0, 90)}</span>` : ""}${cid}</div>${extra}`;
+			if (row.kind === "turn") {
+				const turnNo = Number(/^turn (\d+)/.exec(row.label)?.[1]);
+				const captured = inputsForTurn(turnNo);
+				if (captured.length) {
+					const btn = document.createElement("button");
+					btn.className = "prompt-clear tl-input-btn";
+					btn.textContent = "wire input";
+					btn.title = "The exact messages sent to the model on this turn";
+					btn.addEventListener("click", (ev) => { ev.stopPropagation(); showInputOverlay(captured.find((/** @type {any} */ x = undefined) => !x.purpose) ?? captured[0]); });
+					item.querySelector(".tl-rowhead")?.appendChild(btn);
+				}
+			}
 			list.appendChild(item);
 		}
 		wrap.appendChild(list);
@@ -609,9 +649,10 @@
 		const lines = rawSession === sessionEl.value ? rawLines : null;
 		if (!lines) {
 			// Auto-request on first open — the viewer should just be there.
-			if (!rawRequestedFor || rawRequestedFor !== sessionEl.value) {
-				rawRequestedFor = sessionEl.value;
-				vscode.postMessage({ type: "rawEvents", session: sessionEl.value });
+			const rawKey = `${sessionEl.value}|${runId || ""}`;
+			if (!rawRequestedFor || rawRequestedFor !== rawKey) {
+				rawRequestedFor = rawKey;
+				vscode.postMessage({ type: "rawEvents", session: sessionEl.value, runId: runId || undefined });
 			}
 			const note = document.createElement("div");
 			note.className = "omitted";
@@ -710,6 +751,71 @@
 		return wrap;
 	}
 
+	// ---------- wire-input viewer ----------
+	/** Exact messages sent on one model invocation (model.request capture) — overlay, same shell as the prompts viewer. */
+	function showInputOverlay(/** @type {any} */ entry = undefined) {
+		const existing = document.querySelector(".prompt-overlay");
+		if (existing) existing.remove();
+		const ov = document.createElement("div");
+		ov.className = "prompt-overlay";
+		const inner = document.createElement("div");
+		inner.className = "prompt-overlay-inner";
+		const close = document.createElement("button");
+		close.className = "prompt-clear";
+		close.textContent = "✕ close";
+		close.addEventListener("click", () => ov.remove());
+		inner.appendChild(close);
+		const head = document.createElement("h3");
+		const msgs = entry.messages || [];
+		const totalChars = msgs.reduce((/** @type {any} */ n = 0, /** @type {any} */ m = undefined) => n + String(m.text ?? m.output ?? "").length, 0);
+		head.textContent = `Turn ${entry.turn} wire input — ${entry.payloadMode}${entry.purpose ? ` · ${entry.purpose}` : ""} · ${msgs.length} messages · ${totalChars.toLocaleString()} chars`;
+		inner.appendChild(head);
+		if (entry.system) {
+			const h = document.createElement("h3");
+			h.textContent = "System prompt (this call — auxiliary calls carry their own)";
+			inner.appendChild(h);
+			const pre = document.createElement("pre");
+			pre.className = "prompt-pre";
+			pre.textContent = entry.system;
+			inner.appendChild(pre);
+		}
+		msgs.forEach((/** @type {any} */ m = undefined, /** @type {any} */ i = undefined) => {
+			const mh = document.createElement("h3");
+			const text = String(m.text ?? m.output ?? "");
+			mh.textContent = `#${i + 1} ${m.kind}${m.name ? ` — ${m.name}` : ""}${m.ok === false ? " (failed)" : ""}${m.seq !== undefined ? ` · seq ${m.seq}` : ""} · ${text.length.toLocaleString()} chars`;
+			inner.appendChild(mh);
+			if (text) {
+				const pre = document.createElement("pre");
+				pre.className = "prompt-pre";
+				pre.textContent = text;
+				inner.appendChild(pre);
+			}
+			for (const c of m.toolCalls || []) {
+				const ch = document.createElement("h3");
+				ch.textContent = `→ tool call ${c.name} (${c.callId})`;
+				inner.appendChild(ch);
+				const cp = document.createElement("pre");
+				cp.className = "prompt-pre";
+				cp.textContent = JSON.stringify(c.input ?? {}, null, 2);
+				inner.appendChild(cp);
+			}
+			if (Array.isArray(m.images) && m.images.length) {
+				const im = document.createElement("div");
+				im.className = "muted";
+				im.textContent = m.images.join(", ");
+				inner.appendChild(im);
+			}
+		});
+		ov.appendChild(inner);
+		ov.addEventListener("click", (ev) => { if (ev.target === ov) ov.remove(); });
+		document.body.appendChild(ov);
+	}
+
+	/** Inputs captured for one turn number (auxiliary calls share the counter with their invocation turn). */
+	function inputsForTurn(/** @type {any} */ turn = undefined) {
+		return ((report && report.inputs) || []).filter((/** @type {any} */ x = undefined) => x.turn === turn);
+	}
+
 	// ---------- Context & execution tab (the classic stats) ----------
 	function buildContextTab(/** @type {any} */ r = undefined) {
 		const wrap = document.createElement("div");
@@ -731,9 +837,30 @@
 		if (turns.length) {
 			const peak = Math.max(1, ...turns.map((/** @type {any} */ x = undefined) => x.input));
 			const series = document.createElement("div");
-			series.innerHTML = `<h3>Per-turn input tokens</h3><div class="turn-series">${turns.map((/** @type {any} */ x = undefined) => `<div class="turn-bar" style="height:${Math.max(2, Math.round((x.input / peak) * 28))}px" title="turn ${x.turn}: ${x.input.toLocaleString()} in / ${x.output.toLocaleString()} out"></div>`).join("")}</div>
+			series.innerHTML = `<h3>Per-turn input tokens</h3><div class="turn-series">${turns.map((/** @type {any} */ x = undefined) => `<div class="turn-bar" style="height:${Math.max(2, Math.round((x.input / peak) * 28))}px" title="turn ${x.turn}: ${x.input.toLocaleString()} in / ${x.output.toLocaleString()} out — click for the wire input"></div>`).join("")}</div>
 			<div class="stat-row"><span class="muted">peak <b>${fmtTok(peak)}</b> · last <b>${fmtTok(turns[turns.length - 1].input)}</b> · run total ${fmtTok(t.input)}</span></div>`;
+			series.querySelectorAll(".turn-bar").forEach((/** @type {any} */ bar = undefined, /** @type {any} */ i = undefined) => {
+				const turn = turns[i]?.turn;
+				const captured = inputsForTurn(turn);
+				if (!captured.length) return;
+				bar.classList.add("clickable");
+				bar.addEventListener("click", () => showInputOverlay(captured.find((/** @type {any} */ x = undefined) => !x.purpose) ?? captured[0]));
+			});
 			wrap.appendChild(series);
+		}
+		// Wire inputs: every captured model invocation, exactly as sent.
+		const wireInputs = (r.inputs || []);
+		if (wireInputs.length) {
+			const wi = document.createElement("div");
+			const rowsHtml = wireInputs.map((/** @type {any} */ x = undefined, /** @type {any} */ i = undefined) => {
+				const chars = (x.messages || []).reduce((/** @type {any} */ n = 0, /** @type {any} */ m = undefined) => n + String(m.text ?? m.output ?? "").length, 0);
+				return `<div class="tl-row wire-input-row" data-idx="${i}"><div class="tl-rowhead"><span class="tl-when">${esc(fmtClock(x.at))}</span><span class="tl-seq mono">${x.seq}</span><span class="tl-label">turn ${x.turn}${x.purpose ? ` — ${esc(x.purpose)}` : ""}</span><span class="tl-detail2">${esc(x.payloadMode)} · ${(x.messages || []).length} messages · ${chars.toLocaleString()} chars</span><span class="tl-chip stepchip">view input</span></div></div>`;
+			}).join("");
+			wi.innerHTML = `<h3>Wire inputs — what the model was sent, per invocation</h3><div class="tl-rows">${rowsHtml}</div>${r.inputsOmitted ? `<div class="omitted">…${r.inputsOmitted} later captures omitted from this report (payload cap).</div>` : ""}`;
+			wi.querySelectorAll(".wire-input-row").forEach((/** @type {any} */ row = undefined) => {
+				row.addEventListener("click", () => showInputOverlay(wireInputs[Number(row.getAttribute("data-idx"))]));
+			});
+			wrap.appendChild(wi);
 		}
 		const split = document.createElement("div");
 		split.innerHTML = `<h3>Input attribution</h3><div class="split">
@@ -804,7 +931,7 @@
 			return;
 		}
 		hintEl.textContent = "Choose where to save the event log…";
-		vscode.postMessage({ type: "export", session: sessionEl.value });
+		vscode.postMessage({ type: "export", session: sessionEl.value, runId: runId || undefined });
 	});
 
 	window.addEventListener("message", (event) => {
@@ -825,6 +952,68 @@
 			case "report": {
 				report = msg.report;
 				runId = msg.runId || "";
+				// Runs labeled by their opening prompt — the dropdown reads as intent,
+				// not anonymous ids, and plan cards select through it.
+				const runList = (report?.runs || []);
+				const current = runId;
+				runEl.innerHTML = '<option value="">All runs</option>' + runList.map((/** @type {any} */ run = undefined) => {
+					const label = (run.objective || run.runId.slice(0, 8)).replace(/\s+/g, " ").slice(0, 70);
+					return `<option value="${esc(run.runId)}"${current === run.runId ? " selected" : ""}>${esc(label)}${run.status ? ` · ${esc(run.status)}` : ""}</option>`;
+				}).join("");
+				runEl.value = current;
+				// The header carries the executing prompt — when a run is scoped the
+				// bar shows exactly which ask this execution array answers.
+				const scopedRun = runList.find((/** @type {any} */ x = undefined) => x.runId === current);
+				if (current && scopedRun?.objective) {
+					promptbarEl.hidden = false;
+					promptbarEl.textContent = "";
+					const q = document.createElement("span");
+					q.className = "prompt-text";
+					q.textContent = `“${scopedRun.objective}”`;
+					const clear = document.createElement("button");
+					clear.className = "prompt-clear";
+					clear.textContent = "✕ back to all runs";
+					clear.title = "Return to the session-wide view";
+					clear.addEventListener("click", () => { runId = ""; runEl.value = ""; requestReport(); });
+					if (report.prompts && (report.prompts.system || report.prompts.userComposed)) {
+						const pv = document.createElement("button");
+						pv.className = "prompt-clear";
+						pv.textContent = "view prompts";
+						pv.title = "The exact prompts driving this run — system prompt and composed first message";
+						pv.addEventListener("click", () => {
+							const existing = document.querySelector(".prompt-overlay");
+							if (existing) { existing.remove(); return; }
+							const ov = document.createElement("div");
+							ov.className = "prompt-overlay";
+							const inner = document.createElement("div");
+							inner.className = "prompt-overlay-inner";
+							const close = document.createElement("button");
+							close.className = "prompt-clear";
+							close.textContent = "✕ close";
+							close.addEventListener("click", () => ov.remove());
+							inner.appendChild(close);
+							for (const [label, text] of [["System prompt", report.prompts.system], ["First message (composed — IDE state, memory, recall index, repo guide + the user prompt)", report.prompts.userComposed]]) {
+								if (!text) continue;
+								const h = document.createElement("h3");
+								h.textContent = label;
+								inner.appendChild(h);
+								const pre = document.createElement("pre");
+								pre.className = "prompt-pre";
+								pre.textContent = text;
+								inner.appendChild(pre);
+							}
+							ov.appendChild(inner);
+							ov.addEventListener("click", (ev) => { if (ev.target === ov) ov.remove(); });
+							document.body.appendChild(ov);
+						});
+						promptbarEl.appendChild(pv);
+					}
+					promptbarEl.appendChild(q);
+					promptbarEl.appendChild(clear);
+				} else {
+					promptbarEl.hidden = true;
+					promptbarEl.textContent = "";
+				}
 				liveEl.hidden = !(report?.runs || []).some((/** @type {any} */ run = undefined) => run.status === "running");
 				const key = `${sessionEl.value}|${runId}|${msg.events ?? "?"}|${liveEl.hidden}`;
 				if (key !== lastRenderKey) {
@@ -845,6 +1034,7 @@
 				hintEl.textContent = `Event log exported → ${msg.path}`;
 				break;
 			case "rawEvents":
+				if ((msg.runId || "") !== runId) break; // stale response for a prior scope
 				rawLines = msg.lines || [];
 				rawSession = msg.session || "";
 				if (lastTab === "raw") { lastRenderKey = ""; render(); }

@@ -48,14 +48,24 @@ export const emptyLedger = (): Ledger => ({ order: [], tasks: {}, verified: [] }
  * contained, so a fabricated signal path would just stall the step.
  */
 /** Write-ish tools are interchangeable as step evidence — an edit is an edit. */
-const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+export const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+
+/** Read-shaped investigation tools are interchangeable as step evidence: the
+ * planner picks a tool name, but the evidence is the investigating itself —
+ * reading a file IS "locating" it whether the model used search_files or
+ * read_file. The path constraint still governs when present: the file must be
+ * the one the signal names, only the tool choice is free. */
+export const READ_ISH = new Set(["read_file", "read_files", "search_files", "list_files", "explore_codebase", "recall_context", "log_slice"]);
 
 export const signalHits = (signal: { tool: string; path?: string }, call: { name: string; input?: unknown }): boolean => {
 	// A read_files batch satisfies read_file signals for any file it covered.
 	// Write-ish signals hit any write-ish tool — whether the model uses write_file,
 	// edit_file or file_editor on the step's file, the work is the same evidence.
 	const names = call.name === READ_FILES ? [READ_FILES, "read_file"] : [call.name];
-	const toolOk = names.includes(signal.tool) || (WRITE_ISH.has(signal.tool) && WRITE_ISH.has(call.name));
+	const toolOk =
+		names.includes(signal.tool) ||
+		(WRITE_ISH.has(signal.tool) && WRITE_ISH.has(call.name)) ||
+		(READ_ISH.has(signal.tool) && READ_ISH.has(call.name));
 	if (!toolOk) return false;
 	if (signal.tool === "explore_codebase" || signal.tool === "list_files") return true;
 	if (!signal.path) return true;

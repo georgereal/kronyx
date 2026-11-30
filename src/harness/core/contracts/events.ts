@@ -37,8 +37,11 @@ export type LoopLevel = (typeof LOOP_LEVELS)[number];
 
 /** Durable facts about a session. Everything else the harness knows is a projection of these. */
 export type EventBody =
-	| { type: "user.input"; text: string; images?: ImageInput[] }
+	| { type: "user.input"; text: string; prompt?: string; images?: ImageInput[] }
+	| { type: "run.system"; text: string }
 	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; providerItems?: ProviderItems }
+	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
+	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[] }
 	| { type: "tool.requested"; callId: string; name: string; input: unknown }
 	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string }
 	| { type: "task.created"; task: Task; usage?: Usage }
@@ -102,7 +105,9 @@ function parseUsage(value: unknown, path: string): Usage {
 }
 
 const EVENT_TYPES: readonly EventType[] = [
+	"run.system",
 	"user.input",
+	"model.request",
 	"model.response",
 	"tool.requested",
 	"tool.finished",
@@ -320,9 +325,12 @@ function parseTaskCloseoutRecord(value: unknown, path: string): TaskCloseoutReco
 
 function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 	switch (type) {
+		case "run.system":
+			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }) };
 		case "user.input": {
 			const images = o.images === undefined ? undefined : parseImages(o.images);
-			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }), ...(images ? { images } : {}) };
+			const prompt = o.prompt === undefined ? undefined : expectString(o.prompt, "event.prompt", { allowEmpty: true });
+			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }), ...(prompt !== undefined ? { prompt } : {}), ...(images ? { images } : {}) };
 		}
 		case "model.response": {
 			const usage = o.usage === undefined ? undefined : parseUsage(o.usage, "event.usage");
@@ -337,6 +345,17 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(usage ? { usage } : {}),
 				...(reasoning ? { reasoning } : {}),
 				...(providerItems ? { providerItems } : {}),
+			};
+		}
+		case "model.request": {
+			if (!Array.isArray(o.messages)) throw new SchemaError("event.messages: expected an array");
+			return {
+				type,
+				turn: expectInteger(o.turn, "event.turn", 1),
+				payloadMode: expectString(o.payloadMode, "event.payloadMode"),
+				...(o.purpose === undefined ? {} : { purpose: expectString(o.purpose, "event.purpose") }),
+				...(o.system === undefined ? {} : { system: expectString(o.system, "event.system", { allowEmpty: true }) }),
+				messages: o.messages,
 			};
 		}
 		case "tool.requested":

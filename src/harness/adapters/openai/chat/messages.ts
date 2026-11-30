@@ -1,11 +1,11 @@
 /** Harness messages → the AgentMessage shape the shared wire layer converts (chat-completions slice). */
 
 import type { AgentMessage } from "@cline/shared";
-import type { Message } from "../../../core/projections";
+import { groupToolResults, type Message } from "../../../core/projections";
 
 export function toAgentMessages(messages: readonly Message[]): AgentMessage[] {
 	const out: AgentMessage[] = [];
-	messages.forEach((m, i) => {
+	groupToolResults(messages).forEach((m, i) => {
 		const id = `m${i}`;
 		const createdAt = i;
 		if (m.kind === "user" || m.kind === "system") {

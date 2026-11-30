@@ -76,6 +76,7 @@ export interface ReportTask {
 
 export interface DivergenceEpisode {
 	id: string;
+	runId?: string;
 	title: string;
 	/** unplanned-work = off-plan writes the harness recorded; step-replaced = the model changed how a step is implemented across plan versions; task-added = scope the model added beyond the original plan. */
 	kind: "unplanned-work" | "step-replaced" | "task-added";
@@ -96,6 +97,10 @@ export interface ReportPlanVersion {
 	id: string;
 	/** First task.created of this version. */
 	createdAt: number;
+	/** The run this plan was minted in — cross-run plans are independent objectives, not versions of one plan. */
+	runId?: string;
+	/** objective = the first plan of its run (a new ask); revision = a replan within the same run (true plan evolution). */
+	kind: "objective" | "revision";
 	taskCount: number;
 	stepCount: number;
 	status: "active" | "superseded";
@@ -174,6 +179,9 @@ export interface ReportTurn {
 export interface ReportExecution {
 	callId: string;
 	seq: number;
+	runId?: string;
+	/** Same tool+input already ran — repeat work, the retry signal. */
+	retried?: boolean;
 	tool: string;
 	target: string;
 	ok: boolean;
@@ -208,6 +216,8 @@ export interface ReportRun {
 	tasksCreated: number;
 	tokensIn: number;
 	tokensOut: number;
+	/** The user prompt that started the run (IDE-state preamble stripped) — what this execution was for. */
+	objective?: string;
 }
 
 export type InterventionKind = "steer" | "loop" | "budget" | "refused" | "verifier" | "recap" | "clear" | "status";
@@ -248,13 +258,33 @@ export interface HarnessReport {
 	/** The raw event stream, payload-capped, for the Run Data tab. */
 	events: Record<string, unknown>[];
 	eventsOmitted: number;
-	/** Header tile rollup. */
+	/** Per-invocation wire input captures (model.request events): the exact messages sent on each model call. Payload-capped across the report; inputsOmitted counts captures dropped by the cap. */
+	inputs: { seq: number; at: number; runId: string; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[] }[];
+	inputsOmitted: number;
+	/** Header tile rollup — always session-wide, so a scoped view never loses the session frame. */
 	summary: {
 		planVersions: number;
 		tasks: { total: number; completed: number; changed: number };
 		steps: { total: number; completed: number; skipped: number; replaced: number };
 		toolRuns: { total: number; succeeded: number; retried: number };
 		divergences: { total: number; unplanned: number; stepReplaced: number; taskAdded: number };
+		startedAt: number;
+		endedAt: number;
+		durationMs: number;
+	};
+	/** The prompts driving the scoped run — the assembled system prompt and the composed first user message, exactly as the model received them. */
+	prompts?: { system?: string; userComposed?: string };
+	/** The selected run's own rollup — present only when the report is scoped to a run. */
+	scoped?: {
+		runId: string;
+		objective?: string;
+		planVersions: number;
+		tasks: { total: number; completed: number; changed: number };
+		steps: { total: number; completed: number; skipped: number; replaced: number };
+		toolRuns: { total: number; succeeded: number; retried: number };
+		divergences: { total: number; unplanned: number; stepReplaced: number; taskAdded: number };
+		tokensIn: number;
+		tokensOut: number;
 		startedAt: number;
 		endedAt: number;
 		durationMs: number;
@@ -368,9 +398,20 @@ function interventionOf(e: SessionEvent): { kind: InterventionKind; label: strin
  * intervention list are scoped to that run and the board is the ledger snapshot
  * at that run's last event; without it everything covers the whole log.
  */
-export function buildHarnessReport(events: readonly SessionEvent[], opts: { runId?: string; now?: () => number } = {}): HarnessReport {
+export function buildHarnessReport(events: readonly SessionEvent[], opts: { runId?: string; now?: () => number; inputsBytesCap?: number } = {}): HarnessReport {
 	const scoped = opts.runId;
 	const inScope = (e: SessionEvent) => scoped === undefined || e.runId === scoped;
+
+	// Legacy logs predate user.input.prompt — but later runs' memory index quotes
+	// earlier prompts verbatim (`- run <id8> — completed · "<prompt>"`), so the
+	// exact user text is recoverable for every run the index covered.
+	const digestObjectives = new Map<string, string>();
+	for (const e of events) {
+		if (e.type !== "user.input") continue;
+		for (const m of e.text.matchAll(/- run ([0-9a-f]{8})[^\n]*?· "([^"]+)"/g)) {
+			if (!digestObjectives.has(m[1])) digestObjectives.set(m[1], m[2]);
+		}
+	}
 
 	const runs = new Map<string, ReportRun>();
 	const interventions: Intervention[] = [];
@@ -397,7 +438,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	// callId → requested input, enriched with the outcome when it finishes — the
 	// resolution table for step evidence. manualCloses keys "taskId/stepId" named
 	// by a model task_step_update call: everything else closed harness-side.
-	const callTable = new Map<string, { name: string; input: Record<string, unknown>; ok?: boolean; at?: number; output?: string }>();
+	const callTable = new Map<string, { name: string; input: Record<string, unknown>; ok?: boolean; at?: number; output?: string; runId?: string }>();
 	/** Every external call + close attempt, attributed to the step open at the time. Keyed "taskId/stepId". */
 	const stepRuns = new Map<string, import("./report").StepRun[]>();
 	/** Currently-open steps in open order — a call attributes to the most recently opened one. */
@@ -418,6 +459,13 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	const RAW_TOTAL_CAP = 4 * 1024 * 1024;
 	let rawBytes = 0;
 	let rawOmitted = 0;
+	// Wire-input captures are the inspection surface — full text by design, but
+	// bounded across the report so a very long run can't freeze the panel.
+	const inputs: HarnessReport["inputs"] = [];
+	// Cloud reports persist as one mongo doc (16MB ceiling, shared with the raw events payload) — the backend passes a smaller cap.
+	const INPUTS_TOTAL_CAP = opts.inputsBytesCap ?? 12 * 1024 * 1024;
+	let inputBytes = 0;
+	let inputsOmitted = 0;
 	const capDeep = (v: unknown): unknown => {
 		if (typeof v === "string") return v.length > RAW_EVENT_CAP ? `${v.slice(0, RAW_EVENT_CAP)}…` : v;
 		if (Array.isArray(v)) return v.map(capDeep);
@@ -443,8 +491,6 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	};
 	const artifactMap = new Map<string, { tools: Set<string>; writes: number; firstAt: number; lastAt: number }>();
 	const fingerprints = new Map<string, number>();
-	let retriedRuns = 0;
-	const fpOf = (name: string, input: unknown) => `${name}:${JSON.stringify(input ?? {})}`;
 	const ARTIFACT_WRITE_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "apply_patch", "rename_symbol"]);
 
 	/** Actor-attributed action logs per task/step — the "(i)" panel data. Bounded per entity. */
@@ -474,12 +520,16 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	};
 
 	for (const e of events) {
-		if (rawBytes < RAW_TOTAL_CAP) {
-			const capped = capDeep(e) as Record<string, unknown>;
-			rawBytes += JSON.stringify(capped).length;
-			rawEvents.push(capped);
-		} else {
-			rawOmitted++;
+		// Scope-filtered: clicking a plan/run surfaces that execution's own event
+		// array — the session ledger stays canonical, the view is a projection.
+		if (inScope(e)) {
+			if (rawBytes < RAW_TOTAL_CAP) {
+				const capped = capDeep(e) as Record<string, unknown>;
+				rawBytes += JSON.stringify(capped).length;
+				rawEvents.push(capped);
+			} else {
+				rawOmitted++;
+			}
 		}
 		state = reduce(state, e);
 		lastLedger = state.ledger;
@@ -487,7 +537,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 
 		// Evidence resolution is scope-independent — a call proves a step whichever run slice is selected.
 		if (e.type === "tool.requested") {
-			callTable.set(e.callId, { name: e.name, input: (e.input ?? {}) as Record<string, unknown>, at: e.at });
+			callTable.set(e.callId, { name: e.name, input: (e.input ?? {}) as Record<string, unknown>, at: e.at, runId: e.runId });
 			if (TASK_TOOL_SET_LOCAL.has(e.name)) {
 				const inp = (e.input ?? {}) as { taskId?: unknown; id?: unknown; stepId?: unknown };
 				const tid = inp.taskId ?? inp.id;
@@ -507,9 +557,15 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 				if (!TASK_TOOL_SET_LOCAL.has(e.name)) {
 					const exitLine = e.name === "run_command" ? /^exit (\d+)\n/.exec(e.output ?? "") : null;
 					const cdMatch = e.name === "run_command" && typeof row.input.command === "string" ? /^\s*cd\s+([^\s;&]+)\s*&&/.exec(row.input.command) : null;
+					// Retry detection lives on the row — session and scoped rollups both count from executions.
+					const fp = `${e.name}:${JSON.stringify(row.input)}`;
+					const seen = fingerprints.get(fp) ?? 0;
+					fingerprints.set(fp, seen + 1);
 					executions.push({
 						callId: e.callId,
 						seq: e.seq,
+						runId: row.runId,
+						...(seen > 0 ? { retried: true } : {}),
 						tool: e.name,
 						target: targetOf(row.input).slice(0, 200),
 						ok: e.ok,
@@ -550,6 +606,17 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 
 		const run = runs.get(e.runId) ?? { runId: e.runId, startedAt: e.at, endedAt: e.at, turns: 0, toolCalls: 0, tasksCreated: 0, tokensIn: 0, tokensOut: 0 };
 		run.endedAt = e.at;
+		if (e.type === "user.input" && run.objective === undefined) {
+			const digest = digestObjectives.get(e.runId.slice(0, 8));
+			let fallback = e.text.replace(/^IDE state \(from VS Code\):(\n- [^\n]*)+\n*/, "").trim();
+			// Legacy composition is context blocks joined by blank lines with the
+			// user's text last — the trailing block is the prompt unless it reads
+			// like harness steering (multi-line instruction scaffolding).
+			const lastBlock = fallback.split(/\n\n+/).pop()?.trim() ?? "";
+			if (!digest && lastBlock && lastBlock.length < 600 && !/^(- |#|[A-Z][a-z]+ (instructions|rules|notes):)/.test(lastBlock)) fallback = lastBlock;
+			const stripped = e.prompt ?? digest ?? fallback;
+			run.objective = clip(stripped || e.text, 160);
+		}
 		runs.set(e.runId, run);
 
 		if (inScope(e)) {
@@ -615,10 +682,6 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 					if (e.name === "read_files") execution.readFilesCalls++;
 					if (e.name === "explore_codebase") execution.exploreCalls++;
 					const input = callTable.get(e.callId)?.input ?? {};
-					const fp = fpOf(e.name, input);
-					const seen = fingerprints.get(fp) ?? 0;
-					if (seen > 0) retriedRuns++;
-					fingerprints.set(fp, seen + 1);
 					const path = typeof input.path === "string" ? input.path : "";
 					const isEditorWrite = e.name === "file_editor" && typeof input.command === "string" && input.command !== "view";
 					if (path && (ARTIFACT_WRITE_TOOLS.has(e.name) || isEditorWrite)) {
@@ -703,6 +766,26 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 					context.recaps++;
 					addTokens(e.usage, "recap");
 					break;
+				case "model.request": {
+					const entry: HarnessReport["inputs"][number] = {
+						seq: e.seq,
+						at: e.at,
+						runId: e.runId,
+						turn: e.turn,
+						payloadMode: e.payloadMode,
+						...(e.purpose ? { purpose: e.purpose } : {}),
+						...(e.system ? { system: e.system } : {}),
+						messages: e.messages,
+					};
+					const bytes = JSON.stringify(entry).length;
+					if (inputBytes + bytes <= INPUTS_TOTAL_CAP) {
+						inputBytes += bytes;
+						inputs.push(entry);
+					} else {
+						inputsOmitted++;
+					}
+					break;
+				}
 				case "context.manifest":
 					context.manifests++;
 					context.latestManifest = {
@@ -786,6 +869,12 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		return "";
 	}
 	const board = boardView(boardLedger);
+	if (scoped) {
+		// The session ledger is cumulative — a run-scoped view shows the run's own
+		// plan tasks (state as of the run's end), not every task the session ever
+		// minted. Ids are session-unique, so creation-run membership is exact.
+		board.tasks = board.tasks.filter((t) => createdTasks.get(t.id)?.runId === scoped);
+	}
 	for (const task of board.tasks) {
 		for (const step of task.steps) {
 			// Run attachment is status-independent — unclosed steps are exactly where the
@@ -809,12 +898,15 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 
 	/** Version composition: tasks grouped by planId in first-seen order. p0 = unversioned (older logs). */
 	const versionOrder: string[] = [];
-	const versionTasks = new Map<string, { at: number; tasks: { id: string; title: string; steps: { id: string; text: string; signal?: string }[] }[] }>();
+	const versionTasks = new Map<string, { at: number; runId: string; tasks: { id: string; title: string; steps: { id: string; text: string; signal?: string }[] }[] }>();
 	for (const [id, row] of createdTasks) {
 		if (scoped !== undefined && row.runId !== scoped) continue;
+		// Divergence episodes are off-plan work the harness recorded — tracked in
+		// the divergence records, never a plan version of their own.
+		if (row.task.origin === "divergence") continue;
 		let v = versionTasks.get(row.planId);
 		if (!v) {
-			v = { at: row.at, tasks: [] };
+			v = { at: row.at, runId: row.runId, tasks: [] };
 			versionTasks.set(row.planId, v);
 			versionOrder.push(row.planId);
 		}
@@ -828,11 +920,18 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	// Order versions: p0 first if present, then numeric plan order.
 	versionOrder.sort((a, b) => (a === "p0" ? -1 : b === "p0" ? 1 : Number(a.slice(1)) - Number(b.slice(1))));
 	const activeVersion = versionOrder.at(-1);
+	const firstPlanOfRun = new Set<string>();
+	for (const id of versionOrder) {
+		const run = versionTasks.get(id)!.runId;
+		if (![...firstPlanOfRun].some((other) => versionTasks.get(other)!.runId === run)) firstPlanOfRun.add(id);
+	}
 	const plans: ReportPlanVersion[] = versionOrder.map((id) => {
 		const v = versionTasks.get(id)!;
 		return {
 			id,
 			createdAt: v.at,
+			runId: v.runId,
+			kind: firstPlanOfRun.has(id) ? ("objective" as const) : ("revision" as const),
 			taskCount: v.tasks.length,
 			stepCount: v.tasks.reduce((n, t) => n + t.steps.length, 0),
 			status: id === activeVersion ? "active" : "superseded",
@@ -859,6 +958,9 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	for (let i = 1; i < versionOrder.length; i++) {
 		const prev = versionTasks.get(versionOrder[i - 1]!)!;
 		const next = versionTasks.get(versionOrder[i]!)!;
+		// Only same-run pairs are plan evolution. A new run's objective is not a
+		// revision of the previous run's plan — diffing them fabricates churn.
+		if (prev.runId !== next.runId) continue;
 		const nextAt = next.at;
 		const used = new Set<number>();
 		let retained = 0;
@@ -972,7 +1074,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	// runs creation→close; every write/run finish inside it is off-plan by
 	// construction (the first on-plan call closes the episode), except that
 	// closing call itself — the window's last write when the episode is done.
-	const divEvents = events.filter((e) => e.type === "task.created" && e.task.origin === "divergence" && inScope(e));
+	const divEvents = events.filter((e) => e.type === "task.created" && e.task.origin === "divergence");
 	const divergence: DivergenceEpisode[] = [];
 	for (const created of divEvents) {
 		if (created.type !== "task.created") continue;
@@ -1021,6 +1123,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		if (closed && endAt !== undefined) lifecycle.push({ at: endAt, label: "returned to plan — episode closed" });
 		divergence.push({
 			id,
+			runId: created.runId,
 			title: created.task.title,
 			kind: "unplanned-work",
 			lifecycle,
@@ -1038,7 +1141,6 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	// unplanned work they went through the front door (task_replace), so the
 	// harness accepted them; the record is for visibility, not friction.
 	for (const repl of stepReplacements) {
-		if (!inScope({ runId: createdTasks.get(repl.newTaskId)?.runId ?? "" } as SessionEvent)) continue;
 		const stepKey = `${repl.newTaskId}/${repl.newStepId}`;
 		const sl = stepLife.get(stepKey);
 		const lifecycle = [{ at: repl.at, label: `step replacement registered — plan rewritten` }];
@@ -1046,6 +1148,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		if (sl?.endedAt !== undefined) lifecycle.push({ at: sl.endedAt, label: "completion accepted" });
 		divergence.push({
 			id: `${repl.newTaskId}/${repl.newStepId}`,
+			runId: createdTasks.get(repl.newTaskId)?.runId,
 			title: `${repl.taskId}/${repl.stepId} — implementation approach changed`,
 			kind: "step-replaced",
 			lifecycle,
@@ -1059,7 +1162,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	for (const [taskId, cls] of Object.entries(taskClasses)) {
 		if (cls !== "added") continue;
 		const created = createdTasks.get(taskId);
-		if (!created || (scoped !== undefined && created.runId !== scoped)) continue;
+		if (!created) continue;
 		// Tasks minted by a wholesale task_replace are the new plan itself — the
 		// evolution flow shows them. Divergence is scope the model added piecemeal.
 		if (created.viaTool === "task_replace") continue;
@@ -1069,6 +1172,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		if (tl?.endedAt !== undefined) lifecycle.push({ at: tl.endedAt, label: "completion accepted" });
 		divergence.push({
 			id: taskId,
+			runId: created.runId,
 			title: created.task.title,
 			kind: "task-added",
 			lifecycle,
@@ -1100,56 +1204,97 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		.map(([path, a]) => ({ path, tools: [...a.tools].sort(), writes: a.writes, firstAt: a.firstAt, lastAt: a.lastAt }))
 		.sort((a, b) => b.writes - a.writes || a.path.localeCompare(b.path));
 
-	const allTasks = board.tasks.filter((t) => t.origin !== "divergence");
-	const allSteps = allTasks.flatMap((t) => t.steps);
+	// Rollups are computed twice when scoped: the session frame (summary) never
+	// shrinks, and the selection frame (scoped) carries the run's own numbers.
+	const sessionTasks = boardView(lastLedger).tasks.filter((t) => t.origin !== "divergence");
+	const rollupOf = (
+		taskList: ReportTask[],
+		execs: ReportExecution[],
+		divs: DivergenceEpisode[],
+		planCount: number,
+		started: number,
+		ended: number,
+		replCount: number,
+	) => {
+		const steps = taskList.flatMap((t) => t.steps);
+		const retried = execs.filter((x) => x.retried).length;
+		return {
+			planVersions: planCount,
+			tasks: {
+				total: taskList.length,
+				completed: taskList.filter((t) => t.status === "done").length,
+				changed: taskList.filter((t) => t.status === "stale" || t.evolutionClass === "modified").length,
+			},
+			steps: {
+				total: steps.length,
+				completed: steps.filter((x) => x.status === "done").length,
+				skipped: steps.filter((x) => {
+					if (x.status === "blocked") return true;
+					const parent = taskList.find((t) => t.steps.includes(x));
+					return x.status === "pending" && parent?.status === "done";
+				}).length,
+				replaced: replCount,
+			},
+			toolRuns: { total: execs.length, succeeded: execs.filter((x) => x.ok).length, retried },
+			divergences: {
+				total: divs.length,
+				unplanned: divs.filter((d) => d.kind === "unplanned-work").length,
+				stepReplaced: divs.filter((d) => d.kind === "step-replaced").length,
+				taskAdded: divs.filter((d) => d.kind === "task-added").length,
+			},
+			startedAt: started,
+			endedAt: ended,
+			durationMs: ended - started,
+		};
+	};
 	const startedAt = runs.size ? Math.min(...[...runs.values()].map((r) => r.startedAt)) : 0;
 	const endedAt = runs.size ? Math.max(...[...runs.values()].map((r) => r.endedAt)) : 0;
-	const summary = {
-		planVersions: plans.length,
-		tasks: {
-			total: allTasks.length,
-			completed: allTasks.filter((t) => t.status === "done").length,
-			changed: allTasks.filter((t) => t.status === "stale" || t.evolutionClass === "modified").length,
-		},
-		steps: {
-			total: allSteps.length,
-			completed: allSteps.filter((s) => s.status === "done").length,
-			skipped: allSteps.filter((s) => {
-				if (s.status === "blocked") return true;
-				// Acceptance-covered: the task closed done with this step never run.
-				const parent = allTasks.find((t) => t.steps.includes(s));
-				return s.status === "pending" && parent?.status === "done";
-			}).length,
-			replaced: stepReplacements.length,
-		},
-		toolRuns: { total: context.toolCalls, succeeded: context.toolCalls - context.toolFailures, retried: retriedRuns },
-		divergences: {
-			total: divergence.length,
-			unplanned: divergence.filter((d) => d.kind === "unplanned-work").length,
-			stepReplaced: divergence.filter((d) => d.kind === "step-replaced").length,
-			taskAdded: divergence.filter((d) => d.kind === "task-added").length,
-		},
-		startedAt,
-		endedAt,
-		durationMs: endedAt - startedAt,
-	};
+	const scopedExecs = scoped ? executions.filter((x) => x.runId === scoped) : executions;
+	const scopedDivs = scoped ? divergence.filter((d) => d.runId === scoped) : divergence;
+	const sessionPlanCount = new Set([...createdTasks.values()].filter((r) => r.task.origin !== "divergence").map((r) => r.planId)).size;
+	const scopedPlanCount = scoped ? plans.length : sessionPlanCount;
+	const sessionReplCount = stepReplacements.length;
+	const summary = rollupOf(sessionTasks, executions, divergence, sessionPlanCount, startedAt, endedAt, sessionReplCount);
+	const scopedRun = scoped ? runs.get(scoped) : undefined;
+	const scopedSummary = scoped
+		? {
+				runId: scoped,
+				...(scopedRun?.objective ? { objective: scopedRun.objective } : {}),
+				...rollupOf(board.tasks.filter((t) => t.origin !== "divergence"), scopedExecs, scopedDivs, scopedPlanCount, scopedRun?.startedAt ?? 0, scopedRun?.endedAt ?? 0, scoped ? stepReplacements.filter((r) => createdTasks.get(r.newTaskId)?.runId === scoped).length : sessionReplCount),
+				tokensIn: scopedRun?.tokensIn ?? 0,
+				tokensOut: scopedRun?.tokensOut ?? 0,
+			}
+		: undefined;
+
+	const systemEvt = scoped ? events.find((e) => e.type === "run.system" && e.runId === scoped) : undefined;
+	const userEvt = scoped ? events.find((e) => e.type === "user.input" && e.runId === scoped) : undefined;
+	const prompts = scoped
+		? {
+				system: systemEvt?.type === "run.system" ? systemEvt.text : undefined,
+				userComposed: userEvt?.type === "user.input" ? userEvt.text : undefined,
+			}
+		: undefined;
 
 	return {
 		generatedAt: (opts.now ?? Date.now)(),
+		...(prompts && (prompts.system || prompts.userComposed) ? { prompts: { ...(prompts.system ? { system: prompts.system } : {}), ...(prompts.userComposed ? { userComposed: prompts.userComposed } : {}) } } : {}),
 		runs: [...runs.values()],
 		board,
-		divergence,
+		divergence: scopedDivs,
 		divergenceSummary,
 		plans,
 		evolution,
 		timeline,
 		timelineOmitted: Math.max(0, timelineSeen - TIMELINE_CAP),
 		turns: turnDetails,
-		executions,
+		executions: scopedExecs,
 		events: rawEvents,
 		eventsOmitted: rawOmitted,
+		inputs,
+		inputsOmitted,
 		artifacts,
 		summary,
+		...(scopedSummary ? { scoped: scopedSummary } : {}),
 		interventions,
 		interventionsOmitted: Math.max(0, interventionsSeen - REPORT_INTERVENTION_CAP),
 		context,

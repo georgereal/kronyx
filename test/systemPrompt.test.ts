@@ -21,8 +21,17 @@ describe("buildSystemPrompt host awareness", () => {
 
 	it("drops memory_write and the browser rule when the run has neither", () => {
 		const prompt = buildSystemPrompt("/ws", "ask", "", "x", "", new Set(["read_file"]));
-		expect(prompt).toContain("mention it in your final summary");
+		expect(prompt).not.toContain("memory_write");
 		expect(prompt).toContain("verify it with curl or the test suite instead");
-		expect(prompt).not.toContain("8c.");
+	});
+
+	it("carries the answer-discipline rules — the board-leak and permission-question bans", () => {
+		// regression: these rules lived only in the harness fallback instructions,
+		// which production hosts never send — session-21 leaked the board into chat
+		const prompt = buildSystemPrompt("/ws", "plan");
+		expect(prompt).toContain("Answer discipline");
+		expect(prompt).toContain("no task or step ids");
+		expect(prompt).toContain("Never ask permission for the routine deliverable");
+		expect(prompt).toContain("```suggestions");
 	});
 });

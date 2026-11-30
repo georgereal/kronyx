@@ -26,7 +26,7 @@ export function buildRunDigests(events: readonly SessionEvent[], runId: string, 
 	// The real prompt is the tail paragraph of the run's first user.input —
 	// earlier blocks are injected context (IDE state, memory snippets, run digests).
 	const firstInput = scoped.find((e) => e.type === "user.input" && e.text.trim());
-	const promptText = firstInput?.type === "user.input" ? (firstInput.text.split(/\n\s*\n/).pop() ?? firstInput.text).trim() : "";
+	const promptText = firstInput?.type === "user.input" ? (firstInput.prompt ?? firstInput.text.split(/\n\s*\n/).pop() ?? firstInput.text).trim() : "";
 	const tasks = new Map<string, { title: string; status: string }>();
 	for (const e of scoped) {
 		if (e.type === "task.created") tasks.set(e.task.id, { title: e.task.title, status: "pending" });
@@ -145,18 +145,15 @@ export function buildRunIndex(events: readonly SessionEvent[], session: string, 
 		const status = outcome?.type === "run.status" ? outcome.status : "?";
 		const reason = outcome?.type === "run.status" && "reason" in outcome ? String((outcome as { reason?: string }).reason ?? "") : "";
 		const firstInput = scoped.find((e) => e.type === "user.input" && e.text.trim());
-		const prompt = firstInput?.type === "user.input" ? (firstInput.text.split(/\n\s*\n/).pop() ?? "").trim().slice(0, 80) : "";
-		const taskBits: string[] = [];
-		const taskTitles = new Map<string, string>();
-		for (const e of scoped) {
-			if (e.type === "task.created") taskTitles.set(e.task.id, e.task.title);
-			if (e.type === "task.updated") taskBits.push(`${e.id}→${e.to}`);
-		}
+		// The verbatim prompt is the tail paragraph of the composed input (or
+		// the prompt field on newer logs) — injected context never belongs here.
+		const prompt = firstInput?.type === "user.input"
+			? (firstInput.prompt ?? firstInput.text.split(/\n\s*\n/).pop() ?? "").replace(/\s+/g, " ").trim().slice(0, 80)
+			: "";
 		const lastText = status === "completed" ? [...scoped].reverse().find((e) => e.type === "model.response" && e.text.trim()) : undefined;
-		const snapshot = lastText?.type === "model.response" ? lastText.text.replace(/\s+/g, " ").slice(0, 120) : "";
+		const snapshot = lastText?.type === "model.response" ? lastText.text.replace(/\s+/g, " ").slice(0, 120).trim() : "";
 		lines.push(
 			`- run ${rid.slice(0, 8)} — ${status}${reason ? ` (${reason})` : ""}${prompt ? ` · "${prompt}"` : ""}` +
-				(taskBits.length ? ` · tasks: ${[...new Set(taskBits)].join(", ")}` : "") +
 				(snapshot ? ` · report: ${snapshot}` : ""),
 		);
 	}

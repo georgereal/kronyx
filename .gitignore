@@ -17,3 +17,9 @@ coverage/
 
 # Server-side plan files (backend)
 backend/data/
+
+# live-eval credentials and results
+.env.eval
+eval/results/
+eval/.build/
+eval/profiles.sqlite

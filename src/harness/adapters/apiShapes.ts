@@ -30,10 +30,16 @@ const qwenChatExtras = (modelId: string): Record<string, unknown> => {
 	return /qwen-?3/.test(m) && !m.includes("instruct") ? { enable_thinking: true } : {};
 };
 
-/** OpenAI reasoning families stream summary text only when asked. */
+/** OpenAI reasoning families stream summary text only when asked — and, empirically
+ * (probed against the Vercel AI gateway, gpt-5-nano), only when the request also
+ * includes the encrypted reasoning payload: reasoning.summary auto alone returns
+ * empty summaries; adding include: ["reasoning.encrypted_content"] makes the
+ * gateway emit readable summary text. The blob itself stays undecryptable. */
 const openaiResponsesExtras = (modelId: string): Record<string, unknown> => {
 	const m = modelId.toLowerCase();
-	return /\b(o1|o3|o4)(-|\b)/.test(m) || m.includes("gpt-5") ? { reasoning: { summary: "auto" } } : {};
+	return /\b(o1|o3|o4)(-|\b)/.test(m) || m.includes("gpt-5")
+		? { reasoning: { summary: "auto" }, include: ["reasoning.encrypted_content"] }
+		: {};
 };
 
 /** OpenRouter normalizes the OpenAI-convention reasoning param upstream; effort enables reasoning for reasoning-capable models. */

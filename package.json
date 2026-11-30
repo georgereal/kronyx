@@ -1,7 +1,7 @@
 {
 	"name": "kronyx",
 	"displayName": "Kronyx",
-	"description": "Agentic coding in VS Code and the cloud — a run-oriented agent that works locally or in sandboxes and comes back with a PR.",
+	"description": "Agentic coding in VS Code and the cloud \u2014 a run-oriented agent that works locally or in sandboxes and comes back with a PR.",
 	"version": "0.0.1",
 	"publisher": "kronyx",
 	"repository": {
@@ -399,7 +399,7 @@
 				"kronyx.sandbox.enabled": {
 					"type": "boolean",
 					"default": false,
-					"description": "Run the agent inside a sandbox. Planned — not yet enforced."
+					"description": "Run the agent inside a sandbox. Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.backend": {
 					"type": "string",
@@ -411,34 +411,34 @@
 						"firecracker"
 					],
 					"default": "local",
-					"description": "Sandbox backend. Planned — not yet enforced."
+					"description": "Sandbox backend. Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.image": {
 					"type": "string",
 					"default": "",
-					"description": "Sandbox image or snapshot to boot. Planned — not yet enforced."
+					"description": "Sandbox image or snapshot to boot. Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.cpus": {
 					"type": "number",
 					"default": 2,
 					"minimum": 1,
-					"description": "vCPUs for the sandbox. Planned — not yet enforced."
+					"description": "vCPUs for the sandbox. Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.memoryMb": {
 					"type": "number",
 					"default": 4096,
 					"minimum": 256,
-					"description": "Memory in MB for the sandbox. Planned — not yet enforced."
+					"description": "Memory in MB for the sandbox. Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.host": {
 					"type": "string",
 					"default": "",
-					"description": "Remote runner service URL for microVM backends (Firecracker needs Linux/KVM). Planned — not yet enforced."
+					"description": "Remote runner service URL for microVM backends (Firecracker needs Linux/KVM). Planned \u2014 not yet enforced."
 				},
 				"kronyx.sandbox.vendor": {
 					"type": "string",
 					"default": "",
-					"description": "MicroVM vendor/provider identifier for the remote runner. Planned — not yet enforced."
+					"description": "MicroVM vendor/provider identifier for the remote runner. Planned \u2014 not yet enforced."
 				},
 				"kronyx.cloud.pauseAfterRunMin": {
 					"type": "number",
@@ -579,7 +579,7 @@
 				"kronyx.harness.debug": {
 					"type": "boolean",
 					"default": false,
-					"description": "Show harness decision details in the chat — steering rule ids, per-turn token counts, recaps. For harness development; turn off for normal use."
+					"description": "Show harness decision details in the chat \u2014 steering rule ids, per-turn token counts, recaps. For harness development; turn off for normal use."
 				},
 				"kronyx.network.allowHosts": {
 					"type": "array",
@@ -587,7 +587,7 @@
 						"type": "string"
 					},
 					"default": [],
-					"description": "Hosts the fetch_url and browser tools may reach even though they are private or local — e.g. \"localhost:3000\" to verify a dev server, or \"*.corp.internal\". Private, loopback and link-local addresses are refused otherwise."
+					"description": "Hosts the fetch_url and browser tools may reach even though they are private or local \u2014 e.g. \"localhost:3000\" to verify a dev server, or \"*.corp.internal\". Private, loopback and link-local addresses are refused otherwise."
 				},
 				"kronyx.git.autoBranch": {
 					"type": "boolean",
@@ -617,7 +617,7 @@
 				"kronyx.sync.providerKeys": {
 					"type": "boolean",
 					"default": true,
-					"description": "Sync provider API keys to your Kronyx account for use on other devices and cloud sessions. Keys are stored on our servers — disable only if you don't accept that."
+					"description": "Sync provider API keys to your Kronyx account for use on other devices and cloud sessions. Keys are stored on our servers \u2014 disable only if you don't accept that."
 				},
 				"kronyx.sync.endpoint": {
 					"type": "string",
@@ -641,7 +641,9 @@
 		"typecheck": "tsc --noEmit",
 		"lint": "eslint src test",
 		"test": "vitest run",
-		"check": "npm run typecheck && npm run lint && npm run test && node scripts/check-boundaries.mjs && npm run build"
+		"check": "npm run typecheck && npm run lint && npm run test && node scripts/check-boundaries.mjs && npm run build",
+		"eval:live": "node scripts/eval-live.mjs",
+		"eval": "node scripts/eval-live.mjs"
 	},
 	"devDependencies": {
 		"@types/jsdom": "^30.0.0",

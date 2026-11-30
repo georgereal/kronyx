@@ -1,0 +1,159 @@
+/**
+ * Eval → model-profile-store ingestion. Every eval run folds its measured
+ * behavioral signals into the persistent per-model record at
+ * eval/profiles.sqlite, so the comparison table accumulates across runs
+ * instead of evaporating with each results timestamp.
+ */
+
+import Database from "better-sqlite3";
+import * as path from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { ingestRunProfile, listModelProfiles, type ModelProfile, type RunProfileRecord } from "../src/context/knowledge/modelProfiles";
+import { analyze, type Analysis, type LiveRun } from "./engine";
+
+// Anchored at the repo cwd — the bundled output lives in eval/.build, so
+// import.meta paths would resolve one directory too deep.
+const STORE_PATH = path.resolve(process.cwd(), "eval/profiles.sqlite");
+
+export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis): ModelProfile | undefined {
+	// A run that never reached the model (invalid id, upstream 400) carries
+	// zero behavioral signal — ingesting it would poison the means.
+	if (a.turns === 0) return undefined;
+	const db = new Database(STORE_PATH);
+	try {
+		const rec: RunProfileRecord = {
+			providerId, modelId, source: "eval", scenario, ts: new Date().toISOString(),
+			signals: {
+				turns: a.turns,
+				totalInputTokens: a.totalInputTokens,
+				inputGrowthRatio: a.inputGrowthRatio,
+				// save_plan delivery is convergence in plan mode; otherwise the
+						// non-superseded board must be green — stale tasks were
+						// intentionally replaced, not abandoned.
+						converged: a.status === "completed" && (a.savePlanCalled || a.tasks.filter((t) => t.status !== "stale").every((t) => t.status === "done")),
+				wallMs: a.wallMs,
+				rereadRatio: a.behavior.rereadRatio,
+				verificationAfterGreenRatio: a.behavior.verificationAfterGreenRatio,
+				manualCloseRatio: a.behavior.manualCloseRatio,
+				boardChurnPerTask: a.behavior.boardChurnPerTask,
+				loopVerdicts: a.loopVerdicts.length,
+				refusals: a.refusals,
+				divergenceEpisodes: a.divergence.episodes,
+				steeringInterventions: a.steeringInterventions,
+				reasoningPresent: a.reasoning.present,
+				reasoningEmptySummary: a.reasoning.emptySummary,
+			},
+		};
+		return ingestRunProfile(db, rec);
+	} finally {
+		db.close();
+	}
+}
+
+export function profilesTable(): string {
+	if (!existsSync(STORE_PATH)) return "no profiles yet — run npm run eval";
+	const db = new Database(STORE_PATH, { readonly: true });
+	try {
+		const rows = listModelProfiles(db);
+		if (!rows.length) return "no profiles yet — run npm run eval";
+		const lines = ["| provider/model | runs | converge | turns | tokens | reread | verify-after-green | manual-close | traits |",
+			"|---|---|---|---|---|---|---|---|---|"];
+		for (const p of rows) {
+			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${p.means.turns.toFixed(1)} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${p.traits.join(", ") || "—"} |`);
+		}
+		return lines.join("\n");
+	} finally {
+		db.close();
+	}
+}
+
+/** Re-ingest every historical eval artifact under eval/results. Raw
+ *  session.jsonl events are re-analyzed with the CURRENT analyzer — so
+ *  signals added later (reread ratios, verification-after-green) apply
+ *  retroactively to every preserved run. Pass fresh=true to rebuild the
+ *  store from scratch. */
+export function backfillFromArtifacts(fresh: boolean): string {
+	if (fresh && existsSync(STORE_PATH)) {
+		const db = new Database(STORE_PATH);
+		db.exec("DELETE FROM model_profiles; DELETE FROM model_profile_runs;");
+		db.close();
+	}
+	const resultsDir = path.resolve(process.cwd(), "eval/results");
+	if (!existsSync(resultsDir)) return "no eval/results artifacts found";
+	let n = 0;
+	let skipped = 0;
+	for (const dir of readdirSync(resultsDir).filter((d) => d.startsWith("20")).sort()) {
+		// Two layouts: legacy <ts>/<scenario>/ and multi-model <ts>/<model-slug>/<scenario>/.
+		// Walk to whatever depth actually holds session.jsonl files.
+		const scenarioDirs: string[] = [];
+		const walk = (base: string, depth: number) => {
+			if (depth > 2) return;
+			for (const entry of readdirSync(base)) {
+				const full = path.join(base, entry);
+				if (entry === "session.jsonl") { scenarioDirs.push(base); return; }
+				try {
+					if (!entry.includes(".") || depth > 0) {
+						const st = statSync(full);
+						if (st.isDirectory()) walk(full, depth + 1);
+					}
+				} catch { /* not a dir */ }
+			}
+		};
+		try { walk(path.join(resultsDir, dir), 0); } catch { continue; }
+		const reportMd = path.join(resultsDir, dir, "report.md");
+		const headerMd = existsSync(reportMd) ? readFileSync(reportMd, "utf8") : "";
+		for (const scenarioDir of scenarioDirs) {
+			const jsonl = path.join(scenarioDir, "session.jsonl");
+			const scenario = path.basename(scenarioDir);
+			// meta.json (written by current runs) is the source of truth;
+			// legacy artifacts fall back to the report header.
+			let providerId: string | undefined;
+			let modelId: string | undefined;
+			const metaPath = path.join(scenarioDir, "meta.json");
+			if (existsSync(metaPath)) {
+				try {
+					const meta = JSON.parse(readFileSync(metaPath, "utf8")) as { providerId?: string; modelId?: string };
+					providerId = meta.providerId; modelId = meta.modelId;
+				} catch { /* fall through to header */ }
+			}
+			if (!providerId || !modelId) {
+				const mh = /provider=(\S+) model=(\S+)/.exec(headerMd);
+				if (!mh) { skipped++; continue; }
+				providerId = mh[1]!; modelId = mh[2]!;
+			}
+			const m = [null, providerId, modelId] as unknown as RegExpExecArray;
+			if (!existsSync(jsonl)) { skipped++; continue; }
+			const events = readFileSync(jsonl, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+			const lastStatus = [...events].reverse().find((e) => e.type === "run.status");
+			const first = events[0]?.at ?? 0;
+			const last = events.at(-1)?.at ?? 0;
+			const run: LiveRun = {
+				outcome: { status: lastStatus?.status ?? "unknown", reason: lastStatus?.reason },
+				events, logPath: jsonl, root: "", wallMs: Math.max(0, last - first), approvals: [],
+			};
+			const a = analyze(run);
+			if (a.turns === 0) { skipped++; continue; }
+			const db = new Database(STORE_PATH);
+			try {
+				ingestRunProfile(db, {
+					providerId: m[1]!, modelId: m[2]!, source: "eval", scenario, ts: dir,
+					signals: {
+						turns: a.turns, totalInputTokens: a.totalInputTokens, inputGrowthRatio: a.inputGrowthRatio,
+						// save_plan delivery is convergence in plan mode; otherwise the
+						// non-superseded board must be green — stale tasks were
+						// intentionally replaced, not abandoned.
+						converged: a.status === "completed" && (a.savePlanCalled || a.tasks.filter((t) => t.status !== "stale").every((t) => t.status === "done")), wallMs: a.wallMs,
+						rereadRatio: a.behavior.rereadRatio, verificationAfterGreenRatio: a.behavior.verificationAfterGreenRatio,
+						manualCloseRatio: a.behavior.manualCloseRatio, boardChurnPerTask: a.behavior.boardChurnPerTask,
+						loopVerdicts: a.loopVerdicts.length, refusals: a.refusals, divergenceEpisodes: a.divergence.episodes,
+						steeringInterventions: a.steeringInterventions, reasoningPresent: a.reasoning.present, reasoningEmptySummary: a.reasoning.emptySummary,
+					},
+				});
+				n++;
+			} finally {
+				db.close();
+			}
+		}
+	}
+	return `backfilled ${n} run(s) from eval/results${skipped ? ` (${skipped} artifact(s) skipped — no session.jsonl or metadata)` : ""}`;
+}

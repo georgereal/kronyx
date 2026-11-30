@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { AgentMode, ProviderSettings, RunnerAttachment, RunDigest, RunnerHost } from "../agent/types";
+import type { AgentMode, ProviderSettings, RunnerAttachment, RunnerHost } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
 import { chooseTransport, type TransportKind } from "../harness/adapters";
 import { buildSystemPrompt } from "../agent/systemPrompt";
@@ -31,15 +31,16 @@ import { CommandVerifier } from "../harness/defaults/verifier";
 import { shellExec } from "../harness/tools/exec";
 import { runHarness } from "../harness/core/runner";
 import { buildHarnessReport } from "../harness/report/report";
-import type { HarnessLoop, SeedTask } from "../harness/core/loop";
-import { implementationIntent, planSeedTasks } from "../harness/planning/planSeed";
-import { PLAN_VISIBLE, READ_ONLY_HIDDEN } from "../agent/toolSet";
+import type { HarnessLoop } from "../harness/core/loop";
+import { READ_ONLY_HIDDEN } from "../agent/toolSet";
 import { createFetchTools } from "../tools/fetchTools";
 import { createMcpTools, type McpServerConfig } from "../tools/mcpTools";
 import { createProcessTools, type ProcTools } from "../tools/procTools";
 import { createLocalBrowserTools, type LocalBrowserTools } from "../tools/localBrowserTools";
 import { userConfig } from "../userConfig";
 import { insertMemoryEvent, openStore, upsertHarnessReport } from "../store";
+import { ingestRunProfile } from "../context/knowledge/modelProfiles";
+import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
 import { createIdeTools } from "./ideTools";
@@ -52,10 +53,6 @@ import type { DiffReview } from "./diffReview";
 import type { AttachmentPreview, ModelOption, RunViewProvider, WebviewMessage } from "./runViewProvider";
 
 const MENTION_TOTAL_CAP = 50 * 1024;
-
-/** Appended to an implement task when its plan seeded the board — the model's scope is the seed, not the session's history. */
-const IMPLEMENT_SCOPE_NOTE =
-	" The plan's steps are already on your task board — work them in order and stay inside the plan's scope. This is an implementation run: if the plan's text hedges (\"review-first\", \"no code changes\", \"pending review\"), that described the planning phase — your job now is to carry the plan out, including writing code where its steps call for deliverables. Close each step with task_step_update status \"done\" — the harness attaches the proving tool calls itself, never supply call ids. When a check fails, fix the cause or find a working alternative, don't skip ahead. The plan document is the record of the work: when implementation deviates from it in small ways (a file location, a renamed constant), correct the document with edit_file as you go — large scope changes are not yours to make, surface them instead.";
 
 export interface GitSettings {
 	autoBranch: boolean;
@@ -129,8 +126,6 @@ export interface SessionDeps {
 	recordApiCall?: (call: ApiCallRow) => number;
 	persistEvent: (session: string, event: Parameters<RunViewProvider["post"]>[0], runId?: string) => void;
 	loadEvents: (session: string) => Promise<Parameters<RunViewProvider["post"]>[0][]>;
-	saveDigest?: (session: string, digests: readonly RunDigest[]) => void;
-	loadDigest?: (session: string) => Promise<RunDigest[]>;
 	saveTranscript?: (session: string, messages: readonly AgentMessage[]) => void;
 	loadTranscripts?: (session: string) => Promise<PriorTranscript[]>;
 	clearEvents: (session: string) => void;
@@ -192,7 +187,6 @@ function diagCounts(): { errors: number; warnings: number } {
 /** Owns one session surface (sidebar view or editor tab): runner, messages, git hooks. */
 export class SessionController {
 	/** OpenAI-compatible engine for this session; recreated when the session changes (it owns a per-session transcript). */
-	private legacyDigests: RunDigest[] = [];
 	private engineHost: RunnerHost | undefined;
 	private engineKind: EngineKind = "auto";
 	/** Engine of the run in flight (or last run); stamped on api_calls rows for comparison. */
@@ -638,9 +632,6 @@ export class SessionController {
 				events: { record: (e) => this.deps.persistEvent(this.name, e as Parameters<RunViewProvider["post"]>[0], this.runId) },
 			};
 			this.engineHost = host;
-			void this.deps.loadDigest?.(this.name).then((d) => {
-				this.legacyDigests = d.slice(-3);
-			});
 			void this.deps.loadTranscripts?.(this.name).then((t) => {
 				this.transcripts = t;
 			});
@@ -764,7 +755,6 @@ export class SessionController {
 				cacheWrite: this.lastUsage.cacheWriteTokens,
 				runId: this.runId,
 			});
-			this.recordDigest(event.status, event.text);
 			if (this.diagBaseline && this.runnerRoot) {
 				const after = diagCounts();
 				const root = this.runnerRoot;
@@ -807,50 +797,26 @@ export class SessionController {
 				at: Date.now(),
 				runId: this.runId,
 			});
-			this.recordDigest("failed", event.error);
 		}
-	}
-
-	private recordDigest(status: string, summary: string): void {
-		const files = [...this.changedPaths].map((abs) =>
-			this.runnerRoot ? path.relative(this.runnerRoot, abs).split(path.sep).join("/") : abs,
-		);
-		const digest = { task: this.runTask, status, summary, filesChanged: files, at: Date.now() };
-		this.legacyDigests = [...this.legacyDigests, digest].slice(-3);
-		this.deps.saveDigest?.(this.name, this.legacyDigests);
 	}
 
 	/** `pick` is the composer chip's pair; the run uses exactly that pair, or none of them. */
 	/** "Implement this plan" — from the plan-ready card or the editor CodeLens:
-	 *  flips to code mode and runs a scope-bounded implement: the plan file's
-	 *  steps are seeded onto this run's task board (no planner call, no prior
-	 *  board adoption), the plan's verify command becomes the close-out gate,
-	 *  and step failures surface on the board for the model to fix or reroute. */
+	 *  flips to code mode and runs the implement prompt. The plan content is
+	 *  inlined as run context; the planner derives the board from it like any
+	 *  other run — no special seeding path. */
 	public async implementPlan(planPath: string): Promise<void> {
 		this.deps.modeRef.current = "code";
 		this.surface.setState({ mode: "code" });
 		const rel = path.isAbsolute(planPath) ? path.relative(this.runnerRoot ?? "", planPath) : planPath;
-		const planned = await this.planSeed(rel);
-		if ("error" in planned) return this.surface.post({ type: "run-failed", error: planned.error });
-		await this.startRun(implementPrompt(planPath) + IMPLEMENT_SCOPE_NOTE, "code", undefined, this.engineKind, planned.seed);
-	}
-
-	/** Board for an implement run on a plan file: the file's steps, or an error. Never the planner. */
-	private async planSeed(rel: string): Promise<{ seed: SeedTask[] } | { error: string }> {
-		let markdown: string;
-		try {
-			markdown = await fs.readFile(this.planAbs(rel), "utf8");
-		} catch (err) {
-			return { error: `Can't read ${rel}: ${err instanceof Error ? err.message : String(err)}` };
-		}
-		return planSeedTasks(rel, markdown);
+		await this.startRun(implementPrompt(rel) + `\n\nThe plan document is at ${rel} — read it first; the plan defines the scope of this run.`, "code", undefined, this.engineKind);
 	}
 
 	private planAbs(rel: string): string {
 		return path.isAbsolute(rel) ? rel : path.join(this.runnerRoot ?? "", rel);
 	}
 
-	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind, seed?: SeedTask[]): Promise<void> {
+	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind): Promise<void> {
 		const freshRunner = false;
 		const active = await this.getRunner(engine);
 		if (!active) return;
@@ -915,32 +881,7 @@ export class SessionController {
 				return;
 			}
 			this.lastTransport = choice.transport;
-			// Implementation intent toward a plan document (implement/build/follow/as per):
-			// the document IS the board — parsed deterministically and seeded, never
-			// handed to the planner. Reference use of .md files never enters this path.
-			let runSeed = seed;
-			const seedNotes: string[] = [];
-			let runTask = expanded;
-			const named = !runSeed ? implementationIntent(task) : undefined;
-			if (named) {
-				if (!(await fs.access(this.planAbs(named)).then(() => true, () => false))) {
-					return this.surface.post({ type: "run-failed", error: `${named} doesn't exist — save the plan there or fix the path, then run again.` });
-				}
-				const planned = await this.planSeed(named);
-				if ("error" in planned) return this.surface.post({ type: "run-failed", error: planned.error });
-				runSeed = planned.seed;
-				seedNotes.push(`Read ${named} — parsed ${runSeed.length} phase${runSeed.length === 1 ? "" : "s"} (${runSeed.reduce((n, t) => n + t.steps.length, 0)} steps). The document is the scope; no planner call this run.`);
-				runTask += IMPLEMENT_SCOPE_NOTE;
-				// The document is authoritative scope — its full content rides in the run
-				// context even when the user typed a bare path without @-expansion.
-				if (!task.includes("@")) {
-					try {
-						const content = await fs.readFile(this.planAbs(named), "utf8");
-						if (!runTask.includes(content.slice(0, 200))) runTask = `<plan-document path="${named}">\n${content.slice(0, 16000)}\n</plan-document>\n\n${runTask}`;
-					} catch { /* the seed already carries the steps */ }
-				}
-			}
-			await this.runOnHarness(runTask, settings, task, choice.transport, false, attachments, runSeed, seedNotes);
+			await this.runOnHarness(expanded, settings, task, choice.transport, false, attachments);
 		} finally {
 			this.deps.runLock.release(this.name);
 		}
@@ -1153,7 +1094,7 @@ export class SessionController {
 	}
 
 	/** One task on the harness loop (the composer's Harness engine). Local only. Acceptance commands need approval before they run. */
-	private async runOnHarness(task: string, settings: ProviderSettings, displayTask: string, transport: TransportKind, resume = false, attachments: RunnerAttachment[] = [], seed?: SeedTask[], preNotes: string[] = []): Promise<void> {
+	private async runOnHarness(task: string, settings: ProviderSettings, displayTask: string, transport: TransportKind, resume = false, attachments: RunnerAttachment[] = []): Promise<void> {
 		const root = this.runnerRoot ?? "";
 		const mode = this.deps.modeRef.current;
 		// Plan mode keeps the plan-visible exceptions offered (write_file scoped,
@@ -1163,7 +1104,7 @@ export class SessionController {
 		// construction. It stays for the legacy engines (cloud worker has no board).
 		const hidden = new Set(["update_progress",
 			...(mode === "plan"
-				? [...READ_ONLY_HIDDEN].filter((n) => !PLAN_VISIBLE.has(n))
+				? [...READ_ONLY_HIDDEN]
 				: mode === "ask"
 					? [...READ_ONLY_HIDDEN]
 					: []),
@@ -1245,19 +1186,15 @@ export class SessionController {
 		const offered = assembled?.available ? new Set([...assembled.available].filter((n) => !hidden.has(n))) : undefined;
 		const system =
 			buildSystemPrompt(root, mode, "", this.engineHost?.environment, undefined, offered) +
-			"\n\nHarness notes: a task checklist is maintained automatically — focus on the work, not on planning tools. Batch independent reads into one read_files call; elided tool results are recovered with log_slice or recall_context. " +
-			"Earlier runs are indexed in memory — recall_context with scope 'runs' searches their digests (prompts, task outcomes, final reports, compaction briefs) across this and previous sessions; narrow with runId or task. Prefer it over re-reading files for prior work.";
+			"\n\nHarness notes: a task checklist is tracked for you — focus on the work. Elided tool results are recovered with log_slice or recall_context; " +
+			"recall_context with scope 'runs' searches earlier runs in this and previous sessions.";
 		// Memory injection on resumes too — but keep it small: rules + facts +
 		// a compact run index (not semantic snippet dumps). The model drills into
 		// prior runs with recall_context scope 'runs' when the index isn't enough.
 		const baseMemory = (await this.engineHost?.memory?.context?.("", settings)) ?? "";
 		const runIndex = buildRunIndex(priorEvents, this.name);
 		const memory = [baseMemory, runIndex].filter(Boolean).join("\n\n");
-		const digests = resume ? [] : this.legacyDigests;
-		const digestBlock = digests.length
-			? `Earlier runs in this session (oldest first):\n${digests.map((d, i) => `${i + 1}) ${d.task} — ${d.status}. ${d.summary.slice(0, 800)}${d.filesChanged.length ? ` Files: ${d.filesChanged.join(", ")}.` : ""}`).join("\n")}`
-			: "";
-		const harnessNotes: string[] = [...preNotes];
+		const harnessNotes: string[] = [];
 		// AGENTS.md is the repo's own operating guide — conventions, build/test
 		// commands, architecture. Injected deterministically into every run so the
 		// model starts with repo understanding instead of rediscovering it through
@@ -1274,7 +1211,8 @@ export class SessionController {
 		} catch {
 			/* no AGENTS.md — nothing injected */
 		}
-		const context = [repoGuide, memory, digestBlock].filter(Boolean).join("\n\n") || undefined;
+		const context = [repoGuide, memory].filter(Boolean).join("\n\n") || undefined;
+		const harnessStartedAt = Date.now();
 		try {
 			const nudgeWrites = WRITE_MODES.has(mode) && !isConversationalTask(task);
 			// Every real task gets a board, in every mode — in plan/ask mode the
@@ -1313,17 +1251,34 @@ export class SessionController {
 						this.confirmWrite(root, "continue_run", {
 							command: `Run reached ${used} turns (limit ${limit}). Continue for another ${limit}?`,
 						}),
-					// Steering "ask" verdicts (plan.drift) go through the same in-chat card.
+					// Steering "ask" verdicts (e.g. plan fallback) go through the same in-chat card.
 					onSteerAsk: (question) => this.confirmWrite(root, "steer_ask", { command: question }),
 					debug: vscode.workspace.getConfiguration("kronyx").get<boolean>("harness.debug", false),
 					onLoop: (l) => (this.activeHarnessLoop = l),
 				},
 				task,
 				displayTask,
-				{ resume, context, images, plan, seed, notes: harnessNotes },
+				{ resume, context, images, plan, notes: harnessNotes },
 			);
 			this.harnessPaused = outcome.status === "paused";
 			void this.queueHarnessReport();
+			// Fold the run's behavioral signals into the persistent model profile
+			// (PLAN-020). Zero-turn runs — never reached the model — carry no
+			// behavioral signal and are skipped, same as in eval ingestion.
+			try {
+				if (store) {
+					const events = await log.read();
+					const signals = computeBehaviorSignals(events, outcome, Date.now() - harnessStartedAt);
+					if (signals.turns > 0) {
+						ingestRunProfile(store, {
+							providerId: settings.providerId, modelId: settings.modelId, source: "production",
+							ts: new Date().toISOString(), signals,
+						});
+					}
+				}
+			} catch {
+				/* profile ingestion is observability — never fail the run over it */
+			}
 		} finally {
 			this.harnessAbort = undefined;
 			this.activeHarnessLoop = undefined;
@@ -1580,7 +1535,8 @@ async function expandMentions(task: string, root: string): Promise<string> {
 		budget -= stat.size;
 		blocks.push(`<context path="${token}">\n${buffer.toString("utf8")}\n</context>`);
 	}
-	return blocks.length > 0 ? `${blocks.join("\n\n")}\n\n${task}` : task;
+	const header = "The user attached this context to their message — use it as you see fit:";
+	return blocks.length > 0 ? `${header}\n\n${blocks.join("\n\n")}\n\n${task}` : task;
 }
 
 /** Builds a short context block from a restored session's persisted events. */

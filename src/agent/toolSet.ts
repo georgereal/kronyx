@@ -25,9 +25,6 @@ import { createApprovalGuard } from "./guards/approvalGuard";
 import type { ProviderSettings, RunnerHost } from "./types";
 
 /** Tools hidden from the model in read-only modes (ask/plan). */
-/** Tools READ_ONLY_HIDDEN keeps out of ask/plan, except plan mode still offers these — writes stay visible so a necessary one can be asked for instead of dead-ending. */
-export const PLAN_VISIBLE = new Set(["write_file", "edit_file", "append_file", "insert_lines", "file_editor", "rename_symbol", "run_command"]);
-
 export const READ_ONLY_HIDDEN = new Set([
 	"write_file",
 	"edit_file",
@@ -169,11 +166,12 @@ export async function assembleToolSet(host: RunnerHost, settings: ProviderSettin
 		list.map((t) => (t.executionMode === "parallel" && (!readOnly || (ide && READ_PARALLEL.has(t.name))) ? t : { ...t, executionMode: "sequential" as const }));
 	// Read-only modes don't ship the write/env tool schemas — the hook would
 	// deny them anyway, and each schema costs tokens on every request. Plan mode
-	// is the exception: file-write and shell tools stay visible — writes fall
-	// through to the approval stage so the user decides, and .kronyx/** + tmpdir
-	// writes still pass without a prompt for harness-owned artifacts.
+	// is strict: the plan document (save_plan) is the ONLY write the mode allows.
+	// Code writes belong to a code-mode run — offering the tools in plan mode
+	// invites the model to implement instead of plan, which is the mode's
+	// central failure. save_plan itself is hidden in ask mode (no deliverable).
 	const visible = readOnly
-		? tools.filter((t) => !mcpWrites.has(t.name) && (!READ_ONLY_HIDDEN.has(t.name) || (mode === "plan" && PLAN_VISIBLE.has(t.name))) && (mode === "plan" || t.name !== "save_plan"))
+		? tools.filter((t) => !mcpWrites.has(t.name) && !READ_ONLY_HIDDEN.has(t.name) && (mode === "plan" || t.name !== "save_plan"))
 		: tools;
 	// Deferred tools (browser_use, switch_environment, fetch_url) stay out of
 	// the per-request schemas; the model reaches them through use_tool.

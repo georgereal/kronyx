@@ -235,6 +235,8 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			closeouts = [...closeouts, event.record].slice(-100);
 			break;
 		case "execution.state_snapshotted":
+		case "model.request":
+			// Observability-only capture — never projected into model-facing state.
 			break;
 		case "context.cleared":
 			// Clear context drops what the model sees; the ledger, counters and the log stay. The server copy goes with it.
@@ -269,3 +271,34 @@ export function project(events: readonly SessionEvent[]): HarnessState {
 }
 
 export { openTasks };
+
+/** The tool-call pairing contract (chat-completions, and OpenRouter's internal
+ * responses→chat translation) requires an assistant's tool results to follow it
+ * immediately and contiguously — but the projection emits in event order, and
+ * harness notes (acceptance results, board updates) can land BETWEEN the results
+ * of a multi-call turn. Reordering is lossless here: calls are all answered
+ * (pairing is enforced upstream), so pulling each result up directly under its
+ * assistant message changes nothing semantically — it only satisfies the wire. */
+export function groupToolResults(messages: readonly Message[]): Message[] {
+	const toolById = new Map<string, Message>();
+	for (const m of messages) if (m.kind === "tool") toolById.set((m as { callId: string }).callId, m);
+	const consumed = new Set<string>();
+	const out: Message[] = [];
+	for (const m of messages) {
+		if (m.kind === "tool") {
+			if (consumed.has((m as { callId: string }).callId)) continue;
+			out.push(m);
+			continue;
+		}
+		out.push(m);
+		if (m.kind !== "assistant") continue;
+		for (const c of m.toolCalls) {
+			const t = toolById.get(c.callId);
+			if (t && !consumed.has(c.callId)) {
+				consumed.add(c.callId);
+				out.push(t);
+			}
+		}
+	}
+	return out;
+}

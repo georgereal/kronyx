@@ -194,10 +194,18 @@ describe("buildHarnessReport", () => {
 		expect(scoped.context.turns).toBe(1);
 		expect(scoped.context.tokens.input).toBe(50);
 		expect(scoped.interventions.map((i) => i.kind)).toEqual(["steer", "status"]);
-		// Board snapshot at run-b's end still holds run-a's task; runs lists all runs for the picker.
-		expect(scoped.board.tasks[0]?.id).toBe("t1");
+		// The scoped board is the run's own plan — run-b created no tasks, so its
+		// board is empty even though the session ledger carries run-a's t1. Runs
+		// still list all runs for the picker.
+		expect(scoped.board.tasks).toEqual([]);
 		expect(scoped.runs.map((r) => r.runId)).toEqual(["run-a", "run-b"]);
 		expect(scoped.runs[1]?.status).toBe("paused");
+		// Scoping to run-a surfaces its task — state as of run-a's end.
+		const scopedA = buildHarnessReport(events, { runId: "run-a" });
+		expect(scopedA.board.tasks.map((t) => t.id)).toEqual(["t1"]);
+		// Raw events are the run's own array.
+		expect(scoped.events.every((e) => e.runId === "run-b")).toBe(true);
+		expect(scopedA.events.every((e) => e.runId === "run-a")).toBe(true);
 	});
 
 	it("caps the intervention list and reports the omitted count", () => {

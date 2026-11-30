@@ -115,6 +115,35 @@ describe("planner", () => {
 	});
 });
 
+describe("signal validation and matching", () => {
+	it("parsePlan strips placeholder signal paths but keeps the tool signal", async () => {
+		const { parsePlan } = await import("../../src/harness/defaults/planning");
+		const raw = JSON.stringify({
+			tasks: [{
+				id: "t1", title: "X", acceptance: { kind: "none" },
+				steps: [
+					{ id: "s1", text: "edit calc", signal: { tool: "edit_file", path: "<path_to_calculator_js>" } },
+					{ id: "s2", text: "verify", signal: { tool: "run_command", path: "npm test" } },
+				],
+			}],
+		});
+		const parsed = parsePlan(raw);
+		expect(parsed?.tasks[0]?.steps[0]?.signal).toEqual({ tool: "edit_file" });
+		expect(parsed?.tasks[0]?.steps[1]?.signal).toEqual({ tool: "run_command", path: "npm test" });
+	});
+
+	it("a path-qualified read signal is satisfied by any read-shaped call touching that file", async () => {
+		const { signalHits } = await import("../../src/harness/core/taskLedger");
+		const sig = { tool: "search_files", path: "calculator.js" };
+		// reading the file IS locating it — the tool choice is free, the file is not
+		expect(signalHits(sig, { name: "read_file", input: { path: "calculator.js" } })).toBe(true);
+		expect(signalHits(sig, { name: "search_files", input: { file_glob: "calculator.js" } })).toBe(true);
+		expect(signalHits(sig, { name: "read_file", input: { path: "src/calculator.js" } })).toBe(true);
+		expect(signalHits(sig, { name: "read_file", input: { path: "other.js" } })).toBe(false);
+		expect(signalHits(sig, { name: "write_file", input: { path: "calculator.js" } })).toBe(false);
+	});
+});
+
 describe("harness-owned board", () => {
 	it("the planner writes the board before the first model turn; the model never sees task tools", async () => {
 		const m = scripted([{ text: PLAN_JSON, toolCalls: [] }, acting(call("r", "read_file", { path: "a.ts" })), finish("done")]);
@@ -222,6 +251,7 @@ describe("harness-owned board", () => {
 
 	it("a seeded step closes when the model cites the call that proves it", async () => {
 		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Read a\",\"acceptance\":{\"kind\":\"none\"},\"steps\":[{\"id\":\"s1\",\"text\":\"read a.ts\"}]}]}" },
 			acting(call("r1", "read_file", { path: "a" })),
 			acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done", callIds: ["r1"] })),
 			finish("done"),
@@ -229,7 +259,7 @@ describe("harness-owned board", () => {
 		const { tools } = fakeTools([readSpec]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
-		await loop.run("read a", undefined, undefined, { seed: [{ title: "Read a", steps: ["read a.ts"] }] });
+		await loop.run("read a", undefined, undefined, { plan: true });
 		const step = loop.projection.ledger.tasks.t1?.steps[0];
 		expect(step?.status).toBe("done");
 		expect(step?.callIds).toEqual(["r1"]);
@@ -237,6 +267,7 @@ describe("harness-owned board", () => {
 
 	it("a done step the model finds wrong is failed with a reason and replaced — the replacement carries the work", async () => {
 		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Read\",\"acceptance\":{\"kind\":\"none\"},\"steps\":[{\"id\":\"s1\",\"text\":\"read a\"},{\"id\":\"s2\",\"text\":\"read b\"}]}]}" },
 			acting(call("r1", "read_file", { path: "a" })),
 			acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done", callIds: ["r1"] })),
 			acting(call("f1", "task_step_update", { taskId: "t1", stepId: "s1", status: "failed", reason: "a was the wrong file", replacement: { id: "s3", text: "read c" } })),
@@ -249,7 +280,7 @@ describe("harness-owned board", () => {
 		const { tools } = fakeTools([readSpec]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
-		await loop.run("read files", undefined, undefined, { seed: [{ title: "Read", steps: ["read a", "read b"] }] });
+		await loop.run("read files", undefined, undefined, { plan: true });
 		const task = loop.projection.ledger.tasks.t1;
 		expect(task?.steps.map((s) => [s.id, s.status])).toEqual([
 			["s1", "failed"],
@@ -261,16 +292,18 @@ describe("harness-owned board", () => {
 	});
 
 	it("a done step gets the successful calls since it started attached — the model never copies ids", async () => {
-		const m = scripted([acting(call("r1", "read_file", { path: "a" })), acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })), finish("done")]);
+		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Read a\",\"acceptance\":{\"kind\":\"none\"},\"steps\":[{\"id\":\"s1\",\"text\":\"read a.ts\"}]}]}" },acting(call("r1", "read_file", { path: "a" })), acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })), finish("done")]);
 		const { tools } = fakeTools([readSpec]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
-		await loop.run("read a", undefined, undefined, { seed: [{ title: "Read a", steps: ["read a.ts"] }] });
+		await loop.run("read a", undefined, undefined, { plan: true });
 		expect(loop.projection.ledger.tasks.t1?.steps[0]).toMatchObject({ status: "done", callIds: ["r1"] });
 	});
 
 	it("a done step with no successful call since it started is refused until the work is done", async () => {
 		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Read a\",\"acceptance\":{\"kind\":\"none\"},\"steps\":[{\"id\":\"s1\",\"text\":\"read a.ts\"}]}]}" },
 			acting(call("d0", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })),
 			acting(call("r1", "read_file", { path: "a" })),
 			acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })),
@@ -279,7 +312,7 @@ describe("harness-owned board", () => {
 		const { tools } = fakeTools([readSpec]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
-		await loop.run("read a", undefined, undefined, { seed: [{ title: "Read a", steps: ["read a.ts"] }] });
+		await loop.run("read a", undefined, undefined, { plan: true });
 		const refusal = (await log.read()).find((e) => e.type === "tool.finished" && e.callId === "d0");
 		expect(refusal?.type === "tool.finished" && refusal.ok).toBe(false);
 		expect(loop.projection.ledger.tasks.t1?.steps[0]).toMatchObject({ status: "done", callIds: ["r1"] });
@@ -287,6 +320,7 @@ describe("harness-owned board", () => {
 
 	it("work done while an earlier step is open proves the next step too — the window is the task's", async () => {
 		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Read\",\"acceptance\":{\"kind\":\"none\"},\"steps\":[{\"id\":\"s1\",\"text\":\"read a\"},{\"id\":\"s2\",\"text\":\"read b\"}]}]}" },
 			acting(call("r1", "read_file", { path: "a" }), call("r2", "read_file", { path: "b" })),
 			acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })),
 			acting(call("d2", "task_step_update", { taskId: "t1", stepId: "s2", status: "done" })),
@@ -295,7 +329,7 @@ describe("harness-owned board", () => {
 		const { tools } = fakeTools([readSpec]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
-		await loop.run("read a and b", undefined, undefined, { seed: [{ title: "Read", steps: ["read a", "read b"] }] });
+		await loop.run("read a and b", undefined, undefined, { plan: true });
 		const steps = loop.projection.ledger.tasks.t1?.steps ?? [];
 		expect(steps.map((s) => [s.status, s.callIds])).toEqual([
 			["done", ["r1", "r2"]],
@@ -338,6 +372,7 @@ describe("harness-owned board", () => {
 		let checks = 0;
 		const verifier: VerifierPort = { check: async () => (checks++, { ok: true, detail: "passed" }) };
 		const m = scripted([
+			{ text: "{\"tasks\":[{\"id\":\"t1\",\"title\":\"Check\",\"acceptance\":{\"kind\":\"command\",\"command\":\"npm run typecheck\"},\"steps\":[{\"id\":\"s1\",\"text\":\"run the check\"}]}]}" },
 			acting(call("c1", "run_command", { command: "npm run typecheck" })),
 			acting(call("d1", "task_step_update", { taskId: "t1", stepId: "s1", status: "done" })),
 			acting(call("u1", "task_update", { id: "t1", status: "done" })),
@@ -346,7 +381,7 @@ describe("harness-owned board", () => {
 		const { tools } = fakeTools([{ name: "run_command", description: "", inputSchema: {} }]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier });
-		await loop.run("check it", undefined, undefined, { seed: [{ title: "Check", steps: ["run the check"], acceptance: { kind: "command", command: "npm run typecheck" } }] });
+		await loop.run("check it", undefined, undefined, { plan: true });
 		expect(checks).toBe(1);
 		expect(loop.projection.ledger.tasks.t1?.status).toBe("done");
 	});
@@ -401,23 +436,6 @@ describe("harness-owned board", () => {
 		expect(loop.projection.ledger.tasks.t2?.status).toBe("done");
 	});
 
-	it("plan seeds carry plain step text — completion is the model's to prove, not inferred from prose", async () => {
-		const { parsePlanSeed } = await import("../../src/harness/planning/planSeed");
-		const seed = parsePlanSeed("# Plan: X\n\n## Steps\n1. Review `src/harness/loop.ts` for regressions\n2. Run `npx vitest run test/harness`\n");
-		expect(seed?.tasks[0]?.steps).toEqual(["Review `src/harness/loop.ts` for regressions", "Run `npx vitest run test/harness`"]);
-	});
-
-	it("an implement plan seeds its steps and verify gate, or refuses — never a planner fallback", async () => {
-		const { planSeedTasks } = await import("../../src/harness/planning/planSeed");
-		const ok = planSeedTasks("plans/x.md", "# Plan: X\n\n## Steps\n1. Edit `src/a.ts` to add the flag\n\n## Verification\n- `npm run check`\n");
-		expect("seed" in ok && ok.seed[0]).toEqual({
-			title: "Implement plan: X",
-			steps: ["Edit `src/a.ts` to add the flag"],
-			acceptance: { kind: "command", command: "npm run check" },
-		});
-		const bad = planSeedTasks("plans/y.md", "# Plan: Y\n\nJust some prose, no steps.\n");
-		expect("error" in bad && bad.error).toContain("plans/y.md has no implementable steps");
-	});
 
 	it("a search_files pattern hits a filename-glob signal — brace globs included", async () => {
 		const SEARCH_PLAN = JSON.stringify({
@@ -496,14 +514,27 @@ describe("harness-owned board", () => {
 	});
 
 	it("coerces command acceptance to none in read-only runs", async () => {
-		const m = scripted([{ text: PLAN_JSON, toolCalls: [] }, acting(call("r", "read_file", { path: "a.ts" })), finish("done")]);
+		// Read-only close-out is evidence-based now: s1 auto-closes on the read_file
+		// signal hit, but signal-free s2 must be closed by the model citing real
+		// evidence — the harness refuses a stop that would otherwise force-close it.
+		const m = scripted([
+			{ text: PLAN_JSON, toolCalls: [] },
+			acting(call("r", "read_file", { path: "a.ts" })),
+			finish("done"),
+			acting(call("u1", "task_step_update", { taskId: "t1", stepId: "s2", status: "done", callIds: ["r"] })),
+			finish("done"),
+		]);
 		const log = new MemoryEventLog(() => 1);
 		const { tools } = fakeTools([readSpec]);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: false });
 		const outcome = await loop.run("explain a.ts", undefined, undefined, { plan: true });
 		expect(outcome.status).toBe("completed");
-		const created = (await log.read()).find((e) => e.type === "task.created");
+		const events = await log.read();
+		const created = events.find((e) => e.type === "task.created");
 		expect(created?.type === "task.created" && created.task.acceptance).toEqual({ kind: "none" });
+		// the first finish was refused because s2 was still open — no silent close
+		expect(events.some((e) => e.type === "stop.refused")).toBe(true);
+		expect(events.some((e) => e.type === "task.updated" && e.id === "t1" && e.to === "done")).toBe(true);
 	});
 
 	it("marks a task blocked when its acceptance can never pass, then finishes", async () => {
@@ -545,19 +576,6 @@ describe("harness-owned board", () => {
 		expect(outcome.status).toBe("completed");
 		const s1 = (await log.read()).find((e) => e.type === "step.updated" && e.stepId === "s1" && e.to === "done");
 		expect(s1?.type === "step.updated" && s1.callIds).toEqual(["rb"]);
-	});
-});
-
-describe("reads.batch steering", () => {
-	it("nudges the model to batch after repeated single-read turns", async () => {
-		const readCalls = [1, 2, 3, 4].map((i) => acting(call(`r${i}`, "read_file", { path: `f${i}` })));
-		const m = scripted([...readCalls, finish("done")]);
-		const log = new MemoryEventLog(() => 1);
-		const { tools } = fakeTools([readSpec]);
-		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools });
-		await loop.run("read files");
-		const notes = (await log.read()).filter((e) => e.type === "steer.note");
-		expect(notes.some((e) => e.type === "steer.note" && /read_files|batch/i.test(e.text))).toBe(true);
 	});
 });
 

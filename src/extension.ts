@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { AgentMode, RunDigest } from "./agent/types";
+import type { AgentMode } from "./agent/types";
 import type { PriorTranscript } from "./agent/recall";
 import { activeProfile, clearApiKey, configuredModels, currentSelection, fetchModelCatalog, pickModel, planDir, profileCatalogs, profiles, promptForApiKey, readProviderSettings } from "./config";
 import type { ModelSelection } from "./providerSelection";
@@ -14,7 +14,7 @@ import { SettingsSync, deviceName, getDeviceId } from "./settingsSync";
 import { loadSuite, runSuite, writeReport } from "./evals";
 import type { EngineKind } from "./agent/engine";
 import { providerShapes } from "./harness/adapters/apiShapes";
-import { appendEvent, clearEvents, insertApiCall, insertRun, insertTranscript, insertUsage, kvGet, kvSet, listEvents, listRuns, listSessions, listTranscripts, openStore, refreshStore, migrateLegacyStore, setStorageDir, setWasmDir, storeError } from "./store";
+import { appendEvent, clearEvents, insertApiCall, insertRun, insertTranscript, insertUsage, kvSet, listEvents, listRuns, listSessions, listTranscripts, openStore, refreshStore, migrateLegacyStore, setStorageDir, setWasmDir, storeError } from "./store";
 import { RunLock, type SessionDeps } from "./ui/sessionController";
 import { RunComments } from "./ui/comments";
 import { DiffReview, ORIGINAL_SCHEME } from "./ui/diffReview";
@@ -192,15 +192,6 @@ export function activate(context: vscode.ExtensionContext): void {
 				syncWorker?.kick();
 			})();
 			return -1; // row insert is async; callers don't depend on the id
-		},
-		saveDigest: (session, digests) => {
-			void storeRoot.then((root) => {
-				if (root) void openStore(root).then((d) => kvSet(d, `digest:${session}`, digests));
-			});
-		},
-		loadDigest: async (session) => {
-			const root = await storeRoot;
-			return root ? (kvGet<RunDigest[]>(await openStore(root), `digest:${session}`) ?? []) : [];
 		},
 		saveTranscript: (session, messages) => {
 			void storeRoot.then((root) => {

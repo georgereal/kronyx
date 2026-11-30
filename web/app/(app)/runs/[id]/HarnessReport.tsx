@@ -47,6 +47,7 @@ export interface ReportTask {
 
 export interface PlanVersion {
 	id: string;
+	kind?: "objective" | "revision";
 	createdAt: number;
 	label: string;
 	taskCount: number;
@@ -93,6 +94,8 @@ export interface HarnessReport {
 	}[];
 	events?: Record<string, unknown>[];
 	eventsOmitted?: number;
+	inputs?: { seq: number; at: number; runId: string; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[] }[];
+	inputsOmitted?: number;
 	plans?: PlanVersion[];
 	evolution?: {
 		transitions: {

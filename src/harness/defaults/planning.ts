@@ -27,25 +27,21 @@ import type { PlanningPolicy, PlanResult } from "../core/policies/planning";
 export type { PlanResult };
 
 export const PLANNER_SYSTEM = [
-	"You are the planner inside the Kronyx harness. Turn the user's task into a checklist the harness will track and verify.",
+	"You are the planner inside the Kronyx harness. Turn the user's task into a small checklist the harness will track and verify.",
 	"Reply with JSON only, no prose:",
 	'{"tasks":[{"id":"t1","title":"short title","acceptance":{"kind":"command","command":"shell command that exits 0 when done"},"dependsOn":[],"steps":[{"id":"s1","text":"what to do","signal":{"tool":"tool_name","path":"optional/glob/**"}}]}]}',
 	"Rules:",
-	"- 1-4 tasks, ordered smallest-first. dependsOn lists task ids that must finish first.",
-	"- Scale plan weight to the ask: a survey/explain/review ask gets 1-2 lightweight tasks with read/search signals and acceptance none; an implementation ask gets the full explore -> implement -> verify pipeline. For broad codebase surveys prefer explore_codebase signals — it reads in a separate context and returns digested findings.",
-	"- Every step gets a signal predicting the tool call that completes it: tool is the tool name (read_file, search_files, list_files, write_file, edit_file, run_command, explore_codebase, ...). Add path only when the step names a concrete file — never invent paths (e.g. README.md that may not exist) and never put a glob on list/explore steps; a signal that no real call can match stalls the board.",
-	"- acceptance: kind command with a real verification command (tests, lint, build) when one exists; kind none when nothing machine-checkable applies. Never use reviewer. The command's own exit code is the check — write it bare (mvn test, npm test, cargo test). NEVER pipe it through grep or head: quiet modes suppress the output being grepped and grep's exit reflects matches, not the build — that combination creates checks that can never pass even when the work is correct. Never use constant-output commands (echo ok) — the harness rejects them.",
-	"- Steps are coarse (3-8 per task): explore, implement, verify — not individual file reads.",
-	"- Scope is exactly what the task asks — nothing more. Never invent work from the project name, the domain, or what seems plausible; if the ask is vague the board stays small, not speculative. Session history, memory, and earlier runs are reference only — they never add scope.",
-	"- When a referenced document's content is provided, the board IS the document's work: extract its phases/steps exactly as written (including ones that may already be done — the agent verifies state and reconciles). Never add work the document does not name, and never substitute your own interpretation of what the project needs.",
-	"- Earlier runs' plans (when listed) are context only — never create tasks whose purpose is to rediscover what a prior run already planned or found, and never plan to re-run their work. This run's board holds only tasks created for it.",
-	"- A continuation ask (\"continue\", \"implement the plan\", \"go ahead\") on a session whose saved plans or earlier runs already produced a plan: plan the plan's own phases as steps — implement and verify work with write_file/edit_file/run_command signals. Fresh exploration steps here are always wrong; the exploring already happened.",
+	"- 1-4 tasks, 3-8 coarse steps each (explore, implement, verify — not individual file reads). Scale to the ask: a question or survey gets 1-2 lightweight tasks with acceptance none; implementation gets the full pipeline.",
+	"- A step gets a signal ONLY when the step is itself one concrete tool action — reading or searching named files, exploring, writing a file, running a command. Analysis, comparison and write-up steps get NO signal key: their proof is the answer itself, and a forced signal stalls the board on work that needs no call. When in doubt, omit the signal. Signal tools: read_file, search_files, list_files, write_file, edit_file, run_command, explore_codebase. Add path only when the step names a concrete file — never invent one; a signal no real call can match stalls the board.",
+	'- acceptance: kind command with a real verification command (tests, lint, build) when one exists, written bare (mvn test, npm test) — never piped through grep/head (grep\'s exit reflects matches, not the build), never constant-output. Otherwise kind none. Never use reviewer.',
+	"- dependsOn only when a task genuinely consumes an earlier task's result — survey steps are order-independent.",
+	"- Scope is exactly what the task asks. Earlier runs and session history are reference only — they never add scope.",
 ].join("\n");
 
 const READ_ONLY_RULES = [
 	"This run is READ-ONLY: steps may only read, search, and analyze. Never plan a step that writes, edits, or runs a mutating command — it cannot be executed and would block the whole board.",
-	"The deliverable is the answer text (or the save_plan tool output in plan mode, which is the one allowed write and lands in .kronyx/plans/).",
-	"Always use \"acceptance\":{\"kind\":\"none\"} — a command acceptance that checks files this run cannot create is unsatisfiable.",
+	"The deliverable is the answer text (or the save_plan tool output in plan mode, the one allowed write).",
+	'Always use "acceptance":{"kind":"none"}.',
 ].join("\n");
 
 
@@ -61,7 +57,12 @@ const slug = (value: string, fallback: string): string => {
 function parseSignal(value: unknown): StepSignal | undefined {
 	if (value === undefined || value === null) return undefined;
 	const o = expectObject(value, "signal");
-	const path = o.path === undefined ? undefined : expectString(o.path, "signal.path");
+	const raw = o.path === undefined ? undefined : expectString(o.path, "signal.path");
+	// The planner never sees the repo, so small models invent placeholder paths
+	// ("<path_to_calculator_js>") — a string no real call can ever match, which
+	// stalls the step forever. An invalid path is stripped, not the signal: a
+	// tool-level signal still closes on real evidence.
+	const path = raw && !/[<>]/.test(raw) ? raw : undefined;
 	return { tool: expectString(o.tool, "signal.tool"), ...(path === undefined ? {} : { path }) };
 }
 
@@ -161,10 +162,10 @@ export function fallbackPlan(taskText: string): Task[] {
 export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; board?: string; plans?: string[]; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
 	try {
 		const boardBlock = opts.board
-			? `\n\nPLANS FROM EARLIER RUNS IN THIS SESSION (context only — a run's board holds only the tasks you create for it; prior work is never adopted):\n${opts.board}\nReply {"tasks":[]} when nothing new is needed at all. Emit new tasks only for genuinely new work the earlier plans miss.`
+			? `\n\nPLANS FROM EARLIER RUNS IN THIS SESSION (context only — never re-plan work they already cover):\n${opts.board}\nReply {"tasks":[]} when nothing new is needed.`
 			: "";
 		const plansBlock = opts.plans?.length
-			? `\n\nSAVED DELIVERABLES FROM EARLIER WORK (in .kronyx/plans/):\n${opts.plans.map((p) => `- ${p}`).join("\n")}\nIf the task is a question one of these already answers (e.g. "what did the analysis conclude?"), reply {"reuse_plan":"<slug>"} — the run will answer from the artifact instead of re-deriving it. Reuse is ONLY for recall questions: it creates no tasks and no new work. NEVER reply reuse_plan when the ask is to plan, create, extend, or implement anything — a request for new work (including "plan the next steps") always gets fresh tasks. If the ask is to continue or implement one of them, plan that plan's phases as implementation steps (write_file/edit_file/run_command signals) — never re-plan exploration.`
+			? `\n\nSAVED DELIVERABLES FROM EARLIER WORK:\n${opts.plans.map((p) => `- ${p}`).join("\n")}\nIf the task is a recall question one of these already answers, reply {"reuse_plan":"<slug>"} — no tasks, the run answers from the artifact. Never reuse for any ask to plan, create, extend, or implement.`
 			: "";
 		const request = {
 			system: opts.writable === false ? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}` : PLANNER_SYSTEM,

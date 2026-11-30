@@ -397,7 +397,7 @@ export default function HarnessDashboardPage() {
 					<div key={p.id} style={{ display: "flex", alignItems: "center", gap: 6 }}>
 						{i > 0 && <span style={{ opacity: 0.5 }}>→</span>}
 						<div className="card" style={{ padding: "8px 12px", minWidth: 130, borderColor: p.status === "active" ? "#89d185" : undefined, opacity: p.status === "active" ? 1 : 0.75 }}>
-							<div style={{ fontWeight: 700, fontSize: 12 }}>{plans.length === 1 ? "Plan (Final)" : `Plan ${p.id.replace("p", "v")}${p.status === "active" ? " (Final)" : ""}`}</div>
+							<div style={{ fontWeight: 700, fontSize: 12 }}>{plans.length === 1 ? "Plan (Final)" : `Plan ${p.id.replace("p", "v")}${p.status === "active" ? " (Final)" : ""}`} — {p.kind === "revision" ? "replan" : "new objective"}</div>
 							<div style={{ fontSize: 10, opacity: 0.55 }}>{fmtClock(p.createdAt)}</div>
 							<div style={{ fontSize: 10, opacity: 0.7, margin: "4px 0", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.label}</div>
 							<div style={{ fontSize: 10 }}>{p.taskCount} tasks · {p.stepCount} steps</div>
@@ -690,6 +690,51 @@ export default function HarnessDashboardPage() {
 							{x.scope} v{x.version} · seq {x.from}-{x.to} · {x.preservedReferences} evidence refs preserved
 						</div>
 					))}
+				</>
+			)}
+			{(report.inputs ?? []).length > 0 && (
+				<>
+					<h3 style={{ fontSize: 12, textTransform: "uppercase", opacity: 0.7, margin: "12px 0 6px" }}>Wire inputs — what the model was sent, per invocation</h3>
+					{(report.inputsOmitted ?? 0) > 0 && <div className="muted" style={{ fontSize: 10, marginBottom: 4 }}>{report.inputsOmitted} later captures omitted — payload cap.</div>}
+					{(report.inputs ?? []).map((x, i) => {
+						const msgs = (x.messages ?? []) as { kind?: string; name?: string; ok?: boolean; seq?: number; text?: string; output?: string; toolCalls?: { name: string; callId: string; input?: unknown }[]; images?: string[] }[];
+						const chars = msgs.reduce((n, m) => n + String(m.text ?? m.output ?? "").length, 0);
+						return (
+							<details key={i} style={{ borderBottom: "1px solid #222", padding: "3px 0" }}>
+								<summary style={{ fontSize: 11, cursor: "pointer", userSelect: "none", display: "flex", gap: 8, alignItems: "baseline", listStyle: "none" }}>
+									<span style={{ fontSize: 8, opacity: 0.35, fontFamily: "monospace", width: 32, textAlign: "right", flexShrink: 0 }}>{x.seq}</span>
+									<span style={{ fontSize: 10, fontWeight: 700, flexShrink: 0 }}>turn {x.turn}{x.purpose ? ` — ${x.purpose}` : ""}</span>
+									<span style={{ fontSize: 10, opacity: 0.55 }}>{x.payloadMode} · {msgs.length} messages · {chars.toLocaleString()} chars</span>
+									<span style={{ fontSize: 9, opacity: 0.4, marginLeft: "auto", flexShrink: 0 }}>{fmtClock(x.at)}</span>
+								</summary>
+								<div style={{ margin: "4px 0 8px 40px", maxHeight: 480, overflowY: "auto" }}>
+									{x.system && (
+										<>
+											<div style={{ fontSize: 9, fontWeight: 700, textTransform: "uppercase", opacity: 0.6, margin: "6px 0 2px" }}>system prompt (this call)</div>
+											<pre style={{ fontSize: 10, fontFamily: "monospace", background: "rgba(0,0,0,0.25)", border: "1px solid #333", borderRadius: 4, padding: "6px 8px", whiteSpace: "pre-wrap", wordBreak: "break-word", userSelect: "text" }}>{x.system}</pre>
+										</>
+									)}
+									{msgs.map((m, j) => (
+										<div key={j} style={{ marginTop: 6 }}>
+											<div style={{ fontSize: 9, fontWeight: 700, textTransform: "uppercase", opacity: 0.6, marginBottom: 2 }}>
+												#{j + 1} {m.kind}{m.name ? ` — ${m.name}` : ""}{m.ok === false ? " (failed)" : ""}{m.seq !== undefined ? ` · seq ${m.seq}` : ""} · {String(m.text ?? m.output ?? "").length.toLocaleString()} chars
+											</div>
+											{String(m.text ?? m.output ?? "") && (
+												<pre style={{ fontSize: 10, fontFamily: "monospace", background: "rgba(0,0,0,0.25)", border: "1px solid #333", borderRadius: 4, padding: "6px 8px", whiteSpace: "pre-wrap", wordBreak: "break-word", userSelect: "text" }}>{String(m.text ?? m.output ?? "")}</pre>
+											)}
+											{(m.toolCalls ?? []).map((tc, k) => (
+												<div key={k} style={{ marginTop: 4 }}>
+													<div style={{ fontSize: 9, fontWeight: 700, opacity: 0.6 }}>→ tool call {tc.name} ({tc.callId})</div>
+													<pre style={{ fontSize: 10, fontFamily: "monospace", background: "rgba(0,0,0,0.25)", border: "1px solid #333", borderRadius: 4, padding: "6px 8px", whiteSpace: "pre-wrap", wordBreak: "break-word", userSelect: "text" }}>{JSON.stringify(tc.input ?? {}, null, 2)}</pre>
+												</div>
+											))}
+											{(m.images ?? []).length > 0 && <div className="muted" style={{ fontSize: 10 }}>{(m.images ?? []).join(", ")}</div>}
+										</div>
+									))}
+								</div>
+							</details>
+						);
+					})}
 				</>
 			)}
 			<h3 style={{ fontSize: 12, textTransform: "uppercase", opacity: 0.7, margin: "12px 0 6px" }}>Execution stats</h3>

@@ -115,6 +115,25 @@ export function buildHarnessContextManifest(request: ContextManifestRequest): Co
 	};
 }
 
+/** Safety valve for the wire capture: full text is the point, but a single
+ *  pathological string must not multiply across every turn of a long run. */
+const CAPTURE_STRING_CAP = 100_000;
+
+const capCaptured = (s: string): string =>
+	s.length <= CAPTURE_STRING_CAP ? s : `${s.slice(0, CAPTURE_STRING_CAP)}\n[… ${s.length - CAPTURE_STRING_CAP} chars elided in capture; full content is in the execution ledger]`;
+
+/** Deep-copies the exact wire messages into JSON-safe capture form: image data
+ *  is stripped (already durable on the user.input event), strings verbatim up
+ *  to the safety cap. Observability-only — never model-facing. */
+export function captureWireMessages(messages: readonly Message[]): unknown[] {
+	return messages.map((m) => {
+		if (m.kind === "user") return { kind: "user", text: capCaptured(m.text), seq: m.seq, ...(m.images?.length ? { images: m.images.map((i) => `[image ${i.mediaType}]`) } : {}) };
+		if (m.kind === "assistant") return { kind: "assistant", text: capCaptured(m.text), toolCalls: m.toolCalls, seq: m.seq };
+		if (m.kind === "tool") return { kind: "tool", callId: m.callId, name: m.name, ok: m.ok, output: capCaptured(m.output), seq: m.seq };
+		return { kind: "system", text: capCaptured(m.text), ...(m.seq !== undefined ? { seq: m.seq } : {}) };
+	});
+}
+
 /** Strategy glue: ask the injected context policy/manager for the manifest, then append it as a durable event. */
 export async function emitHarnessContextManifest(
 	ctx: StrategyCtx,
@@ -154,6 +173,16 @@ export async function emitHarnessContextManifest(
 		budgetPressure,
 		forcedCompaction: ctx.recap.forced,
 	};
+	// The exact wire input, captured before the call — observability-only, so a
+	// later "what did the model see" question is answered by the ledger, not by
+	// reconstruction. Emitted ahead of the manifest so ordering matches the wire.
+	await ctx.emit({
+		type: "model.request",
+		turn: ctx.turn,
+		payloadMode,
+		...(opts.purpose ? { purpose: opts.purpose } : {}),
+		messages: captureWireMessages(messages),
+	});
 	const manifest = ctx.behavior.context.manifest ? await ctx.behavior.context.manifest(request) : buildHarnessContextManifest(request);
 	await ctx.emit({ type: "context.manifest", manifest });
 	return manifest;

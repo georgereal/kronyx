@@ -34,12 +34,11 @@ describe("assembleToolSet execution policy", () => {
 		for (const mode of ["ask", "plan"] as const) {
 			const { tools: out } = await assembleToolSet(hostFor(mode, tools), settings, "task", () => {});
 			expect(modesOf(out)).toMatchObject({ read_file: "parallel", list_files: "parallel", search_symbols: "parallel" });
-			// Plan mode keeps write_file visible — the write-mode guard scopes it
-			// to .kronyx/** and the temp dir. Ask hides all write tools.
-			expect(out.find((t) => t.name === "write_file")?.executionMode).toBe(mode === "plan" ? "sequential" : undefined);
-			// Plan mode also keeps run_command visible — its calls fall through to
-			// the approval stage so a read-only command can be confirmed by the user.
-			expect(out.find((t) => t.name === "run_command")?.executionMode).toBe(mode === "plan" ? "sequential" : undefined);
+			// Plan mode is strict: write and shell tools are hidden entirely — the
+			// plan document (save_plan) is the only write the mode allows. Offering
+			// them invited the model to implement instead of plan.
+			expect(out.find((t) => t.name === "write_file")).toBeUndefined();
+			expect(out.find((t) => t.name === "run_command")).toBeUndefined();
 		}
 	});
 
