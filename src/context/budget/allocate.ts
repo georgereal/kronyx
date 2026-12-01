@@ -25,7 +25,11 @@ export interface ProjectionBudget {
 /** Input budget math shared by behavior resolution and tests: window minus output reserve minus provider/tokenizer margin. */
 export function inputBudgetForWindow(contextWindowTokens: number | undefined, outputReserveTokens?: number): ProjectionBudget {
 	const window = Math.max(1, contextWindowTokens ?? FALLBACK_WINDOW_TOKENS);
-	const reserve = Math.max(1, outputReserveTokens ?? DEFAULT_OUTPUT_RESERVE);
+	// The reserve is clamped to a quarter of the window: an unclamped reserve equal
+	// to the window (a user setting maxTokens to the model's full context) zeroes
+	// the input budget, which silently defeats the entire reduction ladder — every
+	// request then 400s at the provider with no local explanation.
+	const reserve = Math.max(1, Math.min(outputReserveTokens ?? DEFAULT_OUTPUT_RESERVE, Math.floor(window / 4)));
 	const margin = Math.max(SAFETY_MARGIN_MIN_TOKENS, Math.floor(window * SAFETY_MARGIN_SHARE));
 	return { inputTokens: Math.max(1, window - reserve - margin), outputReserveTokens: reserve };
 }

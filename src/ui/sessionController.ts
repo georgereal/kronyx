@@ -1162,7 +1162,13 @@ export class SessionController {
 		} catch {
 			/* indexing is best-effort */
 		}
-		const provider = { providerId: settings.providerId, baseUrl: settings.baseUrl, apiKey: settings.apiKey, modelId: settings.modelId, maxOutputTokens: settings.maxTokens };
+		// Clamp the output reserve against the window: a maxTokens setting equal to the
+		// model's whole context window leaves zero input room, and providers 400 the
+		// request outright (40960/40960 in production). A quarter of the window is
+		// generous for responses and keeps the input budget — and the reduction
+		// ladder behind it — mathematically possible.
+		const clampedMaxTokens = settings.maxTokens && settings.contextWindow ? Math.min(settings.maxTokens, Math.floor(settings.contextWindow / 4)) : settings.maxTokens;
+		const provider = { providerId: settings.providerId, baseUrl: settings.baseUrl, apiKey: settings.apiKey, modelId: settings.modelId, maxOutputTokens: clampedMaxTokens };
 		// The transport is the model side only; the loop is always the harness.
 		// Provider/model behavior resolves independently from the wire adapter.
 		const openaiConfig = vscode.workspace.getConfiguration("kronyx");
@@ -1186,7 +1192,7 @@ export class SessionController {
 			modelId: settings.modelId,
 			profile: settings.profile,
 			contextWindow: settings.contextWindow,
-			maxOutputTokens: settings.maxTokens,
+			maxOutputTokens: clampedMaxTokens,
 			capabilities: model.capabilities,
 		});
 		const run = shellExec(root);
