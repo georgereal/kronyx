@@ -555,6 +555,47 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.plan.deliverable").length).toBe(0);
 	});
 
+	it("graduated scaffolding: a board-mirrorer-flagged model gets the anti-mirror contract up front; unflagged models do not", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read a", signal: { tool: "read_file", path: "a" } },
+			] }],
+		});
+		const mk = () => {
+			let calls = 0;
+			return {
+				complete: async () => {
+					calls++;
+					if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+					if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "a" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+					if (calls === 3) return { text: "", toolCalls: [{ callId: "sp1", name: "save_plan", input: { slug: "x", content: "# Plan" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+					return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				},
+			};
+		};
+		const tools = {
+			specs: () => [{ name: "read_file", description: "", inputSchema: {} }, { name: "save_plan", description: "", inputSchema: {} }],
+			execute: async () => ({ ok: true, output: "ok" }),
+		};
+		// Flagged: the contract note is the second emission of the run, and the
+		// authorship note carries the warning.
+		const logF = new MemoryEventLog(() => 1);
+		const loopF = new HarnessLoop({ runId: "r1", log: logF, model: mk() as never, tools: tools as never, writable: false, modelTraits: ["board-mirrorer"] });
+		await loopF.run("plan it", undefined, undefined, { plan: true });
+		const evsF = await logF.read();
+		expect(evsF.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship.contract")).toBe(true);
+		const authorship = evsF.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship");
+		expect((authorship as { text?: string })?.text).toMatch(/Remember the hard rule/);
+		// Unflagged: neither adaptation is present — zero cost for well-behaving models.
+		const logU = new MemoryEventLog(() => 1);
+		const loopU = new HarnessLoop({ runId: "r1", log: logU, model: mk() as never, tools: tools as never, writable: false });
+		await loopU.run("plan it", undefined, undefined, { plan: true });
+		const evsU = await logU.read();
+		expect(evsU.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship.contract")).toBe(false);
+		expect(((evsU.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship") as { text?: string })?.text ?? "")).not.toMatch(/Remember the hard rule/);
+	});
+
 describe("HarnessLoop: loop controller (M5)", () => {
 	const loopCfg = { repeatThreshold: 3, resultThreshold: 10, alternationThreshold: 3, window: 10 };
 

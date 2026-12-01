@@ -16,6 +16,8 @@ import { analyze, type Analysis } from "../src/harness/report/runAnalysis";
 import type { RunViewEvent } from "../src/agent/types";
 import { createModelAdapter } from "../src/harness/adapters";
 import { resolveBehaviorProfile } from "../src/harness/behaviors";
+import Database from "better-sqlite3";
+import { listModelProfiles } from "../src/context/knowledge/modelProfiles";
 import { CommandVerifier } from "../src/harness/defaults/verifier";
 import { createHarnessToolPort } from "../src/harness/tools/toolPort";
 import { shellExec } from "../src/harness/tools/exec";
@@ -122,6 +124,21 @@ export interface LiveRun {
 	approvals: { name: string; input: unknown; decision: string }[];
 }
 
+/** Measured traits for the adaptation consumption path — mirrors the IDE host
+ *  wiring so eval runs exercise exactly what production runs exercise. */
+function evalTraits(providerId: string, modelId: string): string[] {
+	try {
+		const db = new Database(path.resolve(process.cwd(), "eval/profiles.sqlite"), { readonly: true });
+		try {
+			return listModelProfiles(db).find((p) => p.providerId === providerId && p.modelId === modelId)?.traits ?? [];
+		} finally {
+			db.close();
+		}
+	} catch {
+		return [];
+	}
+}
+
 export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string } = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
@@ -183,6 +200,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			verifier,
 			system,
 			writable: () => mode === "code",
+			modelTraits: evalTraits(PROVIDER, evalModel),
 			emit: () => {},
 			limits: { maxTurns: 60 },
 			// Sequenced scenarios pass earlier steps as the cross-run memory index,

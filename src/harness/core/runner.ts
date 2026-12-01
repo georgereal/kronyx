@@ -41,6 +41,9 @@ export interface HarnessRunDeps {
 	signal?: AbortSignal;
 	system?: string;
 	nudgeWrites?: boolean;
+	/** Measured capability traits for this provider/model — the graduated-scaffolding
+	 * consumption path. The kernel adapts steering per trait; unflagged models pay nothing. */
+	modelTraits?: readonly string[];
 	/** False in read-only modes (ask/plan): the planner must not emit write steps. Defaults to true. */
 	writable?: boolean | (() => boolean);
 	/** kronyx.harness.debug — surface harness decisions (steer rule ids, per-turn tokens, recaps) as chat lines. */
@@ -404,6 +407,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 	});
 	const loop = new HarnessLoop({
 		runId: deps.runId,
+		...(deps.modelTraits ? { modelTraits: deps.modelTraits } : {}),
 		...(deps.sessionId ? { sessionId: deps.sessionId } : {}),
 		...(deps.executionStateStore ? { executionStateStore: deps.executionStateStore } : {}),
 		log,

@@ -210,6 +210,11 @@ export interface HarnessDeps {
 	signal?: AbortSignal;
 	/** Write modes: a run that ends without any tool call gets one nudge to proceed. */
 	nudgeWrites?: boolean;
+	/** Measured capability traits for this provider/model (the profile store's
+	 * derived flags). The kernel adapts steering per trait — the graduated-
+	 * scaffolding consumption path: adaptations cost only the models whose
+	 * measured behavior justifies them. */
+	modelTraits?: readonly string[];
 	/** False in read-only modes (ask/plan): the planner must not emit write steps and command acceptances are coerced to none. Defaults to true.
 	 * May be an accessor — mode decisions (write gating, stop logic, plan
 	 * termination) evaluate the mode at the moment they're made, so a composer
@@ -472,6 +477,18 @@ export class HarnessLoop {
 		// The planner call is a full unstreamed model call — surface it so the
 		// gap between run start and the first task reads as work, not a hang.
 		await this.emit({ type: "steer.note", rule: "plan.start", text: "Planning this run's task board…" });
+		// Graduated scaffolding, measured trait consumption: a model flagged
+		// board-mirrorer gets the anti-mirror contract up front, because its
+		// mirror saves arrive before any later note could preempt them. The
+		// interception stays as the backstop either way — this note exists to
+		// make the save never attempt it. Costs nothing for unflagged models.
+		if (this.isPlanMode() && this.deps.modelTraits?.includes("board-mirrorer")) {
+			await this.emit({
+				type: "steer.note",
+				rule: "plan.authorship.contract",
+				text: "A hard rule for the document you will write in this run: it must be authored entirely in user language — never mention task ids, step ids, board statuses, or whether board items are done. Documents containing them are rejected before they are written, every time. Write about the workspace, the evidence, and the proposal — nothing about the board.",
+			});
+		}
 		const plan = await this.behavior.planner.plan(this.deps.model, taskText, {
 			signal: this.abort.signal,
 			writable,
@@ -1337,10 +1354,13 @@ export class HarnessLoop {
 		if (this.isPlanMode()) {
 			if (this.replanNotes >= 2) return;
 			this.replanNotes += 1;
+			const mirrorWarning = this.deps.modelTraits?.includes("board-mirrorer")
+				? " Remember the hard rule: no task ids, step ids, or board statuses anywhere in it — documents containing them are rejected."
+				: "";
 			await this.emit({
 				type: "steer.note",
 				rule: "plan.authorship",
-				text: "The investigation is complete — everything the plan needs is now in the evidence you gathered. Write the plan document now: the informed assessment, the proposal, and how it will be verified, grounded in what you actually found — then save it with save_plan. The document is the deliverable; the run ends when it is saved.",
+				text: "The investigation is complete — everything the plan needs is now in the evidence you gathered. Write the plan document now: the informed assessment, the proposal, and how it will be verified, grounded in what you actually found — then save it with save_plan. The document is the deliverable; the run ends when it is saved." + mirrorWarning,
 			});
 			return;
 		}

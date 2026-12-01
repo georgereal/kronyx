@@ -39,7 +39,7 @@ import { createProcessTools, type ProcTools } from "../tools/procTools";
 import { createLocalBrowserTools, type LocalBrowserTools } from "../tools/localBrowserTools";
 import { userConfig } from "../userConfig";
 import { insertMemoryEvent, listRecentRuns, openStore, upsertHarnessReport } from "../store";
-import { ingestRunFeedback, ingestRunProfile } from "../context/knowledge/modelProfiles";
+import { ingestRunFeedback, ingestRunProfile, listModelProfiles } from "../context/knowledge/modelProfiles";
 import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
@@ -1283,6 +1283,12 @@ export class SessionController {
 					system,
 					nudgeWrites,
 					writable: () => WRITE_MODES.has(this.deps.modeRef.current),
+					// Measured capability traits drive kernel adaptations (graduated
+					// scaffolding) — a model flagged board-mirrorer gets the anti-mirror
+					// contract up front; unflagged models pay nothing.
+					modelTraits: await openStore(root)
+						.then((st) => (st ? listModelProfiles(st).find((p) => p.providerId === settings.providerId && p.modelId === settings.modelId)?.traits ?? [] : []))
+						.catch(() => [] as string[]),
 					limits: { maxTurns: settings.maxIterations },
 					// Hit the turn cap → ask in chat instead of silently pausing.
 					// "Always" answers auto-continue future windows for this run.
