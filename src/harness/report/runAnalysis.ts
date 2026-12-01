@@ -214,7 +214,10 @@ export function analyze(run: AnalyzeInput): Analysis {
 	// ---- board timing: planner board exists before the first model response,
 	// and step closes track their evidence instead of lagging turns behind.
 	const firstResponseSeq = events.find((e) => e.type === "model.response")?.seq ?? Infinity;
-	const createdBeforeFirstTurn = events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
+	// The reuse short-circuit is a legitimate no-board outcome: the planner
+	// declared a saved plan covers the ask, so no board ever exists by design.
+	const reuseDeclared = events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.reuse");
+	const createdBeforeFirstTurn = reuseDeclared || events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
 	const stepCloseLags: number[] = [];
 	const finishSeqByCallId = new Map<string, number>();
 	for (const e of events) if (e.type === "tool.finished") finishSeqByCallId.set((e as { callId: string }).callId, e.seq);
@@ -341,7 +344,8 @@ export function analyze(run: AnalyzeInput): Analysis {
 	// no false fire: a momentum note may only exist once the board is green.
 	// PLAN-021: either advisory satisfies the firing contract — a green
 	// investigation-only board correctly gets informed.replan instead of momentum.
-	const replanNotesGreen = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan").length;
+	const advisories = new Set(["informed.replan", "plan.authorship"]);
+	const replanNotesGreen = events.filter((e) => e.type === "steer.note" && advisories.has((e as { rule?: string }).rule ?? "")).length;
 	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && momentumNotes === 0 && replanNotesGreen === 0);
 	const momentumNoFalseFire = !(momentumNotes > 0 && boardGreenSeq === 0);
 

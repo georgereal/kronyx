@@ -40,8 +40,8 @@ describe("injected behavior", () => {
 		const behavior: HarnessBehavior = { ...defaultBehavior(), planner: { plan: async () => planned } };
 		const loop = new HarnessLoop({ runId: "r1", log, model: model(["done"]), tools: tools(), behavior });
 		expect((await loop.run("go", undefined, undefined, { plan: true })).status).toBe("completed");
-		expect(loop.projection.ledger.order).toEqual(["t1"]);
-		expect(loop.projection.ledger.tasks["t1"]?.title).toBe("Custom task");
+		expect(loop.projection.ledger.order).toEqual(["inv1"]);
+		expect(loop.projection.ledger.tasks["inv1"]?.title).toBe("Custom task");
 	});
 
 	it("uses the injected LoopControlPolicy verdicts — the kernel still records and applies them", async () => {

@@ -448,6 +448,10 @@ export class HarnessLoop {
 		await this.emit({ type: "context.manifest", manifest });
 	}
 
+	private isPlanMode(): boolean {
+		return !this.isWritable() && this.deps.tools.specs().some((s) => s.name === "save_plan");
+	}
+
 	private async planBoard(taskText: string): Promise<void> {
 		const writable = this.isWritable();
 		// Give the planner the earlier runs' plans, grouped per run, so a
@@ -471,6 +475,7 @@ export class HarnessLoop {
 		const plan = await this.behavior.planner.plan(this.deps.model, taskText, {
 			signal: this.abort.signal,
 			writable,
+			planMode: this.isPlanMode(),
 			board,
 			plans: savedPlans,
 			history: this.historyText,
@@ -490,7 +495,10 @@ export class HarnessLoop {
 			await this.emit({ type: "steer.note", rule: "plan.fallback", text: "Planning failed, so the board is a placeholder task. Replace it with your real plan — task_replace writes the new board in one call (or reuse a saved plan with read_plan), then work it. Calls can't score until the board matches." });
 		}
 		if (plan.reusePlan) {
-			await this.emit({ type: "steer.note", rule: "plan.reuse", text: `A saved plan "${plan.reusePlan}" already covers this — recall it with read_plan and answer from it. No new tasks.` });
+			const reuseText = this.isPlanMode()
+				? `A saved plan "${plan.reusePlan}" already covers ground here — read it with read_plan and use it as the foundation. Then write the document for THIS ask — refreshed, extended, or corrected by what you find in the workspace — and save it with save_plan. The document is still the deliverable.`
+				: `A saved plan "${plan.reusePlan}" already covers this — recall it with read_plan and answer from it. No new tasks.`;
+			await this.emit({ type: "steer.note", rule: "plan.reuse", text: reuseText });
 			return;
 		}
 		// Scope rule: a new run's board holds only tasks created for it — prior
@@ -506,7 +514,9 @@ export class HarnessLoop {
 		// close-out — strip it (the step still completes via acceptance).
 		const signalable = (tool: string) => this.signalable(tool);
 		const base = this.state.ledger.order.length;
-		const idMap = new Map(plan.tasks.map((t, i) => [t.id, `t${base + i + 1}`]));
+		// Initial boards are investigation sketches (PLAN-021) — inv- prefixed ids
+		// keep them collision-free when the model replans with natural t1/t2 ids.
+		const idMap = new Map(plan.tasks.map((t, i) => [t.id, `inv${base + i + 1}`]));
 		const known = new Set([...this.state.ledger.order, ...idMap.values()]);
 		const sanitized = plan.tasks.map((t) => ({
 			...t,
@@ -1316,6 +1326,21 @@ export class HarnessLoop {
 				return;
 			}
 		}
+		// Plan-mode inversion (PLAN-021 stage 2): a green board here is a finished
+		// reconnaissance sketch — the deliverable document does not exist yet.
+		// Momentum's summarize-and-finish is never correct advice in plan mode
+		// (save_plan ends the run, so every pre-delivery turn is unfinished), so
+		// the only advisory is the authorship direction, bounded like the others.
+		if (this.isPlanMode()) {
+			if (this.replanNotes >= 2) return;
+			this.replanNotes += 1;
+			await this.emit({
+				type: "steer.note",
+				rule: "plan.authorship",
+				text: "The investigation is complete — everything the plan needs is now in the evidence you gathered. Write the plan document now: the informed assessment, the proposal, and how it will be verified, grounded in what you actually found — then save it with save_plan. The document is the deliverable; the run ends when it is saved.",
+			});
+			return;
+		}
 		// Report the evidence state honestly: acceptance-command tasks formally
 		// verify at closeout, but a passing run of the acceptance command during
 		// the work is evidence worth stating — it is often the step evidence itself.
@@ -1737,6 +1762,20 @@ export class HarnessLoop {
 		// finish gate excludes them; the kernel check must match, or a phantom x-task
 		// blocks the finish of completed work and the model scrambles to "do" it).
 		const open = openTasks(ledger, this.deps.runId).filter((id) => ledger.tasks[id]?.origin !== "divergence");
+		// Plan-mode inversion (PLAN-021): the board greening means the investigation
+		// is done — it says nothing about the deliverable. The document is the
+		// deliverable, so a stop without save_plan is refused (bounded like every
+		// refusal) with the authorship direction, not silently completed empty.
+		if (open.length === 0 && this.isPlanMode() && !this.planDelivered && this.window.refusals < this.limits.maxRefusals) {
+			this.window.refusals++;
+			await this.emit({
+				type: "steer.note",
+				rule: "finish.plan.deliverable",
+				text: "The run isn't finished — the plan document is the deliverable and it has not been saved. Write it now, grounded in what the investigation found, and save it with save_plan. Ending with a chat summary instead is not completion.",
+			});
+			await this.emit({ type: "stop.refused", openTaskIds: [] });
+			return this.enter("ModelCall");
+		}
 		if (open.length === 0) {
 			const verdict = await this.steering.run("onStop", { ledger });
 			await this.noteAll(verdict.notes);

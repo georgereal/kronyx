@@ -377,8 +377,8 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		const state = project(await log.read());
 		// s1 cascade-closed on the read evidence, s2 closed on the read itself,
 		// s3 closed on the write (write-ish interchangeability satisfies edit_file).
-		expect(state.ledger.tasks.t1?.steps.map((st) => st.status)).toEqual(["done", "done", "done"]);
-		expect(state.ledger.tasks.t1?.status).toBe("done");
+		expect(state.ledger.tasks.inv1?.steps.map((st) => st.status)).toEqual(["done", "done", "done"]);
+		expect(state.ledger.tasks.inv1?.status).toBe("done");
 	});
 
 	it("completion momentum: fires once when all steps close on evidence, re-arms if the board reopens", async () => {
@@ -481,6 +481,78 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		await loop.run("x", undefined, undefined, { plan: true });
 		const events = await log.read();
 		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan").length).toBe(0);
+	});
+
+	it("plan-mode inversion: green sketch triggers the authorship note, a stop without save_plan is refused, delivery ends the run", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey the workspace", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read the main file", signal: { tool: "read_file", path: "a.ts" } },
+			] }],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "a.ts" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				// Sketch is green — model tries to end with a chat summary. Must be refused.
+				if (calls === 3) return { text: "here is what I found", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				// After the refusal the model delivers.
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "sp1", name: "save_plan", input: { slug: "the-plan", content: "# Plan" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "plan saved", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = {
+			specs: () => [
+				{ name: "read_file", description: "", inputSchema: {} },
+				{ name: "save_plan", description: "", inputSchema: {} },
+			],
+			execute: async () => ({ ok: true, output: "ok" }),
+		};
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: false });
+		const outcome = await loop.run("plan the work", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		// The authorship note fires when the sketch greens — not momentum, never in plan mode.
+		const authorship = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship");
+		expect(authorship.length).toBe(1);
+		expect((authorship[0] as { text?: string }).text).toMatch(/save_plan/);
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "completion.momentum").length).toBe(0);
+		// The bare stop was refused with the deliverable direction; the run only
+		// completed after save_plan.
+		const deliveryRefusal = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.plan.deliverable");
+		expect(deliveryRefusal.length).toBe(1);
+		expect(events.some((e) => e.type === "stop.refused")).toBe(true);
+		const saveFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "sp1")!;
+		expect(saveFinished).toBeTruthy();
+	});
+
+	it("plan-mode inversion: ask-mode runs (no save_plan) are untouched — momentum fires normally", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read a", signal: { tool: "read_file", path: "a" } },
+			] }],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "a" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "r2", name: "read_file", input: { path: "b" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "the answer", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: false });
+		await loop.run("what is a", undefined, undefined, { plan: true });
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.authorship").length).toBe(0);
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.plan.deliverable").length).toBe(0);
 	});
 
 describe("HarnessLoop: loop controller (M5)", () => {
@@ -745,9 +817,9 @@ describe("verify-signal disambiguation", () => {
 		// Two phases, each ending in the SAME verify command — the ambiguity case.
 		await loop.run("x", undefined, undefined, { plan: true });
 		const state = project(await log.read());
-		// t1's verify step closed; t2's did NOT (it's not even active yet — chained).
-		expect(state.ledger.tasks.t1?.steps[0]?.status).toBe("done");
-		expect(state.ledger.tasks.t2?.steps[0]?.status).not.toBe("done");
+		// inv1's verify step closed; inv2's did NOT (it's not even active yet — chained).
+		expect(state.ledger.tasks.inv1?.steps[0]?.status).toBe("done");
+		expect(state.ledger.tasks.inv2?.steps[0]?.status).not.toBe("done");
 	});
 });
 

@@ -44,7 +44,15 @@ export const PLANNER_SYSTEM = [
 const INVESTIGATION_FIRST_RULES = [
 	"This initial board is an INVESTIGATION SKETCH: plan ONLY the reconnaissance steps — reading, searching, exploring the code, docs, and any plans/ artifacts relevant to the task. Do NOT plan implementation steps (writing, editing, building) — the implementation plan is made after the investigation, informed by what is actually in the workspace.",
 	"A blind implementation plan would be a guess; the harness deliberately defers it. 1-2 tasks, few steps, acceptance none.",
-	"Id every sketch task inv1, inv2, … — never t1/t2. The investigation board is replaced wholesale once the evidence is in, and replacement tasks reuse natural ids; inv- ids keep the two plans collision-free.",
+].join("\n");
+
+// Plan-mode inversion (PLAN-021 stage 2): the document is the primary artifact,
+// authored AFTER investigation. The board must never pre-shape it — analysis,
+// outline and write-up steps are the document's structure wearing board form,
+// and small models serialize exactly that into the deliverable.
+const PLAN_MODE_INVESTIGATION_RULES = [
+	"This run produces a plan DOCUMENT. This initial board is an INVESTIGATION SKETCH: plan ONLY the reconnaissance steps — reading, searching, and exploring the code, docs, and any plans/ artifacts the document must be grounded in. Never plan analysis, comparison, outline, or write-up steps: synthesis happens in the document itself after the evidence is in, not on the board.",
+	"A sketch of document-shaped steps would predetermine the document's structure before anything is known — the document is authored fresh from the evidence. 1-2 tasks, few steps, acceptance none.",
 ].join("\n");
 
 const READ_ONLY_RULES = [
@@ -168,7 +176,7 @@ export function fallbackPlan(taskText: string): Task[] {
  * When `board` is given (the current ledger rendered as text), the planner may
  * answer {"tasks":[]} — meaning the existing board already covers the request.
  */
-export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; board?: string; plans?: string[]; history?: string; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
+export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; planMode?: boolean; board?: string; plans?: string[]; history?: string; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
 	try {
 		const boardBlock = opts.board
 			? `\n\nPLANS FROM EARLIER RUNS IN THIS SESSION (context only — never re-plan work they already cover):\n${opts.board}\nReply {"tasks":[]} when nothing new is needed.`
@@ -178,7 +186,11 @@ export async function makePlan(model: ModelPort, taskText: string, opts: { signa
 			? `\n\nSAVED DELIVERABLES FROM EARLIER WORK:\n${opts.plans.map((p) => `- ${p}`).join("\n")}\nIf the task is a recall question one of these already answers, reply {"reuse_plan":"<slug>"} — no tasks, the run answers from the artifact. Never reuse for any ask to plan, create, extend, or implement.`
 			: "";
 		const request = {
-			system: opts.writable === false ? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}` : `${PLANNER_SYSTEM}\n${INVESTIGATION_FIRST_RULES}`,
+			system: opts.writable === false
+				? opts.planMode
+					? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}\n${PLAN_MODE_INVESTIGATION_RULES}`
+					: `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}`
+				: `${PLANNER_SYSTEM}\n${INVESTIGATION_FIRST_RULES}`,
 			messages: [{ kind: "user" as const, text: `TASK:\n${taskText.slice(0, 4000)}${boardBlock}${plansBlock}${historyBlock}`, seq: 0 }],
 		};
 		await opts.onRequest?.(request);

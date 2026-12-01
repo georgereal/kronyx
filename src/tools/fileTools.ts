@@ -39,6 +39,9 @@ export const WRITE_TOOL_NAMES = new Set([
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 /** A repeat read within this many model turns of the original is deduplicated (the original is still in context). */
 const DEDUPE_TURNS = 8;
+// Aggregate byte budget for one search_files result — matches past it are
+// context-cost noise; narrowing the query is always the right next step.
+const SEARCH_OUTPUT_BYTES = 12_000;
 const CMD_HEAD_CHARS = 2_000;
 const CMD_TAIL_CHARS = 5_000;
 
@@ -392,6 +395,13 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						if (printed.has(j)) continue;
 						printed.add(j);
 						results.push(`${rel}:${j + 1}${j === i ? ":" : "-"} ${lines[j].trim().slice(0, 300)}`);
+						// Byte budget before match count: context-lined matches in a
+						// real workspace blow past any sensible context cost long
+						// before 100 matches land (measured: 68k chars on one broad
+						// search). Past the budget the right move is narrowing —
+						// path, file_glob, a tighter pattern — not more output.
+						const size = results.reduce((n, r) => n + r.length, 0);
+						if (size >= SEARCH_OUTPUT_BYTES) return `${results.join("\n")}\n... stopped at the output budget — narrow the search (path, file_glob, or a tighter pattern) for the rest.`;
 						if (results.length >= limit) return `${results.join("\n")}\n... stopped at ${limit} matches.`;
 					}
 				}

@@ -172,7 +172,7 @@ describe("task_step_update input aliases", () => {
 				calls++;
 				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				return calls === 2
-					? { text: "", toolCalls: [{ callId: "c1", name: "task_step_update", input: { id: "t1", stepId: "s1", status: "done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }
+					? { text: "", toolCalls: [{ callId: "c1", name: "task_step_update", input: { id: "inv1", stepId: "s1", status: "done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }
 					: { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 			},
 		};
@@ -180,7 +180,7 @@ describe("task_step_update input aliases", () => {
 		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never });
 		await loop.run("x", undefined, undefined, { plan: true });
 		const state = project(await log.read());
-		expect(state.ledger.tasks.t1?.steps[0]?.status).toBe("done");
+		expect(state.ledger.tasks.inv1?.steps[0]?.status).toBe("done");
 	});
 });
 
