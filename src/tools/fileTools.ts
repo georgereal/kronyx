@@ -722,7 +722,12 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// Models sometimes pass a path ("plans/foo.md") instead of a slug —
 		// strip directory components and any markdown extension BEFORE sanitizing,
 		// or the separators become literal dashes and the extension doubles.
-		const rawSlug = (input.slug || "plan").split("/").pop()!.replace(/\.(md|markdown)$/i, "");
+		// No slug given: derive it from the document's own first heading — the
+		// rewrite-after-refusal often drops the slug, and a literal "plan.md"
+		// default invisibly overwrites whatever was there before.
+		const heading = /\n?#\s+(.+)/.exec(input.content ?? "")?.[1] ?? "";
+		const fallback = heading.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "plan";
+		const rawSlug = (input.slug || fallback).split("/").pop()!.replace(/\.(md|markdown)$/i, "");
 		const slug = rawSlug.replace(/[^\w-]+/g, "-").slice(0, 60) || "plan";
 			const rel = (typeof input.path === "string" && input.path.trim())
 				? input.path.trim().replace(/^\/+/, "")
