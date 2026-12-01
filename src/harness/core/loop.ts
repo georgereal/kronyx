@@ -97,11 +97,40 @@ export const planMirrorsBoard = (content: string): boolean =>
 	|| (content.match(ID_COLON_ROW)?.length ?? 0) >= 2
 	|| /board mapping|task board|backlog mapping/i.test(content) && /\b[ts]\d+\b/.test(content);
 
-const textToolCall = (text: string, names: ReadonlySet<string>): string | undefined => {
+/** Flat JSON objects in prose — the args-only leak shape. Models that can't hold
+ *  the tool-call channel (nano class) emit the ARGUMENTS as a bare object with no
+ *  tool name at all: {"path":"…","start_line":1}. Detection keys off schema shape:
+ *  2+ shared keys with a tool's input schema, or the exact required-key set. */
+const bareArgsToolCall = (text: string, specs: readonly { name: string; inputSchema: unknown }[]): string | undefined => {
+	for (const m of text.matchAll(/\{(?:[^{}]|"[^"]*")*\}/g)) {
+		let keys: string[];
+		try {
+			const obj = JSON.parse(m[0]) as Record<string, unknown>;
+			if (!obj || typeof obj !== "object" || Array.isArray(obj)) continue;
+			keys = Object.keys(obj);
+		} catch {
+			continue;
+		}
+		if (!keys.length) continue;
+		for (const spec of specs) {
+			const schema = spec.inputSchema as { properties?: Record<string, unknown>; required?: string[] } | undefined;
+			const props = Object.keys(schema?.properties ?? {});
+			if (!props.length) continue;
+			const overlap = keys.filter((k) => props.includes(k));
+			const required = schema?.required ?? [];
+			const exactRequired = required.length > 0 && overlap.length === required.length && required.every((r) => overlap.includes(r));
+			if (overlap.length >= 2 || exactRequired) return spec.name;
+		}
+	}
+	return undefined;
+};
+
+const textToolCall = (text: string, specs: readonly { name: string; inputSchema: unknown }[]): string | undefined => {
+	const names = new Set(specs.map((t) => t.name));
 	for (const form of TEXT_TOOL_FORMS) {
 		for (const m of text.matchAll(form)) if (names.has(m[1]!)) return m[1];
 	}
-	return undefined;
+	return bareArgsToolCall(text, specs);
 };
 
 
@@ -875,7 +904,7 @@ export class HarnessLoop {
 		await this.strategy.committed?.(ctx, request);
 		this.window.turns++;
 		await this.checkBudgetWarning();
-		const unexecuted = response.toolCalls.length ? undefined : textToolCall(response.text, new Set(this.tools.map((t) => t.name)));
+		const unexecuted = response.toolCalls.length ? undefined : textToolCall(response.text, this.tools);
 		if (!unexecuted) this.textToolStrikes = 0;
 		else {
 			// The text was never a call, so nothing ran: say so and ask again while retries last.
@@ -1055,7 +1084,7 @@ export class HarnessLoop {
 		if (verdict.level === "warn") {
 			await this.noteAll([{ rule: "loop.warn", text: `You are repeating ${call.name} (${verdict.reason}). Try a different approach.` }]);
 		}
-		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, attachments: [...this.attachedPaths] });
+		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, attachments: [...this.attachedPaths], callShapes: this.state.callShapes });
 		await this.noteAll(beforeTool.notes);
 		if (beforeTool.verdict.kind !== "allow") {
 			const why = beforeTool.verdict.kind === "deny" ? beforeTool.verdict.reason : `needs approval: ${beforeTool.verdict.question}`;

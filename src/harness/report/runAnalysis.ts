@@ -361,7 +361,10 @@ export function analyze(run: AnalyzeInput): Analysis {
 	// document is the deliverable, the board staying open is correct there.
 	const finishRefusalCorrect = !(run.outcome.status === "completed" && openNonX > 0 && refusalCount === 0 && !savePlanCalled);
 	// (b) tool syntax written as text must be detected and steered.
-	const TEXT_TOOL_RE = /<tool_call>|<\|tool_call|<function=/;
+	// Named upstream-parse-failure shapes plus the args-only leak: a bare JSON
+	// object with tool-argument keys (path/start_line, old_text, …) in a turn's
+	// text. The bare shape is nano's signature — no tool name ever appears.
+	const TEXT_TOOL_RE = /<tool_call>|<\|tool_call|<function=|\{\s*"(?:path|command|file_text|old_text|old_str|content)"\s*:\s*"[^"]*"\s*,\s*"(?:start_line|end_line|new_text|new_str|path|command)"\s*:/;
 	let firstTextToolSeq = Infinity;
 	for (const e of events) {
 		if (e.type !== "model.response") continue;

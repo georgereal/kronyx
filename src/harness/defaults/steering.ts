@@ -17,7 +17,7 @@ export interface SteerContext {
 	 *  call (`run_command`/`start_process`) whose command classifies read-only.
 	 *  Shell reads can't hide behind run_command this way. */
 	beforeModel: { turn: number; ledger: Ledger; recentTurns: ReadonlyArray<{ calls: readonly string[]; readOnly?: readonly boolean[]; text?: string }> };
-	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; attachments?: readonly string[] };
+	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">> };
 	afterTool: { call: ToolCall; ok: boolean; ledger: Ledger };
 	onStop: { ledger: Ledger };
 	onError: { message: string; ledger: Ledger };
@@ -187,12 +187,43 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 		id: "step.grounding",
 		point: "beforeTool",
 		order: 10,
-		decide: ({ call }) => {
+		decide: ({ call, ledger, callShapes }) => {
 			if (call.name !== TASK_TOOL_NAMES.stepUpdate) return { kind: "allow" };
-			const input = (call.input ?? {}) as { status?: unknown; callIds?: unknown };
+			const input = (call.input ?? {}) as { taskId?: unknown; stepId?: unknown; status?: unknown; callIds?: unknown };
 			if (input.status !== "done") return { kind: "allow" };
-			const ids = Array.isArray(input.callIds) ? input.callIds : [];
-			return ids.length ? { kind: "allow" } : { kind: "deny", reason: "No successful tool call has proven this step since it went in_progress. Do the work first, then mark it done — the harness attaches the proving calls itself." };
+			const ids = Array.isArray(input.callIds) ? input.callIds.map(String) : [];
+			if (!ids.length) return { kind: "deny", reason: "No successful tool call has proven this step since it went in_progress. Do the work first, then mark it done — the harness attaches the proving calls itself." };
+			// Evidence-class discipline: reads prove investigation, never implementation.
+			// Completion theater is closing implementation-shaped steps on a pile of
+			// reads — the board greens while the workspace stays untouched. The step's
+			// shape sets the bar: write-signaled needs a write, run-signaled needs an
+			// execution, signal-free implementation verbs need mutation of either kind.
+			// Analysis steps keep the any-evidence floor — that is what reads are for.
+			if (opts.writable === false) return { kind: "allow" };
+			const task = ledger.tasks[String(input.taskId)];
+			const step = task?.steps?.find((s) => s.id === String(input.stepId));
+			if (!step) return { kind: "allow" };
+			const signalTool = (step as { signal?: { tool?: string } }).signal?.tool ?? "";
+			const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|file_editor)$/;
+			const text = (step as { text?: string }).text ?? "";
+			const implementationVerbs = /\b(implement|add|create|write|fix|build|modify|refactor|wire|scaffold|extend|introduce)\b/i;
+			const needsWrite = WRITE_TOOLS.test(signalTool);
+			const needsCommand = signalTool === "run_command" || signalTool === "start_process";
+			const needsMutation = !signalTool && implementationVerbs.test(text);
+			if (!needsWrite && !needsCommand && !needsMutation) return { kind: "allow" };
+			const shapes = ids.map((id) => callShapes?.[id]).filter(Boolean);
+			const hasWrite = shapes.includes("write");
+			const hasCommand = shapes.includes("command");
+			if (needsWrite && !hasWrite) {
+				return { kind: "deny", reason: `This step closes on write evidence but its proof window is all reads — nothing was written. Do the edit, then close the step.` };
+			}
+			if (needsCommand && !hasCommand) {
+				return { kind: "deny", reason: `This step closes on execution evidence but its proof window is all reads — nothing ran. Run the command, then close the step.` };
+			}
+			if (needsMutation && !hasWrite && !hasCommand) {
+				return { kind: "deny", reason: `"${text.slice(0, 80)}" is implementation work but its proof window is all reads — nothing was written or executed. Reads prove investigation, never implementation. Do the work, then close the step. If the step is genuinely analysis, reword it so the evidence expectation matches.` };
+			}
+			return { kind: "allow" };
 		},
 	};
 

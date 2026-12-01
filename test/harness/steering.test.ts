@@ -139,3 +139,48 @@ describe("list.repeat rule", () => {
 	});
 });
 
+
+describe("step.grounding evidence classes", () => {
+	const rule = () => builtinRules({ writable: true }).find((r) => r.rule.id === "step.grounding")!.rule as HookRule<SteerContext["beforeTool"]>;
+	const ledgerWith = (step: { id: string; text: string; signal?: { tool: string } }) => {
+		const ledger = emptyLedger();
+		ledger.tasks["t1"] = {
+			id: "t1", title: "task", status: "in_progress", acceptance: { kind: "none" }, dependsOn: [], evidence: [],
+			steps: [{ id: step.id, text: step.text, status: "in_progress", ...(step.signal ? { signal: step.signal as never } : {}) }],
+		} as never;
+		ledger.order.push("t1");
+		return ledger;
+	};
+	const ctx = (ledger: ReturnType<typeof ledgerWith>, callIds: string[], shapes: Record<string, "write" | "command">): SteerContext["beforeTool"] => ({
+		call: { callId: "c", name: "task_step_update", input: { taskId: "t1", stepId: "s1", status: "done", callIds } },
+		ledger, outcomes: {}, callShapes: shapes,
+	});
+
+	it("refuses implementation steps proven only by reads", async () => {
+		const r = rule();
+		const ledger = ledgerWith({ id: "s1", text: "Implement the divide function in calculator.js" });
+		const denied = await r.decide(ctx(ledger, ["c1", "c2"], {}));
+		expect(denied).toMatchObject({ kind: "deny" });
+		expect(denied.kind === "deny" && denied.reason).toContain("implementation");
+		// write evidence in the window closes it
+		expect(await r.decide(ctx(ledger, ["c1"], { c1: "write" }))).toEqual({ kind: "allow" });
+		// command evidence also satisfies mutation
+		expect(await r.decide(ctx(ledger, ["c1"], { c1: "command" }))).toEqual({ kind: "allow" });
+	});
+
+	it("enforces write-signaled and run-signaled steps by class", async () => {
+		const r = rule();
+		const wl = ledgerWith({ id: "s1", text: "write the file", signal: { tool: "write_file" } });
+		expect(await r.decide(ctx(wl, ["c1"], { c1: "command" }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(ctx(wl, ["c1"], { c1: "write" }))).toEqual({ kind: "allow" });
+		const rl = ledgerWith({ id: "s1", text: "run tests", signal: { tool: "run_command" } });
+		expect(await r.decide(ctx(rl, ["c1"], { c1: "write" }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(ctx(rl, ["c1"], { c1: "command" }))).toEqual({ kind: "allow" });
+	});
+
+	it("leaves analysis steps on the any-evidence floor", async () => {
+		const r = rule();
+		const ledger = ledgerWith({ id: "s1", text: "Survey the workspace structure" });
+		expect(await r.decide(ctx(ledger, ["c1"], {}))).toEqual({ kind: "allow" });
+	});
+});

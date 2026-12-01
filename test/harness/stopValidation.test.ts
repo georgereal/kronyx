@@ -125,3 +125,40 @@ describe("finish.write-evidence — hollow convergence is challenged", () => {
 		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.write-evidence").length).toBe(0);
 	});
 });
+
+describe("tool.text — args-only tool-call leaks are steered", () => {
+	it("steers when the model writes bare JSON args instead of a real call", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "ttxt-"));
+		const tools = createFileTools({ root, onFileChanged: () => {} });
+		const toolPort = createHarnessToolPort({ tools, hidden: new Set(), check: async () => "allow" as const, confirm: async () => true });
+		let phase = 0;
+		// nano's exact failure shape: prose intent + bare argument object, no tool name
+		const model: ModelPort = {
+			complete: async () => {
+				if (phase++ === 0) {
+					return { text: 'Proceeding to apply these edits.{"path":"src/main/java/ExcelReader.java","start_line":1,"end_line":60}', toolCalls: [] };
+				}
+				return { text: "understood, finishing", toolCalls: [] };
+			},
+		};
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model, tools: toolPort, writable: true, limits: { maxTurns: 10 } });
+		await loop.run("implement the feature");
+		const events = await log.read();
+		const notes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text");
+		expect(notes.length).toBeGreaterThan(0);
+		expect((notes[0] as { text?: string }).text).toContain("read_file");
+	});
+
+	it("does not fire on ordinary prose or real tool turns", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "ttxt-"));
+		const tools = createFileTools({ root, onFileChanged: () => {} });
+		const toolPort = createHarnessToolPort({ tools, hidden: new Set(), check: async () => "allow" as const, confirm: async () => true });
+		const model: ModelPort = { complete: async () => ({ text: "The config uses JSON like {\"debug\": true} — nothing unusual.", toolCalls: [] }) };
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model, tools: toolPort, writable: true, limits: { maxTurns: 10 } });
+		await loop.run("explain the config");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text").length).toBe(0);
+	});
+});
