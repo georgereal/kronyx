@@ -118,7 +118,11 @@ test("subtract subtracts", () => {
 export interface LiveRun {
 	outcome: { status: string; reason?: string };
 	events: SessionEvent[];
+	/** Absolute event count in the underlying log — for shared-session
+	 *  continuation slicing, since events itself is the per-run slice. */
+	totalEvents: number;
 	logPath: string;
+	log: FileEventLog;
 	root: string;
 	wallMs: number;
 	approvals: { name: string; input: unknown; decision: string }[];
@@ -139,7 +143,7 @@ function evalTraits(providerId: string, modelId: string): string[] {
 	}
 }
 
-export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string } = {}): Promise<LiveRun> {
+export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string; log?: FileEventLog; logPath?: string; abortWhen?: (view: RunViewEvent) => boolean; eventsFromSeq?: number } = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
 	const root = opts.root ?? fixtureWorkspace();
@@ -148,9 +152,17 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 	// log file silently merges one run's events into the next (doubled boards,
 	// curve prefixes carrying over). A unique temp path per run keeps every
 	// run's event stream exactly its own; the artifact copy below preserves it.
+	// Exception: opts.log/opts.logPath — same-session continuation scenarios
+	// deliberately append the next run to the interrupted run's ledger, the
+	// production shape when a user sends another prompt in one session.
 	const logDir = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-log-"));
-	const logPath = path.join(logDir, `eval-${scenario}.jsonl`);
-	const log = await FileEventLog.open(logPath);
+	const logPath = opts.logPath ?? path.join(logDir, `eval-${scenario}.jsonl`);
+	const log = opts.log ?? await FileEventLog.open(logPath);
+	// Mid-run interruption: the abort controller trips when the predicate first
+	// matches a streamed view event (e.g. the first successful file write) —
+	// the eval-side mirror of a user hitting stop mid-work.
+	const abort = new AbortController();
+	let tripped = false;
 
 	const model = createModelAdapter("auto", {
 		providerId: PROVIDER,
@@ -201,7 +213,13 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			system,
 			writable: () => mode === "code",
 			modelTraits: evalTraits(PROVIDER, evalModel),
-			emit: () => {},
+			emit: (view) => {
+				if (!tripped && opts.abortWhen?.(view)) {
+					tripped = true;
+					abort.abort();
+				}
+			},
+			signal: abort.signal,
 			limits: { maxTurns: 60 },
 			// Sequenced scenarios pass earlier steps as the cross-run memory index,
 			// mirroring the IDE host's run-ledger wiring.
@@ -211,7 +229,11 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		task,
 		{ plan: true },
 	);
-	const events = await log.read();
+	// Shared-log continuations read the whole ledger; the per-run view is the
+	// slice from this run's first event onward — what analysis and gates scope to.
+	const all = await log.read();
+	const events = opts.eventsFromSeq ? all.slice(opts.eventsFromSeq) : all;
+	const totalEvents = all.length;
 	// Preserve artifacts for inspection.
 	if (LIVE) {
 		const dest = path.join(resultsDir, scenario);
@@ -228,7 +250,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		if (fs.existsSync(path.join(root, "plans"))) fs.cpSync(path.join(root, "plans"), path.join(dest, "plans"), { recursive: true });
 		writeFileSync(path.join(dest, "meta.json"), JSON.stringify({ providerId: PROVIDER, modelId: evalModel, scenario, mode }));
 	}
-	return { outcome, events, logPath, root, wallMs: Date.now() - startedAt, approvals };
+	return { outcome, events, totalEvents, logPath, log, root, wallMs: Date.now() - startedAt, approvals };
 }
 
 // ---------- analysis ----------

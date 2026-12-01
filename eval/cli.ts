@@ -171,10 +171,16 @@ async function main() {
 				const step = stepDefs[i]!;
 				const stepId = sequenced ? `${sc.id}-step${i + 1}` : sc.id;
 				console.log(`[eval] running ${stepId} (${step.mode} mode)…`);
+				// continuesSession appends to the previous step's ledger — the
+				// same-session shape of a user sending the next prompt after
+				// stopping the last run mid-work.
+				const prior = seqSteps.at(-1)?.run;
 				const run = await runLive(step.mode, step.task, stepId, {
 					model: evalModel, resultsDir: modelDir,
 					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : {}),
 					...(history.length ? { history } : {}),
+					...(step.abortWhen ? { abortWhen: step.abortWhen } : {}),
+					...(step.continuesSession && prior ? { log: prior.log, logPath: prior.logPath, eventsFromSeq: prior.totalEvents } : {}),
 				});
 				const a = analyze(run);
 				if (a.turns === 0) {
