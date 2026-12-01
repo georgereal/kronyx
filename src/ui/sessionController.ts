@@ -1099,8 +1099,12 @@ export class SessionController {
 				return formatHunks(computeHunks(before, after));
 			};
 			if (toolName === "write_file" && typeof inp?.content === "string") return hunkDiff(inp.content);
-			if (toolName === "edit_file" && Array.isArray(inp?.edits)) {
-				return inp.edits
+			if (toolName === "edit_file") {
+				// Top-level single-edit dialects (old_str/new_str with no edits array)
+				// normalize to one entry — otherwise the approval card renders blind.
+				const edits = Array.isArray(inp?.edits) ? inp.edits : inp?.old_text ?? inp?.old_str ? [{ old_text: inp.old_text ?? inp.old_str, new_text: inp.new_text ?? inp.new_str }] : [];
+				if (!edits.length) return undefined;
+				return edits
 					.flatMap((e) => [
 						...String(e.old_text ?? e.old ?? "").split("\n").map((l) => `-${l}`),
 						...String(e.new_text ?? e.new ?? "").split("\n").map((l) => `+${l}`),

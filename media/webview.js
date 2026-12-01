@@ -2417,7 +2417,7 @@
 					held0.dataset.permHeld = "1";
 					if (openToolCard === held0) openToolCard = null;
 				}
-				/** @type {Record<string, string>} */ const titles = { run_command: "Run a command?", memory_write: "Save a fact?" };
+				/** @type {Record<string, string>} */ const titles = { run_command: "Run a command?", memory_write: "Save a fact?", edit_file: "Edit file?", file_editor: "Edit file?", write_file: "Write file?" };
 				row.appendChild(el("div", "perm-title", titles[msg.tool] || "Apply changes?"));
 				const card = el("div", "perm-card");
 				const commandHead = el("div", "perm-command-head");
