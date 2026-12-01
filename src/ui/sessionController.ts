@@ -44,7 +44,7 @@ import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
 import { createIdeTools } from "./ideTools";
-import { autoApproveWrites, currentSelection, estimateCostUsd, implementPrompt, modelPricing, networkAllowHosts, pickModel, planDir, type ProfileCatalog, profiles, promptForApiKey, providerErrorMessage, readProviderSettings, resolveProvider } from "../config";
+import { autoApproveWrites, currentSelection, estimateCostUsd, implementPrompt, modelContextWindow, modelPricing, networkAllowHosts, pickModel, planDir, type ProfileCatalog, profiles, promptForApiKey, providerErrorMessage, readProviderSettings, resolveProvider } from "../config";
 import { log } from "../log";
 import type { ApiCallRow } from "../store";
 import * as git from "../git";
@@ -1167,7 +1167,8 @@ export class SessionController {
 		// request outright (40960/40960 in production). A quarter of the window is
 		// generous for responses and keeps the input budget — and the reduction
 		// ladder behind it — mathematically possible.
-		const clampedMaxTokens = settings.maxTokens && settings.contextWindow ? Math.min(settings.maxTokens, Math.floor(settings.contextWindow / 4)) : settings.maxTokens;
+		const effWindow = settings.contextWindow ?? modelContextWindow(settings.modelId);
+		const clampedMaxTokens = settings.maxTokens && effWindow ? Math.min(settings.maxTokens, Math.floor(effWindow / 4)) : settings.maxTokens;
 		const provider = { providerId: settings.providerId, baseUrl: settings.baseUrl, apiKey: settings.apiKey, modelId: settings.modelId, maxOutputTokens: clampedMaxTokens };
 		// The transport is the model side only; the loop is always the harness.
 		// Provider/model behavior resolves independently from the wire adapter.

@@ -187,6 +187,18 @@ export interface ModelOption {
 	reasoning?: string[];
 }
 
+/** Context window for a model, from the profile's cached catalog or configured models —
+ *  the same lookup shape as modelPricing. Settings objects often lack contextWindow
+ *  entirely; without this fallback, window-dependent clamps silently never engage. */
+export function modelContextWindow(modelId: string | undefined, profile?: ProviderProfile): number | undefined {
+	if (!modelId) return undefined;
+	return (
+		profile?.models?.find((m) => m.id === modelId)?.contextWindow ??
+		configuredModels().find((m) => m.id === modelId)?.contextWindow ??
+		profiles().flatMap((p) => p.models ?? []).find((m) => m.id === modelId)?.contextWindow
+	);
+}
+
 /** Per-token USD pricing for a model, from the profile's cached catalog or configured models. */
 export function modelPricing(
 	modelId: string,
