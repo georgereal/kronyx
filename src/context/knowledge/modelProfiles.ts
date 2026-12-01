@@ -39,6 +39,11 @@ export interface RunProfileSignals {
 	planSaves: number;
 	/** investigation calls before the first save_plan (0 when none) — plan grounding. */
 	groundingReads: number;
+	/** model-quality gates passed/total in this run — the functional quality
+	 *  measurement (memory utilization, delivery discipline). -1 when the
+	 *  scenario carried no model gates, so means never fold vacuous data. */
+	qualityPassed: number;
+	qualityTotal: number;
 }
 
 export interface RunProfileRecord {
@@ -148,7 +153,7 @@ function zeroMeans(): RunProfileSignals {
 		rereadRatio: 0, verificationAfterGreenRatio: 0, manualCloseRatio: 0, boardChurnPerTask: 0,
 		loopVerdicts: 0, refusals: 0, divergenceEpisodes: 0, steeringInterventions: 0,
 		reasoningPresent: 0, reasoningEmptySummary: 0,
-		mirrorWarnings: 0, planSaves: 0, groundingReads: 0,
+		mirrorWarnings: 0, planSaves: 0, groundingReads: 0, qualityPassed: 0, qualityTotal: 0,
 	};
 }
 

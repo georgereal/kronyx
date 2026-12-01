@@ -185,10 +185,11 @@ async function main() {
 					break;
 				}
 				writeFileSync(path.join(modelDir, stepId, "analysis.json"), JSON.stringify(a, null, 2));
-				ingestEvalRun(PROVIDER, evalModel, stepId, a);
 				const isFinal = i === stepDefs.length - 1;
 				const stepGates = sc.gates(run, a);
 				if (isFinal && sc.sequenceGates) stepGates.push(...sc.sequenceGates([...seqSteps, { run, a }]));
+				const modelGates = stepGates.filter((x) => x.kind === "model");
+				ingestEvalRun(PROVIDER, evalModel, stepId, a, { passed: modelGates.filter((x) => x.pass).length, total: modelGates.length });
 				results.push({ id: stepId, analysis: a, gates: stepGates });
 				console.log(renderConsole([results.at(-1)!], new Map()));
 				seqSteps.push({ run, a });

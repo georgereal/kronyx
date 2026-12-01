@@ -14,7 +14,7 @@ function rec(overrides: Partial<RunProfileRecord["signals"]> = {}, source: "eval
 			rereadRatio: 0.1, verificationAfterGreenRatio: 0, manualCloseRatio: 0, boardChurnPerTask: 0,
 			loopVerdicts: 0, refusals: 0, divergenceEpisodes: 0, steeringInterventions: 0,
 			reasoningPresent: 8, reasoningEmptySummary: 0,
-			mirrorWarnings: 0, planSaves: 0, groundingReads: 0,
+			mirrorWarnings: 0, planSaves: 0, groundingReads: 0, qualityPassed: 0, qualityTotal: 0,
 			...overrides,
 		},
 	};

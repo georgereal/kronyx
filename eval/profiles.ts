@@ -10,6 +10,23 @@ import * as path from "node:path";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { ingestRunProfile, listModelProfiles, type ModelProfile, type RunProfileRecord } from "../src/context/knowledge/modelProfiles";
 import { analyze, type Analysis, type LiveRun } from "./engine";
+import { SCENARIOS } from "./scenarios";
+
+/** Model-gate quality for a historical run: scenario definitions are keyed by
+ *  base id, so sequenced step ids (memory-continuation-step2) strip to their
+ *  base. Sequence-level gates need sibling steps and are skipped here — the
+ *  per-step gates still measure delivery and discipline. */
+function qualityOf(stepId: string, run: LiveRun, a: Analysis): { passed: number; total: number } {
+	const base = stepId.replace(/-step\d+$/, "");
+	const sc = SCENARIOS.find((s) => s.id === base);
+	if (!sc) return { passed: 0, total: 0 };
+	try {
+		const modelGates = sc.gates(run, a).filter((x) => x.kind === "model");
+		return { passed: modelGates.filter((x) => x.pass).length, total: modelGates.length };
+	} catch {
+		return { passed: 0, total: 0 };
+	}
+}
 
 // Anchored at the repo cwd — the bundled output lives in eval/.build, so
 // import.meta paths would resolve one directory too deep.
@@ -20,7 +37,7 @@ const STORE_PATH = path.resolve(process.cwd(), "eval/profiles.sqlite");
 const PROVIDER_ALIASES: Record<string, string> = { "open-router": "openrouter", "vercel": "vercel-ai-gateway" };
 const canonicalProvider = (p: string) => PROVIDER_ALIASES[p] ?? p;
 
-export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis): ModelProfile | undefined {
+export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis, quality?: { passed: number; total: number }): ModelProfile | undefined {
 	providerId = canonicalProvider(providerId);
 	// A run that never reached the model (invalid id, upstream 400) carries
 	// zero behavioral signal — ingesting it would poison the means.
@@ -51,6 +68,8 @@ export function ingestEvalRun(providerId: string, modelId: string, scenario: str
 				mirrorWarnings: a.steering.mirrorNotes,
 				planSaves: a.toolCalls["save_plan"] ?? 0,
 				groundingReads: a.behavior.groundingReads,
+				qualityPassed: quality?.passed ?? 0,
+				qualityTotal: quality?.total ?? 0,
 			},
 		};
 		return ingestRunProfile(db, rec);
@@ -65,11 +84,23 @@ export function profilesTable(): string {
 	try {
 		const rows = listModelProfiles(db);
 		if (!rows.length) return "no profiles yet — run npm run eval";
-		const lines = ["| provider/model | runs | converge | turns | tokens | reread | verify-after-green | manual-close | grounding/plan | traits |",
-			"|---|---|---|---|---|---|---|---|---|---|"];
+		const lines = ["| provider/model | runs | converge | time | tokens | quality | reread | verify-after-green | manual-close | grounding/plan | traits |",
+			"|---|---|---|---|---|---|---|---|---|---|---|---|"];
 		for (const p of rows) {
 			const groundingPerPlan = p.means.planSaves > 0.05 ? (p.means.groundingReads / p.means.planSaves).toFixed(1) : "—";
-			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${p.means.turns.toFixed(1)} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${groundingPerPlan} | ${p.traits.join(", ") || "—"} |`);
+			// Quality is pooled over runs that carried model gates — zero-gated
+			// production runs must not dilute the rate with vacuous zeros.
+			const runs = db.prepare(`SELECT record_json FROM model_profile_runs WHERE provider_id=? AND model_id=?`).all(p.providerId, p.modelId) as { record_json: string }[];
+			let qp = 0, qt = 0;
+			for (const r of runs) {
+				try {
+					const sigs = (JSON.parse(r.record_json) as RunProfileRecord).signals;
+					if ((sigs.qualityTotal ?? 0) > 0) { qp += sigs.qualityPassed ?? 0; qt += sigs.qualityTotal ?? 0; }
+				} catch { /* older records */ }
+			}
+			const quality = qt ? `${((qp / qt) * 100).toFixed(0)}% (${qp}/${qt})` : "—";
+			const wall = p.means.wallMs ? `${(p.means.wallMs / 1000).toFixed(0)}s` : "—";
+			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${wall} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${quality} | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${groundingPerPlan} | ${p.traits.join(", ") || "—"} |`);
 		}
 		return lines.join("\n");
 	} finally {
@@ -102,10 +133,10 @@ export function backfillFromArtifacts(fresh: boolean): string {
 				const full = path.join(base, entry);
 				if (entry === "session.jsonl") { scenarioDirs.push(base); return; }
 				try {
-					if (!entry.includes(".") || depth > 0) {
-						const st = statSync(full);
-						if (st.isDirectory()) walk(full, depth + 1);
-					}
+					// Directory test, not a dot heuristic — model slugs carry version
+					// dots (gemini-3.5) and must recurse like any other directory.
+					const st = statSync(full);
+					if (st.isDirectory()) walk(full, depth + 1);
 				} catch { /* not a dir */ }
 			}
 		};
@@ -158,6 +189,7 @@ export function backfillFromArtifacts(fresh: boolean): string {
 						loopVerdicts: a.loopVerdicts.length, refusals: a.refusals, divergenceEpisodes: a.divergence.episodes,
 						steeringInterventions: a.steeringInterventions, reasoningPresent: a.reasoning.present, reasoningEmptySummary: a.reasoning.emptySummary,
 						mirrorWarnings: a.steering.mirrorNotes, planSaves: a.toolCalls["save_plan"] ?? 0, groundingReads: a.behavior.groundingReads,
+						qualityPassed: qualityOf(scenario, run, a).passed, qualityTotal: qualityOf(scenario, run, a).total,
 					},
 				});
 				n++;

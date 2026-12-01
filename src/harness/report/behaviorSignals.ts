@@ -113,6 +113,8 @@ export function computeBehaviorSignals(
 		manualCloseRatio: stepDones ? modelCloses / stepDones : 0,
 		boardChurnPerTask: taskCount ? ((toolCalls["task_replace"] ?? 0) + (toolCalls["task_step_add"] ?? 0)) / taskCount : 0,
 		loopVerdicts: events.filter((e) => e.type === "loop.verdict").length,
+		// Production runs carry no scenario gates — quality stays unrated, never zero-filled.
+		qualityPassed: 0, qualityTotal: 0,
 		refusals: events.filter((e) => e.type === "stop.refused").length,
 		divergenceEpisodes: xTasks.size,
 		steeringInterventions: events.filter((e) => e.type === "steer.note").length,
