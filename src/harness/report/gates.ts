@@ -33,7 +33,11 @@ export function sharedGates(a: Analysis): Gate[] {
 		g("user sees a final summary", a.view.finalAssistantText.trim().length > 40, `len=${a.view.finalAssistantText.trim().length}`),
 		h("no unpaired tool cards in chat", a.view.unpairedToolStarts === 0, fmt(a.view.unpairedToolStarts)),
 		h("no board echo leaks in chat", a.view.boardEchoLeaks === 0, fmt(a.view.boardEchoLeaks)),
-		h("no ledger ids in final chat text", !/\bt\d+\b|\bs\d+\b/.test(a.view.finalAssistantText)),
+		// Model-outcome, not invariant: harness responsibility ends at echo-stripping
+		// (the gate above). An id the model authors into fresh prose — "(inv1 and s2
+		// completed)" — is a capability signal the harness cannot prevent without
+		// rewriting user-facing text. Measured here; feeds the capability profile.
+		g("no ledger ids in final chat text", !/\b(t|s|inv)\d+\b/.test(a.view.finalAssistantText)),
 		g("no permission-seeking ending", !a.permissionQuestion),
 		h("planner board exists before first turn", a.boardTiming.createdBeforeFirstTurn),
 		h("context never over budget", !a.contextShape.overBudget),
