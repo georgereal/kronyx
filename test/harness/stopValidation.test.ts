@@ -162,3 +162,28 @@ describe("tool.text — args-only tool-call leaks are steered", () => {
 		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text").length).toBe(0);
 	});
 });
+
+	it("steers mixed responses: real calls execute but leaked text calls are flagged", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "ttxt-"));
+		const tools = createFileTools({ root, onFileChanged: () => {} });
+		const toolPort = createHarnessToolPort({ tools, hidden: new Set(), check: async () => "allow" as const, confirm: async () => true });
+		let phase = 0;
+		const model: ModelPort = {
+			complete: async () => {
+				if (phase++ === 0) {
+					// solar's shape: a real call plus further intended calls leaked as text
+					return { text: 'orienting first <|tool_call:start|>name="search_files" <|tool_arg:start|>name="pattern" string="x"', toolCalls: [{ callId: "c1", name: "list_files", input: { path: "." } }] };
+				}
+				return { text: "done", toolCalls: [] };
+			},
+		};
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model, tools: toolPort, writable: true, limits: { maxTurns: 10 } });
+		await loop.run("implement the feature");
+		const events = await log.read();
+		const notes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text");
+		expect(notes.length).toBe(1);
+		expect((notes[0] as { text?: string }).text).toContain("never ran");
+		// and the real call still executed
+		expect(events.some((e) => e.type === "tool.finished" && (e as { name?: string }).name === "list_files")).toBe(true);
+	});

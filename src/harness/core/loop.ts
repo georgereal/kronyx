@@ -904,9 +904,15 @@ export class HarnessLoop {
 		await this.strategy.committed?.(ctx, request);
 		this.window.turns++;
 		await this.checkBudgetWarning();
-		const unexecuted = response.toolCalls.length ? undefined : textToolCall(response.text, this.tools);
+		const unexecuted = textToolCall(response.text, this.tools);
 		if (!unexecuted) this.textToolStrikes = 0;
-		else {
+		else if (response.toolCalls.length) {
+			// Mixed response: real calls went through, but further intended calls were
+			// written as text and silently never ran — the model must know, or it
+			// believes work happened that didn't (solar's signature leak shape).
+			await this.emit({ type: "steer.note", rule: "tool.text", text: `Part of your last message wrote a "${unexecuted}" call as text — that call never ran; only the real tool calls executed. Re-issue it through the tool interface if you still need it.` });
+			this.textToolStrikes = 0;
+		} else {
 			// The text was never a call, so nothing ran: say so and ask again while retries last.
 			await this.emit({ type: "steer.note", rule: "tool.text", text: `Your last message wrote a "${unexecuted}" call as text, so nothing ran. Call tools through the tool interface — text is never executed.` });
 			if (this.textToolStrikes < TEXT_TOOL_RETRIES) {
