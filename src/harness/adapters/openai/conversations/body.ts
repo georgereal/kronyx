@@ -11,7 +11,7 @@ export function conversationsRequestBody(config: OpenAIPortConfig, request: Mode
 	return responsesBody({
 		model: config.modelId,
 		instructions: request.system,
-		input: toResponsesItems(request.messages, target),
+		input: toResponsesItems(request.messages, target, { serverSideHistory: true }),
 		tools: request.tools as ToolSpec[],
 		store: config.store,
 		conversationId: request.conversation?.id,

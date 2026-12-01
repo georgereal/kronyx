@@ -282,14 +282,26 @@ export { openTasks };
  * of a multi-call turn. Reordering is lossless here: calls are all answered
  * (pairing is enforced upstream), so pulling each result up directly under its
  * assistant message changes nothing semantically — it only satisfies the wire. */
-export function groupToolResults(messages: readonly Message[]): Message[] {
+export function groupToolResults(messages: readonly Message[], opts: { serverSideHistory?: boolean } = {}): Message[] {
 	const toolById = new Map<string, Message>();
 	for (const m of messages) if (m.kind === "tool") toolById.set((m as { callId: string }).callId, m);
+	// Orphan results — their assistant call message was compacted or reduced away
+	// — can never satisfy the wire contract, whatever position they take. The
+	// compaction digest is the sanctioned representation of that history, so the
+	// orphan is dropped: a small information loss against a 400 killing the run.
+	// (Measured: solar's pressure compaction split pairs at the boundary and the
+	// provider rejected the request, ending the run.)
+	const callableIds = new Set<string>();
+	for (const m of messages) if (m.kind === "assistant") for (const c of m.toolCalls) callableIds.add(c.callId);
 	const consumed = new Set<string>();
 	const out: Message[] = [];
 	for (const m of messages) {
 		if (m.kind === "tool") {
 			if (consumed.has((m as { callId: string }).callId)) continue;
+			// Orphans are fatal on self-contained requests (chat, stateless
+			// responses) but legal — required, even — in conversation deltas,
+			// where the assistant message lives in the server-side history.
+			if (!opts.serverSideHistory && !callableIds.has((m as { callId: string }).callId)) continue;
 			out.push(m);
 			continue;
 		}
