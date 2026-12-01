@@ -211,6 +211,15 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			let text = normalizeEol(original);
 			const report: string[] = [];
 
+			// Models trained on single-edit dialects (old_str/new_str pairs) send the
+			// edit at the top level with no edits array at all — normalize to one edit
+			// rather than crashing on undefined.forEach.
+			if (!Array.isArray(input.edits)) {
+				const top = input as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
+				if (top.old_text ?? top.old_str) input.edits = [{ old_text: (top.old_text ?? top.old_str) as string, new_text: top.new_text ?? top.new_str ?? "" }];
+				else throw new Error(`edits array is missing — pass edits: [{old_text, new_text}], or a single top-level old_text/new_text pair (received keys: ${Object.keys(input).join(", ") || "none"}).`);
+			}
+
 			input.edits.forEach((edit, index) => {
 				const label = `Edit ${index + 1}`;
 				// file_editor uses old_str/new_str — models mix the two edit schemas,
