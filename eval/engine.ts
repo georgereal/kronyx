@@ -212,6 +212,9 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			verifier,
 			system,
 			writable: () => mode === "code",
+			// Mirrors the production host: write-mode non-conversational tasks get
+			// the zero-call nudge and the write-evidence finish challenge.
+			nudgeWrites: mode === "code",
 			modelTraits: evalTraits(PROVIDER, evalModel),
 			emit: (view) => {
 				if (!tripped && opts.abortWhen?.(view)) {

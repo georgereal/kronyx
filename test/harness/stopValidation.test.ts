@@ -48,3 +48,80 @@ describe("stop latency validation — the real user-stop shape", () => {
 		expect(elapsed).toBeLessThan(1500);
 	});
 });
+
+describe("finish.write-evidence — hollow convergence is challenged", () => {
+	const readThenWriteModel = (): { port: ModelPort; calls: string[] } => {
+		const calls: string[] = [];
+		let phase = 0;
+		return {
+			calls,
+			port: {
+				complete: async () => {
+					if (phase === 0) {
+						phase = 1;
+						calls.push("read");
+						return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "a.txt" } }] };
+					}
+					if (phase === 1) {
+						// Stop attempt with zero write evidence — the refusal re-enters
+						// the model loop, and only then does the model implement.
+						phase = 2;
+						calls.push("stop-attempt");
+						return { text: "nothing left to do", toolCalls: [] };
+					}
+					if (phase === 2) {
+						phase = 3;
+						calls.push("write");
+						return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "a.txt", content: "x" } }] };
+					}
+					return { text: "done", toolCalls: [] };
+				},
+			},
+		};
+	};
+
+	const filePort = (root: string) => {
+		const tools = createFileTools({ root, onFileChanged: () => {} });
+		return createHarnessToolPort({ tools, hidden: new Set(), check: async () => "allow" as const, confirm: async () => true });
+	};
+
+	it("refuses a write-free finish in a write-mode run, then accepts real work", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "wev-"));
+		const { port } = readThenWriteModel();
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: port, tools: filePort(root), writable: true, nudgeWrites: true, limits: { maxTurns: 20 } });
+		const outcome = await loop.run("implement the feature");
+		const events = await log.read();
+		const challenge = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.write-evidence");
+		expect(challenge.length).toBe(1);
+		expect(outcome.status).toBe("completed");
+	});
+
+	it("does not fire when write evidence exists", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "wev-"));
+		let wrote = false;
+		const model: ModelPort = {
+			complete: async () => {
+				if (!wrote) {
+					wrote = true;
+					return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "a.txt", content: "x" } }] };
+				}
+				return { text: "done", toolCalls: [] };
+			},
+		};
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model, tools: filePort(root), writable: true, nudgeWrites: true, limits: { maxTurns: 20 } });
+		await loop.run("implement");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.write-evidence").length).toBe(0);
+	});
+
+	it("never fires in read-only mode or without the host intent signal", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "wev-"));
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: { complete: async () => ({ text: "done", toolCalls: [] }) }, tools: filePort(root), writable: false, limits: { maxTurns: 20 } });
+		await loop.run("survey the code");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.write-evidence").length).toBe(0);
+	});
+});

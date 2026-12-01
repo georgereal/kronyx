@@ -5,6 +5,7 @@
 
 import type { ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
 import { hashText, callFingerprint } from "./canonical";
+import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, emptyLedger, openTasks, type Ledger } from "./taskLedger";
 
@@ -33,6 +34,12 @@ export interface Counters {
 	outputTokens: number;
 	cachedTokens: number;
 	refusals: number;
+	/** Successful mutating evidence — the write-evidence finish check reads these.
+	 *  writes: write tools and mutating file_editor commands; commands: run_command
+	 *  executions that are not provably read-only shell work. Compression-proof by
+	 *  construction — counters survive where message payloads digest away. */
+	writes: number;
+	commands: number;
 }
 
 /** Normalized error identity: strips digits/whitespace so "exit 1, 3 failures"
@@ -56,6 +63,10 @@ export interface HarnessState {
 	history: CallRecord[];
 	/** Consecutive flagged tool calls since the last unflagged one. Drives the loop ladder. */
 	strikes: number;
+	/** Mutating-evidence shape of each requested call, by callId — "write" or
+	 *  "command". Counted into counters at successful finish; entries for answered
+	 *  calls are inert. Powers the write-evidence finish check. */
+	callShapes: Record<string, "write" | "command">;
 	/** Model-written recap of the first `covers` messages; the messages themselves stay in the log. */
 	recap?: { covers: number; text: string; scope?: "interaction_history" | "task_closeout" };
 	/** Highest message index any task-closeout recap has covered. User inputs at or after this boundary belong to the active task and are never compacted away. */
@@ -79,7 +90,8 @@ export class ProjectionError extends Error {
 export const initialState = (): HarnessState => ({
 	messages: [],
 	ledger: emptyLedger(),
-	counters: { turns: 0, toolCalls: 0, toolFailures: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, refusals: 0 },
+	counters: { turns: 0, toolCalls: 0, toolFailures: 0, inputTokens: 0, outputTokens: 0, cachedTokens: 0, refusals: 0, writes: 0, commands: 0 },
+	callShapes: {},
 	run: { status: "idle" },
 	outcomes: {},
 	history: [],
@@ -99,6 +111,24 @@ const markTaskStart = (ledger: Ledger, taskId: string, seq: number): Ledger => {
 	return { ...ledger, tasks: { ...ledger.tasks, [taskId]: { ...task, startedSeq: seq } } };
 };
 
+/** Mutating-evidence classification at request time. Write tools are always
+ *  writes; file_editor discriminates by command (view/symbols are reads);
+ *  shell commands count unless provably read-only — greping your way to a green
+ *  board is not implementation evidence. Conservative by design: undercounting
+ *  costs one extra finish challenge, overcounting would hide hollow completions. */
+function classifyCallShape(name: string, input: unknown): "write" | "command" | undefined {
+	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines") return "write";
+	if (name === "file_editor") {
+		const command = (input as { command?: unknown } | undefined)?.command;
+		return typeof command === "string" && !["view", "symbols"].includes(command) ? "write" : undefined;
+	}
+	if (name === "run_command" || name === "start_process") {
+		const command = (input as { command?: unknown } | undefined)?.command;
+		return typeof command === "string" && isReadOnlyCommand(command) ? undefined : "command";
+	}
+	return undefined;
+}
+
 /** Applies one event. Throws ProjectionError on a sequence gap, LedgerError on a rule violation. */
 export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	if (event.seq !== state.lastSeq + 1) throw new ProjectionError(`event seq ${event.seq} does not follow ${state.lastSeq}`);
@@ -108,6 +138,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let run = state.run;
 	let outcomes = state.outcomes;
 	let history = state.history;
+	let callShapes = state.callShapes;
 	let verdicts = state.verdicts;
 	let contextManifests = state.contextManifests;
 	let compactions = state.compactions;
@@ -133,11 +164,20 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			counters.cachedTokens += event.usage?.cachedTokens ?? 0;
 			push({ kind: "assistant", text: event.text, toolCalls: event.toolCalls, seq: event.seq, ...(event.providerItems ? { providerItems: event.providerItems } : {}) });
 			break;
-		case "tool.requested":
+		case "tool.requested": {
 			history = [...history, { callId: event.callId, fingerprint: callFingerprint(event.name, event.input) }].slice(-HISTORY_CAP);
+			const shape = classifyCallShape(event.name, event.input);
+			if (shape) {
+				// Bounded — a run's in-flight calls are few, and answered entries are
+				// dropped at finish, so this never grows unboundedly.
+				callShapes = { ...callShapes, [event.callId]: shape };
+			}
 			break;
+		}
 		case "tool.finished":
 			counters.toolCalls++;
+			if (event.ok && callShapes[event.callId] === "write") counters.writes++;
+			if (event.ok && callShapes[event.callId] === "command") counters.commands++;
 			if (!event.ok) counters.toolFailures++;
 			counters.inputTokens += event.usage?.inputTokens ?? 0;
 			counters.outputTokens += event.usage?.outputTokens ?? 0;
@@ -265,7 +305,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, recap, closeoutCovers, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, callShapes, recap, closeoutCovers, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
 }
 
 /** Replays a whole log from scratch. */

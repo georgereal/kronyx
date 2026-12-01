@@ -304,6 +304,10 @@ export class HarnessLoop {
 	 *  layer's plan-discipline rule keys off these to keep the model on the
 	 *  referenced documents instead of wandering plan-space. */
 	private readonly attachedPaths = new Set<string>();
+	/** The write-evidence finish challenge fires once per run — after the model
+	 *  has answered it, a further stop is legitimate (the ask may genuinely have
+	 *  needed no changes). */
+	private writeEvidenceChallenged = false;
 	/** Resolved provider/model policies. The kernel holds all invariants; these hold the per-model judgment. */
 	private readonly behavior: HarnessBehavior;
 	/** Request lifecycle for this model — the port's own strategy, or the stateless projection default. */
@@ -1831,6 +1835,28 @@ export class HarnessLoop {
 			});
 			await this.emit({ type: "stop.refused", openTaskIds: [] });
 			return this.enter("ModelCall");
+		}
+		// Write-evidence challenge: a green (or empty) board in a write-mode run
+		// whose every call was a read is reconnaissance masquerading as completion —
+		// the investigation sketch was never replaced with implementation work.
+		// nudgeWrites is the host's intent signal (write mode, non-conversational
+		// task), so analysis asks never see this. Once per run: if the ask truly
+		// needed no changes, the model says so and the next stop sails through.
+		// Counters are session-wide — a continuation run inherits the evidence of
+		// the work it continues, which is the permissive (safe) direction.
+		if (open.length === 0 && this.isWritable() && this.deps.nudgeWrites && !this.writeEvidenceChallenged && this.window.refusals < this.limits.maxRefusals) {
+			const { writes, commands } = this.state.counters;
+			if (writes === 0 && commands === 0) {
+				this.writeEvidenceChallenged = true;
+				this.window.refusals++;
+				await this.emit({
+					type: "steer.note",
+					rule: "finish.write-evidence",
+					text: "The board is green but nothing was written or executed — every call this run was a read. That is reconnaissance, not completion. If the investigation is done, replace the board with the implementation plan (task_replace) and do the work now. If this ask genuinely needed no changes, say what you found and why nothing needed to change — in user language, in your reply.",
+				});
+				await this.emit({ type: "stop.refused", openTaskIds: [] });
+				return this.enter("ModelCall");
+			}
 		}
 		if (open.length === 0) {
 			const verdict = await this.steering.run("onStop", { ledger });
