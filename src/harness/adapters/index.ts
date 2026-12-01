@@ -38,9 +38,18 @@ export function createModelAdapter(transport: TransportKind, config: OpenAIPortC
 	const resolved = resolveShape(config.providerId, config.baseUrl, preference);
 	if (!resolved.ok) throw new Error(resolved.message);
 	const { shape, constraints } = resolved;
-	if (shape === "cline") return new ClineModelPort(config);
+	// The wire-level output-reserve clamp, mirroring inputBudgetForWindow's math
+	// exactly: output never exceeds window/4 (fallback window when the catalog is
+	// silent). Settings-layer clamps depend on settings carrying the window, which
+	// they often don't — this chokepoint is the last possible correction before the
+	// provider enforces it with a 400, and it covers every shape uniformly.
+	const window = config.contextWindow ?? 32768;
+	const clamped: OpenAIPortConfig = config.maxOutputTokens
+		? { ...config, maxOutputTokens: Math.min(config.maxOutputTokens, Math.floor(window / 4)) }
+		: config;
+	if (shape === "cline") return new ClineModelPort(clamped);
 	const shaped: OpenAIPortConfig = {
-		...config,
+		...clamped,
 		shape,
 		...(constraints.stateless ? { stateless: true } : {}),
 		...(constraints.extras ? { extras: constraints.extras } : {}),
