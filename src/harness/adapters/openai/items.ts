@@ -23,12 +23,27 @@ export function toResponsesItems(messages: readonly Message[], target: { provide
 	const canonicalCalls = new Set(
 		grouped.flatMap((m) => (m.kind === "tool" ? [m.callId] : m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])),
 	);
-	return grouped.flatMap((m) => {
+	// Reasoning is turn-scoped working state, not cumulative knowledge: once a
+	// turn's calls are answered, the reasoning that produced them is spent.
+	// Plaintext reasoning is never replayed — pure cost, and upstream providers
+	// behind a gateway cannot consume another model's reasoning text. Encrypted
+	// reasoning round-trips only with the LATEST assistant turn — OpenAI's
+	// store=false chaining needs it for the active chain; older turns' chains
+	// are complete, so their encrypted blobs are dead weight too. Measured on a
+	// 36-turn run: reasoning replay alone carried 143k chars and dominated input
+	// growth quadratically.
+	const lastAssistantSeq = Math.max(-1, ...grouped.map((m, i) => (m.kind === "assistant" ? i : -1)));
+	return grouped.flatMap((m, mi) => {
 		const pi = m.kind === "assistant" ? m.providerItems : undefined;
 		if (pi && pi.providerId === target.providerId && pi.modelId === target.modelId && pi.items.length)
 			return pi.items.filter((i): i is Record<string, unknown> => {
 				const callId = (i as { call_id?: unknown } | null)?.call_id;
-				return typeof callId !== "string" || canonicalCalls.has(callId);
+				if (typeof callId === "string" && !canonicalCalls.has(callId)) return false;
+				if ((i as { type?: unknown }).type === "reasoning") {
+					const encrypted = typeof (i as { encrypted_content?: unknown }).encrypted_content === "string";
+					if (!encrypted || mi !== lastAssistantSeq) return false;
+				}
+				return true;
 			}).map((i) => sanitizeCallArguments(i));
 		return toResponsesInput(toAgentMessages([m]));
 	});

@@ -209,6 +209,46 @@ describe("OpenAI model port: conversations and output items", () => {
 		expect(other.map((i) => i.type ?? i.role)).toEqual(["user", "function_call", "function_call_output"]);
 	});
 
+	it("drops plaintext reasoning from verbatim replay — turn-scoped state, not cumulative knowledge", () => {
+		const items = [
+			{ type: "reasoning", id: "rs_1", content: [{ type: "reasoning_text", text: "let me think" }], summary: [] },
+			{ type: "function_call", id: "fc_1", call_id: "c1", name: "read", arguments: "{}" },
+		];
+		const messages: Message[] = [
+			{ kind: "user", text: "go", seq: 1 },
+			{ kind: "assistant", text: "", toolCalls: [{ callId: "c1", name: "read", input: {} }], seq: 2, providerItems: { providerId: "openai", modelId: "m", items } },
+			{ kind: "tool", callId: "c1", name: "read", ok: true, output: "ok", seq: 3 },
+		];
+		const wire = toResponsesItems(messages, { providerId: "openai", modelId: "m" });
+		expect(wire.some((i) => i.type === "reasoning")).toBe(false);
+		expect(wire.some((i) => i.type === "function_call")).toBe(true);
+	});
+
+	it("keeps encrypted reasoning only for the latest assistant turn — older chains are complete", () => {
+		const turn = (seq: number, callId: string): Message[] => [
+			{
+				kind: "assistant",
+				text: "",
+				toolCalls: [{ callId, name: "read", input: {} }],
+				seq,
+				providerItems: {
+					providerId: "openai",
+					modelId: "m",
+					items: [
+						{ type: "reasoning", id: `rs_${seq}`, encrypted_content: `enc_${seq}` },
+						{ type: "function_call", id: `fc_${seq}`, call_id: callId, name: "read", arguments: "{}" },
+					],
+				},
+			},
+			{ kind: "tool", callId, name: "read", ok: true, output: "ok", seq: seq + 1 },
+		];
+		const messages: Message[] = [{ kind: "user", text: "go", seq: 1 }, ...turn(2, "c1"), ...turn(4, "c2")];
+		const wire = toResponsesItems(messages, { providerId: "openai", modelId: "m" });
+		const reasoning = wire.filter((i) => i.type === "reasoning") as Array<{ id: string }>;
+		// only the latest turn's encrypted reasoning survives — turn 2's chain is complete
+		expect(reasoning.map((r) => r.id)).toEqual(["rs_4"]);
+	});
+
 	it("rebuilds instead of replaying when stored items are empty", () => {
 		const messages: Message[] = [
 			{ kind: "assistant", text: "hi", toolCalls: [], seq: 1, providerItems: { providerId: "openai", modelId: "m", items: [] } },
