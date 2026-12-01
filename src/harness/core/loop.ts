@@ -492,7 +492,10 @@ export class HarnessLoop {
 				await this.pause(question);
 				return;
 			}
-			await this.emit({ type: "steer.note", rule: "plan.fallback", text: "Planning failed, so the board is a placeholder task. Replace it with your real plan — task_replace writes the new board in one call (or reuse a saved plan with read_plan), then work it. Calls can't score until the board matches." });
+			const fallbackText = this.isPlanMode()
+				? "Planning failed, so there is no reconnaissance sketch. Investigate directly — read the workspace code, docs, and any prior plans that bear on the ask — then write the informed plan document and save it with save_plan. The document is the deliverable."
+				: "Planning failed, so the board is a placeholder task. Investigate first — read the relevant code and docs — then replace the board with your informed implementation plan in one task_replace call (or reuse a saved plan with read_plan), and work it. Calls can't score until the board matches.";
+			await this.emit({ type: "steer.note", rule: "plan.fallback", text: fallbackText });
 		}
 		if (plan.reusePlan) {
 			const reuseText = this.isPlanMode()

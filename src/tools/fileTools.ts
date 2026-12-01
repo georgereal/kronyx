@@ -755,7 +755,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			required: ["slug"],
 		},
 		async execute(input) {
-			const slug = String(input.slug ?? "").replace(/[^\w-]+/g, "-").slice(0, 60);
+			// Same normalization as save_plan, in the same order: strip path
+			// components and extension first — models construct slugs from the
+			// file paths they have seen, and the save side forgives it already.
+			const raw = String(input.slug ?? "").split("/").pop()!.replace(/\.(md|markdown)$/i, "");
+			const slug = raw.replace(/[^\w-]+/g, "-").slice(0, 60);
 			if (!slug) return "read_plan: a slug is required.";
 			const content = await fs.readFile(path.join(plansDir(), `${slug}.md`), "utf8").catch(() => null);
 			return content ?? `No plan named "${slug}".`;
