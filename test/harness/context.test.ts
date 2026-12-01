@@ -53,6 +53,86 @@ describe("context projection (M6)", () => {
 		expect(recent.every((m) => m.kind === "tool" && m.output === "ok")).toBe(true);
 	});
 
+	describe("intent-aware command compression", () => {
+		const commandTurn = async (log: MemoryEventLog, callId: string, command: string, ok: boolean, output: string, seqNote = "") => {
+			await log.append({ type: "model.response", text: "", toolCalls: [{ callId, name: "run_command", input: { command } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
+			await log.append({ type: "tool.requested", callId, name: "run_command", input: { command }, runId: "r" } as never);
+			const envelope = {
+				schemaVersion: 1, toolExecutionId: callId, toolName: "run_command", status: ok ? "completed" : "failed",
+				summary: `run_command exit ${ok ? 0 : 1}${ok ? "; tests 41 passed/0 failed/0 skipped" : "; errors: boom"}`,
+				evidenceRef: `execution://tool/${callId}/full-output`, truncated: false, rawChars: output.length, rawSha256: "x",
+				retentionClass: "critical", provenance: { source: "tool_execution", verification: "observed" },
+			};
+			await log.append({ type: "tool.finished", callId, name: "run_command", ok, output, envelope, runId: "r" } as never);
+		};
+		const bigOut = (fill: string) => fill + "\n" + "x".repeat(DIGEST_OVER_CHARS + 600);
+
+		it("collapses a resolved failure to a pattern mention as soon as the pass lands", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await commandTurn(log, "f1", "npm test", false, bigOut("first failure log"));
+			await commandTurn(log, "f2", "npm test", false, bigOut("second failure log"));
+			await commandTurn(log, "p1", "npm test", true, bigOut("passing log"));
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const f1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f1");
+			const f2 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f2");
+			// both failures collapsed — the error logs are gone from context
+			expect(f1?.kind === "tool" && f1.output).not.toContain("first failure log");
+			expect(f2?.kind === "tool" && f2.output).not.toContain("second failure log");
+			// and the pattern mention preserves the count — fail-fail-pass is the flaky signature
+			expect(f2?.kind === "tool" && f2.output).toContain("failed 2×");
+			expect(f2?.kind === "tool" && f2.output).toContain("flaky-test signature");
+		});
+
+		it("keeps the latest unresolved failure in detail — it is the spec of the fix", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await commandTurn(log, "f1", "npm test", false, bigOut("current error evidence"));
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const f1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f1");
+			expect(f1?.kind === "tool" && f1.output).toContain("current error evidence");
+		});
+
+		it("marks older unresolved failures as diagnostically superseded by the latest", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await commandTurn(log, "f1", "npm test", false, bigOut("stale error log"));
+			await commandTurn(log, "f2", "npm test", false, bigOut("current error log"));
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const f1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f1");
+			const f2 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f2");
+			expect(f1?.kind === "tool" && f1.output).not.toContain("stale error log");
+			expect(f1?.kind === "tool" && f1.output).toContain("superseded diagnostically");
+			expect(f2?.kind === "tool" && f2.output).toContain("current error log");
+		});
+
+		it("compresses successful command output to the verdict — no head-slice noise", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await commandTurn(log, "p1", "npm test", true, bigOut("BUILD SUCCESS verbose noise"));
+			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) {
+				await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
+				await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
+			}
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const p1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "p1");
+			expect(p1?.kind === "tool" && p1.output).toContain("exit 0");
+			expect(p1?.kind === "tool" && p1.output).toContain("verdict above is authoritative");
+			expect(p1?.kind === "tool" && p1.output).not.toContain("BUILD SUCCESS verbose noise");
+		});
+
+		it("superseded pointers no longer invite recovery of stale content", async () => {
+			const log = await bigResultLog(DIGEST_OVER_CHARS + 500);
+			// re-read the same file so the first read supersedes
+			await log.append({ type: "model.response", text: "", toolCalls: [{ callId: "r2", name: "read_file", input: { path: "a" } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
+			await log.append({ type: "tool.requested", callId: "r2", name: "read_file", input: { path: "a" }, runId: "r" } as never);
+			await log.append({ type: "tool.finished", callId: "r2", name: "read_file", ok: true, output: "y".repeat(600), runId: "r" } as never);
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const stale = ctx.messages.find((m) => m.kind === "tool" && m.output.includes("superseded tool result"));
+			expect(stale?.kind === "tool" && stale.output).not.toContain("log_slice");
+		});
+	});
+
 	it("compresses collapsed results to their semantic answer when the envelope has one", async () => {
 		const log = new MemoryEventLog(() => 1);
 		const big = "x".repeat(DIGEST_OVER_CHARS + 500);

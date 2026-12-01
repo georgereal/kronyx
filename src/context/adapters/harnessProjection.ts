@@ -194,6 +194,62 @@ export function supersededResultSeqs(state: HarnessState): Set<number> {
 	return superseded;
 }
 
+const RUN_COMMAND_TOOLS = /^(run_command|run_tests?)$/;
+
+/**
+ * Intent-aware compression for command outcomes (vscode-free). A command
+ * result's durable value is its verdict, not its log:
+ * - a failure resolved by a later success collapses to a pattern-preserving
+ *   mention — the failure COUNT matters because fail-fail-pass with no
+ *   intervening write is the flaky-test signature, diagnostic gold the model
+ *   should keep;
+ * - an older failure superseded by a newer failure of the same command is
+ *   diagnostically stale — the error it describes may no longer exist;
+ * - the latest unresolved failure is NEVER compressed here: its error text is
+ *   the spec of what the model is fixing.
+ * Returns seq → replacement mention, applied even inside the recent window —
+ * a resolved error log is dead weight the moment the verdict lands.
+ */
+export function commandResolutions(state: HarnessState): Map<number, string> {
+	const inputs = toolInputsByCallId(state);
+	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && RUN_COMMAND_TOOLS.test(m.name));
+	const byCommand = new Map<string, typeof tools>();
+	for (const m of tools) {
+		const command = String((inputs.get(m.callId) as { command?: unknown } | undefined)?.command ?? "");
+		if (!command) continue;
+		const list = byCommand.get(command) ?? [];
+		list.push(m);
+		byCommand.set(command, list);
+	}
+	const writeSeqs = new Set(
+		state.messages.filter((m) => m.kind === "tool" && WRITE_TOOLS.test(m.name) && m.ok).map((m) => m.seq),
+	);
+	const mentions = new Map<number, string>();
+	for (const [command, runs] of byCommand) {
+		const successes = runs.filter((m) => m.ok);
+		const firstSuccess = successes[0];
+		for (let i = 0; i < runs.length; i++) {
+			const run = runs[i]!;
+			if (run.ok) continue;
+			const laterFailure = runs.slice(i + 1).find((m) => !m.ok);
+			if (firstSuccess && firstSuccess.seq > run.seq && (!laterFailure || firstSuccess.seq < laterFailure.seq)) {
+				// Resolved: count the consecutive failure run this one belongs to.
+				const failuresBefore = runs.filter((m) => !m.ok && m.seq < firstSuccess.seq);
+				const count = failuresBefore.length;
+				const seqs = failuresBefore.map((m) => m.seq).join(", ");
+				const edited = [...writeSeqs].some((s) => (s ?? 0) > (run.seq ?? 0) && (s ?? 0) < (firstSuccess.seq ?? 0));
+				const flake = count > 1 && !edited ? " No writes intervened before the pass — flaky-test signature, worth naming in the final report." : "";
+				const pattern = count > 1 ? `failed ${count}× (seqs ${seqs})` : `failed at seq ${run.seq}`;
+				mentions.set(run.seq, `[command resolved: \`${command}\` ${pattern} before passing at seq ${firstSuccess.seq}.${flake} Error log recoverable with log_slice.]`);
+			} else if (laterFailure) {
+				mentions.set(run.seq, `[command still failing: \`${command}\` failed at seq ${run.seq} — superseded diagnostically by the later failure at seq ${laterFailure.seq}, whose error is current. This older log recoverable with log_slice.]`);
+			}
+			// Latest unresolved failure: no mention — detail is the live debugging evidence.
+		}
+	}
+	return mentions;
+}
+
 /* ------------------------------------------------------------------ */
 /* Structured execution-state component.                                */
 /* ------------------------------------------------------------------ */
@@ -268,7 +324,7 @@ const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string 
 };
 
 const supersededPointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string =>
-	`[superseded tool result: ${m.name} at seq ${seq} — a newer read/write of the same target exists; the current workspace is authoritative. Recover the historical output with log_slice from ${seq} to ${seq}.]`;
+	`[superseded tool result: ${m.name} at seq ${seq} — a newer read/write of the same target exists; the current workspace is authoritative.]`;
 
 const elision = (chars: number, seq: number): string =>
 	`[... ${chars} chars elided at seq ${seq}. log_slice from ${seq} to ${seq} recovers the full message.]`;
@@ -339,18 +395,29 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	const purpose = inferHarnessPurpose(state);
 	const emphasized = new Set(PURPOSE_EMPHASIS[purpose] ?? []);
 	const superseded = supersededResultSeqs(state);
+	const resolutions = commandResolutions(state);
 	const toolMessages = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
 
 	const assembleAt = (level: ReductionLevel): Message[] => {
 		const recentSeqs = new Set(toolMessages.slice(-level.keepRecentResults).map((m) => m.seq));
 		const digested = state.messages.map((m) => {
 			if (m.kind !== "tool") return m;
+			// A resolved or diagnostically stale failure collapses the moment the
+			// verdict lands — even inside the recent window, its error log is dead.
+			const resolution = resolutions.get(m.seq);
+			if (resolution) return { ...m, output: resolution };
 			if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
 			if (recentSeqs.has(m.seq)) return capResult(m, level.recentCapChars);
 			const len = m.output.length;
 			if (len <= DIGEST_OVER_CHARS) return m;
 			const protect = level.protectEmphasized && emphasized.has(categorizeTool(m.name));
 			if (level.digestHead === 0 && !protect) return { ...m, output: pointerFor(m, m.seq) };
+			// Verdict compression: a successful command's log is never needed again —
+			// the answer tier carries the outcome, no head-slice noise.
+			if (m.ok && RUN_COMMAND_TOOLS.test(m.name)) {
+				const answer = answerOf(m);
+				if (answer) return { ...m, output: `${answer}\n[command output compressed — verdict above is authoritative; full log recoverable with log_slice from ${m.seq} to ${m.seq}.]` };
+			}
 			return { ...m, output: digestFor(m, m.seq, level.digestHead) };
 		});
 		const compacted = compactHistory(digested);
