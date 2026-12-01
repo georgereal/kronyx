@@ -374,6 +374,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				if (entry.dir) continue;
 				const rel = guard.relative(entry.path);
 				if (glob && !glob.test(rel)) continue;
+				// Harness session logs are bookkeeping, not workspace content —
+				// and already readable in structured form via log_slice. Searching
+				// them contaminates investigation with meta-data about prior runs
+				// (measured: nano reconstructing mangled plan slugs from JSONL noise).
+				if (/^\.kronyx\/harness\//.test(rel)) continue;
 				// Secret-looking and gitignored files never contribute matches — a search would print their values.
 				if (isSensitivePath(rel, index)) {
 					if (rootStat?.isFile()) return `${rel} is a credentials/gitignored file — search results are withheld for it.`;
