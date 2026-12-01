@@ -415,6 +415,74 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		expect(notes[0]!.seq).toBeGreaterThan(writeFinished.seq);
 	});
 
+	it("informed replan: a green investigation-only board triggers the replan note instead of momentum; momentum follows after the informed board completes", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		// The investigation-first sketch: reconnaissance steps only, no write shapes.
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey the calculator", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		const informedTasks = [{ id: "n1", title: "Add multiply", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Edit calculator", signal: { tool: "edit_file", path: "calculator.js" } },
+		] }];
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				// Board is green but investigation-only — the replan note fires here.
+				// The model answers it with the informed replan.
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "tr1", name: "task_replace", input: { tasks: informedTasks } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "calculator.js", content: "x" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }, { name: "write_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const replans = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan");
+		const momentum = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "completion.momentum");
+		// Exactly one replan note, fired after the investigation read and BEFORE the
+		// model's replan; momentum fires only once the informed (write-shaped) board greens.
+		expect(replans.length).toBe(1);
+		expect((replans[0] as { text?: string }).text).toMatch(/reconnaissance sketch/);
+		const readFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r1")!;
+		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "tr1")!;
+		expect(replans[0]!.seq).toBeGreaterThan(readFinished.seq);
+		expect(replans[0]!.seq).toBeLessThan(replaceFinished.seq);
+		expect(momentum.length).toBe(1);
+		const writeFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w1")!;
+		expect(momentum[0]!.seq).toBeGreaterThan(writeFinished.seq);
+	});
+
+	it("informed replan: read-only runs never get the replan note — there is nothing to implement", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "the answer", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: false });
+		await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan").length).toBe(0);
+	});
+
 describe("HarnessLoop: loop controller (M5)", () => {
 	const loopCfg = { repeatThreshold: 3, resultThreshold: 10, alternationThreshold: 3, window: 10 };
 
@@ -745,6 +813,36 @@ describe("plan-mode run termination", () => {
 		// the closing summary is the run's last assistant text — no silent plan-mode endings
 		const responses = events.filter((e) => e.type === "model.response");
 		expect((responses.at(-1) as { text?: string } | undefined)?.text).toContain("plans/x.md");
+	});
+
+	it("refuses a board-mirroring save_plan BEFORE writing — nothing reaches disk, rewrite accepted", async () => {
+		const mirrored = "# Plan\n## Backlog mapping\n- t1: audit work\n- t2: build features";
+		const clean = "# Feature roadmap\n\nWhat changes and why, in user language.";
+		const scripted = scriptedModel([
+			acting(createTask("t1")),
+			acting(call("sp1", "save_plan", { slug: "mirrored", content: mirrored })),
+			acting(call("sp2", "save_plan", { slug: "real-plan", content: clean })),
+			finish("The plan is saved."),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const executed: string[] = [];
+		const tools = fakeTools(planSpecs, (name) => {
+			executed.push(name);
+			return name === "save_plan" ? { ok: true, output: "Plan saved to plans/x.md" } : { ok: true, output: "ok" };
+		});
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools, verifier: passingVerifier, writable: false });
+		const outcome = await loop.run("task");
+		expect(outcome.status).toBe("completed");
+		const events = (log as unknown as { events: Array<{ type: string; name?: string; rule?: string; ok?: boolean; output?: string }> }).events ?? [];
+		// the mirrored save never executed — only the rewrite reached the tool layer
+		expect(executed.filter((n) => n === "save_plan").length).toBe(1);
+		const saveExecs = events.filter((e) => e.type === "tool.finished" && e.name === "save_plan");
+		expect(saveExecs.length).toBe(2);
+		expect(saveExecs[0]?.ok).toBe(false);
+		expect(saveExecs[0]?.output).toContain("Not saved");
+		expect(saveExecs[1]?.ok).toBe(true);
+		// the mirror steer note fired exactly once
+		expect(events.filter((e) => e.type === "steer.note" && e.rule === "save_plan.mirror").length).toBe(1);
 	});
 
 	it("still continues after save_plan in a writable run — realign behavior unchanged", async () => {

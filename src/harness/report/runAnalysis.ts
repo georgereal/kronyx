@@ -230,10 +230,32 @@ export function analyze(run: AnalyzeInput): Analysis {
 			if (c.name === "task_step_update") manualCloseSeqs.add(e.seq);
 		}
 	}
+	// Lag measures the harness's evidence-close machinery, so only causally
+	// closed steps count: ones whose attached evidence includes a call matching
+	// the step's signal tool. A step whose signal never fired closes via
+	// cascade/closeout with incidental window attribution — measuring "lag" there
+	// mistakes a never-triggered signal for slow evidence tracking. Signal-free
+	// steps are excluded by the same test (no signal tool can match).
+	const stepSignals = new Map<string, string>();
+	for (const e of events) {
+		if (e.type !== "task.created") continue;
+		const t = (e as { task?: { id?: string; steps?: { id?: string; signal?: { tool?: string } }[] } }).task;
+		for (const st of t?.steps ?? []) if (st.signal?.tool) stepSignals.set(`${t?.id}/${st.id}`, st.signal.tool);
+	}
+	const callTool = new Map<string, string>();
+	for (const e of events) {
+		if (e.type === "tool.finished") callTool.set((e as { callId?: string }).callId ?? "", (e as { name?: string }).name ?? "");
+	}
+	const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+	const READ_TOOLS = new Set(["read_file", "read_files"]);
+	const signalMatch = (sig: string, tool: string): boolean =>
+		tool === sig || (WRITE_TOOLS.has(sig) && WRITE_TOOLS.has(tool)) || (READ_TOOLS.has(sig) && READ_TOOLS.has(tool));
 	for (const e of events) {
 		if (e.type !== "step.updated") continue;
-		const u = e as { to?: string; callIds?: string[] };
+		const u = e as { to?: string; callIds?: string[]; taskId?: string; stepId?: string };
 		if (u.to !== "done" || !u.callIds?.length) continue;
+		const sig = stepSignals.get(`${u.taskId}/${u.stepId}`);
+		if (!sig || !u.callIds.some((c) => signalMatch(sig, callTool.get(c) ?? ""))) continue;
 		const prevResponseSeq = Math.max(0, ...events.filter((x) => x.type === "model.response" && x.seq < e.seq).map((x) => x.seq));
 		if (manualCloseSeqs.has(prevResponseSeq)) continue;
 		const evidenceSeqs = u.callIds.map((c) => finishSeqByCallId.get(c)).filter((n): n is number => n !== undefined);
@@ -317,7 +339,10 @@ export function analyze(run: AnalyzeInput): Analysis {
 		: 0;
 	// correct firing: board green + work continued past it ⟹ a momentum note exists.
 	// no false fire: a momentum note may only exist once the board is green.
-	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && momentumNotes === 0);
+	// PLAN-021: either advisory satisfies the firing contract — a green
+	// investigation-only board correctly gets informed.replan instead of momentum.
+	const replanNotesGreen = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan").length;
+	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && momentumNotes === 0 && replanNotesGreen === 0);
 	const momentumNoFalseFire = !(momentumNotes > 0 && boardGreenSeq === 0);
 
 	// ---- conditional harness invariants: correct harness response to whatever

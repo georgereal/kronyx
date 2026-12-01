@@ -38,6 +38,15 @@ export const PLANNER_SYSTEM = [
 	"- Scope is exactly what the task asks. Earlier runs and session history are reference only — they never add scope.",
 ].join("\n");
 
+// Investigation-first (PLAN-021): the initial board in a writable run is a
+// sketch — reconnaissance only. Implementation is planned AFTER the evidence
+// exists, by the executing model that read the workspace, never blind here.
+const INVESTIGATION_FIRST_RULES = [
+	"This initial board is an INVESTIGATION SKETCH: plan ONLY the reconnaissance steps — reading, searching, exploring the code, docs, and any plans/ artifacts relevant to the task. Do NOT plan implementation steps (writing, editing, building) — the implementation plan is made after the investigation, informed by what is actually in the workspace.",
+	"A blind implementation plan would be a guess; the harness deliberately defers it. 1-2 tasks, few steps, acceptance none.",
+	"Id every sketch task inv1, inv2, … — never t1/t2. The investigation board is replaced wholesale once the evidence is in, and replacement tasks reuse natural ids; inv- ids keep the two plans collision-free.",
+].join("\n");
+
 const READ_ONLY_RULES = [
 	"This run is READ-ONLY: steps may only read, search, and analyze. Never plan a step that writes, edits, or runs a mutating command — it cannot be executed and would block the whole board.",
 	"The deliverable is the answer text (or the save_plan tool output in plan mode, the one allowed write).",
@@ -169,7 +178,7 @@ export async function makePlan(model: ModelPort, taskText: string, opts: { signa
 			? `\n\nSAVED DELIVERABLES FROM EARLIER WORK:\n${opts.plans.map((p) => `- ${p}`).join("\n")}\nIf the task is a recall question one of these already answers, reply {"reuse_plan":"<slug>"} — no tasks, the run answers from the artifact. Never reuse for any ask to plan, create, extend, or implement.`
 			: "";
 		const request = {
-			system: opts.writable === false ? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}` : PLANNER_SYSTEM,
+			system: opts.writable === false ? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}` : `${PLANNER_SYSTEM}\n${INVESTIGATION_FIRST_RULES}`,
 			messages: [{ kind: "user" as const, text: `TASK:\n${taskText.slice(0, 4000)}${boardBlock}${plansBlock}${historyBlock}`, seq: 0 }],
 		};
 		await opts.onRequest?.(request);

@@ -1053,28 +1053,14 @@ export class HarnessLoop {
 		// nudge the model to realign open tasks before drift scores the new plan
 		// as unproductive turns.
 		if (ok && call.name === "save_plan" && !this.isWritable()) {
-			// Board-mirroring check before delivery: the board is working state,
-			// never content, and a document that serializes it (ids, statuses,
-			// board-mapping sections) is defective as a deliverable — the reader
-			// never sees the board. Warn once and let the model rewrite; accept
-			// the next save regardless (bounded, like finish refusals — never
-			// dead-end the deliverable).
-			const content = typeof (call.input as { content?: unknown })?.content === "string" ? (call.input as { content: string }).content : "";
-			if (!this.planMirrorWarned && content && planMirrorsBoard(content)) {
-				this.planMirrorWarned = true;
-				await this.noteAll([{
-					rule: "save_plan.mirror",
-					text: "This plan document reproduces the board — ledger ids, statuses, board-mapping sections. The board is working state, never content: whoever reads the plan never sees it. Rewrite in user language before saving again: what changes, why, how it is verified — as a standalone document.",
-				}]);
-			} else {
-				// Plan mode's deliverable is the saved plan document, and saving it
-				// ENDS the run — the user reviews the plan card and starts implementation
-				// (or doesn't). Anything else traps the model: the board's implementation
-				// tasks plus the open-work stop refusal physically force it to implement
-				// the plan it just wrote, inside the mode that exists to prevent exactly
-				// that. The batch drains first (call pairing), then modelCall ends the run.
-				this.planDelivered = true;
-			}
+			// Plan mode's deliverable is the saved plan document, and saving it
+			// ENDS the run — the user reviews the plan card and starts implementation
+			// (or doesn't). Anything else traps the model: the board's implementation
+			// tasks plus the open-work stop refusal physically force it to implement
+			// the plan it just wrote, inside the mode that exists to prevent exactly
+			// that. Mirrored documents never reach this point — they are refused
+			// pre-execution (runExternal), so a successful save is always delivery.
+			this.planDelivered = true;
 		} else if (ok && call.name === "save_plan" && openSteps(this.state.ledger, this.deps.runId).length) {
 			await this.noteAll([{ rule: "plan.saved", text: "Plan saved. If it replaces the current plan, realign the board now — task_replace rewrites it to the plan's phases in one call. Steps that no longer match the real work will stall and count as drift." }]);
 		}
@@ -1297,6 +1283,7 @@ export class HarnessLoop {
 	 * model with genuine remaining work loses nothing by reading it. Fires once
 	 * per green state; re-arms if the board reopens (task_replace, new tasks). */
 	private momentumNoted = false;
+	private replanNotes = 0;
 	private async noteCompletionMomentum(): Promise<void> {
 		const ids = tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.origin !== "divergence");
 		const withSteps = ids.filter((id) => (this.state.ledger.tasks[id]?.steps.length ?? 0) > 0);
@@ -1308,6 +1295,27 @@ export class HarnessLoop {
 		}
 		if (this.momentumNoted) return;
 		this.momentumNoted = true;
+		// Investigation-first (PLAN-021): a green board carrying no write-shaped
+		// step in a writable run is a finished INVESTIGATION SKETCH, not finished
+		// work — the implementation plan does not exist yet. Direct the model to
+		// replan informed instead of summarizing; the note supersedes momentum.
+		// Capped so a legitimate no-write outcome (investigation reveals nothing
+		// needs changing, or a signal-free informed board) is never dead-ended —
+		// after the cap, momentum's finish advisory takes over honestly.
+		if (this.isWritable() && this.replanNotes < 2) {
+			const hasWriteShape = withSteps.some((id) =>
+				this.state.ledger.tasks[id]!.steps.some((st) => st.signal && WRITE_ISH.has(st.signal.tool)),
+			);
+			if (!hasWriteShape) {
+				this.replanNotes += 1;
+				await this.emit({
+					type: "steer.note",
+					rule: "informed.replan",
+					text: "The investigation is complete, but no implementation step exists yet — this board was the reconnaissance sketch only. Now replan with evidence: replace the board in one task_replace call with the implementation steps informed by what you actually found in the workspace — the concrete writes, edits, and verification commands. Use fresh task ids (t1, t2…), not the sketch's inv- ids. Then execute that plan.",
+				});
+				return;
+			}
+		}
 		// Report the evidence state honestly: acceptance-command tasks formally
 		// verify at closeout, but a passing run of the acceptance command during
 		// the work is evidence worth stating — it is often the step evidence itself.
@@ -1464,6 +1472,23 @@ export class HarnessLoop {
 	}
 
 	private async runExternal(call: ToolCall): Promise<ToolResult> {
+		// Board-mirroring interception, BEFORE the write hits disk: a mirrored
+		// document is defective as a deliverable, and letting it land means the
+		// rewrite (typically under a different slug) leaves it as litter in
+		// plans/ — the user sees the board-dump file next to the real plan.
+		// Refuse without writing; the model rewrites; the next save is accepted
+		// regardless (bounded — never dead-end the deliverable).
+		if (call.name === "save_plan" && !this.isWritable() && !this.planMirrorWarned) {
+			const content = typeof (call.input as { content?: unknown })?.content === "string" ? (call.input as { content: string }).content : "";
+			if (content && planMirrorsBoard(content)) {
+				this.planMirrorWarned = true;
+				await this.noteAll([{
+					rule: "save_plan.mirror",
+					text: "This plan document reproduces the board — ledger ids, statuses, board-mapping sections. The board is working state, never content: whoever reads the plan never sees it. Rewrite in user language before saving again: what changes, why, how it is verified — as a standalone document.",
+				}]);
+				return { ok: false, output: "Not saved — the document reproduces the board (ledger ids, statuses). Nothing was written. Rewrite it in user language — what changes, why, how it is verified — and save again." };
+			}
+		}
 		try {
 			return await this.deps.tools.execute(call.name, call.input, call.callId);
 		} catch (err) {
