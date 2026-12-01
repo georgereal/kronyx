@@ -290,12 +290,15 @@ export class HarnessAgentEngine implements AgentEngine {
 		}
 		const toolHost = control.resume && this.opts.host.memory ? { ...this.opts.host, memory: { ...this.opts.host.memory, context: undefined } } : this.opts.host;
 		const assembled = await assembleToolSet(toolHost, settings, task, () => this.stop(), { repeatGuard: false });
+		// Same reserve clamp as the IDE path: an unclamped maxTokens equal to the
+		// window zeroes the input budget and 400s every request at the provider.
+		const clampedMaxTokens = settings.maxTokens && settings.contextWindow ? Math.min(settings.maxTokens, Math.floor(settings.contextWindow / 4)) : settings.maxTokens;
 		const model = createModelAdapter(this.opts.transport ?? settings.apiShape ?? "auto", {
 			providerId: settings.providerId,
 			baseUrl: settings.baseUrl,
 			apiKey: settings.apiKey,
 			modelId: settings.modelId,
-			maxOutputTokens: settings.maxTokens,
+			maxOutputTokens: clampedMaxTokens,
 			store: true,
 			conversations: true,
 			contextWindow: settings.contextWindow,
@@ -305,7 +308,7 @@ export class HarnessAgentEngine implements AgentEngine {
 			modelId: settings.modelId,
 			profile: settings.profile,
 			contextWindow: settings.contextWindow,
-			maxOutputTokens: settings.maxTokens,
+			maxOutputTokens: clampedMaxTokens,
 			capabilities: model.capabilities,
 		});
 		const basePort = createHarnessToolPort({
