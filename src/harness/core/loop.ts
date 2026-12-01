@@ -913,6 +913,20 @@ export class HarnessLoop {
 				continue;
 			}
 			if (this.state.outcomes[call.callId] !== undefined) continue;
+			// Unsalvageable malformed arguments — parseArguments degrades them to a
+			// raw string, and no tool schema accepts a bare string. Execute nothing:
+			// the call never happened semantically, so the model regenerates it.
+			// Actionable feedback names the failure mode precisely; salvaged calls
+			// (the common case) never reach here — they execute with real input.
+			if (typeof call.input === "string") {
+				await flush();
+				await this.finish(
+					call,
+					false,
+					`Malformed arguments: the call's arguments were not valid JSON, so nothing ran. Resend "${call.name}" with a valid JSON object — no trailing text or characters after the final closing brace, and no unclosed strings or brackets.`,
+				);
+				continue;
+			}
 			// Structured user questions bypass the gates — nothing executes, the
 			// questions are logged as data and the run pauses once the batch drains.
 			if (call.name === ASK_USER) {

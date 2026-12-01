@@ -49,6 +49,59 @@ describe("tool arguments", () => {
 		expect(parseArguments("{not json")).toBe("{not json");
 	});
 
+	it("salvages malformed arguments instead of degrading them", () => {
+		// solar's actual failure: a complete object followed by trailing garbage
+		expect(parseArguments('{"tasks": [{"id": "inv1"}]})}')).toEqual({ tasks: [{ id: "inv1" }] });
+		expect(parseArguments('{"path": "src/x.ts"} trailing prose')).toEqual({ path: "src/x.ts" });
+		// unsalvageable input still degrades to the raw string — the loop refuses it with actionable feedback
+		expect(typeof parseArguments("total garbage")).toBe("string");
+	});
+
+	it("sanitizes malformed verbatim call arguments on replay — the wire can never be poisoned", () => {
+		const malformed = '{"tasks": [{"id": "inv1"}]})}';
+		const messages: Message[] = [
+			{ kind: "user", text: "go", seq: 1 },
+			{
+				kind: "assistant",
+				text: "",
+				toolCalls: [{ callId: "c1", name: "task_replace", input: { tasks: [{ id: "inv1" }] } }],
+				seq: 2,
+				providerItems: {
+					providerId: "openai",
+					modelId: "m",
+					items: [{ type: "function_call", id: "fc_1", call_id: "c1", name: "task_replace", arguments: malformed }],
+				},
+			},
+			{ kind: "tool", callId: "c1", name: "task_replace", ok: false, output: "invalid input", seq: 3 },
+		];
+		const wire = toResponsesItems(messages, { providerId: "openai", modelId: "m" });
+		const call = wire.find((i) => i.type === "function_call") as { arguments: string };
+		// the log keeps the malformed truth; the wire carries valid salvaged JSON
+		expect(() => JSON.parse(call.arguments)).not.toThrow();
+		expect(JSON.parse(call.arguments)).toEqual({ tasks: [{ id: "inv1" }] });
+	});
+
+	it("replaces unsalvageable verbatim arguments with an empty object", () => {
+		const messages: Message[] = [
+			{ kind: "user", text: "go", seq: 1 },
+			{
+				kind: "assistant",
+				text: "",
+				toolCalls: [{ callId: "c1", name: "read", input: "garbage" }],
+				seq: 2,
+				providerItems: {
+					providerId: "openai",
+					modelId: "m",
+					items: [{ type: "function_call", id: "fc_1", call_id: "c1", name: "read", arguments: "not json at all" }],
+				},
+			},
+			{ kind: "tool", callId: "c1", name: "read", ok: false, output: "malformed", seq: 3 },
+		];
+		const wire = toResponsesItems(messages, { providerId: "openai", modelId: "m" });
+		const call = wire.find((i) => i.type === "function_call") as { arguments: string };
+		expect(JSON.parse(call.arguments)).toEqual({});
+	});
+
 	it("turns a turn outcome into a model response", () => {
 		const response = toModelResponse({
 			text: "ok",

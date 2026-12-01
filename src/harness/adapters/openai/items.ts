@@ -9,6 +9,7 @@
  * rebuilt from the projection, so compaction and digests still apply.
  */
 
+import { salvageJson } from "../../../agent/jsonSalvage";
 import { toResponsesInput } from "../../../agent/openaiWire";
 import { groupToolResults, type Message } from "../../core/projections";
 import { toAgentMessages } from "./responses/messages";
@@ -28,7 +29,24 @@ export function toResponsesItems(messages: readonly Message[], target: { provide
 			return pi.items.filter((i): i is Record<string, unknown> => {
 				const callId = (i as { call_id?: unknown } | null)?.call_id;
 				return typeof callId !== "string" || canonicalCalls.has(callId);
-			});
+			}).map((i) => sanitizeCallArguments(i));
 		return toResponsesInput(toAgentMessages([m]));
 	});
+}
+
+/**
+ * Providers validate replayed function_call arguments as JSON — one malformed
+ * generation (trailing garbage, truncation) poisons every later request with a
+ * 400. The event log keeps the original string for measurement; the wire only
+ * ever carries valid JSON: the canonical salvage when one exists, {} otherwise.
+ */
+function sanitizeCallArguments(item: Record<string, unknown>): Record<string, unknown> {
+	if (item.type !== "function_call" || typeof item.arguments !== "string") return item;
+	try {
+		JSON.parse(item.arguments);
+		return item;
+	} catch {
+		const salvaged = salvageJson(item.arguments);
+		return { ...item, arguments: JSON.stringify(salvaged !== undefined && typeof salvaged === "object" ? salvaged : {}) };
+	}
 }

@@ -1221,3 +1221,30 @@ describe("mid-run task completion", () => {
 		expect(checks.length).toBe(1);
 	});
 });
+
+describe("HarnessLoop: malformed tool arguments", () => {
+	it("refuses a string-input call without executing it — the model regenerates with valid JSON", async () => {
+		// parseArguments degrades unsalvageable malformed JSON to a raw string;
+		// no tool schema accepts that, so the harness refuses with actionable
+		// feedback instead of executing garbage or dying on a poisoned wire.
+		const executed: string[] = [];
+		const scripted = scriptedModel([
+			acting(call("bad", "noop", '{"broken": ')),
+			acting(call("good", "noop", { fine: true })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const tools = fakeTools([noopSpec], () => {
+			executed.push("noop");
+			return { ok: true, output: "ok" };
+		});
+		const loop = new HarnessLoop({ runId: "run-1", log, model: scripted.model, tools, verifier: passingVerifier, writable: true });
+		await loop.run("task");
+		expect(executed).toEqual(["noop"]); // only the valid call executed
+		const events = (log as unknown as { events: Array<{ type: string; callId?: string; ok?: boolean; output?: string }> }).events ?? [];
+		const refusedResult = events.find((e) => e.type === "tool.finished" && e.callId === "bad");
+		expect(refusedResult?.ok).toBe(false);
+		expect(refusedResult?.output).toContain("Malformed arguments");
+		expect(refusedResult?.output).toContain("noop");
+	});
+});
