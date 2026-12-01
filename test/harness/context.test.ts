@@ -54,7 +54,7 @@ describe("context projection (M6)", () => {
 	});
 
 	describe("intent-aware command compression", () => {
-		const commandTurn = async (log: MemoryEventLog, callId: string, command: string, ok: boolean, output: string, seqNote = "") => {
+		const commandTurn = async (log: MemoryEventLog, callId: string, command: string, ok: boolean, output: string, _seqNote = "") => {
 			await log.append({ type: "model.response", text: "", toolCalls: [{ callId, name: "run_command", input: { command } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 			await log.append({ type: "tool.requested", callId, name: "run_command", input: { command }, runId: "r" } as never);
 			const envelope = {

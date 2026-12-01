@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
@@ -456,26 +457,80 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			},
 			required: ["command"],
 		},
-		async execute(input) {
+		async execute(input, ctx) {
 			if (options.execCommand) {
 				const out = await options.execCommand(input.command);
 				if (out !== null) return out;
 			}
 			const timeout = Math.min(Math.max(input.timeout_seconds ?? 300, 1), 1800) * 1000;
-			const { exec } = await import("node:child_process");
 			// A pipeline fails when any stage fails, not just its last one (pipefail);
 			// a failed command throws so callers see it as a failed call, with its output.
 			const shell = process.platform === "win32" ? undefined : "/bin/bash";
 			const script = shell ? `set -o pipefail; ${input.command}` : input.command;
+			const signal = (ctx as { signal?: AbortSignal } | undefined)?.signal;
 			return new Promise((resolve, reject) => {
-				exec(script, { cwd: options.root, timeout, shell }, (error, stdout, stderr) => {
-					let out = clampCmdOut(`${stdout}${stderr}`.trim());
+				// Direct spawn (no wrapper shell) + detached: the child leads its own
+				// process group, so stop kills the whole tree (npm → node-gyp →
+				// compiler) with one group signal. exec() can't do this — its shell
+				// indirection makes child.pid a non-leader, the group kill misses,
+				// and an orphaned pipeline holds stdout open forever.
+				const child = shell
+					? spawn("/bin/bash", ["-c", script], { cwd: options.root, detached: true })
+					: spawn(script, { cwd: options.root, shell: true });
+				let out = "";
+				let stopped = false;
+				let timedOut = false;
+				let settled = false;
+				child.stdout?.on("data", (d) => { out += d; });
+				child.stderr?.on("data", (d) => { out += d; });
+				const killTree = (sig: NodeJS.Signals) => {
+					try {
+						if (shell && child.pid) process.kill(-child.pid, sig);
+						else child.kill(sig);
+					} catch {
+						try { child.kill(sig); } catch { /* already gone */ }
+					}
+				};
+				const timer = setTimeout(() => { timedOut = true; killTree("SIGTERM"); }, timeout);
+				timer.unref();
+				if (signal) {
+					const onAbort = () => {
+						stopped = true;
+						// SIGTERM the group first, SIGKILL after a grace period — same
+						// escalation as the background-process registry.
+						killTree("SIGTERM");
+						setTimeout(() => killTree("SIGKILL"), 2_000).unref();
+					};
+					if (signal.aborted) onAbort();
+					else signal.addEventListener("abort", onAbort, { once: true });
+				}
+				child.on("error", (err) => {
+					if (settled) return;
+					settled = true;
+					clearTimeout(timer);
+					reject(new Error(`spawn failed: ${err.message}`));
+				});
+				child.on("close", (code) => {
+					if (settled) return;
+					settled = true;
+					clearTimeout(timer);
+					let text = clampCmdOut(out.trim());
+					if (stopped) {
+						// Interruption is not a failure the model should react to — the run
+						// is ending. Say what happened honestly and briefly.
+						resolve(`interrupted: stop requested — the command was killed.\n${text}`);
+						return;
+					}
+					if (timedOut) {
+						reject(new Error(`exit 124\ncommand timed out after ${timeout / 1000}s — killed. ${text || "Rerun with a higher timeout_seconds if the work is legitimately slow."}`));
+						return;
+					}
 					// A bare exit code is an information-free failure — models respond to the
 					// void by retrying blind variations or repeating themselves. Name the
 					// silence and point at the fix so the next attempt produces evidence.
-					if (error && !out) out = "(no output — the command failed silently: stdout and stderr were both empty. Drop quiet flags like -q, break pipelines into steps, or add echo/verbose output so the failing step shows its error.)";
-					if (error) reject(new Error(`exit ${error.code ?? 1}\n${out}`));
-					else resolve(`exit 0\n${out}`);
+					if (code !== 0 && !text) text = "(no output — the command failed silently: stdout and stderr were both empty. Drop quiet flags like -q, break pipelines into steps, or add echo/verbose output so the failing step shows its error.)";
+					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));
+					else resolve(`exit 0\n${text}`);
 				});
 			});
 		},

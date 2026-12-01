@@ -120,7 +120,10 @@ export interface ModelPort {
 
 export interface ToolPort {
 	specs(): readonly ToolSpec[];
-	execute(name: string, input: unknown, callId?: string): Promise<ToolResult>;
+	/** The signal is the user-stop channel: each tool honors it per its own
+	 *  mechanism — commands kill their process tree, browsers cancel page
+	 *  operations, fast file ops may ignore it. Absent means uncancellable. */
+	execute(name: string, input: unknown, callId?: string, opts?: { signal?: AbortSignal }): Promise<ToolResult>;
 }
 
 /** Acceptance check for a task. The harness calls it before accepting a `done` transition. */

@@ -1558,7 +1558,7 @@ export class HarnessLoop {
 			}
 		}
 		try {
-			return await this.deps.tools.execute(call.name, call.input, call.callId);
+			return await this.deps.tools.execute(call.name, call.input, call.callId, { signal: this.abort.signal });
 		} catch (err) {
 			// A failing tool is a result the model can react to, not a failed run.
 			return { ok: false, output: `tool error: ${err instanceof Error ? err.message : String(err)}` };
