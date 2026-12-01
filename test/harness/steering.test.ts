@@ -59,6 +59,48 @@ describe("steering registry", () => {
 	});
 });
 
+describe("plan.discipline rule", () => {
+	const rule = () => builtinRules().find((r) => r.rule.id === "plan.discipline")!.rule as HookRule<SteerContext["beforeTool"]>;
+	const attachments = ["plans/threadestimator-new-features.md"];
+	const ctx = (name: string, input: unknown, withAttachments = true): SteerContext["beforeTool"] => ({
+		call: { callId: "c", name, input },
+		ledger: emptyLedger(),
+		outcomes: {},
+		...(withAttachments ? { attachments } : {}),
+	});
+
+	it("is inactive without attachments", async () => {
+		const r = rule();
+		expect(await r.decide(ctx("list_plans", {}, false))).toEqual({ kind: "allow" });
+		expect(await r.decide(ctx("read_plan", { slug: "other-plan" }, false))).toEqual({ kind: "allow" });
+	});
+
+	it("advises once on the first plan-space call, then refuses", async () => {
+		const r = rule();
+		const first = await r.decide(ctx("list_plans", {}));
+		expect(first).toMatchObject({ kind: "note" });
+		expect(first.kind === "note" && first.text).toContain("threadestimator-new-features.md");
+		// the goose chase continues after the warning — refused
+		expect(await r.decide(ctx("read_plan", { slug: "some-other-plan" }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(ctx("list_plans", {}))).toMatchObject({ kind: "deny" });
+	});
+
+	it("permits re-reading the attached document itself, always", async () => {
+		const r = rule();
+		await r.decide(ctx("list_plans", {})); // consume the one advisory
+		expect(await r.decide(ctx("read_plan", { slug: "threadestimator-new-features" }))).toEqual({ kind: "allow" });
+		expect(await r.decide(ctx("read_file", { path: "plans/threadestimator-new-features.md" }))).toEqual({ kind: "allow" });
+	});
+
+	it("governs reads of other plan documents but never ordinary files", async () => {
+		const r = rule();
+		await r.decide(ctx("list_plans", {})); // consume the one advisory
+		expect(await r.decide(ctx("read_file", { path: "plans/older-plan.md" }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(ctx("read_file", { path: "src/main/App.java" }))).toEqual({ kind: "allow" });
+		expect(await r.decide(ctx("search_files", { query: "x" }))).toEqual({ kind: "allow" });
+	});
+});
+
 describe("list.repeat rule", () => {
 	const rule = () => builtinRules().find((r) => r.rule.id === "list.repeat")!.rule as HookRule<SteerContext["beforeTool"]>;
 	const lctx = (input: unknown): SteerContext["beforeTool"] => ({ call: { callId: "c", name: "list_files", input }, ledger: emptyLedger(), outcomes: {} });

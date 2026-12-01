@@ -254,6 +254,13 @@ const registryFor = (rules: ReturnType<HarnessBehavior["steering"]["rules"]>): S
 	return registry;
 };
 
+/** Extracts `<context path="…">` attachments from user input text — the
+ *  injection format the host builds for @-mentioned files. */
+function scanAttachments(text: string | undefined, into: Set<string>): void {
+	if (!text) return;
+	for (const m of text.matchAll(/<context path="([^"]+)"/g)) into.add(m[1]!);
+}
+
 export class HarnessLoop {
 	private phase: LoopPhase = "Idle";
 	private state: HarnessState = initialState();
@@ -293,6 +300,10 @@ export class HarnessLoop {
 	private readonly steering: SteeringRegistry;
 	private readonly system: string;
 	private readonly abort = new AbortController();
+	/** Files/directories the user attached verbatim (via @-mentions) — the steering
+	 *  layer's plan-discipline rule keys off these to keep the model on the
+	 *  referenced documents instead of wandering plan-space. */
+	private readonly attachedPaths = new Set<string>();
 	/** Resolved provider/model policies. The kernel holds all invariants; these hold the per-model judgment. */
 	private readonly behavior: HarnessBehavior;
 	/** Request lifecycle for this model — the port's own strategy, or the stateless projection default. */
@@ -585,6 +596,7 @@ export class HarnessLoop {
 		if (this.running) throw new Error("cannot recover while a run is in progress");
 		const events = await this.deps.log.read();
 		this.state = project(events);
+		for (const e of events) if (e.type === "user.input") scanAttachments((e as { text?: string }).text, this.attachedPaths);
 		this.budgetWarned = events.some((e) => e.type === "budget.warning");
 		const pending = new Map<string, string>();
 		for (const e of events) {
@@ -638,6 +650,7 @@ export class HarnessLoop {
 	}
 
 	private async emit(body: EventBody): Promise<void> {
+		if (body.type === "user.input") scanAttachments((body as { text?: string }).text, this.attachedPaths);
 		const event = await this.deps.log.append({ ...body, runId: this.deps.runId });
 		this.state = reduce(this.state, event);
 		if (body.type === "task.updated" && body.to === "done") this.taskRecapPending = true;
@@ -1038,7 +1051,7 @@ export class HarnessLoop {
 		if (verdict.level === "warn") {
 			await this.noteAll([{ rule: "loop.warn", text: `You are repeating ${call.name} (${verdict.reason}). Try a different approach.` }]);
 		}
-		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes });
+		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, attachments: [...this.attachedPaths] });
 		await this.noteAll(beforeTool.notes);
 		if (beforeTool.verdict.kind !== "allow") {
 			const why = beforeTool.verdict.kind === "deny" ? beforeTool.verdict.reason : `needs approval: ${beforeTool.verdict.question}`;

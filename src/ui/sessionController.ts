@@ -1580,7 +1580,12 @@ async function expandMentions(task: string, root: string): Promise<string> {
 		budget -= stat.size;
 		blocks.push(`<context path="${token}">\n${buffer.toString("utf8")}\n</context>`);
 	}
-	const header = "The user attached this context to their message — use it as you see fit:";
+	// Authoritative framing, measured against small-model behavior: "use it as you
+	// see fit" reads as optional, and the model re-fetches what it already holds
+	// (nano: list_plans → read_file hallucinated paths with the full document in
+	// its own prompt). Imperative completeness language preempts the procedure
+	// loop — while still permitting re-reads when staleness is genuinely suspected.
+	const header = "The user attached the complete current content of these files — they ARE the files referenced in the message below. Work from this content directly; re-read a file only if you suspect it changed since this message was written:";
 	return blocks.length > 0 ? `${header}\n\n${blocks.join("\n\n")}\n\n${task}` : task;
 }
 
