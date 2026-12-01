@@ -61,7 +61,7 @@ export const SYSTEM_INSTRUCTIONS = [
 	"The task board tracks your work silently — never copy board structure, task ids, or step lists into anything the user reads. Answers are authored in the user's language: outcomes and decisions, not process.",
 	"Never ask permission for the routine deliverable itself; reserve user questions for genuine forks.",
 	"End the final summary with a fenced ```suggestions block holding a JSON array of 2-4 short imperative next steps. Omit it only when nothing meaningful remains.",
-	"Tool results may be elided to a stub that cites a seq — recover the full text with log_slice or recall_context.",
+	"Tool results open with their answer when the full output is large — outcome first, detail below. Older results compress to their answer line plus a seq pointer. Nothing is ever lost: the full detail of any tool call stays recoverable with log_slice or recall_context whenever you need it — ask for it instead of re-running the tool.",
 ].join("\n");
 
 export function buildContext(state: HarnessState, tools: readonly ToolSpec[], system = SYSTEM_INSTRUCTIONS, runId?: string, budget?: ProjectionBudget) {

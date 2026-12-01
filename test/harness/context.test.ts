@@ -53,6 +53,33 @@ describe("context projection (M6)", () => {
 		expect(recent.every((m) => m.kind === "tool" && m.output === "ok")).toBe(true);
 	});
 
+	it("compresses collapsed results to their semantic answer when the envelope has one", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const big = "x".repeat(DIGEST_OVER_CHARS + 500);
+		const body = [
+			{ type: "user.input", text: "go" },
+			{ type: "tool.requested", callId: "big", name: "run_command", input: { command: "npm test" } },
+			{
+				type: "tool.finished",
+				callId: "big",
+				name: "run_command",
+				ok: true,
+				output: big,
+				envelope: { schemaVersion: 1, toolExecutionId: "big", toolName: "run_command", status: "completed", summary: "run_command exit 0; tests 41 passed/0 failed/0 skipped", evidenceRef: "execution://tool/big/full-output", truncated: false, rawChars: big.length, rawSha256: "x", retentionClass: "critical", provenance: { source: "tool_execution", verification: "observed" } },
+			},
+		];
+		for (const b of body) await log.append({ ...(b as object), runId: "r" } as never);
+		for (let i = 0; i < KEEP_RECENT_RESULTS; i++) {
+			await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
+			await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
+		}
+		const ctx = buildContext(stateFrom(await log.read()), tools);
+		const compressed = ctx.messages.find((m) => m.kind === "tool" && m.callId === "big");
+		// the semantic answer survives compression — the model keeps what matters for decisions
+		expect(compressed?.kind === "tool" && compressed.output).toContain("run_command exit 0; tests 41 passed");
+		expect(compressed?.kind === "tool" && compressed.output).toContain("log_slice");
+	});
+
 	it("recovers a digested result byte-for-byte from the log through log_slice", async () => {
 		const size = DIGEST_OVER_CHARS + 500;
 		const log = await bigResultLog(size);

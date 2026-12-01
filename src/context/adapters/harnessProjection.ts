@@ -249,11 +249,23 @@ const digestFor = (m: Extract<Message, { kind: "tool" }>, seq: number, headChars
 	const head = Math.min(headChars, Math.max(0, m.output.length - 150));
 	const elided = m.output.length - head;
 	const text = head > 0 ? `${m.output.slice(0, head)}\n` : "";
-	return `${text}[tool result digest: ${m.name} returned ${m.output.length} chars at seq ${seq}; ${elided} chars elided. Recover the full text with log_slice from ${seq} to ${seq} or recall_context.]`;
+	const answer = answerOf(m);
+	const lead = answer ? `${answer}\n\n` : "";
+	return `${lead}${text}[tool result digest: ${m.name} returned ${m.output.length} chars at seq ${seq}; ${elided} chars elided. Recover the full text with log_slice from ${seq} to ${seq} or recall_context.]`;
 };
 
-const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string =>
-	`[tool result elided: ${m.name} returned ${m.output.length} chars at seq ${seq}. Recover it with log_slice from ${seq} to ${seq} or recall_context.]`;
+/** The semantic answer tier when the ingestion envelope computed one — collapse with meaning, not amputation. */
+const answerOf = (m: Extract<Message, { kind: "tool" }>): string | undefined => {
+	const summary = m.envelope?.summary;
+	return summary && summary.length < m.output.length ? summary : undefined;
+};
+
+const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string => {
+	const answer = answerOf(m);
+	const recovery = `Recover it with log_slice from ${seq} to ${seq} or recall_context.]`;
+	if (answer) return `[tool result compressed: ${answer} — full output ${m.output.length} chars at seq ${seq}. ${recovery}`;
+	return `[tool result elided: ${m.name} returned ${m.output.length} chars at seq ${seq}. ${recovery}`;
+};
 
 const supersededPointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string =>
 	`[superseded tool result: ${m.name} at seq ${seq} — a newer read/write of the same target exists; the current workspace is authoritative. Recover the historical output with log_slice from ${seq} to ${seq}.]`;

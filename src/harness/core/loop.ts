@@ -33,6 +33,7 @@ import type { EventLog } from "./eventLog";
 import type { LoopReason } from "./policies/loopControl";
 import type { RequestStrategy, StrategyCtx } from "./policies/requestStrategy";
 import { defaultBehavior, type HarnessBehavior } from "./behavior";
+import { normalizeOutput } from "../../context/ingest/normalizeOutput";
 import { normalizeToolResult } from "../../context/ingest/normalizeToolResult";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
@@ -1088,6 +1089,11 @@ export class HarnessLoop {
 	}
 
 	private async finish(call: ToolCall, ok: boolean, output: string, usage?: Usage): Promise<void> {
+		// Text hygiene at the single ingestion point: ANSI noise, progress redraws,
+		// control characters and binary floods never reach the ledger — in a
+		// stateless-replay architecture every byte is re-paid on every later turn.
+		// Harness-authored messages pass through unchanged (already clean).
+		output = normalizeOutput(output).text;
 		const envelope = normalizeToolResult({ toolExecutionId: call.callId, toolName: call.name, input: call.input, output, ok });
 		await this.emit({ type: "tool.finished", callId: call.callId, name: call.name, ok, output, ...(usage ? { usage } : {}), envelope, evidenceRef: envelope.evidenceRef });
 		this.planDocFromCall(call, ok, output);

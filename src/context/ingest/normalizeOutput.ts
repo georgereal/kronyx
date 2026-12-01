@@ -1,0 +1,102 @@
+/**
+ * Tool-output text hygiene (vscode-free). Raw terminal output carries noise the
+ * model never needs: ANSI escape sequences, carriage-return progress redraws,
+ * control characters, and duplicate-line floods. In a stateless-replay
+ * architecture every byte is paid for on every later turn — and small models
+ * lose track in noise — so normalization is a cost and coherence concern, not
+ * cosmetics. Binary output is stubbed rather than flooded into context.
+ * Pure and deterministic: the same raw bytes always normalize identically.
+ */
+
+export interface NormalizedOutput {
+	text: string;
+	/** Char count before/after — the savings measurement feeds the harness report. */
+	preChars: number;
+	postChars: number;
+	/** True when the output was binary noise and the text is a stub. */
+	binary: boolean;
+}
+
+
+/** Strips ANSI escape sequences: CSI (color, cursor), OSC (title, hyperlinks), and lone escapes. */
+const stripAnsi = (text: string): string =>
+	text
+		// OSC sequences: ESC ] ... terminated by BEL or ST (ESC \)
+		.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+		// CSI sequences: ESC [ params final-letter
+		.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+		// character-set and other two/one-char escapes
+		.replace(/\x1b[()#][0-9A-Za-z]/g, "")
+		.replace(/\x1b[@-_]/g, "");
+
+/**
+ * Collapses carriage-return redraws: progress bars and spinners overwrite the
+ * current line via \r — only the final overwrite carries information. \r\n
+ * line endings are line endings, never redraws, and are normalized to \n in
+ * the control pass.
+ */
+const collapseRedraws = (text: string): string =>
+	text
+		.split("\n")
+		.map((line) => {
+			if (!line.includes("\r")) return line;
+			const segments = line.split("\r");
+			// Each \r restarts the line: a segment overwrites the previous head.
+			// The visible result is the last segment, plus any tail of a longer
+			// earlier segment that was never overwritten.
+			let visible = "";
+			for (const seg of segments) {
+				if (seg.length >= visible.length) visible = seg;
+				else visible = seg + visible.slice(seg.length);
+			}
+			return visible;
+		})
+		.join("\n");
+
+/** Strips control characters except \n and \t; \r\n collapses to \n first. */
+const stripControl = (text: string): string => text.replace(/\r\n/g, "\n").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "");
+
+/** Collapses runs of consecutive identical lines into one line plus a repetition marker. */
+const collapseDuplicates = (text: string): string => {
+	const lines = text.split("\n");
+	const out: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!;
+		if (!line.trim() || line.length > 500) {
+			out.push(line);
+			continue;
+		}
+		let run = 1;
+		while (i + run < lines.length && lines[i + run] === line) run++;
+		if (run >= 3) {
+			out.push(line, `[× ${run - 1} more identical lines]`);
+			i += run - 1;
+		} else {
+			out.push(line);
+		}
+	}
+	return out.join("\n");
+};
+
+/**
+ * Binary detection: text decoders turn binary into runs of U+FFFD replacement
+ * characters and stray control bytes. Past a small threshold this is never
+ * model-readable content — stub it with its size instead of flooding context.
+ */
+const isBinaryNoise = (raw: string): boolean => {
+	if (!raw.length) return false;
+	const sample = raw.slice(0, 4096);
+	const replacements = (sample.match(/\ufffd/g) ?? []).length;
+	const controls = (sample.match(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g) ?? []).length;
+	return (replacements + controls) / sample.length > 0.05 && replacements > 4;
+};
+
+export function normalizeOutput(raw: string): NormalizedOutput {
+	if (!raw) return { text: raw, preChars: 0, postChars: 0, binary: false };
+	if (isBinaryNoise(raw)) {
+		const stub = `[binary output, ${raw.length} chars — not text]`;
+		return { text: stub, preChars: raw.length, postChars: stub.length, binary: true };
+	}
+	const text = collapseDuplicates(collapseRedraws(stripControl(stripAnsi(raw))));
+	return { text, preChars: raw.length, postChars: text.length, binary: false };
+}

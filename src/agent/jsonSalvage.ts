@@ -55,7 +55,7 @@ function scanRoot(raw: string): { start: number; end: number; openStack: string[
 export function salvageJson(raw: string): unknown | undefined {
 	const direct = tryParse(raw);
 	if (direct) return direct.value;
-	const { start, end, openStack, inString } = scanRoot(raw);
+	const { start, end, openStack } = scanRoot(raw);
 	if (start < 0) return undefined;
 	if (end > start) {
 		// Root closed — anything after it is trailing garbage. Trim and retry,
