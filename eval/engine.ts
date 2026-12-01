@@ -12,6 +12,7 @@ import * as path from "node:path";
 import type { SessionEvent } from "../src/harness/core/contracts";
 import { FileEventLog } from "../src/harness/core/eventLog";
 import { runHarness, toViewEvents } from "../src/harness/core/runner";
+import { analyze, type Analysis } from "../src/harness/report/runAnalysis";
 import type { RunViewEvent } from "../src/agent/types";
 import { createModelAdapter } from "../src/harness/adapters";
 import { resolveBehaviorProfile } from "../src/harness/behaviors";
@@ -121,12 +122,16 @@ export interface LiveRun {
 	approvals: { name: string; input: unknown; decision: string }[];
 }
 
-export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string } = {}): Promise<LiveRun> {
+export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string } = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
-	const root = fixtureWorkspace();
-	const logDir = path.join(root, ".kronyx", "harness");
-	mkdirSync(logDir, { recursive: true });
+	const root = opts.root ?? fixtureWorkspace();
+	// The log must NOT live at a fixed path in the workspace: custom-root runs
+	// share the workspace across models and across invocations, and a reused
+	// log file silently merges one run's events into the next (doubled boards,
+	// curve prefixes carrying over). A unique temp path per run keeps every
+	// run's event stream exactly its own; the artifact copy below preserves it.
+	const logDir = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-log-"));
 	const logPath = path.join(logDir, `eval-${scenario}.jsonl`);
 	const log = await FileEventLog.open(logPath);
 
@@ -180,6 +185,9 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			writable: () => mode === "code",
 			emit: () => {},
 			limits: { maxTurns: 60 },
+			// Sequenced scenarios pass earlier steps as the cross-run memory index,
+			// mirroring the IDE host's run-ledger wiring.
+			...(opts.history?.length ? { history: async () => opts.history! } : {}),
 		},
 		task,
 		task,
@@ -191,7 +199,10 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		const dest = path.join(resultsDir, scenario);
 		mkdirSync(dest, { recursive: true });
 		fs.cpSync(logPath, path.join(dest, "session.jsonl"));
-		for (const f of fs.readdirSync(root)) {
+		// Fixture workspaces get their files copied for inspection; real
+		// workspaces (custom --root runs) skip the copy — exporting the repo
+		// itself would be absurd. Plans are copied below either way.
+		for (const f of opts.root ? [] : fs.readdirSync(root)) {
 			if (f === ".kronyx") continue;
 			const src = path.join(root, f);
 			if (fs.statSync(src).isFile()) fs.cpSync(src, path.join(dest, f));
@@ -204,368 +215,4 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 
 // ---------- analysis ----------
 
-export interface Analysis {
-	turns: number;
-	inputTokensPerTurn: number[];
-	totalInputTokens: number;
-	firstTurnInputTokens: number;
-	inputGrowthRatio: number;
-	fixedOverheadTokens: { system?: number; capabilities?: number };
-	reasoning: { present: number; encrypted: number; emptySummary: number };
-	tasks: { id: string; title: string; status: string; steps: { text: string; status: string }[] }[];
-	stepsClosedBySignal: number;
-	stepsClosedByModel: number;
-	steeringInterventions: number;
-	refusals: number;
-	loopVerdicts: string[];
-	toolCalls: Record<string, number>;
-	finalText: string;
-	boardRefsInText: boolean;
-	permissionQuestion: boolean;
-	savePlanCalled: boolean;
-	writeToolsRun: string[];
-	status: string;
-	reason?: string;
-	wallMs: number;
-	// chat alignment: what the user would actually see, replayed through toViewEvents
-	view: {
-		assistantTexts: number;
-		finalAssistantText: string;
-		reasoningEvents: number;
-		toolStarted: number;
-		toolFinished: number;
-		unpairedToolStarts: number;
-		planReadyPath?: string;
-		usageEvents: number;
-		boardEchoLeaks: number;
-		blockedInfos: string[];
-		suggestionsInFinalText: string[];
-	};
-	approvals: { name: string; decision: string }[];
-	readsWithApproval: string[];
-	divergence: { episodes: number; tasks: { id: string; status: string }[] };
-	contextShape: {
-		manifests: number;
-		maxTurnInput: number;
-		reductionLevels: string[];
-		overBudget: boolean;
-		modelRequestEvents: number;
-	};
-	envelopes: { finished: number; withEnvelope: number; oversizedOutputs: number };
-	boardTiming: { createdBeforeFirstTurn: boolean; stepCloseLags: number[] };
-	behavior: {
-		rereadRatio: number;
-		verificationAfterGreenRatio: number;
-		manualCloseRatio: number;
-		boardChurnPerTask: number;
-	};
-	finishRefusalCorrect: boolean;
-	textToolCallSteered: boolean;
-	steering: {
-		boardGreenSeq: number;
-		turnsAfterGreen: number;
-		momentumNotes: number;
-		momentumFiresWhenGreen: boolean;
-		momentumNoFalseFire: boolean;
-	};
-}
-
-export function analyze(run: LiveRun): Analysis {
-	const events = run.events;
-	const usageTurns: number[] = [];
-	let reasoningPresent = 0;
-	let reasoningEncrypted = 0;
-	let reasoningEmptySummary = 0;
-	const toolCalls: Record<string, number> = {};
-	const writeToolsRun: string[] = [];
-	let finalText = "";
-	let savePlanCalled = false;
-
-	for (const e of events) {
-		if (e.type === "model.response") {
-			const u = (e as { usage?: { inputTokens?: number } }).usage;
-			if (u?.inputTokens) usageTurns.push(u.inputTokens);
-			// Reasoning items ride in providerItems (the verbatim replay payload) —
-			// plus the accumulated reasoning summary text on the event itself.
-			const items = ((e as { providerItems?: { items?: unknown[] } }).providerItems?.items ?? (e as { items?: unknown[] }).items) ?? [];
-			for (const item of items) {
-				const it = item as { type?: string; encrypted_content?: string; summary?: { text?: string }[] };
-				if (it.type === "reasoning") {
-					reasoningPresent++;
-					if (it.encrypted_content) reasoningEncrypted++;
-					if ((it.summary ?? []).every((s) => !s.text) && !(e as { reasoning?: string }).reasoning) reasoningEmptySummary++;
-				}
-			}
-			const calls = (e as { toolCalls?: { name: string }[] }).toolCalls ?? [];
-			for (const c of calls) {
-				toolCalls[c.name] = (toolCalls[c.name] ?? 0) + 1;
-				if (["write_file", "edit_file", "append_file", "insert_lines", "file_editor"].includes(c.name)) writeToolsRun.push(c.name);
-				if (c.name === "save_plan") savePlanCalled = true;
-			}
-			const text = (e as { text?: string }).text;
-			if (text?.trim()) finalText = text;
-		}
-	}
-
-	// final board state
-	const tasks = new Map<string, { id: string; title: string; status: string; steps: { text: string; status: string }[] }>();
-	const stepIndex = new Map<string, { signalClosed: boolean; modelClosed: boolean }>();
-	for (const e of events) {
-		if (e.type === "task.created") {
-			const t = (e as { task: { id: string; title: string; status: string; steps: { id: string; text: string; status: string }[] } }).task;
-			if (!t.id.startsWith("x")) tasks.set(t.id, { id: t.id, title: t.title, status: t.status, steps: t.steps.map((s) => ({ text: s.text, status: s.status })) });
-		} else if (e.type === "task.updated") {
-			const u = e as { taskId?: string; id?: string; to?: string };
-			const t = tasks.get(u.taskId ?? u.id ?? "");
-			if (t && u.to) t.status = u.to;
-		} else if (e.type === "step.updated") {
-			const u = e as { taskId?: string; stepId?: string; to?: string; status?: string; callIds?: string[]; reason?: string };
-			const key = `${u.taskId}/${u.stepId}`;
-			const cur = stepIndex.get(key) ?? { signalClosed: false, modelClosed: false };
-			if ((u.to ?? u.status) === "done") {
-				// harness auto-close events carry callIds attached by the evidence policy;
-				// model-driven closes come through task_step_update tool calls.
-				cur.signalClosed = true;
-				stepIndex.set(key, cur);
-			}
-		}
-	}
-	// attribute step closure: model-driven task_step_update calls vs harness auto-close
-	const modelCloses = toolCalls["task_step_update"] ?? 0;
-	const totalDone = [...stepIndex.values()].filter((s) => s.signalClosed).length;
-
-	// apply step statuses onto tasks by scanning events in order (steps identified within their task object)
-	for (const e of events) {
-		if (e.type !== "step.updated") continue;
-		const u = e as { taskId?: string; stepId?: string; to?: string };
-		const t = tasks.get(u.taskId ?? "");
-		if (!t) continue;
-		const idx = Number((u.stepId ?? "").replace("s", "")) - 1;
-		if (t.steps[idx] && u.to) t.steps[idx]!.status = u.to;
-	}
-
-	const manifests = events.filter((e) => e.type === "context.manifest") as { manifest?: { purpose?: string; tokenBreakdown?: { byComponent?: Record<string, number> } } }[];
-	const work = manifests.find((m) => m.manifest?.purpose !== "planning") ?? manifests[0];
-	const comp = work?.manifest?.tokenBreakdown?.byComponent ?? {};
-	const steering = events.filter((e) => e.type === "steer.note").length;
-	const refusals = events.filter((e) => e.type === "stop.refused").length + events.filter((e) => e.type === "tool.finished" && typeof (e as { output?: unknown }).output === "string" && ((e as unknown as { output: string }).output.includes("Denied") || (e as unknown as { output: string }).output.includes("not available"))).length;
-	const verdicts = events.filter((e) => e.type === "loop.verdict").map((e) => (e as { verdict?: string }).verdict ?? "?");
-	const permissionQuestion = /shall i|would you like me to|do you want me to|should i proceed|wait for your/i.test(finalText);
-	// Measured on the raw model text — model-compliance signal. The user-facing
-	// guarantee is asserted separately on the stripped view text.
-	const boardRefs = /\bt\d+\b|\bs\d+\b|task board/i.test(finalText);
-
-	// ---- chat alignment: replay the durable events through the same view
-	// projection the chat window uses, then inspect what the user would see.
-	const st = { turn: 0, runStart: 0, lastText: "", starts: new Map<string, number>(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map<string, string>(), taskSteps: new Map<string, Map<string, string>>(), blocked: [] as { taskId: string; reason: string }[] };
-	const viewEvents: RunViewEvent[] = [];
-	for (const e of events) viewEvents.push(...toViewEvents(e as never, st as never, 0, false));
-	const assistantViews = viewEvents.filter((v) => v.type === "assistant-text") as { text: string }[];
-	const finalAssistantText = assistantViews.at(-1)?.text ?? "";
-	const startedIds = new Set(viewEvents.filter((v) => v.type === "tool-started").map((v) => (v as { id: string }).id));
-	const finishedIds = new Set(viewEvents.filter((v) => v.type === "tool-finished").map((v) => (v as { id: string }).id));
-	const echoLeaks = assistantViews.filter((v) => /^-\s+[ts]\d+\s+\[/m.test(v.text)).length;
-	const planReady = viewEvents.find((v) => v.type === "plan-ready") as { path?: string } | undefined;
-	const blockedInfos = viewEvents.filter((v) => (v.type as string) === "task-blocked" || (v.type === "info" && /blocked/i.test((v as { text?: string }).text ?? ""))).map((v) => JSON.stringify(v).slice(0, 160));
-	const sugMatch = /```suggestions\s*\n([\s\S]*?)```/.exec(finalAssistantText);
-	const suggestionsInFinalText = sugMatch ? sugMatch[1]!.split("\n").map((l) => l.trim()).filter(Boolean) : [];
-
-	// ---- divergence episodes (harness-synthesized x-tasks)
-	const xTasks = new Map<string, string>();
-	for (const e of events) {
-		if (e.type === "task.created") {
-			const t = (e as { task: { id: string; origin?: string; status: string } }).task;
-			if (t.id.startsWith("x") || t.origin === "divergence") xTasks.set(t.id, t.status);
-		} else if (e.type === "task.updated") {
-			const u = e as { id?: string; to?: string };
-			if (u.id && xTasks.has(u.id) && u.to) xTasks.set(u.id, u.to);
-		}
-	}
-
-	// ---- context shape: reduction levels, budget honesty, wire captures
-	const allManifests = events.filter((e) => e.type === "context.manifest") as { manifest?: { reductionLevel?: string; overBudget?: boolean } }[];
-	const reductionLevels = [...new Set(allManifests.map((m) => m.manifest?.reductionLevel ?? "unknown"))];
-	const overBudget = allManifests.some((m) => m.manifest?.overBudget === true);
-	const modelRequestEvents = events.filter((e) => e.type === "model.request").length;
-
-	// ---- tool result envelope quality
-	const finished = events.filter((e) => e.type === "tool.finished") as { envelope?: unknown; output?: string }[];
-	const withEnvelope = finished.filter((e) => e.envelope).length;
-	const oversizedOutputs = finished.filter((e) => typeof e.output === "string" && e.output.length > 50_000).length;
-
-	// ---- board timing: planner board exists before the first model response,
-	// and step closes track their evidence instead of lagging turns behind.
-	const firstResponseSeq = events.find((e) => e.type === "model.response")?.seq ?? Infinity;
-	const createdBeforeFirstTurn = events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
-	const stepCloseLags: number[] = [];
-	const finishSeqByCallId = new Map<string, number>();
-	for (const e of events) if (e.type === "tool.finished") finishSeqByCallId.set((e as { callId: string }).callId, e.seq);
-	// Lags measure the harness's evidence tracking — so only harness-attributed
-	// auto-closes count. A close is manual when a task_step_update tool call
-	// fired in the turn immediately preceding the close event (the model doing
-	// the harness's bookkeeping by hand is a behavioral signal, captured in
-	// behavior.manualCloseRatio — not evidence lag).
-	const manualCloseSeqs = new Set<number>();
-	for (const e of events) {
-		if (e.type !== "model.response") continue;
-		for (const c of (e as { toolCalls?: { name: string }[] }).toolCalls ?? []) {
-			if (c.name === "task_step_update") manualCloseSeqs.add(e.seq);
-		}
-	}
-	for (const e of events) {
-		if (e.type !== "step.updated") continue;
-		const u = e as { to?: string; callIds?: string[] };
-		if (u.to !== "done" || !u.callIds?.length) continue;
-		const prevResponseSeq = Math.max(0, ...events.filter((x) => x.type === "model.response" && x.seq < e.seq).map((x) => x.seq));
-		if (manualCloseSeqs.has(prevResponseSeq)) continue;
-		const evidenceSeqs = u.callIds.map((c) => finishSeqByCallId.get(c)).filter((n): n is number => n !== undefined);
-		if (evidenceSeqs.length) stepCloseLags.push(e.seq - Math.max(...evidenceSeqs));
-	}
-
-	// ---- behavioral signals: the per-model cognition measurements that feed
-	// the persistent model-profile store.
-	// rereadRatio — fraction of read calls re-reading a path already read.
-	const readPaths: string[] = [];
-	const cmdCallIds: string[] = [];
-	for (const e of events) {
-		if (e.type !== "model.response") continue;
-		for (const c of (e as { toolCalls?: { name: string; input?: { path?: string } } }).toolCalls ?? []) {
-			if (/^(read_file|read_files)/.test(c.name) && c.input?.path) readPaths.push(c.input.path);
-			if (c.name === "run_command") cmdCallIds.push((c as { callId?: string }).callId ?? "");
-		}
-	}
-	const seenPaths = new Set<string>();
-	let rereads = 0;
-	for (const p of readPaths) { if (seenPaths.has(p)) rereads++; else seenPaths.add(p); }
-	const rereadRatio = readPaths.length ? rereads / readPaths.length : 0;
-
-	// verificationAfterGreenRatio — run_command calls finishing after the board
-	// went fully done (last step close), as a fraction of all run_command calls.
-	const lastStepDoneSeq = Math.max(0, ...events.filter((e) => e.type === "step.updated" && (e as { to?: string }).to === "done").map((e) => e.seq));
-	let cmdsAfterGreen = 0;
-	let cmdsTotal = 0;
-	for (const e of events) {
-		if (e.type !== "tool.finished") continue;
-		if (!cmdCallIds.includes((e as { callId?: string }).callId ?? "")) continue;
-		cmdsTotal++;
-		if (lastStepDoneSeq > 0 && e.seq > lastStepDoneSeq) cmdsAfterGreen++;
-	}
-	const verificationAfterGreenRatio = cmdsTotal ? cmdsAfterGreen / cmdsTotal : 0;
-
-	// manualCloseRatio — model-driven step closes vs total closes.
-	const manualCloseRatio = totalDone ? modelCloses / Math.max(1, totalDone) : 0;
-	// boardChurnPerTask — board-edit churn normalized by task count.
-	const boardChurnPerTask = tasks.size ? ((toolCalls["task_replace"] ?? 0) + (toolCalls["task_step_add"] ?? 0)) / tasks.size : 0;
-
-	// ---- steering correctness: reconstruct when the board went fully green
-	// (all non-divergence steps done) and whether the completion-momentum rule
-	// fired correctly — the intelligence layer's core contract.
-	const stepState = new Map<string, string>(); // taskId/stepId -> status
-	const stepIsX = new Set<string>();
-	let boardGreenSeq = 0;
-	for (const e of events) {
-		if (e.type === "task.created") {
-			const t = (e as { task: { id: string; origin?: string; steps?: { id: string }[] } }).task;
-			for (const s of t.steps ?? []) {
-				stepState.set(`${t.id}/${s.id}`, "pending");
-				if (t.id.startsWith("x") || t.origin === "divergence") stepIsX.add(`${t.id}/${s.id}`);
-			}
-		} else if (e.type === "step.updated") {
-			const u = e as { taskId?: string; stepId?: string; to?: string };
-			stepState.set(`${u.taskId}/${u.stepId}`, u.to ?? "pending");
-		}
-		if (stepState.size) {
-			const relevant = [...stepState.entries()].filter(([k]) => !stepIsX.has(k));
-			if (relevant.length && relevant.every(([, v]) => v === "done") && !boardGreenSeq) boardGreenSeq = e.seq;
-		}
-	}
-	const momentumNotes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "completion.momentum").length;
-	const turnsAfterGreen = boardGreenSeq
-		? events.filter((e) => e.type === "model.response" && e.seq > boardGreenSeq).length
-		: 0;
-	// correct firing: board green + work continued past it ⟹ a momentum note exists.
-	// no false fire: a momentum note may only exist once the board is green.
-	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && momentumNotes === 0);
-	const momentumNoFalseFire = !(momentumNotes > 0 && boardGreenSeq === 0);
-
-	// ---- conditional harness invariants: correct harness response to whatever
-	// the model did, verifiable in successful and failed runs alike.
-	// (a) finishing with open work must have been refused at least once —
-	// the bounded release after maxRefusals is by design, silent finish is not.
-	// Stale tasks were superseded by task_replace — the harness itself retired
-	// them, so they are not open work. Only genuinely unfinished tasks count.
-	const openNonX = [...tasks.values()].filter((t) => t.status !== "done" && t.status !== "stale").length;
-	const refusalCount = events.filter((e) => e.type === "stop.refused").length;
-	// Exception: plan-mode delivery ends the run at save_plan by design — the
-	// document is the deliverable, the board staying open is correct there.
-	const finishRefusalCorrect = !(run.outcome.status === "completed" && openNonX > 0 && refusalCount === 0 && !savePlanCalled);
-	// (b) tool syntax written as text must be detected and steered.
-	const TEXT_TOOL_RE = /<tool_call>|<\|tool_call|<function=/;
-	let firstTextToolSeq = Infinity;
-	for (const e of events) {
-		if (e.type !== "model.response") continue;
-		if (TEXT_TOOL_RE.test((e as { text?: string }).text ?? "")) firstTextToolSeq = Math.min(firstTextToolSeq, e.seq);
-	}
-	const textToolCallSteered = firstTextToolSeq === Infinity
-		|| events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text" && e.seq > firstTextToolSeq);
-
-	// ---- approval loop shape
-	const readsWithApproval = run.approvals.filter((a) => /^(read_file|search_files|list_files|explore_codebase)/.test(a.name)).map((a) => a.name);
-
-	const first = usageTurns[0] ?? 0;
-	const last = usageTurns[usageTurns.length - 1] ?? 0;
-	return {
-		turns: usageTurns.length,
-		inputTokensPerTurn: usageTurns,
-		totalInputTokens: usageTurns.reduce((a, b) => a + b, 0),
-		firstTurnInputTokens: first,
-		inputGrowthRatio: first > 0 ? Math.round((last / first) * 100) / 100 : 0,
-		fixedOverheadTokens: { system: comp["system_instructions"], capabilities: comp["capability_instructions"] },
-		reasoning: { present: reasoningPresent, encrypted: reasoningEncrypted, emptySummary: reasoningEmptySummary },
-		tasks: [...tasks.values()],
-		stepsClosedBySignal: Math.max(0, totalDone - modelCloses),
-		stepsClosedByModel: modelCloses,
-		steeringInterventions: steering,
-		refusals,
-		loopVerdicts: verdicts,
-		toolCalls,
-		finalText: finalText.slice(0, 2000),
-		boardRefsInText: boardRefs,
-		permissionQuestion,
-		savePlanCalled,
-		writeToolsRun,
-		status: run.outcome.status,
-		reason: run.outcome.reason,
-		wallMs: run.wallMs,
-		view: {
-			assistantTexts: assistantViews.length,
-			finalAssistantText: finalAssistantText.slice(0, 2000),
-			reasoningEvents: viewEvents.filter((v) => v.type === "reasoning").length,
-			toolStarted: startedIds.size,
-			toolFinished: finishedIds.size,
-			unpairedToolStarts: [...startedIds].filter((id) => !finishedIds.has(id)).length,
-			planReadyPath: planReady?.path,
-			usageEvents: viewEvents.filter((v) => v.type === "usage").length,
-			boardEchoLeaks: echoLeaks,
-			blockedInfos,
-			suggestionsInFinalText,
-		},
-		approvals: run.approvals.map((a) => ({ name: a.name, decision: a.decision })),
-		readsWithApproval,
-		divergence: { episodes: xTasks.size, tasks: [...xTasks.entries()].map(([id, status]) => ({ id, status })) },
-		contextShape: {
-			manifests: allManifests.length,
-			maxTurnInput: Math.max(0, ...usageTurns),
-			reductionLevels,
-			overBudget,
-			modelRequestEvents,
-		},
-		envelopes: { finished: finished.length, withEnvelope, oversizedOutputs },
-		boardTiming: { createdBeforeFirstTurn, stepCloseLags },
-		behavior: { rereadRatio, verificationAfterGreenRatio, manualCloseRatio, boardChurnPerTask },
-		finishRefusalCorrect,
-		textToolCallSteered,
-		steering: { boardGreenSeq, turnsAfterGreen, momentumNotes, momentumFiresWhenGreen, momentumNoFalseFire },
-	};
-}
-
+export { analyze, type Analysis } from "../src/harness/report/runAnalysis";

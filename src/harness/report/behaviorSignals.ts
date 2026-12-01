@@ -19,6 +19,7 @@ export function computeBehaviorSignals(
 	const toolCalls: Record<string, number> = {};
 	const readPaths: string[] = [];
 	const cmdCallIds = new Set<string>();
+	const toolCallSeqs: { seq: number; name: string }[] = [];
 
 	for (const e of events) {
 		if (e.type !== "model.response") continue;
@@ -37,6 +38,7 @@ export function computeBehaviorSignals(
 			if (/^(read_file|read_files)/.test(c.name) && c.input?.path) readPaths.push(c.input.path);
 			if (c.name === "run_command" && c.callId) cmdCallIds.add(c.callId);
 		}
+		toolCallSeqs.push(...((e as { toolCalls?: { name: string }[] }).toolCalls ?? []).map((c) => ({ seq: e.seq, name: c.name })));
 	}
 
 	// reread ratio
@@ -86,6 +88,18 @@ export function computeBehaviorSignals(
 	}
 	const boardGreen = [...taskStatus.values()].every((s) => s === "done");
 
+	// Plan-capability signals — the deterministic substrate for capability
+	// markers. mirrorWarnings: the model needed the board-mirror correction.
+	// groundingReads: investigation calls (read/search/explore/list) BEFORE the
+	// first save_plan — a plan written without them is ungrounded by
+	// construction. Zero when save_plan was never called, so plan-capability
+	// traits must be read together with planSaves.
+	const firstSaveSeq = Math.min(Infinity, ...toolCallSeqs.filter((c) => c.name === "save_plan").map((c) => c.seq));
+	const groundingReads = firstSaveSeq === Infinity ? 0
+		: toolCallSeqs.filter((c) => c.seq < firstSaveSeq && /^(read_file|read_files|search_files|list_files|explore_codebase|read_plan|list_plans)/.test(c.name)).length;
+	const mirrorWarnings = events.filter((ev) => ev.type === "steer.note" && (ev as { rule?: string }).rule === "save_plan.mirror").length;
+	const planSaves = toolCalls["save_plan"] ?? 0;
+
 	const first = usageTurns[0] ?? 0;
 	const last = usageTurns[usageTurns.length - 1] ?? 0;
 	return {
@@ -104,5 +118,8 @@ export function computeBehaviorSignals(
 		steeringInterventions: events.filter((e) => e.type === "steer.note").length,
 		reasoningPresent,
 		reasoningEmptySummary,
+		mirrorWarnings,
+		planSaves,
+		groundingReads,
 	};
 }

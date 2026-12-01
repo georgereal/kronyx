@@ -38,8 +38,8 @@ import { createMcpTools, type McpServerConfig } from "../tools/mcpTools";
 import { createProcessTools, type ProcTools } from "../tools/procTools";
 import { createLocalBrowserTools, type LocalBrowserTools } from "../tools/localBrowserTools";
 import { userConfig } from "../userConfig";
-import { insertMemoryEvent, openStore, upsertHarnessReport } from "../store";
-import { ingestRunProfile } from "../context/knowledge/modelProfiles";
+import { insertMemoryEvent, listRecentRuns, openStore, upsertHarnessReport } from "../store";
+import { ingestRunFeedback, ingestRunProfile } from "../context/knowledge/modelProfiles";
 import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
@@ -486,6 +486,33 @@ export class SessionController {
 				await this.implementPlan(message.path);
 				break;
 			}
+			case "rateRun": {
+				// User judgement on a finished run — the semantic capability signal.
+				// Persisted as a run-rated event so replays restore the rated state,
+				// posted back so the live webview updates, and folded into the model
+				// profile keyed by the RUN's provider/model (stamped at finish time),
+				// never whatever happens to be configured when the rating arrives.
+				const rating = message.rating === "positive" || message.rating === "negative" ? message.rating : undefined;
+				if (!rating || typeof message.runId !== "string" || !message.runId) break;
+				const rated = {
+					type: "run-rated" as const,
+					runId: message.runId,
+					rating,
+					...(typeof message.comment === "string" && message.comment.trim() ? { comment: message.comment.trim().slice(0, 500) } : {}),
+				};
+				this.surface.post(rated);
+				this.deps.persistEvent(this.name, rated, message.runId);
+				try {
+					const root = this.runnerRoot;
+					if (root && typeof message.providerId === "string" && typeof message.modelId === "string") {
+						const store = await openStore(root);
+						if (store) ingestRunFeedback(store, message.providerId, message.modelId, rating);
+					}
+				} catch {
+					/* feedback ingestion is observability — never fail over it */
+				}
+				break;
+			}
 			case "newSession":
 				// Sidebar/right-window surfaces start a fresh named session; editor tabs spawn a new tab.
 				if (this.deps.isSidebar?.(this)) {
@@ -658,6 +685,16 @@ export class SessionController {
 		// Wall-clock stamp at emission: the live UI shows this exact time and the
 		// persisted copy carries it into replays.
 		(event as { ts?: number }).ts ??= Date.now();
+		// run-finished carries the run's identity so result cards are rateable
+		// per run — the webview posts feedback back keyed by runId, and the
+		// provider/model here is the run's own, not whatever is configured when
+		// the user gets around to rating.
+		if (event.type === "run-finished") {
+			const stamp = event as { runId?: string; providerId?: string; modelId?: string };
+			stamp.runId ??= this.runId;
+			stamp.providerId ??= this.runProvider?.providerId;
+			stamp.modelId ??= this.runProvider?.modelId;
+		}
 		this.surface.post(event);
 		// Delta events are transient streaming frames — final messages persist separately.
 		if (event.type !== "assistant-delta" && event.type !== "reasoning-delta" && event.type !== "usage") {
@@ -1232,6 +1269,8 @@ export class SessionController {
 				{
 					runId: this.runId,
 					sessionId: this.name,
+					// Cross-run memory index — the workspace's run ledger, minus this run.
+					history: async () => listRecentRuns(store, root, 5, this.runId),
 					...(knowledgeStore ? { knowledgeStore, knowledgeScope: { root, sessionId: this.name }, ...(knowledgeEmbedder ? { knowledgeEmbedder } : {}) } : {}),
 					...(executionStateStore ? { executionStateStore } : {}),
 					log,

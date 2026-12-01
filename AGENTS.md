@@ -71,6 +71,8 @@ The harness is a bookkeeper, not a supervisor. There is no intent detection and 
 - **Model profiles**: every run ingests behavioral signals into `eval/profiles.sqlite` (`--profiles` prints the comparison table, `--backfill [--fresh]` re-analyzes historical artifacts with the current analyzer). Zero-turn runs (invalid model id) carry no behavioral signal — never ingested, and the CLI fail-fasts past the model's remaining scenarios. Convergence means the work finished: completed AND (plan delivered OR non-superseded board green).
 - **Discipline**: never tune harness parameters in reaction to single-run model variance — that's noise-chasing. Deterministic logic bugs and gate-semantics bugs are always fixed; model variance is measured in profiles and only acted on through evidence-backed adaptations verified on two models with metric improvement (see PLAN-020).
 
+Real-workspace reproductions: `npm run eval:repro` (interactive — prompts for task, workspace path, mode) or scripted: `npm run eval:repro -- --task="…" --root=<workspace> --mode=plan [--model=<id>]`. Runs the live harness against a real repository with the shared harness invariants as gates — the instrument for reproducing production behavior harness-side. Custom runs skip fixture file checks and never copy the repo into artifacts (only produced plans). Every run gets a unique temp event log — never reuse a fixed log path inside a shared workspace, or runs silently merge event streams (doubled boards, carried-over token curves).
+
 Key env: `.env.eval` holds `KRONYX_EVAL_PROVIDER/BASE_URL/API_KEY/MODEL` (repeat MODEL lines for multi-model). `node scripts/eval-live.mjs --scenario=<id>` runs one scenario; `--no-diff` skips previous-run comparison.
 
 ## Dev commands

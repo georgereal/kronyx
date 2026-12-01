@@ -39,7 +39,8 @@ export type WebviewMessage =
 	| { type: "fixSetup"; key: string }
 	| { type: "githubPat" }
 	| { type: "githubCancel" }
-	| { type: "githubOpen"; url: string };
+	| { type: "githubOpen"; url: string }
+	| { type: "rateRun"; runId: string; rating: "positive" | "negative"; providerId?: string; modelId?: string; comment?: string };
 
 export interface ViewState {
 	mode: AgentMode;
@@ -84,7 +85,10 @@ export type ViewEvent =
 	| { type: "setup"; step: number; label: string; state: "run" | "ok" | "fail"; detail?: string }
 	| { type: "setupStatus"; items: { key: string; label: string; ok: boolean; detail?: string; fixLabel?: string }[] }
 	| { type: "github-enable"; repo: string; url: string }
-	| { type: "fileMatches"; id: string; matches: string[] };
+	| { type: "fileMatches"; id: string; matches: string[] }
+	// A run's user rating — posted live and persisted, so replays restore the
+	// rated state on the matching result card.
+	| { type: "run-rated"; runId: string; rating: "positive" | "negative"; comment?: string };
 
 /**
  * Hosts the run UI in one or more webview surfaces (sidebar views, editor panels).

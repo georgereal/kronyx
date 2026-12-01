@@ -524,7 +524,10 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 			required: ["slug", "plan"],
 		},
 		async execute(input) {
-			const slug = String(input.slug || "plan").replace(/[^\w-]+/g, "-").slice(0, 60) || "plan";
+			// Same slug normalization as fileTools: paths and extensions are
+			// stripped before sanitizing (models pass "plans/foo.md" sometimes).
+			const rawSlug = String(input.slug || "plan").split("/").pop()!.replace(/\.(md|markdown)$/i, "");
+			const slug = rawSlug.replace(/[^\w-]+/g, "-").slice(0, 60) || "plan";
 			const dir = (opts.planDir ?? `${workdir}/.kronyx/plans`).replace(/\/+$/, "");
 			await sandbox.run(`mkdir -p ${JSON.stringify(dir)}`, { cwd: workdir });
 			await sandbox.writeFile(`${dir}/${slug}.md`, input.plan);

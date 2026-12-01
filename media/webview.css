@@ -2216,3 +2216,36 @@ textarea::placeholder {
 	padding: 4px 8px;
 }
 .qa-dismiss:hover { color: #ccc; }
+
+/* run feedback — thumbs on the result card */
+.result-rate {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 6px;
+	font-size: 11px;
+}
+.rate-btn {
+	background: transparent;
+	border: 1px solid var(--vscode-widget-border, transparent);
+	border-radius: 4px;
+	cursor: pointer;
+	font-size: 13px;
+	padding: 1px 6px;
+	opacity: 0.55;
+}
+.rate-btn:hover {
+	opacity: 1;
+	background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+}
+.rate-btn.selected {
+	opacity: 1;
+	border-color: var(--vscode-focusBorder, #007fd4);
+	background: var(--vscode-toolbar-hoverBackground, rgba(90, 93, 94, 0.31));
+}
+.rate-btn:disabled {
+	cursor: default;
+}
+.rate-btn:disabled:not(.selected) {
+	opacity: 0.25;
+}

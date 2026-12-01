@@ -39,6 +39,10 @@ export type LoopLevel = (typeof LOOP_LEVELS)[number];
 export type EventBody =
 	| { type: "user.input"; text: string; prompt?: string; images?: ImageInput[] }
 	| { type: "run.system"; text: string }
+	/** Earlier runs in this workspace, pushed at run start as a compact index —
+	 *  the prompt stays primary; history is awareness with drill-down tools.
+	 *  Text is the whole payload: one line per run plus how to pull details. */
+	| { type: "run.history"; text: string }
 	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; providerItems?: ProviderItems }
 	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
 	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[] }
@@ -106,6 +110,7 @@ function parseUsage(value: unknown, path: string): Usage {
 
 const EVENT_TYPES: readonly EventType[] = [
 	"run.system",
+	"run.history",
 	"user.input",
 	"model.request",
 	"model.response",
@@ -327,6 +332,8 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 	switch (type) {
 		case "run.system":
 			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }) };
+		case "run.history":
+			return { type, text: expectString(o.text, "event.text") };
 		case "user.input": {
 			const images = o.images === undefined ? undefined : parseImages(o.images);
 			const prompt = o.prompt === undefined ? undefined : expectString(o.prompt, "event.prompt", { allowEmpty: true });

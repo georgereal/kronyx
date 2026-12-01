@@ -2621,6 +2621,27 @@
 					foot.appendChild(link);
 				}
 				card.appendChild(foot);
+				// User feedback — the semantic judgement behavioral signals cannot
+				// measure. Thumbs post back keyed by the run's own identity (stamped
+				// at finish time); the rated state restores on replay via run-rated.
+				if (msg.runId) {
+					const rate = el("div", "result-rate");
+					rate.dataset.runId = msg.runId;
+					const rateLabel = el("span", "muted", "Rate this result");
+					const thumb = (rating, glyph, title) => {
+						const b = el("button", `rate-btn rate-${rating}`, glyph);
+						b.title = title;
+						b.dataset.rating = rating;
+						b.addEventListener("click", () => {
+							vscode.postMessage({ type: "rateRun", runId: msg.runId, rating, providerId: msg.providerId, modelId: msg.modelId });
+						});
+						return b;
+					};
+					rate.appendChild(rateLabel);
+					rate.appendChild(thumb("positive", "👍", "Good result"));
+					rate.appendChild(thumb("negative", "👎", "Bad result"));
+					card.appendChild(rate);
+				}
 				// Close the work group first so the card lands at top level —
 				// otherwise it is swallowed into the just-collapsed group.
 				closeGroup(stopped ? "Stopped · worked for" : "Finished · worked for");
@@ -2643,6 +2664,21 @@
 				setRunning(false);
 				stopTimer();
 				setStatus(stopped ? "Stopped" : pausedRun ? "Paused" : `Done (${msg.status})`);
+				break;
+			}
+			case "run-rated": {
+				// Restore/confirm the rated state on the matching result card —
+				// replay ordering guarantees the card exists by now.
+				const rateBlock = document.querySelector(`.result-rate[data-run-id="${CSS.escape(String(msg.runId ?? ""))}"]`);
+				if (rateBlock) {
+					rateBlock.querySelectorAll(".rate-btn").forEach((b) => {
+						const mine = b.dataset.rating === msg.rating;
+						b.classList.toggle("selected", mine);
+						b.disabled = true;
+					});
+					const note = el("span", "rate-thanks muted", msg.rating === "positive" ? "— rated good" : "— rated bad");
+					if (!rateBlock.querySelector(".rate-thanks")) rateBlock.appendChild(note);
+				}
 				break;
 			}
 			case "run-failed": {

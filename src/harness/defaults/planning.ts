@@ -159,17 +159,18 @@ export function fallbackPlan(taskText: string): Task[] {
  * When `board` is given (the current ledger rendered as text), the planner may
  * answer {"tasks":[]} — meaning the existing board already covers the request.
  */
-export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; board?: string; plans?: string[]; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
+export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; board?: string; plans?: string[]; history?: string; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
 	try {
 		const boardBlock = opts.board
 			? `\n\nPLANS FROM EARLIER RUNS IN THIS SESSION (context only — never re-plan work they already cover):\n${opts.board}\nReply {"tasks":[]} when nothing new is needed.`
 			: "";
+		const historyBlock = opts.history ? `\n\n${opts.history}` : "";
 		const plansBlock = opts.plans?.length
 			? `\n\nSAVED DELIVERABLES FROM EARLIER WORK:\n${opts.plans.map((p) => `- ${p}`).join("\n")}\nIf the task is a recall question one of these already answers, reply {"reuse_plan":"<slug>"} — no tasks, the run answers from the artifact. Never reuse for any ask to plan, create, extend, or implement.`
 			: "";
 		const request = {
 			system: opts.writable === false ? `${PLANNER_SYSTEM}\n${READ_ONLY_RULES}` : PLANNER_SYSTEM,
-			messages: [{ kind: "user" as const, text: `TASK:\n${taskText.slice(0, 4000)}${boardBlock}${plansBlock}`, seq: 0 }],
+			messages: [{ kind: "user" as const, text: `TASK:\n${taskText.slice(0, 4000)}${boardBlock}${plansBlock}${historyBlock}`, seq: 0 }],
 		};
 		await opts.onRequest?.(request);
 		const response = await model.complete({

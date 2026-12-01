@@ -1230,3 +1230,48 @@ td.num, th.num { text-align: right; }
 .prompt-overlay-inner { background: var(--vscode-editor-background); border: 1px solid var(--vscode-editorWidget-border, #444); border-radius: 6px; max-width: 780px; max-height: 85vh; overflow: auto; padding: 16px 20px; }
 .prompt-overlay-inner h3 { margin: 12px 0 6px; font-size: 12px; opacity: 0.8; }
 .prompt-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: var(--vscode-textCodeBlock-background, rgba(255,255,255,0.04)); padding: 10px; border-radius: 4px; max-height: 40vh; overflow: auto; }
+
+/* Checks tab — per-run eval criteria */
+.checks-summary {
+	padding: 10px 14px;
+	border-radius: 6px;
+	font-weight: 600;
+	margin-bottom: 12px;
+}
+.checks-summary.pass {
+	background: rgba(46, 160, 67, 0.15);
+	color: #3fb950;
+}
+.checks-summary.fail {
+	background: rgba(248, 81, 73, 0.15);
+	color: #f85149;
+}
+.checks-heading {
+	font-weight: 600;
+	margin: 14px 0 6px;
+	opacity: 0.85;
+}
+.check-row {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 3px 0;
+	font-size: 12px;
+}
+.check-row .check-icon {
+	width: 16px;
+	text-align: center;
+	flex-shrink: 0;
+}
+.check-row.pass .check-icon { color: #3fb950; }
+.check-row.fail .check-icon { color: #f85149; font-weight: 700; }
+.check-row.gap .check-icon { color: #d29922; }
+.check-row.fail .check-name { color: #f85149; }
+.check-detail {
+	margin-left: auto;
+	font-size: 11px;
+	max-width: 50%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

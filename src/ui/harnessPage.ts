@@ -3,6 +3,8 @@ import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { FileEventLog } from "../harness/core/eventLog";
 import { buildHarnessReport, type HarnessReport } from "../harness/report/report";
+import { analyze } from "../harness/report/runAnalysis";
+import { sharedGates, type Gate } from "../harness/report/gates";
 import { openStore, upsertHarnessReport } from "../store";
 
 let panel: vscode.WebviewPanel | undefined;
@@ -96,7 +98,7 @@ async function listSessions(): Promise<{ name: string; file: string; at: number 
 	return out.sort((a, b) => b.at - a.at);
 }
 
-async function readReport(session: string, runId?: string): Promise<{ report?: HarnessReport; events?: number; error?: string }> {
+async function readReport(session: string, runId?: string): Promise<{ report?: HarnessReport; events?: number; gates?: Gate[]; error?: string }> {
 	const dir = harnessDir();
 	if (!dir) return { error: "No workspace folder open." };
 	const file = path.join(dir, `${session.replace(/[^\w-]+/g, "-")}.jsonl`);
@@ -104,7 +106,21 @@ async function readReport(session: string, runId?: string): Promise<{ report?: H
 		const log = await logFor(file);
 		await log.sync();
 		const events = await log.read();
-		return { report: buildHarnessReport(events, { runId }), events: events.length };
+		// The eval's measurement instrument applied to this run — the same
+		// analysis + universal criteria, so production runs are read against
+		// the exact standard the eval verifies.
+		let gates: Gate[] | undefined;
+		try {
+			const scoped = runId ? events.filter((e) => (e as { runId?: string }).runId === runId) : events;
+			const basis = scoped.length ? scoped : events;
+			const lastStatus = [...basis].reverse().find((e) => e.type === "run.status") as { status?: string; reason?: string } | undefined;
+			const at0 = basis[0]?.at ?? 0;
+			const at1 = basis.at(-1)?.at ?? 0;
+			gates = sharedGates(analyze({ outcome: { status: lastStatus?.status ?? "unknown", reason: lastStatus?.reason }, events: basis, wallMs: Math.max(0, at1 - at0) }));
+		} catch {
+			/* checks are additive observability — never break the report over them */
+		}
+		return { report: buildHarnessReport(events, { runId }), events: events.length, gates };
 	} catch (err) {
 		return { error: err instanceof Error ? err.message : String(err) };
 	}
@@ -119,8 +135,8 @@ async function handle(message: HarnessMessage): Promise<void> {
 			break;
 		}
 		case "report": {
-			const { report, events, error } = await readReport(message.session, message.runId);
-			void panel.webview.postMessage(error ? { type: "error", text: error } : { type: "report", report, runId: message.runId ?? "", events });
+			const { report, events, gates, error } = await readReport(message.session, message.runId);
+			void panel.webview.postMessage(error ? { type: "error", text: error } : { type: "report", report, runId: message.runId ?? "", events, gates });
 			break;
 		}
 		case "upload": {

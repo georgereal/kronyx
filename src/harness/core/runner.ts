@@ -35,6 +35,9 @@ export interface HarnessRunDeps {
 	/** Ask the host to rule on a steering "ask" verdict (e.g. plan drift). Absent → pause. */
 	onSteerAsk?: (question: string) => Promise<boolean>;
 	emit: (event: RunViewEvent) => void;
+	/** Earlier runs in this workspace, newest first — pushed at run start as the
+	 *  cross-run memory index. Hosts supply from their run ledger. */
+	history?: () => Promise<{ task: string; status: string; at: number }[]>;
 	signal?: AbortSignal;
 	system?: string;
 	nudgeWrites?: boolean;
@@ -411,6 +414,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		limits: deps.limits,
 		onTurnLimit: deps.onTurnLimit,
 		onSteerAsk: deps.onSteerAsk,
+		...(deps.history ? { history: deps.history } : {}),
 		signal: deps.signal,
 		system: deps.system,
 		nudgeWrites: deps.nudgeWrites,

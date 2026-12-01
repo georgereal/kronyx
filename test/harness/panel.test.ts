@@ -71,7 +71,7 @@ describe("harness panel smoke", () => {
 	it("renders the full dashboard structure and the detail drawer with correlation graph", () => {
 		const win = bootPanel(syntheticReport());
 		const doc = win.document;
-		expect(doc.querySelectorAll(".tab").length).toBe(8);
+		expect(doc.querySelectorAll(".tab").length).toBe(9);
 		expect(doc.querySelectorAll(".tile").length).toBe(6);
 		expect(doc.querySelectorAll(".plan-layout").length).toBe(1);
 		expect(doc.querySelectorAll(".plan-side .evo-card").length).toBe(1);

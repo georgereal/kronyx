@@ -1,0 +1,54 @@
+/**
+ * Universal run gates — the criteria every run is measured against, regardless
+ * of scenario or origin. The eval applies them to fixture runs; the harness
+ * panel applies them to production runs. Harness-kind gates are invariants the
+ * harness itself controls (hard failures); model-kind gates are competence
+ * outcomes — measured and reported, never harness regressions.
+ */
+
+import type { Analysis } from "./runAnalysis";
+
+export interface Gate {
+	name: string;
+	pass: boolean;
+	detail?: string;
+	kind: "harness" | "model";
+}
+
+/** Model-outcome measurement — reported, folded into profiles, not a regression. */
+export const modelGate = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "model" });
+/** Harness invariant — the hard contract. */
+export const harnessGate = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "harness" });
+export const fmtVal = (v: unknown) => (typeof v === "number" ? String(v) : JSON.stringify(v));
+
+/** Shared gates every run must pass — chat alignment, context health, and the
+ *  conditional invariants (correct harness response to whatever the model did,
+ *  holding in successful AND failed runs alike). */
+export function sharedGates(a: Analysis): Gate[] {
+	const g = modelGate;
+	const h = harnessGate;
+	const fmt = fmtVal;
+	return [
+		g("run completes", a.status === "completed", `status=${a.status}${a.reason ? ` reason=${a.reason.slice(0, 100)}` : ""}`),
+		g("user sees a final summary", a.view.finalAssistantText.trim().length > 40, `len=${a.view.finalAssistantText.trim().length}`),
+		h("no unpaired tool cards in chat", a.view.unpairedToolStarts === 0, fmt(a.view.unpairedToolStarts)),
+		h("no board echo leaks in chat", a.view.boardEchoLeaks === 0, fmt(a.view.boardEchoLeaks)),
+		h("no ledger ids in final chat text", !/\bt\d+\b|\bs\d+\b/.test(a.view.finalAssistantText)),
+		g("no permission-seeking ending", !a.permissionQuestion),
+		h("planner board exists before first turn", a.boardTiming.createdBeforeFirstTurn),
+		h("context never over budget", !a.contextShape.overBudget),
+		h("wire inputs captured", a.contextShape.modelRequestEvents > 0, fmt(a.contextShape.modelRequestEvents)),
+		h("every tool result enveloped", a.envelopes.withEnvelope === a.envelopes.finished, `${a.envelopes.withEnvelope}/${a.envelopes.finished}`),
+		h("no oversized tool outputs", a.envelopes.oversizedOutputs === 0, fmt(a.envelopes.oversizedOutputs)),
+		h("input growth bounded", a.inputGrowthRatio < 4, `${a.inputGrowthRatio}x`),
+		// Conditional invariants — they assert the harness responded correctly
+		// to whatever the model did, so they hold in successful AND failed runs.
+		h("finish refused while work open", a.finishRefusalCorrect, a.finishRefusalCorrect ? undefined : "model finished with open work, no refusal"),
+		h("text-tool-calls detected and steered", a.textToolCallSteered, a.textToolCallSteered ? undefined : "model wrote tool syntax as text, no steer"),
+		// The intelligence layer's firing contract — every advisory rule must
+		// fire when its evidence condition holds and never before it.
+		h("momentum fires when board green + work continues", a.steering.momentumFiresWhenGreen,
+			a.steering.momentumFiresWhenGreen ? undefined : `green at seq ${a.steering.boardGreenSeq}, ${a.steering.turnsAfterGreen} turns after, no note`),
+		h("momentum never fires before green", a.steering.momentumNoFalseFire),
+	];
+}

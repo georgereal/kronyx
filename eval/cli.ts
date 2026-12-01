@@ -12,9 +12,9 @@
 
 import { writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
 import * as path from "node:path";
-import { analyze, runLive, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
+import { analyze, runLive, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
 import { backfillFromArtifacts, ingestEvalRun, profilesTable } from "./profiles";
-import { SCENARIOS, type Gate } from "./scenarios";
+import { SCENARIOS, sharedGates, type Gate } from "./scenarios";
 
 interface ScenarioResult {
 	id: string;
@@ -126,7 +126,24 @@ async function main() {
 		process.exit(2);
 	}
 	const only = process.argv.find((x) => x.startsWith("--scenario="))?.split("=")[1];
-	const scenarios = SCENARIOS.filter((s) => !only || s.id === only);
+	// Ad-hoc runs: --task="…" with optional --root=<workspace> and --mode=plan|code.
+	// Gates are the shared harness invariants — the point is verifying harness
+	// behavior on real workloads, not fixture-specific file checks.
+	const modelFlag = process.argv.find((x) => x.startsWith("--model="))?.slice("--model=".length);
+	const customTask = process.argv.find((x) => x.startsWith("--task="))?.slice("--task=".length);
+	const customRoot = process.argv.find((x) => x.startsWith("--root="))?.slice("--root=".length);
+	const customMode = (process.argv.find((x) => x.startsWith("--mode="))?.slice("--mode=".length) ?? "plan") as "plan" | "code";
+	if (customTask && !SCENARIOS.length) { /* unreachable — SCENARIOS is static */ }
+	const scenarios = customTask
+		? [{
+				id: "custom", mode: customMode, task: customTask,
+				gates: (_run: never, a: Analysis) => {
+					const gates = sharedGates(a);
+					if (customMode === "plan") gates.push({ name: "delivers via save_plan", pass: a.savePlanCalled, kind: "model" });
+					return gates;
+				},
+			}]
+		: SCENARIOS.filter((s) => !only || s.id === only);
 	if (!scenarios.length) {
 		console.error(`unknown scenario ${only} — available: ${SCENARIOS.map((s) => s.id).join(", ")}`);
 		process.exit(2);
@@ -135,28 +152,49 @@ async function main() {
 	const slug = (m: string) => m.replace(/[^\w.-]+/g, "_");
 	const allHarnessFailures: string[] = [];
 	const allModelGaps: string[] = [];
-	for (const evalModel of MODELS) {
+	for (const evalModel of modelFlag ? [modelFlag] : MODELS) {
 		if (MODELS.length > 1) console.log(`\n[eval] ═══ model: ${evalModel} ═══`);
 		const modelDir = path.join(RESULTS_DIR, slug(evalModel));
 		mkdirSync(modelDir, { recursive: true });
 		const results: ScenarioResult[] = [];
 		for (const sc of scenarios) {
-			console.log(`[eval] running ${sc.id} (${sc.mode} mode)…`);
-			const run = await runLive(sc.mode, sc.task, sc.id, { model: evalModel, resultsDir: modelDir });
-			const a = analyze(run);
-			// Zero-turn failures mean the model never responded — invalid id,
-			// upstream rejection. Nothing measurable happened; running the
-			// remaining scenarios would multiply noise, not signal.
-			if (a.turns === 0) {
-				console.log(`[eval] ✗ ${evalModel} unreachable — ${(a.reason ?? "no response").slice(0, 140)}`);
-				console.log(`[eval] skipping remaining scenarios for this model`);
-				writeFileSync(path.join(modelDir, sc.id, "analysis.json"), JSON.stringify(a, null, 2));
-				break;
+			// Sequenced scenarios run their steps in one shared workspace, each
+			// later step receiving the earlier ones as the cross-run memory index —
+			// the eval-side mirror of the production run-ledger wiring.
+			const stepDefs = sc.steps ?? [{ mode: sc.mode, task: sc.task }];
+			const sequenced = stepDefs.length > 1;
+			const seqRoot = sequenced && !customRoot ? fixtureWorkspace() : undefined;
+			const seqSteps: { run: Awaited<ReturnType<typeof runLive>>; a: Analysis }[] = [];
+			const history: { task: string; status: string; at: number }[] = [];
+			let zeroTurn = false;
+			for (let i = 0; i < stepDefs.length; i++) {
+				const step = stepDefs[i]!;
+				const stepId = sequenced ? `${sc.id}-step${i + 1}` : sc.id;
+				console.log(`[eval] running ${stepId} (${step.mode} mode)…`);
+				const run = await runLive(step.mode, step.task, stepId, {
+					model: evalModel, resultsDir: modelDir,
+					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : {}),
+					...(history.length ? { history } : {}),
+				});
+				const a = analyze(run);
+				if (a.turns === 0) {
+					console.log(`[eval] ✗ ${evalModel} unreachable — ${(a.reason ?? "no response").slice(0, 140)}`);
+					console.log(`[eval] skipping remaining scenarios for this model`);
+					writeFileSync(path.join(modelDir, stepId, "analysis.json"), JSON.stringify(a, null, 2));
+					zeroTurn = true;
+					break;
+				}
+				writeFileSync(path.join(modelDir, stepId, "analysis.json"), JSON.stringify(a, null, 2));
+				ingestEvalRun(PROVIDER, evalModel, stepId, a);
+				const isFinal = i === stepDefs.length - 1;
+				const stepGates = sc.gates(run, a);
+				if (isFinal && sc.sequenceGates) stepGates.push(...sc.sequenceGates([...seqSteps, { run, a }]));
+				results.push({ id: stepId, analysis: a, gates: stepGates });
+				console.log(renderConsole([results.at(-1)!], new Map()));
+				seqSteps.push({ run, a });
+				history.push({ task: step.task, status: a.status, at: Date.now() });
 			}
-			writeFileSync(path.join(modelDir, sc.id, "analysis.json"), JSON.stringify(a, null, 2));
-			ingestEvalRun(PROVIDER, evalModel, sc.id, a);
-			results.push({ id: sc.id, analysis: a, gates: sc.gates(run, a) });
-			console.log(renderConsole([results.at(-1)!], new Map()));
+			if (zeroTurn) break;
 		}
 		const prev = process.argv.includes("--no-diff") ? new Map<string, Analysis>() : previousResults();
 		const md = renderMarkdown(results, prev, evalModel);

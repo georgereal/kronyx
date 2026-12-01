@@ -159,6 +159,17 @@ export function insertRun(d: Store | undefined, run2: { task: string; session: s
 	} catch { /* store unavailable */ }
 }
 
+/** Recent runs in one workspace, newest first — the cross-run memory index
+ *  pushed at run start. Excludes the in-flight run by runId. */
+export function listRecentRuns(d: Store | undefined, root: string, limit = 5, excludeRunId = ""): { task: string; status: string; at: number; runId: string }[] {
+	try {
+		return (all(d, "SELECT task, status, at, run_id AS runId FROM runs WHERE root = ? AND run_id != ? AND run_id != '' ORDER BY at DESC LIMIT ?", [root, excludeRunId, limit]) as unknown as { task: string; status: string; at: number; runId: string }[])
+			.filter((r) => typeof r.task === "string" && r.task.trim().length > 0);
+	} catch {
+		return [];
+	}
+}
+
 export function listUnsyncedRuns(d: Store | undefined, limit = 100): Record<string, unknown>[] {
 	try {
 		return all(d, "SELECT * FROM runs WHERE synced = 0 AND run_id != '' ORDER BY at LIMIT ?", [limit]);

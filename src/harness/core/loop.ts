@@ -82,6 +82,20 @@ const TEXT_TOOL_FORMS = [
 	// solar/upstage native format leaking through the provider as text.
 	/<\|tool_call:start\|>\s*name="([^"]+)"/g,
 ];
+/** Board-mirroring detection for plan documents: machine formats only —
+ *  echo lines (`- t1 [in_progress]`), id-headed sections (`## t1 – …`),
+ *  id-colon mapping rows (`- t1: …` — two or more, since one stray could be
+ *  coincidence but a series is a serialized ledger) and board-mapping
+ *  vocabulary. Conservative by design: bare ids in prose (AWS s3) never
+ *  trigger, and id matching stays lowercase — ledger ids are lowercase,
+ *  tier designations like T1 in legitimate prose are not. */
+const ID_COLON_ROW = /^\s*[-*]?\s*[ts]\d+\s*:/gm;
+export const planMirrorsBoard = (content: string): boolean =>
+	/^\s*-?\s*[ts]\d+\s+\[/m.test(content)
+	|| /^#+\s*[ts]\d+\b/m.test(content)
+	|| (content.match(ID_COLON_ROW)?.length ?? 0) >= 2
+	|| /board mapping|task board|backlog mapping/i.test(content) && /\b[ts]\d+\b/.test(content);
+
 const textToolCall = (text: string, names: ReadonlySet<string>): string | undefined => {
 	for (const form of TEXT_TOOL_FORMS) {
 		for (const m of text.matchAll(form)) if (names.has(m[1]!)) return m[1];
@@ -209,6 +223,11 @@ export interface HarnessDeps {
 	onReasoningDelta?: (text: string) => void;
 	/** Streams assistant text chunks to the UI as they arrive, when the provider emits them. */
 	onTextDelta?: (text: string) => void;
+	/** Earlier runs in this workspace, newest first — pushed at run start as a
+	 *  compact index (awareness, not anchoring): the prompt stays primary, the
+	 *  model gets one line per run plus the drill-down tools. Hosts supply this
+	 *  from their run ledger; absent means no history section. */
+	history?: () => Promise<{ task: string; status: string; at: number }[]>;
 }
 
 export interface RunOutcome {
@@ -331,6 +350,28 @@ export class HarnessLoop {
 		// chat like every other harness decision, and replayed with the session.
 		await this.emit({ type: "user.input", text: context ? `${context}\n\n${text}` : text, prompt: text, ...(images?.length ? { images } : {}) });
 		for (const note of opts?.notes ?? []) await this.emit({ type: "steer.note", rule: "harness.step", text: note });
+		// Cross-run memory as a push index, per the host's run ledger — one line
+		// per earlier run plus how to drill down. Deliberately compact: it tells
+		// the model history EXISTS, never what to do with it beyond retrieval.
+		if (this.deps.history) {
+			try {
+				const runs = (await this.deps.history()).slice(0, 5);
+				if (runs.length) {
+					const lines = runs.map((r) => {
+						const date = new Date(r.at).toISOString().slice(0, 10);
+						return `- ${date}: "${r.task.replace(/\s+/g, " ").slice(0, 90)}" — ${r.status}`;
+					});
+					this.historyText = [
+						"Earlier runs in this workspace (newest first):",
+						...lines,
+						"If this task depends on earlier work, details are retrievable: recall_context scope \"runs\" returns run digests, read_plan reads any saved plan document, list_plans lists them. Otherwise ignore this and work from the prompt above.",
+					].join("\n");
+					await this.emit({ type: "run.history", text: this.historyText });
+				}
+			} catch {
+				/* history is additive — never fail a run over it */
+			}
+		}
 		this.planDocFromTaskText(text);
 		if (opts?.plan) await this.planBoard(text);
 		if (this.phase !== "Paused") this.enter("ModelCall");
@@ -356,6 +397,8 @@ export class HarnessLoop {
 	}
 
 	private planDelivered = false;
+	private historyText: string | undefined;
+	private planMirrorWarned = false;
 	private planSummarySpent = false;
 
 	/** The run's writability right now — live when the host passes an accessor. */
@@ -430,6 +473,7 @@ export class HarnessLoop {
 			writable,
 			board,
 			plans: savedPlans,
+			history: this.historyText,
 			onRequest: async (request) => this.emitAuxiliaryManifest(request, "planning"),
 		});
 		// The planner failed or returned garbage — the fallback board ("Complete
@@ -1009,13 +1053,28 @@ export class HarnessLoop {
 		// nudge the model to realign open tasks before drift scores the new plan
 		// as unproductive turns.
 		if (ok && call.name === "save_plan" && !this.isWritable()) {
-			// Plan mode's deliverable is the saved plan document, and saving it
-			// ENDS the run — the user reviews the plan card and starts implementation
-			// (or doesn't). Anything else traps the model: the board's implementation
-			// tasks plus the open-work stop refusal physically force it to implement
-			// the plan it just wrote, inside the mode that exists to prevent exactly
-			// that. The batch drains first (call pairing), then modelCall ends the run.
-			this.planDelivered = true;
+			// Board-mirroring check before delivery: the board is working state,
+			// never content, and a document that serializes it (ids, statuses,
+			// board-mapping sections) is defective as a deliverable — the reader
+			// never sees the board. Warn once and let the model rewrite; accept
+			// the next save regardless (bounded, like finish refusals — never
+			// dead-end the deliverable).
+			const content = typeof (call.input as { content?: unknown })?.content === "string" ? (call.input as { content: string }).content : "";
+			if (!this.planMirrorWarned && content && planMirrorsBoard(content)) {
+				this.planMirrorWarned = true;
+				await this.noteAll([{
+					rule: "save_plan.mirror",
+					text: "This plan document reproduces the board — ledger ids, statuses, board-mapping sections. The board is working state, never content: whoever reads the plan never sees it. Rewrite in user language before saving again: what changes, why, how it is verified — as a standalone document.",
+				}]);
+			} else {
+				// Plan mode's deliverable is the saved plan document, and saving it
+				// ENDS the run — the user reviews the plan card and starts implementation
+				// (or doesn't). Anything else traps the model: the board's implementation
+				// tasks plus the open-work stop refusal physically force it to implement
+				// the plan it just wrote, inside the mode that exists to prevent exactly
+				// that. The batch drains first (call pairing), then modelCall ends the run.
+				this.planDelivered = true;
+			}
 		} else if (ok && call.name === "save_plan" && openSteps(this.state.ledger, this.deps.runId).length) {
 			await this.noteAll([{ rule: "plan.saved", text: "Plan saved. If it replaces the current plan, realign the board now — task_replace rewrites it to the plan's phases in one call. Steps that no longer match the real work will stall and count as drift." }]);
 		}

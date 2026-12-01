@@ -704,7 +704,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			required: ["content"],
 		},
 		async execute(input) {
-			const slug = (input.slug || "plan").replace(/[^\w-]+/g, "-").slice(0, 60) || "plan";
+			// Models sometimes pass a path ("plans/foo.md") instead of a slug —
+		// strip directory components and any markdown extension BEFORE sanitizing,
+		// or the separators become literal dashes and the extension doubles.
+		const rawSlug = (input.slug || "plan").split("/").pop()!.replace(/\.(md|markdown)$/i, "");
+		const slug = rawSlug.replace(/[^\w-]+/g, "-").slice(0, 60) || "plan";
 			const rel = (typeof input.path === "string" && input.path.trim())
 				? input.path.trim().replace(/^\/+/, "")
 				: `${(options.planDir?.() ?? "plans").replace(/\/+$/, "")}/${slug}.md`;
@@ -717,7 +721,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		},
 	};
 
-	const plansDir = (): string => path.join(options.root, (options.planDir?.() ?? ".kronyx/plans").replace(/\/+$/, ""));
+	// One default for reads AND writes — save_plan writes to "plans" when the
+	// host doesn't override, so reads must look there too. (They historically
+	// defaulted to .kronyx/plans, which made saved plans invisible to
+	// read_plan/list_plans whenever the host didn't configure planDir.)
+	const plansDir = (): string => path.join(options.root, (options.planDir?.() ?? "plans").replace(/\/+$/, ""));
 	const listPlans: AgentTool<Record<string, never>, string> = {
 		name: "list_plans",
 		description: "List plans saved earlier — slugs, one per line. Read one with read_plan.",

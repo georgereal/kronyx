@@ -14,6 +14,7 @@
 
 	let sessions = [];
 	/** @type {any} */ let report = null;
+	/** @type {any} */ let gates = null;
 	let runId = "";
 	let lastTab = "plan";
 	let traceFilter = "all";
@@ -265,6 +266,7 @@
 			["divergence", `Divergences (${r.summary?.divergences?.total ?? 0})`],
 			["comparison", "Plan Comparison"],
 			["artifacts", "Artifacts"],
+			["checks", `Checks${gates ? ` (${gates.filter((x) => x.pass).length}/${gates.length})` : ""}`],
 			["context", "Context & Execution"],
 			["raw", "Run Data"],
 			["analytics", "Analytics"],
@@ -279,6 +281,7 @@
 			divergence: buildDivergenceTab,
 			comparison: buildComparisonTab,
 			artifacts: buildArtifactsTab,
+			checks: buildChecksTab,
 			context: buildContextTab,
 			raw: buildRawTab,
 			analytics: buildAnalyticsTab,
@@ -332,6 +335,44 @@
 		} else {
 			wrap.appendChild(row(r.summary || {}, undefined));
 		}
+		return wrap;
+	}
+
+	// ---------- Checks tab: the eval's universal criteria applied to this run ----------
+	function buildChecksTab(/** @type {any} */ _r = undefined) {
+		const wrap = document.createElement("div");
+		wrap.className = "checks-tab";
+		if (!gates || !gates.length) {
+			wrap.innerHTML = '<div class="empty">No checks computed for this run.</div>';
+			return wrap;
+		}
+		const harnessGates = gates.filter((x) => x.kind === "harness");
+		const modelGates = gates.filter((x) => x.kind === "model");
+		const harnessFails = harnessGates.filter((x) => !x.pass).length;
+		const summary = document.createElement("div");
+		summary.className = `checks-summary ${harnessFails ? "fail" : "pass"}`;
+		summary.textContent = harnessFails
+			? `HARNESS FAIL — ${harnessFails} invariant${harnessFails > 1 ? "s" : ""} broken`
+			: `Harness invariants green (${harnessGates.length}/${harnessGates.length})`;
+		wrap.appendChild(summary);
+		const section = (title, list, cls) => {
+			const h = document.createElement("div");
+			h.className = "checks-heading";
+			h.textContent = title;
+			wrap.appendChild(h);
+			const ul = document.createElement("div");
+			ul.className = "checks-list";
+			for (const x of list) {
+				const row = document.createElement("div");
+				row.className = `check-row ${x.pass ? "pass" : cls}`;
+				const icon = x.pass ? "✓" : x.kind === "harness" ? "✗" : "○";
+				row.innerHTML = `<span class="check-icon">${icon}</span><span class="check-name">${esc(x.name)}</span>${!x.pass && x.detail ? `<span class="check-detail muted">${esc(String(x.detail).slice(0, 140))}</span>` : ""}`;
+				ul.appendChild(row);
+			}
+			wrap.appendChild(ul);
+		};
+		section("Harness invariants — the hard contract", harnessGates, "fail");
+		section("Model outcomes — measured, not harness failures", modelGates, "gap");
 		return wrap;
 	}
 
@@ -951,6 +992,7 @@
 			}
 			case "report": {
 				report = msg.report;
+				gates = Array.isArray(msg.gates) ? msg.gates : null;
 				runId = msg.runId || "";
 				// Runs labeled by their opening prompt — the dropdown reads as intent,
 				// not anonymous ids, and plan cards select through it.

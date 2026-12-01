@@ -123,6 +123,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "user.input":
 			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}) });
 			break;
+		case "run.history":
+			push({ kind: "user", text: event.text, seq: event.seq });
+			break;
 		case "model.response":
 			counters.turns++;
 			counters.inputTokens += event.usage?.inputTokens ?? 0;

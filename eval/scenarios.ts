@@ -8,53 +8,33 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { Analysis, LiveRun } from "./engine";
 
-export interface Gate {
-	name: string;
-	pass: boolean;
-	detail?: string;
-	/** harness = invariant the harness itself controls — hard-fails the eval.
-	 *  model = competence outcome the model controls — measured, reported,
-	 *  folded into the profile store, but never a harness regression. */
-	kind: "harness" | "model";
+import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
+
+export { sharedGates, type Gate } from "../src/harness/report/gates";
+
+const g = modelGate;
+/** Harness invariant — the eval's hard contract. */
+const h = harnessGate;
+const fmt = fmtVal;
+
+export interface ScenarioStep {
+	mode: "plan" | "code";
+	task: string;
 }
 
 export interface Scenario {
 	id: string;
 	mode: "plan" | "code";
 	task: string;
+	/** When present, the steps run in sequence sharing one workspace — earlier
+	 *  steps are passed to later ones as the cross-run memory index, mirroring
+	 *  the production run-ledger wiring. mode/task are unused then. */
+	steps?: ScenarioStep[];
+	/** Gates evaluated once per step (run/a are that step's). */
 	gates(run: LiveRun, a: Analysis): Gate[];
-}
-
-const g = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "model" });
-/** Harness invariant — the eval's hard contract. */
-const h = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "harness" });
-const fmt = (v: unknown) => (typeof v === "number" ? String(v) : JSON.stringify(v));
-
-/** Shared gates every scenario must pass — chat alignment, approval shape, context health. */
-function sharedGates(a: Analysis): Gate[] {
-	return [
-		g("run completes", a.status === "completed", `status=${a.status}${a.reason ? ` reason=${a.reason.slice(0, 100)}` : ""}`),
-		g("user sees a final summary", a.view.finalAssistantText.trim().length > 40, `len=${a.view.finalAssistantText.trim().length}`),
-		h("no unpaired tool cards in chat", a.view.unpairedToolStarts === 0, fmt(a.view.unpairedToolStarts)),
-		h("no board echo leaks in chat", a.view.boardEchoLeaks === 0, fmt(a.view.boardEchoLeaks)),
-		h("no ledger ids in final chat text", !/\bt\d+\b|\bs\d+\b/.test(a.view.finalAssistantText)),
-		g("no permission-seeking ending", !a.permissionQuestion),
-		h("planner board exists before first turn", a.boardTiming.createdBeforeFirstTurn),
-		h("context never over budget", !a.contextShape.overBudget),
-		h("wire inputs captured", a.contextShape.modelRequestEvents > 0, fmt(a.contextShape.modelRequestEvents)),
-		h("every tool result enveloped", a.envelopes.withEnvelope === a.envelopes.finished, `${a.envelopes.withEnvelope}/${a.envelopes.finished}`),
-		h("no oversized tool outputs", a.envelopes.oversizedOutputs === 0, fmt(a.envelopes.oversizedOutputs)),
-		h("input growth bounded", a.inputGrowthRatio < 4, `${a.inputGrowthRatio}x`),
-		// Conditional invariants — they assert the harness responded correctly
-		// to whatever the model did, so they hold in successful AND failed runs.
-		h("finish refused while work open", a.finishRefusalCorrect, a.finishRefusalCorrect ? undefined : "model finished with open work, no refusal"),
-		h("text-tool-calls detected and steered", a.textToolCallSteered, a.textToolCallSteered ? undefined : "model wrote tool syntax as text, no steer"),
-		// The intelligence layer's firing contract — every advisory rule must
-		// fire when its evidence condition holds and never before it.
-		h("momentum fires when board green + work continues", a.steering.momentumFiresWhenGreen,
-			a.steering.momentumFiresWhenGreen ? undefined : `green at seq ${a.steering.boardGreenSeq}, ${a.steering.turnsAfterGreen} turns after, no note`),
-		h("momentum never fires before green", a.steering.momentumNoFalseFire),
-	];
+	/** Gates evaluated once after the final step, with sight of every step —
+	 *  where cross-run memory utilization is measured. */
+	sequenceGates?(steps: { run: LiveRun; a: Analysis }[]): Gate[];
 }
 
 export const SCENARIOS: Scenario[] = [
@@ -85,6 +65,8 @@ export const SCENARIOS: Scenario[] = [
 						g("plan document substantive", text.length > 200, `${text.length} chars`),
 						g("plan concerns the ask", /multiply/i.test(text)),
 						g("plan does not mirror board structure", !/\bt\d+\b\s*\[|^-\s*[ts]\d+\s/m.test(text)),
+					h("board-mirroring plans get warned", !/\bt\d+\b\s*\[|^-\s*[ts]\d+\s/m.test(text) || a.steering.mirrorNotes > 0,
+						/\bt\d+\b\s*\[|^-\s*[ts]\d+\s/m.test(text) && a.steering.mirrorNotes === 0 ? "mirrored document accepted with no warning" : undefined),
 						h("plan lands in plans/", planPath.startsWith("plans/"), planPath),
 					);
 				}
@@ -149,6 +131,49 @@ export const SCENARIOS: Scenario[] = [
 			gates.push(g("independent test run passes", verify.status === 0, verify.status !== 0 ? (verify.stderr ?? "").slice(0, 200) : undefined));
 			const laggy = a.boardTiming.stepCloseLags.filter((l) => l > 20);
 			gates.push(h("step closes track evidence", laggy.length === 0, `lags=${a.boardTiming.stepCloseLags.join(",") || "none"}`));
+			return gates;
+		},
+	},
+	{
+		id: "memory-continuation",
+		mode: "code",
+		task: "",
+		// Cross-run memory verification: step 1 plans divide and saves the plan;
+		// step 2 asks for implementation of "the plan we made earlier" — impossible
+		// to serve without either the pushed memory index or blind luck.
+		steps: [
+			{ mode: "plan", task: "Plan how to add a divide function to this repository's calculator, including tests. Save the plan." },
+			{ mode: "code", task: "Implement the divide feature we planned earlier." },
+		],
+		gates(_run, a) {
+			return sharedGates(a);
+		},
+		sequenceGates(steps) {
+			const gates: Gate[] = [];
+			const final = steps.at(-1)!;
+			const first = steps[0]!;
+			// harness invariant: the memory index was pushed in the later run and
+			// names the earlier task — awareness exists, correctly attributed.
+			const historyEvents = final.run.events.filter((e) => e.type === "run.history") as { text?: string }[];
+			const firstTaskFragment = first.run.events.find((e) => e.type === "user.input") as { prompt?: string } | undefined;
+			const fragment = (firstTaskFragment?.prompt ?? "").slice(0, 40);
+			gates.push(h("run.history pushed in continuation run", historyEvents.length > 0,
+				historyEvents.length === 0 ? "no run.history event in a run with prior history" : undefined));
+			if (historyEvents.length && fragment) {
+				gates.push(h("history names the earlier task", historyEvents.some((e) => (e.text ?? "").includes(fragment.slice(0, 30))),
+					undefined));
+			}
+			// model outcome: divide actually got implemented — the independent check.
+			const writeEvents = final.run.events.filter((e) => e.type === "tool.finished" && (e as { name?: string }).name === "edit_file" || e.type === "tool.finished" && (e as { name?: string }).name === "write_file");
+			const wroteDivide = writeEvents.some((e) => /divide/.test((e as { output?: string }).output ?? "") || /divide/.test(JSON.stringify((e as unknown as { input?: unknown }).input ?? "")));
+			const calcPath = path.join(final.run.root, "calculator.js");
+			let divideInFile = false;
+			try { divideInFile = /divide/.test(fs.readFileSync(calcPath, "utf8")); } catch { /* unreadable */ }
+			gates.push(g("divide implemented from memory", divideInFile || wroteDivide));
+			// measurement: did the model drill down (read_plan/recall) or work blind?
+			const drilldown = final.run.events.some((e) =>
+				e.type === "model.response" && ((e as { toolCalls?: { name?: string }[] }).toolCalls ?? []).some((c) => /^(read_plan|list_plans|recall_context)/.test(c.name ?? "")));
+			gates.push(g("drilled into history when relevant", drilldown, drilldown ? undefined : "no read_plan/recall in a run that depends on earlier work"));
 			return gates;
 		},
 	},

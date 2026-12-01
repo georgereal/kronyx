@@ -15,7 +15,13 @@ import { analyze, type Analysis, type LiveRun } from "./engine";
 // import.meta paths would resolve one directory too deep.
 const STORE_PATH = path.resolve(process.cwd(), "eval/profiles.sqlite");
 
+// Legacy artifacts were ingested under the un-normalized alias "open-router" —
+// normalize here so history folds into the canonical key instead of splitting.
+const PROVIDER_ALIASES: Record<string, string> = { "open-router": "openrouter", "vercel": "vercel-ai-gateway" };
+const canonicalProvider = (p: string) => PROVIDER_ALIASES[p] ?? p;
+
 export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis): ModelProfile | undefined {
+	providerId = canonicalProvider(providerId);
 	// A run that never reached the model (invalid id, upstream 400) carries
 	// zero behavioral signal — ingesting it would poison the means.
 	if (a.turns === 0) return undefined;
@@ -42,6 +48,9 @@ export function ingestEvalRun(providerId: string, modelId: string, scenario: str
 				steeringInterventions: a.steeringInterventions,
 				reasoningPresent: a.reasoning.present,
 				reasoningEmptySummary: a.reasoning.emptySummary,
+				mirrorWarnings: a.steering.mirrorNotes,
+				planSaves: a.toolCalls["save_plan"] ?? 0,
+				groundingReads: a.behavior.groundingReads,
 			},
 		};
 		return ingestRunProfile(db, rec);
@@ -56,10 +65,11 @@ export function profilesTable(): string {
 	try {
 		const rows = listModelProfiles(db);
 		if (!rows.length) return "no profiles yet — run npm run eval";
-		const lines = ["| provider/model | runs | converge | turns | tokens | reread | verify-after-green | manual-close | traits |",
-			"|---|---|---|---|---|---|---|---|---|"];
+		const lines = ["| provider/model | runs | converge | turns | tokens | reread | verify-after-green | manual-close | grounding/plan | traits |",
+			"|---|---|---|---|---|---|---|---|---|---|"];
 		for (const p of rows) {
-			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${p.means.turns.toFixed(1)} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${p.traits.join(", ") || "—"} |`);
+			const groundingPerPlan = p.means.planSaves > 0.05 ? (p.means.groundingReads / p.means.planSaves).toFixed(1) : "—";
+			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${p.means.turns.toFixed(1)} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${groundingPerPlan} | ${p.traits.join(", ") || "—"} |`);
 		}
 		return lines.join("\n");
 	} finally {
@@ -136,7 +146,7 @@ export function backfillFromArtifacts(fresh: boolean): string {
 			const db = new Database(STORE_PATH);
 			try {
 				ingestRunProfile(db, {
-					providerId: m[1]!, modelId: m[2]!, source: "eval", scenario, ts: dir,
+					providerId: canonicalProvider(m[1]!), modelId: m[2]!, source: "eval", scenario, ts: dir,
 					signals: {
 						turns: a.turns, totalInputTokens: a.totalInputTokens, inputGrowthRatio: a.inputGrowthRatio,
 						// save_plan delivery is convergence in plan mode; otherwise the
@@ -147,6 +157,7 @@ export function backfillFromArtifacts(fresh: boolean): string {
 						manualCloseRatio: a.behavior.manualCloseRatio, boardChurnPerTask: a.behavior.boardChurnPerTask,
 						loopVerdicts: a.loopVerdicts.length, refusals: a.refusals, divergenceEpisodes: a.divergence.episodes,
 						steeringInterventions: a.steeringInterventions, reasoningPresent: a.reasoning.present, reasoningEmptySummary: a.reasoning.emptySummary,
+						mirrorWarnings: a.steering.mirrorNotes, planSaves: a.toolCalls["save_plan"] ?? 0, groundingReads: a.behavior.groundingReads,
 					},
 				});
 				n++;
