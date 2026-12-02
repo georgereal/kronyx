@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import type { AgentMode, ProviderSettings, RunnerAttachment, RunnerHost } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
 import { chooseTransport, type TransportKind } from "../harness/adapters";
-import { assembleHarnessRun } from "../harness/assemble";
+import { assembleHarnessRun, composeHarnessUserContext } from "../harness/assemble";
 import { assembleToolSet } from "../agent/toolSet";
 import { WRITE_MODES } from "../agent/types";
 import { isConversationalTask } from "../agent/taskGuard";
@@ -1202,23 +1202,12 @@ export class SessionController {
 		const runIndex = buildRunIndex(priorEvents, this.name);
 		const memory = [baseMemory, runIndex].filter(Boolean).join("\n\n");
 		const harnessNotes: string[] = [];
-		// AGENTS.md is the repo's own operating guide — conventions, build/test
-		// commands, architecture. Injected deterministically into every run so the
-		// model starts with repo understanding instead of rediscovering it through
-		// exploration. It informs where to look; the model still verifies against
-		// actual source before editing.
-		let repoGuide = "";
-		try {
-			const guide = await fs.readFile(path.join(root, "AGENTS.md"), "utf8");
-			if (guide.trim()) {
-				const capped = guide.slice(0, 8000);
-				repoGuide = `Repository guide (AGENTS.md) — conventions, build/test commands and architecture. Read before exploring; prefer it over rediscovery.\n<agents-md>\n${capped}${guide.length > capped.length ? "\n[truncated]" : ""}\n</agents-md>`;
-				harnessNotes.push(`Read AGENTS.md (${guide.length > 8000 ? "first 8k of " + guide.length + " chars" : guide.length + " chars"}) — repo guide is in this run's context.`);
-			}
-		} catch {
-			/* no AGENTS.md — nothing injected */
-		}
-		const context = [repoGuide, memory].filter(Boolean).join("\n\n") || undefined;
+		// AGENTS.md + memory composition is shared — evals must measure the same
+		// user message production sends, not a parallel-universe prompt.
+		const composed = await composeHarnessUserContext({ root, memory });
+		harnessNotes.push(...composed.notes);
+		const context = composed.context;
+		const repoGuide = composed.repoGuide;
 		const harnessStartedAt = Date.now();
 		try {
 			const nudgeWrites = WRITE_MODES.has(mode) && !isConversationalTask(task);

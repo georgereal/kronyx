@@ -130,7 +130,7 @@ export interface LiveRun {
 
 /** Measured traits for the adaptation consumption path — mirrors the IDE host
  *  wiring so eval runs exercise exactly what production runs exercise. */
-function evalTraits(providerId: string, modelId: string): string[] {
+export function evalTraits(providerId: string, modelId: string): string[] {
 	try {
 		const db = new Database(path.resolve(process.cwd(), "eval/profiles.sqlite"), { readonly: true });
 		try {

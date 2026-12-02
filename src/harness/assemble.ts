@@ -159,3 +159,31 @@ export async function assembleHarnessRun(args: {
 		offered,
 	};
 }
+
+/**
+ * User-message context composition — repo guide + memory + run index, in the
+ * IDE's exact order and shape. The user message (not the system prompt) is the
+ * retention-matrix home of run-scoped context; evals must compose it the same
+ * way or they measure a different prompt than production.
+ */
+export async function composeHarnessUserContext(args: {
+	root: string;
+	memory?: string;
+	readFile?: (p: string) => Promise<string>;
+}): Promise<{ context: string | undefined; notes: string[]; repoGuide: string }> {
+	const notes: string[] = [];
+	let repoGuide = "";
+	try {
+		const reader = args.readFile ?? (async (p: string) => (await import("node:fs/promises")).readFile(p, "utf8"));
+		const guide = await reader((await import("node:path")).join(args.root, "AGENTS.md"));
+		if (guide.trim()) {
+			const capped = guide.slice(0, 8000);
+			repoGuide = `Repository guide (AGENTS.md) — conventions, build/test commands and architecture. Read before exploring; prefer it over rediscovery.\n<agents-md>\n${capped}${guide.length > capped.length ? "\n[truncated]" : ""}\n</agents-md>`;
+			notes.push(`Read AGENTS.md (${guide.length > 8000 ? "first 8k of " + guide.length + " chars" : guide.length + " chars"}) — repo guide is in this run's context.`);
+		}
+	} catch {
+		/* no AGENTS.md — nothing injected */
+	}
+	const context = [repoGuide, args.memory].filter(Boolean).join("\n\n") || undefined;
+	return { context, notes, repoGuide };
+}

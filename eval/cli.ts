@@ -13,6 +13,7 @@
 import { writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
 import * as path from "node:path";
 import { analyze, runLive, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
+import { runLiveIDE } from "./ide";
 import { backfillFromArtifacts, ingestEvalRun, profilesTable } from "./profiles";
 import { SCENARIOS, sharedGates, type Gate } from "./scenarios";
 
@@ -130,6 +131,7 @@ async function main() {
 	// Gates are the shared harness invariants — the point is verifying harness
 	// behavior on real workloads, not fixture-specific file checks.
 	const modelFlag = process.argv.find((x) => x.startsWith("--model="))?.slice("--model=".length);
+const ideWiring = process.argv.includes("--ide");
 	const customTask = process.argv.find((x) => x.startsWith("--task="))?.slice("--task=".length);
 	const customRoot = process.argv.find((x) => x.startsWith("--root="))?.slice("--root=".length);
 	const customMode = (process.argv.find((x) => x.startsWith("--mode="))?.slice("--mode=".length) ?? "plan") as "plan" | "code";
@@ -175,7 +177,8 @@ async function main() {
 				// same-session shape of a user sending the next prompt after
 				// stopping the last run mid-work.
 				const prior = seqSteps.at(-1)?.run;
-				const run = await runLive(step.mode, step.task, stepId, {
+				const runner = ideWiring ? runLiveIDE : runLive;
+				const run = await runner(step.mode, step.task, stepId, {
 					model: evalModel, resultsDir: modelDir,
 					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : {}),
 					...(history.length ? { history } : {}),

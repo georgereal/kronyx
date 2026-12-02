@@ -1,692 +1,693 @@
 {
-  "name": "kronyx",
-  "displayName": "Kronyx",
-  "description": "Agentic coding in VS Code and the cloud \u2014 a run-oriented agent that works locally or in sandboxes and comes back with a PR.",
-  "version": "0.0.1",
-  "publisher": "kronyx",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/georgereal/kronyx"
-  },
-  "private": true,
-  "license": "Apache-2.0",
-  "engines": {
-    "vscode": "^1.105.0",
-    "node": ">=22"
-  },
-  "categories": [
-    "AI",
-    "Programming Languages"
-  ],
-  "main": "./dist/extension.js",
-  "activationEvents": [
-    "onStartupFinished"
-  ],
-  "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "kronyx",
-          "title": "Kronyx",
-          "icon": "media/kronyx.svg"
-        }
-      ],
-      "secondarySidebar": [
-        {
-          "id": "kronyx-right",
-          "title": "Kronyx",
-          "icon": "media/kronyx.svg"
-        }
-      ]
-    },
-    "views": {
-      "kronyx": [
-        {
-          "id": "kronyx.agentsView",
-          "name": "Agents",
-          "type": "webview"
-        }
-      ],
-      "kronyx-right": [
-        {
-          "id": "kronyx.runViewRight",
-          "name": "Session",
-          "type": "webview"
-        }
-      ]
-    },
-    "commands": [
-      {
-        "command": "kronyx.runTask",
-        "title": "Run task",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.stop",
-        "title": "Stop run",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.manageMcp",
-        "title": "Manage MCP servers",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.compactContext",
-        "title": "Compact context",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.clearContext",
-        "title": "Clear context",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.newTask",
-        "title": "New task",
-        "category": "Kronyx",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "kronyx.setApiKey",
-        "title": "Set API key",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.clearApiKey",
-        "title": "Clear API key",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.focus",
-        "title": "Show run view",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.focusRight",
-        "title": "Show run view (right sidebar)",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.newSession",
-        "title": "New session",
-        "category": "Kronyx",
-        "icon": "$(add)"
-      },
-      {
-        "command": "kronyx.openAgents",
-        "title": "Kronyx Agents",
-        "category": "Kronyx",
-        "icon": "$(cloud)"
-      },
-      {
-        "command": "kronyx.exitAgentMode",
-        "title": "Back to IDE",
-        "category": "Kronyx",
-        "icon": "$(arrow-left)"
-      },
-      {
-        "command": "kronyx.checkCloudSetup",
-        "title": "Check cloud setup",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.newCloudSession",
-        "title": "New cloud session (E2B + PR)",
-        "category": "Kronyx",
-        "icon": "$(cloud)"
-      },
-      {
-        "command": "kronyx.reviewChanges",
-        "title": "Review changes",
-        "category": "Kronyx",
-        "icon": "$(diff)"
-      },
-      {
-        "command": "kronyx.acceptHunk",
-        "title": "Accept hunk",
-        "category": "Kronyx",
-        "enablement": "false"
-      },
-      {
-        "command": "kronyx.rejectHunk",
-        "title": "Revert hunk",
-        "category": "Kronyx",
-        "enablement": "false"
-      },
-      {
-        "command": "kronyx.dismissComments",
-        "title": "Dismiss run comments",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.indexWorkspace",
-        "title": "Index workspace for semantic memory",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.runEvals",
-        "title": "Run eval suite",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.showHistory",
-        "title": "Show run history",
-        "category": "Kronyx",
-        "icon": "$(history)"
-      },
-      {
-        "command": "kronyx.showUsage",
-        "title": "Show AI usage",
-        "category": "Kronyx",
-        "icon": "$(pulse)"
-      },
-      {
-        "command": "kronyx.harnessReport",
-        "title": "Show harness report",
-        "category": "Kronyx",
-        "icon": "$(checklist)"
-      },
-      {
-        "command": "kronyx.signIn",
-        "title": "Sign in (GitHub)",
-        "category": "Kronyx",
-        "icon": "$(account)"
-      },
-      {
-        "command": "kronyx.account",
-        "title": "Account",
-        "category": "Kronyx",
-        "icon": "$(account)"
-      },
-      {
-        "command": "kronyx.signOut",
-        "title": "Sign out",
-        "category": "Kronyx"
-      },
-      {
-        "command": "kronyx.syncNow",
-        "title": "Sync usage now",
-        "category": "Kronyx",
-        "icon": "$(cloud-upload)"
-      },
-      {
-        "command": "kronyx.openSettings",
-        "title": "Open settings",
-        "category": "Kronyx",
-        "icon": "$(gear)"
-      },
-      {
-        "command": "kronyx.openSettingsPage",
-        "title": "Open settings page (custom UI)",
-        "category": "Kronyx",
-        "icon": "$(settings-gear)"
-      },
-      {
-        "command": "kronyx.openSettingsWindow",
-        "title": "Open settings window (browser)",
-        "category": "Kronyx"
-      }
-    ],
-    "menus": {
-      "commandCenter": [
-        {
-          "command": "kronyx.openAgents"
-        }
-      ],
-      "editor/title": [
-        {
-          "command": "kronyx.exitAgentMode",
-          "when": "kronyx.agentMode",
-          "group": "navigation@0"
-        },
-        {
-          "command": "kronyx.newSession",
-          "when": "activeWebviewPanelId == 'kronyx.session'",
-          "group": "navigation@1"
-        },
-        {
-          "command": "kronyx.showHistory",
-          "when": "activeWebviewPanelId == 'kronyx.session'",
-          "group": "navigation@2"
-        },
-        {
-          "command": "kronyx.reviewChanges",
-          "when": "activeWebviewPanelId == 'kronyx.session'",
-          "group": "navigation@3"
-        },
-        {
-          "command": "kronyx.newTask",
-          "when": "activeWebviewPanelId == 'kronyx.session'"
-        },
-        {
-          "command": "kronyx.openSettingsPage",
-          "when": "activeWebviewPanelId == 'kronyx.session'"
-        },
-        {
-          "command": "kronyx.openSettings",
-          "when": "activeWebviewPanelId == 'kronyx.session'"
-        }
-      ],
-      "view/title": [
-        {
-          "command": "kronyx.openAgents",
-          "when": "view == kronyx.runViewRight || view == kronyx.agentsView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "kronyx.newSession",
-          "when": "view == kronyx.runViewRight",
-          "group": "navigation@1"
-        },
-        {
-          "command": "kronyx.showHistory",
-          "when": "view == kronyx.runViewRight",
-          "group": "navigation@2"
-        },
-        {
-          "command": "kronyx.showUsage",
-          "when": "view == kronyx.runViewRight",
-          "group": "navigation@3"
-        },
-        {
-          "command": "kronyx.newCloudSession",
-          "when": "(view == kronyx.runViewRight)",
-          "group": "navigation@4"
-        },
-        {
-          "command": "kronyx.harnessReport",
-          "when": "view == kronyx.runViewRight",
-          "group": "navigation@5"
-        },
-        {
-          "command": "kronyx.signIn",
-          "when": "(view == kronyx.runViewRight) && !kronyx.signedIn",
-          "group": "navigation@5"
-        },
-        {
-          "command": "kronyx.account",
-          "when": "(view == kronyx.runViewRight) && kronyx.signedIn",
-          "group": "navigation@5"
-        },
-        {
-          "command": "kronyx.newTask",
-          "when": "view == kronyx.runViewRight"
-        },
-        {
-          "command": "kronyx.reviewChanges",
-          "when": "view == kronyx.runViewRight"
-        },
-        {
-          "command": "kronyx.openSettingsPage",
-          "when": "view == kronyx.runViewRight"
-        },
-        {
-          "command": "kronyx.openSettings",
-          "when": "view == kronyx.runViewRight"
-        }
-      ]
-    },
-    "keybindings": [
-      {
-        "command": "kronyx.focus",
-        "key": "ctrl+alt+k",
-        "mac": "cmd+alt+k"
-      },
-      {
-        "command": "kronyx.newSession",
-        "key": "ctrl+alt+shift+k",
-        "mac": "cmd+alt+shift+k"
-      }
-    ],
-    "configuration": {
-      "title": "Kronyx",
-      "properties": {
-        "kronyx.provider.id": {
-          "type": "string",
-          "default": "openai-compatible",
-          "description": "Cline SDK provider id. Use openai-compatible for Vercel AI Gateway or any OpenAI-compatible endpoint."
-        },
-        "kronyx.provider.baseUrl": {
-          "type": "string",
-          "default": "https://ai-gateway.vercel.sh/v1",
-          "description": "Base URL of the OpenAI-compatible API."
-        },
-        "kronyx.provider.modelId": {
-          "type": "string",
-          "default": "anthropic/claude-sonnet-4.6",
-          "description": "Model id sent to the provider (Vercel AI Gateway uses provider/model)."
-        },
-        "kronyx.provider.models": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              }
-            }
-          },
-          "description": "Fallback model list shown in the model picker when the provider's /models endpoint is unreachable."
-        },
-        "kronyx.agent.defaultMode": {
-          "type": "string",
-          "enum": [
-            "code",
-            "smart",
-            "ask",
-            "plan",
-            "bypass"
-          ],
-          "default": "code",
-          "description": "Agent mode used when none has been chosen in the run view."
-        },
-        "kronyx.agent.maxIterations": {
-          "type": "number",
-          "default": 300,
-          "minimum": 1,
-          "description": "Maximum agent steps per run."
-        },
-        "kronyx.agent.planDir": {
-          "type": "string",
-          "default": "plans",
-          "description": "Workspace-relative folder where save_plan writes plan documents (git-trackable)."
-        },
-        "kronyx.sandbox.enabled": {
-          "type": "boolean",
-          "default": false,
-          "description": "Run the agent inside a sandbox. Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.backend": {
-          "type": "string",
-          "enum": [
-            "local",
-            "docker",
-            "devcontainer",
-            "e2b",
-            "firecracker"
-          ],
-          "default": "local",
-          "description": "Sandbox backend. Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.image": {
-          "type": "string",
-          "default": "",
-          "description": "Sandbox image or snapshot to boot. Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.cpus": {
-          "type": "number",
-          "default": 2,
-          "minimum": 1,
-          "description": "vCPUs for the sandbox. Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.memoryMb": {
-          "type": "number",
-          "default": 4096,
-          "minimum": 256,
-          "description": "Memory in MB for the sandbox. Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.host": {
-          "type": "string",
-          "default": "",
-          "description": "Remote runner service URL for microVM backends (Firecracker needs Linux/KVM). Planned \u2014 not yet enforced."
-        },
-        "kronyx.sandbox.vendor": {
-          "type": "string",
-          "default": "",
-          "description": "MicroVM vendor/provider identifier for the remote runner. Planned \u2014 not yet enforced."
-        },
-        "kronyx.cloud.pauseAfterRunMin": {
-          "type": "number",
-          "default": 12,
-          "description": "Minutes to wait after a cloud run finishes before pausing its sandbox (cancels if a new task starts)"
-        },
-        "kronyx.cloud.idleTimeoutMin": {
-          "type": "number",
-          "default": 15,
-          "minimum": 1,
-          "description": "Minutes an E2B sandbox stays alive without activity (keepalive resets while runs are active)."
-        },
-        "kronyx.cloud.autoPr": {
-          "type": "boolean",
-          "default": true,
-          "description": "Push the branch and open/update a GitHub PR when a cloud run finishes."
-        },
-        "kronyx.cloud.template": {
-          "type": "string",
-          "default": "",
-          "description": "E2B template id/name for cloud sandboxes (blank = base image)."
-        },
-        "kronyx.cloud.ttlMinutes": {
-          "type": "number",
-          "default": 60,
-          "description": "Sandbox lifetime cap in minutes."
-        },
-        "kronyx.cloud.idlePauseMinutes": {
-          "type": "number",
-          "default": 10,
-          "description": "Beta-pause the sandbox after this many idle minutes (auto-resumes on next run). 0 disables."
-        },
-        "kronyx.cloud.defaultBase": {
-          "type": "string",
-          "default": "main",
-          "description": "Base branch for cloud-run pull requests."
-        },
-        "kronyx.eval.gateOnModelChange": {
-          "type": "string",
-          "enum": [
-            "prompt",
-            "always",
-            "off"
-          ],
-          "default": "prompt",
-          "description": "Gate model/profile changes on the eval suite: prompt to run it, always run it, or ignore."
-        },
-        "kronyx.eval.suite": {
-          "type": "string",
-          "default": ".kronyx/evals.json",
-          "description": "Path to the eval suite file (JSON array or {cases: [...]}) relative to the workspace root."
-        },
-        "kronyx.eval.engines": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "cline",
-              "responses",
-              "conversations",
-              "chat"
-            ]
-          },
-          "default": [
-            "auto"
-          ],
-          "description": "API shapes to run the eval suite on, resolved through the provider matrix. 'auto' picks the best shape the provider serves; explicit shapes fail loudly when unsupported. Include several to compare them on the same cases."
-        },
-        "kronyx.memory.embeddingModel": {
-          "type": "string",
-          "default": "",
-          "description": "Embedding model for semantic memory/code search (e.g. text-embedding-3-small). Empty uses the built-in local model (ONNX, no API needed)."
-        },
-        "kronyx.memory.topK": {
-          "type": "number",
-          "default": 5,
-          "description": "Top semantic-search snippets injected into the agent context per run."
-        },
-        "kronyx.memory.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Load workspace rules/facts into the agent context and record feedback episodes."
-        },
-        "kronyx.checks.commands": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Shell commands run as post-run checks (e.g. [\"npm run typecheck\", \"npm run test\"])."
-        },
-        "kronyx.checks.runOnFinish": {
-          "type": "boolean",
-          "default": false,
-          "description": "Run checks automatically when a run completes."
-        },
-        "kronyx.provider.profile": {
-          "type": "string",
-          "default": "",
-          "description": "Name of the active provider profile from kronyx.provider.profiles, or empty for the plain provider settings."
-        },
-        "kronyx.provider.profiles": {
-          "type": "array",
-          "default": [],
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": {
-                "type": "string"
-              },
-              "providerId": {
-                "type": "string"
-              },
-              "baseUrl": {
-                "type": "string"
-              },
-              "modelId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "name"
-            ]
-          },
-          "description": "Named provider+model presets selectable in the settings page."
-        },
-        "kronyx.openai.store": {
-          "type": "boolean",
-          "default": true,
-          "description": "OpenAI transport: store responses on the provider (Responses API store flag). Conversations require this on. Off keeps nothing server-side; reasoning is replayed from the encrypted items instead."
-        },
-        "kronyx.openai.conversations": {
-          "type": "boolean",
-          "default": true,
-          "description": "OpenAI transport on direct api.openai.com: keep the run's history in a server-side Conversation and send only new items each turn, with server-side compaction. Other providers always send the full history."
-        },
-        "kronyx.harness.debug": {
-          "type": "boolean",
-          "default": false,
-          "description": "Show harness decision details in the chat \u2014 steering rule ids, per-turn token counts, recaps. For harness development; turn off for normal use."
-        },
-        "kronyx.network.allowHosts": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Hosts the fetch_url and browser tools may reach even though they are private or local \u2014 e.g. \"localhost:3000\" to verify a dev server, or \"*.corp.internal\". Private, loopback and link-local addresses are refused otherwise."
-        },
-        "kronyx.git.autoBranch": {
-          "type": "boolean",
-          "default": false,
-          "description": "Create a git branch before each run."
-        },
-        "kronyx.git.branchPrefix": {
-          "type": "string",
-          "default": "kronyx/",
-          "description": "Prefix for auto-created run branches."
-        },
-        "kronyx.git.commitOnFinish": {
-          "type": "boolean",
-          "default": false,
-          "description": "Commit files changed by a run when it completes."
-        },
-        "kronyx.approval.autoApproveWrites": {
-          "type": "boolean",
-          "default": false,
-          "description": "Apply file changes without asking."
-        },
-        "kronyx.sync.enabled": {
-          "type": "boolean",
-          "default": true,
-          "description": "Upload usage records to the Kronyx dashboard when signed in."
-        },
-        "kronyx.sync.providerKeys": {
-          "type": "boolean",
-          "default": true,
-          "description": "Sync provider API keys to your Kronyx account for use on other devices and cloud sessions. Keys are stored on our servers \u2014 disable only if you don't accept that."
-        },
-        "kronyx.sync.endpoint": {
-          "type": "string",
-          "default": "http://localhost:3000",
-          "description": "Base URL of the Kronyx web app (ingest API lives at /api/ingest). Change to your deployed app URL in production."
-        },
-        "kronyx.api.endpoint": {
-          "type": "string",
-          "default": "http://localhost:4000",
-          "description": "Base URL of the Kronyx backend API used by Agent Mode cloud sessions (the web app's BACKEND_URL)."
-        }
-      }
-    }
-  },
-  "scripts": {
-    "build": "node esbuild.mjs",
-    "watch": "node esbuild.mjs --watch",
-    "dev": "node esbuild.mjs && code --extensionDevelopmentPath=$PWD --user-data-dir=$PWD/.devhost/user-data --extensions-dir=$PWD/.devhost/extensions",
-    "package": "node esbuild.mjs --production",
-    "vsix": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src test",
-    "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm run test && node scripts/check-boundaries.mjs && npm run build",
-    "eval:live": "node scripts/eval-live.mjs",
-    "eval": "node scripts/eval-live.mjs",
-    "eval:repro": "node scripts/eval-repro.mjs"
-  },
-  "devDependencies": {
-    "@types/jsdom": "^30.0.0",
-    "@types/node": "^22.20.5",
-    "@types/sql.js": "^1.4.11",
-    "@types/vscode": "^1.105.0",
-    "@vscode/vsce": "^4.1.0",
-    "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
-    "jsdom": "^29.1.1",
-    "mongodb": "^6.22.0",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.0.5"
-  },
-  "dependencies": {
-    "@cline/agents": "^0.2.0",
-    "@cline/shared": "^0.2.0",
-    "@huggingface/transformers": "^4.3.2",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@opentelemetry/api": "~1.10.0",
-    "@types/better-sqlite3": "^9.6.0",
-    "better-sqlite3": "^13.0.3",
-    "diff": "9.0.0",
-    "e2b": "^2.62.0",
-    "gpt-tokenizer": "4.1.0",
-    "highlight.js": "11.12.0",
-    "playwright-core": "^1.65.1",
-    "sql.js": "^1.15.2"
-  },
-  "keywords": [
-    "ai",
-    "agent",
-    "coding-assistant",
-    "vscode-extension",
-    "llm",
-    "byok",
-    "cloud-agent",
-    "cline"
-  ],
-  "bugs": {
-    "url": "https://github.com/georgereal/kronyx/issues"
-  },
-  "homepage": "https://github.com/georgereal/kronyx#readme"
+	"name": "kronyx",
+	"displayName": "Kronyx",
+	"description": "Agentic coding in VS Code and the cloud \u2014 a run-oriented agent that works locally or in sandboxes and comes back with a PR.",
+	"version": "0.0.1",
+	"publisher": "kronyx",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/georgereal/kronyx"
+	},
+	"private": true,
+	"license": "Apache-2.0",
+	"engines": {
+		"vscode": "^1.105.0",
+		"node": ">=22"
+	},
+	"categories": [
+		"AI",
+		"Programming Languages"
+	],
+	"main": "./dist/extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "kronyx",
+					"title": "Kronyx",
+					"icon": "media/kronyx.svg"
+				}
+			],
+			"secondarySidebar": [
+				{
+					"id": "kronyx-right",
+					"title": "Kronyx",
+					"icon": "media/kronyx.svg"
+				}
+			]
+		},
+		"views": {
+			"kronyx": [
+				{
+					"id": "kronyx.agentsView",
+					"name": "Agents",
+					"type": "webview"
+				}
+			],
+			"kronyx-right": [
+				{
+					"id": "kronyx.runViewRight",
+					"name": "Session",
+					"type": "webview"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "kronyx.runTask",
+				"title": "Run task",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.stop",
+				"title": "Stop run",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.manageMcp",
+				"title": "Manage MCP servers",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.compactContext",
+				"title": "Compact context",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.clearContext",
+				"title": "Clear context",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.newTask",
+				"title": "New task",
+				"category": "Kronyx",
+				"icon": "$(edit)"
+			},
+			{
+				"command": "kronyx.setApiKey",
+				"title": "Set API key",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.clearApiKey",
+				"title": "Clear API key",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.focus",
+				"title": "Show run view",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.focusRight",
+				"title": "Show run view (right sidebar)",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.newSession",
+				"title": "New session",
+				"category": "Kronyx",
+				"icon": "$(add)"
+			},
+			{
+				"command": "kronyx.openAgents",
+				"title": "Kronyx Agents",
+				"category": "Kronyx",
+				"icon": "$(cloud)"
+			},
+			{
+				"command": "kronyx.exitAgentMode",
+				"title": "Back to IDE",
+				"category": "Kronyx",
+				"icon": "$(arrow-left)"
+			},
+			{
+				"command": "kronyx.checkCloudSetup",
+				"title": "Check cloud setup",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.newCloudSession",
+				"title": "New cloud session (E2B + PR)",
+				"category": "Kronyx",
+				"icon": "$(cloud)"
+			},
+			{
+				"command": "kronyx.reviewChanges",
+				"title": "Review changes",
+				"category": "Kronyx",
+				"icon": "$(diff)"
+			},
+			{
+				"command": "kronyx.acceptHunk",
+				"title": "Accept hunk",
+				"category": "Kronyx",
+				"enablement": "false"
+			},
+			{
+				"command": "kronyx.rejectHunk",
+				"title": "Revert hunk",
+				"category": "Kronyx",
+				"enablement": "false"
+			},
+			{
+				"command": "kronyx.dismissComments",
+				"title": "Dismiss run comments",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.indexWorkspace",
+				"title": "Index workspace for semantic memory",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.runEvals",
+				"title": "Run eval suite",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.showHistory",
+				"title": "Show run history",
+				"category": "Kronyx",
+				"icon": "$(history)"
+			},
+			{
+				"command": "kronyx.showUsage",
+				"title": "Show AI usage",
+				"category": "Kronyx",
+				"icon": "$(pulse)"
+			},
+			{
+				"command": "kronyx.harnessReport",
+				"title": "Show harness report",
+				"category": "Kronyx",
+				"icon": "$(checklist)"
+			},
+			{
+				"command": "kronyx.signIn",
+				"title": "Sign in (GitHub)",
+				"category": "Kronyx",
+				"icon": "$(account)"
+			},
+			{
+				"command": "kronyx.account",
+				"title": "Account",
+				"category": "Kronyx",
+				"icon": "$(account)"
+			},
+			{
+				"command": "kronyx.signOut",
+				"title": "Sign out",
+				"category": "Kronyx"
+			},
+			{
+				"command": "kronyx.syncNow",
+				"title": "Sync usage now",
+				"category": "Kronyx",
+				"icon": "$(cloud-upload)"
+			},
+			{
+				"command": "kronyx.openSettings",
+				"title": "Open settings",
+				"category": "Kronyx",
+				"icon": "$(gear)"
+			},
+			{
+				"command": "kronyx.openSettingsPage",
+				"title": "Open settings page (custom UI)",
+				"category": "Kronyx",
+				"icon": "$(settings-gear)"
+			},
+			{
+				"command": "kronyx.openSettingsWindow",
+				"title": "Open settings window (browser)",
+				"category": "Kronyx"
+			}
+		],
+		"menus": {
+			"commandCenter": [
+				{
+					"command": "kronyx.openAgents"
+				}
+			],
+			"editor/title": [
+				{
+					"command": "kronyx.exitAgentMode",
+					"when": "kronyx.agentMode",
+					"group": "navigation@0"
+				},
+				{
+					"command": "kronyx.newSession",
+					"when": "activeWebviewPanelId == 'kronyx.session'",
+					"group": "navigation@1"
+				},
+				{
+					"command": "kronyx.showHistory",
+					"when": "activeWebviewPanelId == 'kronyx.session'",
+					"group": "navigation@2"
+				},
+				{
+					"command": "kronyx.reviewChanges",
+					"when": "activeWebviewPanelId == 'kronyx.session'",
+					"group": "navigation@3"
+				},
+				{
+					"command": "kronyx.newTask",
+					"when": "activeWebviewPanelId == 'kronyx.session'"
+				},
+				{
+					"command": "kronyx.openSettingsPage",
+					"when": "activeWebviewPanelId == 'kronyx.session'"
+				},
+				{
+					"command": "kronyx.openSettings",
+					"when": "activeWebviewPanelId == 'kronyx.session'"
+				}
+			],
+			"view/title": [
+				{
+					"command": "kronyx.openAgents",
+					"when": "view == kronyx.runViewRight || view == kronyx.agentsView",
+					"group": "navigation@0"
+				},
+				{
+					"command": "kronyx.newSession",
+					"when": "view == kronyx.runViewRight",
+					"group": "navigation@1"
+				},
+				{
+					"command": "kronyx.showHistory",
+					"when": "view == kronyx.runViewRight",
+					"group": "navigation@2"
+				},
+				{
+					"command": "kronyx.showUsage",
+					"when": "view == kronyx.runViewRight",
+					"group": "navigation@3"
+				},
+				{
+					"command": "kronyx.newCloudSession",
+					"when": "(view == kronyx.runViewRight)",
+					"group": "navigation@4"
+				},
+				{
+					"command": "kronyx.harnessReport",
+					"when": "view == kronyx.runViewRight",
+					"group": "navigation@5"
+				},
+				{
+					"command": "kronyx.signIn",
+					"when": "(view == kronyx.runViewRight) && !kronyx.signedIn",
+					"group": "navigation@5"
+				},
+				{
+					"command": "kronyx.account",
+					"when": "(view == kronyx.runViewRight) && kronyx.signedIn",
+					"group": "navigation@5"
+				},
+				{
+					"command": "kronyx.newTask",
+					"when": "view == kronyx.runViewRight"
+				},
+				{
+					"command": "kronyx.reviewChanges",
+					"when": "view == kronyx.runViewRight"
+				},
+				{
+					"command": "kronyx.openSettingsPage",
+					"when": "view == kronyx.runViewRight"
+				},
+				{
+					"command": "kronyx.openSettings",
+					"when": "view == kronyx.runViewRight"
+				}
+			]
+		},
+		"keybindings": [
+			{
+				"command": "kronyx.focus",
+				"key": "ctrl+alt+k",
+				"mac": "cmd+alt+k"
+			},
+			{
+				"command": "kronyx.newSession",
+				"key": "ctrl+alt+shift+k",
+				"mac": "cmd+alt+shift+k"
+			}
+		],
+		"configuration": {
+			"title": "Kronyx",
+			"properties": {
+				"kronyx.provider.id": {
+					"type": "string",
+					"default": "openai-compatible",
+					"description": "Cline SDK provider id. Use openai-compatible for Vercel AI Gateway or any OpenAI-compatible endpoint."
+				},
+				"kronyx.provider.baseUrl": {
+					"type": "string",
+					"default": "https://ai-gateway.vercel.sh/v1",
+					"description": "Base URL of the OpenAI-compatible API."
+				},
+				"kronyx.provider.modelId": {
+					"type": "string",
+					"default": "anthropic/claude-sonnet-4.6",
+					"description": "Model id sent to the provider (Vercel AI Gateway uses provider/model)."
+				},
+				"kronyx.provider.models": {
+					"type": "array",
+					"default": [],
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"label": {
+								"type": "string"
+							}
+						}
+					},
+					"description": "Fallback model list shown in the model picker when the provider's /models endpoint is unreachable."
+				},
+				"kronyx.agent.defaultMode": {
+					"type": "string",
+					"enum": [
+						"code",
+						"smart",
+						"ask",
+						"plan",
+						"bypass"
+					],
+					"default": "code",
+					"description": "Agent mode used when none has been chosen in the run view."
+				},
+				"kronyx.agent.maxIterations": {
+					"type": "number",
+					"default": 300,
+					"minimum": 1,
+					"description": "Maximum agent steps per run."
+				},
+				"kronyx.agent.planDir": {
+					"type": "string",
+					"default": "plans",
+					"description": "Workspace-relative folder where save_plan writes plan documents (git-trackable)."
+				},
+				"kronyx.sandbox.enabled": {
+					"type": "boolean",
+					"default": false,
+					"description": "Run the agent inside a sandbox. Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.backend": {
+					"type": "string",
+					"enum": [
+						"local",
+						"docker",
+						"devcontainer",
+						"e2b",
+						"firecracker"
+					],
+					"default": "local",
+					"description": "Sandbox backend. Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.image": {
+					"type": "string",
+					"default": "",
+					"description": "Sandbox image or snapshot to boot. Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.cpus": {
+					"type": "number",
+					"default": 2,
+					"minimum": 1,
+					"description": "vCPUs for the sandbox. Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.memoryMb": {
+					"type": "number",
+					"default": 4096,
+					"minimum": 256,
+					"description": "Memory in MB for the sandbox. Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.host": {
+					"type": "string",
+					"default": "",
+					"description": "Remote runner service URL for microVM backends (Firecracker needs Linux/KVM). Planned \u2014 not yet enforced."
+				},
+				"kronyx.sandbox.vendor": {
+					"type": "string",
+					"default": "",
+					"description": "MicroVM vendor/provider identifier for the remote runner. Planned \u2014 not yet enforced."
+				},
+				"kronyx.cloud.pauseAfterRunMin": {
+					"type": "number",
+					"default": 12,
+					"description": "Minutes to wait after a cloud run finishes before pausing its sandbox (cancels if a new task starts)"
+				},
+				"kronyx.cloud.idleTimeoutMin": {
+					"type": "number",
+					"default": 15,
+					"minimum": 1,
+					"description": "Minutes an E2B sandbox stays alive without activity (keepalive resets while runs are active)."
+				},
+				"kronyx.cloud.autoPr": {
+					"type": "boolean",
+					"default": true,
+					"description": "Push the branch and open/update a GitHub PR when a cloud run finishes."
+				},
+				"kronyx.cloud.template": {
+					"type": "string",
+					"default": "",
+					"description": "E2B template id/name for cloud sandboxes (blank = base image)."
+				},
+				"kronyx.cloud.ttlMinutes": {
+					"type": "number",
+					"default": 60,
+					"description": "Sandbox lifetime cap in minutes."
+				},
+				"kronyx.cloud.idlePauseMinutes": {
+					"type": "number",
+					"default": 10,
+					"description": "Beta-pause the sandbox after this many idle minutes (auto-resumes on next run). 0 disables."
+				},
+				"kronyx.cloud.defaultBase": {
+					"type": "string",
+					"default": "main",
+					"description": "Base branch for cloud-run pull requests."
+				},
+				"kronyx.eval.gateOnModelChange": {
+					"type": "string",
+					"enum": [
+						"prompt",
+						"always",
+						"off"
+					],
+					"default": "prompt",
+					"description": "Gate model/profile changes on the eval suite: prompt to run it, always run it, or ignore."
+				},
+				"kronyx.eval.suite": {
+					"type": "string",
+					"default": ".kronyx/evals.json",
+					"description": "Path to the eval suite file (JSON array or {cases: [...]}) relative to the workspace root."
+				},
+				"kronyx.eval.engines": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"enum": [
+							"auto",
+							"cline",
+							"responses",
+							"conversations",
+							"chat"
+						]
+					},
+					"default": [
+						"auto"
+					],
+					"description": "API shapes to run the eval suite on, resolved through the provider matrix. 'auto' picks the best shape the provider serves; explicit shapes fail loudly when unsupported. Include several to compare them on the same cases."
+				},
+				"kronyx.memory.embeddingModel": {
+					"type": "string",
+					"default": "",
+					"description": "Embedding model for semantic memory/code search (e.g. text-embedding-3-small). Empty uses the built-in local model (ONNX, no API needed)."
+				},
+				"kronyx.memory.topK": {
+					"type": "number",
+					"default": 5,
+					"description": "Top semantic-search snippets injected into the agent context per run."
+				},
+				"kronyx.memory.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Load workspace rules/facts into the agent context and record feedback episodes."
+				},
+				"kronyx.checks.commands": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"description": "Shell commands run as post-run checks (e.g. [\"npm run typecheck\", \"npm run test\"])."
+				},
+				"kronyx.checks.runOnFinish": {
+					"type": "boolean",
+					"default": false,
+					"description": "Run checks automatically when a run completes."
+				},
+				"kronyx.provider.profile": {
+					"type": "string",
+					"default": "",
+					"description": "Name of the active provider profile from kronyx.provider.profiles, or empty for the plain provider settings."
+				},
+				"kronyx.provider.profiles": {
+					"type": "array",
+					"default": [],
+					"items": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"providerId": {
+								"type": "string"
+							},
+							"baseUrl": {
+								"type": "string"
+							},
+							"modelId": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"name"
+						]
+					},
+					"description": "Named provider+model presets selectable in the settings page."
+				},
+				"kronyx.openai.store": {
+					"type": "boolean",
+					"default": true,
+					"description": "OpenAI transport: store responses on the provider (Responses API store flag). Conversations require this on. Off keeps nothing server-side; reasoning is replayed from the encrypted items instead."
+				},
+				"kronyx.openai.conversations": {
+					"type": "boolean",
+					"default": true,
+					"description": "OpenAI transport on direct api.openai.com: keep the run's history in a server-side Conversation and send only new items each turn, with server-side compaction. Other providers always send the full history."
+				},
+				"kronyx.harness.debug": {
+					"type": "boolean",
+					"default": false,
+					"description": "Show harness decision details in the chat \u2014 steering rule ids, per-turn token counts, recaps. For harness development; turn off for normal use."
+				},
+				"kronyx.network.allowHosts": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"description": "Hosts the fetch_url and browser tools may reach even though they are private or local \u2014 e.g. \"localhost:3000\" to verify a dev server, or \"*.corp.internal\". Private, loopback and link-local addresses are refused otherwise."
+				},
+				"kronyx.git.autoBranch": {
+					"type": "boolean",
+					"default": false,
+					"description": "Create a git branch before each run."
+				},
+				"kronyx.git.branchPrefix": {
+					"type": "string",
+					"default": "kronyx/",
+					"description": "Prefix for auto-created run branches."
+				},
+				"kronyx.git.commitOnFinish": {
+					"type": "boolean",
+					"default": false,
+					"description": "Commit files changed by a run when it completes."
+				},
+				"kronyx.approval.autoApproveWrites": {
+					"type": "boolean",
+					"default": false,
+					"description": "Apply file changes without asking."
+				},
+				"kronyx.sync.enabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Upload usage records to the Kronyx dashboard when signed in."
+				},
+				"kronyx.sync.providerKeys": {
+					"type": "boolean",
+					"default": true,
+					"description": "Sync provider API keys to your Kronyx account for use on other devices and cloud sessions. Keys are stored on our servers \u2014 disable only if you don't accept that."
+				},
+				"kronyx.sync.endpoint": {
+					"type": "string",
+					"default": "http://localhost:3000",
+					"description": "Base URL of the Kronyx web app (ingest API lives at /api/ingest). Change to your deployed app URL in production."
+				},
+				"kronyx.api.endpoint": {
+					"type": "string",
+					"default": "http://localhost:4000",
+					"description": "Base URL of the Kronyx backend API used by Agent Mode cloud sessions (the web app's BACKEND_URL)."
+				}
+			}
+		}
+	},
+	"scripts": {
+		"build": "node esbuild.mjs",
+		"watch": "node esbuild.mjs --watch",
+		"dev": "node esbuild.mjs && code --extensionDevelopmentPath=$PWD --user-data-dir=$PWD/.devhost/user-data --extensions-dir=$PWD/.devhost/extensions",
+		"package": "node esbuild.mjs --production",
+		"vsix": "node esbuild.mjs --production && vsce package --no-dependencies --allow-missing-repository",
+		"typecheck": "tsc --noEmit",
+		"lint": "eslint src test",
+		"test": "vitest run",
+		"check": "npm run typecheck && npm run lint && npm run test && node scripts/check-boundaries.mjs && npm run build",
+		"eval:live": "node scripts/eval-live.mjs",
+		"eval": "node scripts/eval-live.mjs",
+		"eval:repro": "node scripts/eval-repro.mjs",
+		"eval:ide": "node scripts/eval-live.mjs --ide"
+	},
+	"devDependencies": {
+		"@types/jsdom": "^30.0.0",
+		"@types/node": "^22.20.5",
+		"@types/sql.js": "^1.4.11",
+		"@types/vscode": "^1.105.0",
+		"@vscode/vsce": "^4.1.0",
+		"esbuild": "^0.28.2",
+		"eslint": "^10.14.0",
+		"jsdom": "^29.1.1",
+		"mongodb": "^6.22.0",
+		"typescript": "^5.9.3",
+		"typescript-eslint": "^8.72.1",
+		"vitest": "^5.0.5"
+	},
+	"dependencies": {
+		"@cline/agents": "^0.2.0",
+		"@cline/shared": "^0.2.0",
+		"@huggingface/transformers": "^4.3.2",
+		"@modelcontextprotocol/sdk": "^1.32.2",
+		"@opentelemetry/api": "~1.10.0",
+		"@types/better-sqlite3": "^9.6.0",
+		"better-sqlite3": "^13.0.3",
+		"diff": "9.0.0",
+		"e2b": "^2.62.0",
+		"gpt-tokenizer": "4.1.0",
+		"highlight.js": "11.12.0",
+		"playwright-core": "^1.65.1",
+		"sql.js": "^1.15.2"
+	},
+	"keywords": [
+		"ai",
+		"agent",
+		"coding-assistant",
+		"vscode-extension",
+		"llm",
+		"byok",
+		"cloud-agent",
+		"cline"
+	],
+	"bugs": {
+		"url": "https://github.com/georgereal/kronyx/issues"
+	},
+	"homepage": "https://github.com/georgereal/kronyx#readme"
 }
