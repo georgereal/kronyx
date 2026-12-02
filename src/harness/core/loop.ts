@@ -82,6 +82,10 @@ const TEXT_TOOL_FORMS = [
 	/<invoke\s+name="([^"]+)"/g,
 	// solar/upstage native format leaking through the provider as text.
 	/<\|tool_call:start\|>\s*name="([^"]+)"/g,
+	// gemini native shape: the model writes executable python-ish lines —
+	// tool_code\nprint(default_api.task_step_update(status='done', …)).
+	/print\(\s*default_api\.([A-Za-z_]\w*)\s*\(/g,
+	/\bdefault_api\.([A-Za-z_]\w*)\s*\(/g,
 ];
 /** Board-mirroring detection for plan documents: machine formats only —
  *  echo lines (`- t1 [in_progress]`), id-headed sections (`## t1 – …`),

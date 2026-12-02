@@ -65,6 +65,7 @@ export type EventBody =
 	| { type: "context.closeout"; record: TaskCloseoutRecord }
 	| { type: "execution.state_snapshotted"; stateVersion: number; eventCursor: number; stateHash: string; storeRef?: string }
 	| { type: "context.cleared" }
+	| { type: "context.compaction_failed"; error: string; consecutive: number }
 	| { type: "loop.verdict"; level: LoopLevel; fingerprint: string; reason?: string }
 	| { type: "run.status"; status: RunStatus; reason?: string }
 	/** A server-side conversation was created for this session. Bound to one provider and model. */
@@ -133,6 +134,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"context.closeout",
 	"execution.state_snapshotted",
 	"context.cleared",
+	"context.compaction_failed",
 	"loop.verdict",
 	"run.status",
 	"conversation.bound",
@@ -485,6 +487,8 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			};
 		case "conversation.reset":
 			return { type, reason: expectString(o.reason, "event.reason") };
+		case "context.compaction_failed":
+			return { type, error: expectString(o.error, "event.error"), consecutive: expectInteger(o.consecutive, "event.consecutive", 1) };
 		default: {
 			const unreachable: never = type;
 			throw new SchemaError(`event.type: unknown type ${String(unreachable)}`);

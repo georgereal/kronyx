@@ -187,3 +187,26 @@ describe("tool.text — args-only tool-call leaks are steered", () => {
 		// and the real call still executed
 		expect(events.some((e) => e.type === "tool.finished" && (e as { name?: string }).name === "list_files")).toBe(true);
 	});
+
+	it("steers the gemini-native tool_code/default_api leak shape", async () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "ttxt-"));
+		const tools = createFileTools({ root, onFileChanged: () => {} });
+		const toolPort = createHarnessToolPort({ tools, hidden: new Set(), check: async () => "allow" as const, confirm: async () => true });
+		let phase = 0;
+		const model: ModelPort = {
+			complete: async () => {
+				if (phase++ === 0) {
+					// exact production specimen, seq852 of the gemini verification run
+					return { text: "tool_code\nprint(default_api.task_step_update(status='done', taskId='inv22', stepId='s1'))\n", toolCalls: [] };
+				}
+				return { text: "done", toolCalls: [] };
+			},
+		};
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model, tools: toolPort, writable: true, limits: { maxTurns: 10 } });
+		await loop.run("verify the work");
+		const events = await log.read();
+		const notes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text");
+		expect(notes.length).toBeGreaterThan(0);
+		expect((notes[0] as { text?: string }).text).toContain("task_step_update");
+	});

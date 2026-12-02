@@ -192,7 +192,24 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 			const input = (call.input ?? {}) as { taskId?: unknown; stepId?: unknown; status?: unknown; callIds?: unknown };
 			if (input.status !== "done") return { kind: "allow" };
 			const ids = Array.isArray(input.callIds) ? input.callIds.map(String) : [];
-			if (!ids.length) return { kind: "deny", reason: "No successful tool call has proven this step since it went in_progress. Do the work first, then mark it done — the harness attaches the proving calls itself." };
+			if (!ids.length) {
+				// The empty-window denial is where doom spirals are born: a bare
+				// "do the work" leaves the model guessing what counts as work —
+				// gemini read it as "any tool call" and stormed the board instead
+				// of reading one file. Name the proof shape the step expects.
+				const task0 = ledger.tasks[String(input.taskId)];
+				const step0 = task0?.steps?.find((s) => s.id === String(input.stepId));
+				const signal0 = (step0 as { signal?: { tool?: string } } | undefined)?.signal?.tool ?? "";
+				const text0 = ((step0 as { text?: string } | undefined)?.text ?? "").slice(0, 80);
+				const verbs0 = /\b(implement|add|create|write|fix|build|modify|refactor|wire|scaffold|extend|introduce)\b/i;
+				let proof = "investigate first — read the relevant files or search the codebase; the read results are the proof, then mark the step done.";
+				if (/^(write_file|edit_file|append_file|insert_lines|file_editor)$/.test(signal0) || (!signal0 && verbs0.test(text0))) {
+					proof = "do the implementation — make the actual edits or run the build; write/run evidence is required, then mark the step done.";
+				} else if (signal0 === "run_command" || signal0 === "start_process") {
+					proof = `run the command this step names — its output is the proof, then mark the step done.`;
+				}
+				return { kind: "deny", reason: `No successful tool call has proven this step since it went in_progress. To close "${text0 || "this step"}": ${proof} The harness attaches the proving calls itself.` };
+			}
 			// Evidence-class discipline: reads prove investigation, never implementation.
 			// Completion theater is closing implementation-shaped steps on a pile of
 			// reads — the board greens while the workspace stays untouched. The step's

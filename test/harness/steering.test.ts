@@ -183,4 +183,22 @@ describe("step.grounding evidence classes", () => {
 		const ledger = ledgerWith({ id: "s1", text: "Survey the workspace structure" });
 		expect(await r.decide(ctx(ledger, ["c1"], {}))).toEqual({ kind: "allow" });
 	});
+
+	it("empty-window denials name the proof shape the step expects", async () => {
+		const r = rule();
+		// investigation step: reads are the proof — the message that would have
+		// prevented gemini's board-gaming spiral
+		const inv = ledgerWith({ id: "s1", text: "Review the existing implementation" });
+		const invDeny = await r.decide(ctx(inv, [], {}));
+		expect(invDeny.kind).toBe("deny");
+		expect(invDeny.kind === "deny" && invDeny.reason).toContain("read the relevant files");
+		// implementation step: writes are the proof
+		const imp = ledgerWith({ id: "s1", text: "Implement the rejection report" });
+		const impDeny = await r.decide(ctx(imp, [], {}));
+		expect(impDeny.kind === "deny" && impDeny.reason).toContain("edits");
+		// run-signaled step: the command is the proof
+		const run = ledgerWith({ id: "s1", text: "verify with tests", signal: { tool: "run_command" } });
+		const runDeny = await r.decide(ctx(run, [], {}));
+		expect(runDeny.kind === "deny" && runDeny.reason).toContain("run the command");
+	});
 });

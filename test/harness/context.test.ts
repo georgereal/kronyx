@@ -371,6 +371,40 @@ describe("context projection (M6)", () => {
 			expect(emitted.some((e) => (e as { type?: string }).type === "context.recap")).toBe(true);
 		});
 
+		it("compaction failure emits a durable user-visible event with consecutive counting", async () => {
+			const log = new MemoryEventLog(() => 1);
+			for (let i = 0; i < 45; i++) {
+				await log.append({ type: "user.input", text: `requirement ${i}: ` + "detail ".repeat(430), runId: "r" });
+				await log.append({ type: "model.response", turn: i + 1, text: "ack", toolCalls: [], runId: "r" });
+			}
+			const state = stateFrom(await log.read());
+			const policy = makeContextPolicy(inputBudgetForWindow(undefined));
+			const measured = policy.build(state, [], SYSTEM_INSTRUCTIONS, "r");
+			const emitted: object[] = [];
+			// The recap's own model call fails — the production shape: the maxTokens
+			// bug 400ed every compaction attempt while the run visibly ballooned.
+			const failingModel: ModelPort = { complete: async () => { throw new Error("HTTP 400: maximum context length exceeded"); } };
+			await maybeHarnessRecap({
+				model: failingModel,
+				emit: async (body) => { emitted.push(body); },
+				state,
+				runId: "r",
+				signal: new AbortController().signal,
+				lastInputTokens: measured.unreducedInputTokens!,
+				taskDone: false,
+				forced: false,
+				context: policy,
+			});
+			const failed = emitted.find((e) => (e as { type?: string }).type === "context.compaction_failed") as { consecutive?: number; error?: string } | undefined;
+			expect(failed).toBeDefined();
+			expect(failed!.consecutive).toBe(1);
+			expect(failed!.error).toContain("400");
+			// and the harness-facing note still lands
+			expect(emitted.some((e) => (e as { type?: string }).type === "steer.note")).toBe(true);
+			// failure must NOT produce a recap event
+			expect(emitted.some((e) => (e as { type?: string }).type === "context.recap")).toBe(false);
+		});
+
 		it("does not trigger pressure compaction for a small context", async () => {
 			const log = new MemoryEventLog(() => 1);
 			await log.append({ type: "user.input", text: "go", runId: "r" });

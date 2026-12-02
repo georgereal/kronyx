@@ -145,6 +145,17 @@ const RAW_TOOLCALL_BLOCK = /\n?[ \t]*<\|tool_call:start\|>[\s\S]*?<\|tool_call:e
 const RAW_TOOLCALL_RESIDUE = /\n?[ \t]*<\|(?:tool_call|tool_arg)[^|]*\|>[^\n]*/g;
 
 export function stripBoardEchoes(text: string): string {
+	// gemini-native leak shape: tool_code fences or bare default_api lines written
+	// as text never executed — they are noise in the user-facing transcript.
+	if (/tool_code|default_api\./.test(text)) {
+		const cleaned = text
+			.replace(/\n?[ \t]*```?tool_code\n[\s\S]*?(?:```|$)/g, "")
+			.replace(/\n?[ \t]*tool_code\nprint\(default_api\.[\s\S]*?(?:\n\s*\n|$)/g, "")
+			.replace(/\n?[ \t]*print\(\s*default_api\.[A-Za-z_]\w*\([^)]*\)\s*\)?/g, "")
+			.replace(/\n{3,}/g, "\n\n")
+			.trim();
+		text = cleaned.length ? cleaned : text;
+	}
 	if (text.includes("<|tool_")) {
 		const cleaned = text.replace(RAW_TOOLCALL_BLOCK, "").replace(RAW_TOOLCALL_RESIDUE, "").replace(/\n{3,}/g, "\n\n").trim();
 		text = cleaned.length ? cleaned : text;
@@ -357,6 +368,8 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			}];
 		case "context.cleared":
 			return [{ type: "info", text: "context cleared" }];
+		case "context.compaction_failed":
+			return [{ type: "info", text: e.consecutive > 1 ? `Context compaction failed again (${e.consecutive}×) — input will keep growing: ${e.error.slice(0, 120)}` : `Context compaction failed — input will keep growing this run: ${e.error.slice(0, 120)}` }];
 		case "budget.warning":
 			return [{ type: "info", text: `Input tokens at ${e.used} of ${e.limit}.` }];
 		case "stop.refused":

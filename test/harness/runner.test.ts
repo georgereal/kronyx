@@ -115,6 +115,19 @@ describe("board echo stripping", () => {
 		expect(out).toContain("The analysis itself follows.");
 	});
 
+	it("strips gemini-native tool_code leak lines from user-facing text", async () => {
+		const { stripBoardEchoes } = await import("../../src/harness/core/runner");
+		// exact production specimens — gemini writing its native call format as text
+		const bare = stripBoardEchoes("I will mark the step now.\ntool_code\nprint(default_api.task_step_update(status='done', taskId='inv22', stepId='s1'))\n");
+		expect(bare).not.toContain("default_api");
+		expect(bare).not.toContain("tool_code");
+		expect(bare).toContain("I will mark the step now.");
+		const inline = stripBoardEchoes("Trying once more.\nprint(default_api.task_step_update(status = \"in_progress\", stepId = \"s3\", taskId = \"inv22\"))\nThat is all.");
+		expect(inline).not.toContain("default_api");
+		expect(inline).toContain("Trying once more.");
+		expect(inline).toContain("That is all.");
+	});
+
 	it("leaves ordinary content and mentions of ids without status brackets untouched", async () => {
 		const { stripBoardEchoes } = await import("../../src/harness/core/runner");
 		const text = "## Features\n- F1: caching layer — speeds up estimates\n- F2: CSV export";

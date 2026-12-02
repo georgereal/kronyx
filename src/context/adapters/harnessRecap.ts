@@ -90,7 +90,13 @@ export async function maybeHarnessRecap(ctx: RecapCtx): Promise<void> {
 	try {
 		recap = await makeRecap(ctx.model, ctx.state.recap?.text, chunk, ctx.signal, ctx.onModelRequest);
 	} catch (err) {
-		await ctx.emit({ type: "steer.note", rule: "context.recap", text: `compaction failed — continuing without it (${err instanceof Error ? err.message : String(err)})` });
+		const message = err instanceof Error ? err.message : String(err);
+		await ctx.emit({ type: "steer.note", rule: "context.recap", text: `compaction failed — continuing without it (${message})` });
+		// Durable, user-visible: compaction failure means the input curve keeps
+		// growing — exactly the silent degradation the failure-soft steer note
+		// masked in production. The consecutive counter lets the surface
+		// distinguish a transient retry from a chain break.
+		await ctx.emit({ type: "context.compaction_failed", error: message.slice(0, 300), consecutive: ctx.state.compactionFailures + 1 });
 		return;
 	}
 	if (!recap) return;

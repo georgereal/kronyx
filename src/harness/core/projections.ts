@@ -71,6 +71,8 @@ export interface HarnessState {
 	recap?: { covers: number; text: string; scope?: "interaction_history" | "task_closeout" };
 	/** Highest message index any task-closeout recap has covered. User inputs at or after this boundary belong to the active task and are never compacted away. */
 	closeoutCovers: number;
+	/** Consecutive interaction-history compaction failures — resets on any successful recap. */
+	compactionFailures: number;
 	/** The harness's own acceptance-check results, in log order. */
 	verdicts: Array<{ command: string; seq: number; ok: boolean }>;
 	contextManifests: import("../../context").ContextManifest[];
@@ -101,6 +103,7 @@ export const initialState = (): HarnessState => ({
 	compactions: [],
 	closeouts: [],
 	closeoutCovers: 0,
+	compactionFailures: 0,
 	lastSeq: 0,
 });
 
@@ -146,6 +149,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let strikes = state.strikes;
 	let recap = state.recap;
 	let closeoutCovers = state.closeoutCovers;
+	let compactionFailures = state.compactionFailures;
 	let conversation = state.conversation;
 	const push = (message: Message) => {
 		messages = [...messages, message];
@@ -248,7 +252,11 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			// looping — the edit→read→edit rhythm otherwise escapes escalation.
 			strikes = event.level === "none" ? Math.max(0, strikes - 1) : strikes + 1;
 			break;
+		case "context.compaction_failed":
+			compactionFailures++;
+			break;
 		case "context.recap":
+			compactionFailures = 0;
 			recap = { covers: event.covers, text: event.text, ...(event.scope ? { scope: event.scope } : {}) };
 			if (event.scope === "task_closeout") closeoutCovers = Math.max(closeoutCovers, event.covers);
 			// A recap call is a real model call: its tokens count against the session budget.
@@ -305,7 +313,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, callShapes, recap, closeoutCovers, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
 }
 
 /** Replays a whole log from scratch. */
