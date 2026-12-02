@@ -1,0 +1,161 @@
+/**
+ * Shared run assembly — the single home of the decisions that must never
+ * diverge between the IDE, the cloud worker, and evals. Production bugs in
+ * late 2025 traced to exactly that divergence: evals measured agentEngine's
+ * wiring while users ran sessionController's, and the two assemblies made
+ * different decisions about output reserves, system prompts, nudge semantics
+ * and capability traits. Anything here is policy; anything environmental
+ * (approval UX, stores, secrets, memory providers) is an injected seam.
+ *
+ * Reconciliation principles where the paths historically differed:
+ *  - the output reserve is clamped to window/4 with a catalog-aware lookup —
+ *    an unclamped reserve zeroes the input budget and 400s every request;
+ *  - the system prompt is built one way: tool-conditional rules plus the
+ *    harness suffix; memory and repo guides ride the user message (the
+ *    retention matrix), never the system prompt;
+ *  - conversational tasks never nudge writes and never force a board;
+ *  - capability traits measurably adapt the run everywhere, not just the IDE.
+ */
+
+import type { ModelPort, ToolPort } from "./core/contracts";
+import type { EventLog } from "./core/eventLog";
+import type { HarnessBehavior } from "./core/behavior";
+import { createModelAdapter, type TransportKind } from "./adapters";
+import { resolveBehaviorProfile } from "./behaviors";
+import { createHarnessToolPort } from "./tools/toolPort";
+import { withBatchReads } from "./tools/batchReads";
+import { withReadCache } from "./tools/readCache";
+import { withExplore } from "./tools/explore";
+import { withRecall, type RecallScorer, type RunSearch } from "./tools/recall";
+import { CommandVerifier } from "./defaults/verifier";
+import { buildSystemPrompt } from "../agent/systemPrompt";
+import { isConversationalTask } from "../agent/taskGuard";
+import { READ_ONLY_HIDDEN, type ToolSet } from "../agent/toolSet";
+import { WRITE_MODES } from "../agent/types";
+import type { AgentMode, ProviderSettings } from "../agent/types";
+
+export interface AssemblySeams {
+	/** Approval UX — the IDE prompts with diff cards; evals auto-allow or script decisions. */
+	confirm: (name: string, input: unknown, callId?: string) => Promise<boolean>;
+	/** Policy check ahead of execution — the pipeline verdict mapped to allow/ask/deny. */
+	check: (name: string, input: unknown, callId?: string) => Promise<"allow" | "ask" | "deny">;
+	/** Recall scoring + run-history search providers; absent means the tools degrade gracefully. */
+	recallScorer?: RecallScorer;
+	runSearch?: RunSearch;
+	/** Shell execution backing the acceptance verifier. */
+	shellExec: (command: string) => Promise<{ ok: boolean; output: string }>;
+	/** Catalog lookup for models whose settings lack a window — the IDE resolves from
+	 *  the provider profile cache; other hosts may not need it. */
+	contextWindowForModel?: (modelId: string) => number | undefined;
+	/** Wire-shape storage flags — host configuration, not assembly logic. */
+	store: boolean;
+	conversations: boolean;
+	/** Measured capability traits for this model (board-mirrorer etc.) — empty means unmeasured. */
+	traits?: () => Promise<string[]>;
+	/** The host's environment descriptor for the system prompt. */
+	environment?: Parameters<typeof buildSystemPrompt>[3];
+	/** Skills index when the host offers one. */
+	skills?: Parameters<typeof buildSystemPrompt>[4];
+}
+
+export interface RunAssembly {
+	model: ModelPort;
+	behavior: HarnessBehavior;
+	system: string;
+	toolPort: ToolPort;
+	verifier: CommandVerifier;
+	hidden: Set<string>;
+	nudgeWrites: boolean;
+	plan: boolean;
+	clampedMaxTokens: number | undefined;
+	traits: string[];
+	offered: Set<string> | undefined;
+}
+
+export async function assembleHarnessRun(args: {
+	settings: ProviderSettings;
+	transport: TransportKind;
+	root: string;
+	mode: AgentMode;
+	task: string;
+	log: EventLog;
+	assembled: ToolSet;
+	seams: AssemblySeams;
+	/** Resumed runs don't re-plan — the board already exists. */
+	resume?: boolean;
+}): Promise<RunAssembly> {
+	const { settings, transport, root, mode, task, log, assembled, seams } = args;
+
+	// Output-reserve clamp with catalog fallback. Settings objects often lack
+	// contextWindow entirely — without the lookup the clamp silently never
+	// engages, which is exactly how the production 400s survived two earlier fixes.
+	const window = settings.contextWindow ?? seams.contextWindowForModel?.(settings.modelId);
+	const clampedMaxTokens = settings.maxTokens && window ? Math.min(settings.maxTokens, Math.floor(window / 4)) : settings.maxTokens;
+
+	const model = createModelAdapter(transport, {
+		providerId: settings.providerId,
+		baseUrl: settings.baseUrl,
+		apiKey: settings.apiKey,
+		modelId: settings.modelId,
+		maxOutputTokens: clampedMaxTokens,
+		store: seams.store,
+		conversations: seams.conversations,
+		contextWindow: settings.contextWindow,
+	});
+
+	const behavior = resolveBehaviorProfile({
+		providerId: settings.providerId,
+		modelId: settings.modelId,
+		profile: settings.profile,
+		contextWindow: settings.contextWindow,
+		maxOutputTokens: clampedMaxTokens,
+		capabilities: model.capabilities,
+	});
+
+	// update_progress is hidden on every harness run: the task board is the
+	// progress display, so a parallel narrative channel is invention-prone by
+	// construction. Plan/ask modes hide write tools on top.
+	const hidden = new Set(["update_progress", ...(mode === "plan" || mode === "ask" ? [...READ_ONLY_HIDDEN] : [])]);
+
+	const basePort = createHarnessToolPort({
+		tools: assembled.tools,
+		hidden,
+		check: seams.check,
+		confirm: seams.confirm,
+	});
+	const toolPort = withRecall(withExplore(withReadCache(withBatchReads(basePort)), model), log, seams.recallScorer, seams.runSearch);
+
+	// The prompt's tool-conditional rules must reflect what the harness actually
+	// offers — the assembled set predates mode-hiding and harness-only exclusions.
+	const offered = assembled.available ? new Set([...assembled.available].filter((n) => !hidden.has(n))) : undefined;
+	const system =
+		buildSystemPrompt(root, mode, "", seams.environment, seams.skills, offered) +
+		"\n\nHarness notes: a task checklist is tracked for you — focus on the work. Elided tool results are recovered with log_slice or recall_context; " +
+		"recall_context with scope 'runs' searches earlier runs in this and previous sessions.";
+
+	// Acceptance commands need approval before they run — same gate as writes.
+	const verifier = new CommandVerifier(async (command) =>
+		(await seams.confirm("run_command", { command })) ? seams.shellExec(command) : { ok: false, output: "Acceptance command was not approved." },
+	);
+
+	const conversational = isConversationalTask(task);
+	const traits = (await seams.traits?.().catch(() => [] as string[])) ?? [];
+
+	return {
+		model,
+		behavior,
+		system,
+		toolPort,
+		verifier,
+		hidden,
+		// Conversational tasks never nudge writes — a question is not an
+		// implementation ask, and the finish challenge would heckle a correct answer.
+		nudgeWrites: WRITE_MODES.has(mode) && !conversational,
+		// Every real task gets a board, in every mode — in plan/ask mode the board
+		// IS the deliverable. Resumed runs don't re-plan: the board already exists.
+		plan: !conversational && !args.resume,
+		clampedMaxTokens,
+		traits,
+		offered,
+	};
+}

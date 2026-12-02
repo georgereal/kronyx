@@ -5,12 +5,8 @@ import * as vscode from "vscode";
 import type { AgentMode, ProviderSettings, RunnerAttachment, RunnerHost } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
 import { chooseTransport, type TransportKind } from "../harness/adapters";
-import { buildSystemPrompt } from "../agent/systemPrompt";
+import { assembleHarnessRun } from "../harness/assemble";
 import { assembleToolSet } from "../agent/toolSet";
-import { withExplore } from "../harness/tools/explore";
-import { withBatchReads } from "../harness/tools/batchReads";
-import { withReadCache } from "../harness/tools/readCache";
-import { withRecall } from "../harness/tools/recall";
 import { WRITE_MODES } from "../agent/types";
 import { isConversationalTask } from "../agent/taskGuard";
 import { acceptsImages } from "../agent/vision";
@@ -24,15 +20,10 @@ import { appendFact, createIdeRecallScorer, embedTexts, embeddingModel, indexFil
 import { buildRunIndex, indexRunDigests, searchRunDigests } from "./runMemory";
 import { createFileTools } from "../tools/fileTools";
 import { FileEventLog } from "../harness/core/eventLog";
-import { createModelAdapter } from "../harness/adapters";
-import { resolveBehaviorProfile } from "../harness/behaviors";
-import { createHarnessToolPort } from "../harness/tools/toolPort";
-import { CommandVerifier } from "../harness/defaults/verifier";
 import { shellExec } from "../harness/tools/exec";
 import { runHarness } from "../harness/core/runner";
 import { buildHarnessReport } from "../harness/report/report";
 import type { HarnessLoop } from "../harness/core/loop";
-import { READ_ONLY_HIDDEN } from "../agent/toolSet";
 import { createFetchTools } from "../tools/fetchTools";
 import { createMcpTools, type McpServerConfig } from "../tools/mcpTools";
 import { createProcessTools, type ProcTools } from "../tools/procTools";
@@ -1138,21 +1129,9 @@ export class SessionController {
 	private async runOnHarness(task: string, settings: ProviderSettings, displayTask: string, transport: TransportKind, resume = false, attachments: RunnerAttachment[] = []): Promise<void> {
 		const root = this.runnerRoot ?? "";
 		const mode = this.deps.modeRef.current;
-		// Plan mode keeps the plan-visible exceptions offered (write_file scoped,
-		// run_command behind approval); ask mode hides all write tools.
-		// update_progress is hidden on every harness run: the task board is the
-		// progress display, so a parallel narrative channel is invention-prone by
-		// construction. It stays for the legacy engines (cloud worker has no board).
-		const hidden = new Set(["update_progress",
-			...(mode === "plan"
-				? [...READ_ONLY_HIDDEN]
-				: mode === "ask"
-					? [...READ_ONLY_HIDDEN]
-					: []),
-		]);
-		// Same tool set and policy pipeline as the Cline loop: mode hiding, write-mode and permission guards, parallel markers.
+		// Tool set and policy pipeline as assembled by the host — hidden-tool and
+		// behavior decisions now live in the shared assembly (src/harness/assemble.ts).
 		const assembled = this.engineHost ? await assembleToolSet(this.engineHost, settings, task, () => this.harnessAbort?.abort(), { repeatGuard: false }) : undefined;
-		const tools = assembled?.tools ?? (await this.engineHost?.tools?.()) ?? [];
 		const log = await FileEventLog.open(this.harnessFile());
 		// Index earlier runs' digests into run memory BEFORE the loop starts — the
 		// model's recall_context scope 'runs' must not race a fire-and-forget index.
@@ -1162,80 +1141,60 @@ export class SessionController {
 		} catch {
 			/* indexing is best-effort */
 		}
-		// Clamp the output reserve against the window: a maxTokens setting equal to the
-		// model's whole context window leaves zero input room, and providers 400 the
-		// request outright (40960/40960 in production). A quarter of the window is
-		// generous for responses and keeps the input budget — and the reduction
-		// ladder behind it — mathematically possible.
-		const effWindow = settings.contextWindow ?? modelContextWindow(settings.modelId);
-		const clampedMaxTokens = settings.maxTokens && effWindow ? Math.min(settings.maxTokens, Math.floor(effWindow / 4)) : settings.maxTokens;
-		const provider = { providerId: settings.providerId, baseUrl: settings.baseUrl, apiKey: settings.apiKey, modelId: settings.modelId, maxOutputTokens: clampedMaxTokens };
-		// The transport is the model side only; the loop is always the harness.
-		// Provider/model behavior resolves independently from the wire adapter.
+		// One assembly, everywhere: model/behavior/tool-port/prompt decisions are
+		// shared with the cloud worker and evals — environment-specific pieces
+		// (approval cards, recall providers, stores) stay seam-injected here.
 		const openaiConfig = vscode.workspace.getConfiguration("kronyx");
-		const model = (() => {
-			try {
-				return createModelAdapter(transport, {
-					...provider,
+		const pipeline = assembled?.pipeline;
+		const run = shellExec(root);
+		let assembly;
+		try {
+			if (!assembled) throw new Error("tool assembly unavailable — engine host missing");
+			assembly = await assembleHarnessRun({
+				settings,
+				transport,
+				root,
+				mode,
+				task,
+				log,
+				assembled,
+				resume,
+				seams: {
+					confirm: (name, input, callId) => this.confirmWrite(root, name, input, callId),
+					check: async (name, input, callId) => {
+						if (!pipeline) return evaluate(this.permLayers, name, input, mode) ?? "ask";
+						const verdict = await pipeline.runPre({ name, input, callId });
+						return verdict.kind === "allow" ? "allow" : verdict.kind === "deny" ? "deny" : "ask";
+					},
+					shellExec: (command) => run(command),
+					contextWindowForModel: (modelId) => modelContextWindow(modelId),
 					store: openaiConfig.get<boolean>("openai.store", true),
 					conversations: openaiConfig.get<boolean>("openai.conversations", true),
-					contextWindow: settings.contextWindow,
-				});
-			} catch (err) {
-				this.surface.post({ type: "run-failed", error: err instanceof Error ? err.message : String(err) });
-				return undefined;
-			}
-		})();
-		if (!model) return;
+					recallScorer: async (query, chunks) => {
+						const s = await readProviderSettings(this.deps.context.secrets);
+						return s ? createIdeRecallScorer(root, s.baseUrl, s.apiKey)(query, chunks) : undefined;
+					},
+					runSearch: async (query, filter) => {
+						const s = await readProviderSettings(this.deps.context.secrets);
+						return s ? searchRunDigests(root, s.baseUrl, s.apiKey, query, filter) : undefined;
+					},
+					environment: this.engineHost?.environment,
+					traits: async () => {
+						const st = await openStore(root).catch(() => undefined);
+						return st ? listModelProfiles(st).find((p) => p.providerId === settings.providerId && p.modelId === settings.modelId)?.traits ?? [] : [];
+					},
+				},
+			});
+		} catch (err) {
+			this.surface.post({ type: "run-failed", error: err instanceof Error ? err.message : String(err) });
+			return;
+		}
+		const { model, behavior, toolPort, verifier, system } = assembly;
 		this.runWire = model.capabilities?.wire;
-		const behavior = resolveBehaviorProfile({
-			providerId: settings.providerId,
-			modelId: settings.modelId,
-			profile: settings.profile,
-			contextWindow: settings.contextWindow,
-			maxOutputTokens: clampedMaxTokens,
-			capabilities: model.capabilities,
-		});
-		const run = shellExec(root);
-		const verifier = new CommandVerifier(async (command) =>
-			(await this.confirmWrite(root, "run_command", { command })) ? run(command) : { ok: false, output: "Acceptance command was not approved." },
-		);
-		const pipeline = assembled?.pipeline;
-		const basePort = createHarnessToolPort({
-			tools,
-			hidden,
-			check: async (name, input, callId) => {
-				if (!pipeline) return evaluate(this.permLayers, name, input, mode) ?? "ask";
-				const verdict = await pipeline.runPre({ name, input, callId });
-				return verdict.kind === "allow" ? "allow" : verdict.kind === "deny" ? "deny" : "ask";
-			},
-			confirm: (name, input, callId) => this.confirmWrite(root, name, input, callId),
-		});
-		const toolPort = withRecall(
-			withExplore(withReadCache(withBatchReads(basePort)), model),
-			log,
-			async (query, chunks) => {
-				const s = await readProviderSettings(this.deps.context.secrets);
-				return s ? createIdeRecallScorer(root, s.baseUrl, s.apiKey)(query, chunks) : undefined;
-			},
-			async (query, filter) => {
-				const s = await readProviderSettings(this.deps.context.secrets);
-				return s ? searchRunDigests(root, s.baseUrl, s.apiKey, query, filter) : undefined;
-			},
-		);
 		this.runEngine = "harness";
 		this.runTransport = transport;
 		const abort = new AbortController();
 		this.harnessAbort = abort;
-		// Stable system prompt (same builder as the Cline loop). Per-run memory and dev context go in the user message.
-		// The prompt's tool-conditional rules must reflect what the harness
-		// actually offers — the assembled set predates mode-hiding and the
-		// harness-only exclusions (update_progress), so subtract them here.
-		const offered = assembled?.available ? new Set([...assembled.available].filter((n) => !hidden.has(n))) : undefined;
-		const system =
-			buildSystemPrompt(root, mode, "", this.engineHost?.environment, undefined, offered) +
-			"\n\nHarness notes: a task checklist is tracked for you — focus on the work. Elided tool results are recovered with log_slice or recall_context; " +
-			"recall_context with scope 'runs' searches earlier runs in this and previous sessions.";
 		// Memory injection on resumes too — but keep it small: rules + facts +
 		// a compact run index (not semantic snippet dumps). The model drills into
 		// prior runs with recall_context scope 'runs' when the index isn't enough.
@@ -1297,9 +1256,7 @@ export class SessionController {
 					// Measured capability traits drive kernel adaptations (graduated
 					// scaffolding) — a model flagged board-mirrorer gets the anti-mirror
 					// contract up front; unflagged models pay nothing.
-					modelTraits: await openStore(root)
-						.then((st) => (st ? listModelProfiles(st).find((p) => p.providerId === settings.providerId && p.modelId === settings.modelId)?.traits ?? [] : []))
-						.catch(() => [] as string[]),
+					modelTraits: assembly.traits ?? [],
 					limits: { maxTurns: settings.maxIterations },
 					// Hit the turn cap → ask in chat instead of silently pausing.
 					// "Always" answers auto-continue future windows for this run.

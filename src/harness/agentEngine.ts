@@ -7,7 +7,6 @@
  */
 
 import type { AgentEngine } from "../agent/engine";
-import { isConversationalTask } from "../agent/taskGuard";
 import { assembleToolSet } from "../agent/toolSet";
 import type { ProviderSettings, RunDigest, RunnerAttachment, RunnerHost } from "../agent/types";
 import { WRITE_MODES } from "../agent/types";
@@ -17,13 +16,9 @@ import type { ExecutionStateStore } from "../context/contracts/ports";
 import type { EmbeddingProvider, KnowledgeRecord, KnowledgeStore } from "../context/knowledge/record";
 import type { HarnessLoop, RunOutcome } from "./core/loop";
 import { runHarness } from "./core/runner";
-import { createModelAdapter, type TransportKind } from "./adapters";
-import { resolveBehaviorProfile } from "./behaviors";
-import { createHarnessToolPort } from "./tools/toolPort";
-import { withRecall, type RunSearch } from "./tools/recall";
-import { withExplore } from "./tools/explore";
-import { withReadCache } from "./tools/readCache";
-import { withBatchReads } from "./tools/batchReads";
+import { assembleHarnessRun } from "./assemble";
+import type { RunSearch } from "./tools/recall";
+import type { TransportKind } from "./adapters";
 
 const LEGACY_TRANSCRIPT_BUDGET = 12_000;
 const LEGACY_PART_BUDGET = 600;
@@ -290,36 +285,6 @@ export class HarnessAgentEngine implements AgentEngine {
 		}
 		const toolHost = control.resume && this.opts.host.memory ? { ...this.opts.host, memory: { ...this.opts.host.memory, context: undefined } } : this.opts.host;
 		const assembled = await assembleToolSet(toolHost, settings, task, () => this.stop(), { repeatGuard: false });
-		// Same reserve clamp as the IDE path: an unclamped maxTokens equal to the
-		// window zeroes the input budget and 400s every request at the provider.
-		const clampedMaxTokens = settings.maxTokens && settings.contextWindow ? Math.min(settings.maxTokens, Math.floor(settings.contextWindow / 4)) : settings.maxTokens;
-		const model = createModelAdapter(this.opts.transport ?? settings.apiShape ?? "auto", {
-			providerId: settings.providerId,
-			baseUrl: settings.baseUrl,
-			apiKey: settings.apiKey,
-			modelId: settings.modelId,
-			maxOutputTokens: clampedMaxTokens,
-			store: true,
-			conversations: true,
-			contextWindow: settings.contextWindow,
-		});
-		const behavior = resolveBehaviorProfile({
-			providerId: settings.providerId,
-			modelId: settings.modelId,
-			profile: settings.profile,
-			contextWindow: settings.contextWindow,
-			maxOutputTokens: clampedMaxTokens,
-			capabilities: model.capabilities,
-		});
-		const basePort = createHarnessToolPort({
-			tools: assembled.tools,
-			hidden: new Set(),
-			check: async (name, input, callId) => {
-				const verdict = await assembled.pipeline.runPre({ name, input, callId });
-				return verdict.kind === "allow" ? "allow" : verdict.kind === "deny" ? "deny" : "ask";
-			},
-			confirm: (name, input, callId) => this.opts.host.approvals?.confirm(name, input, callId) ?? Promise.resolve(false),
-		});
 		const retrievalScope = this.opts.knowledgeScope
 			? (() => {
 					const broad = { ...this.opts.knowledgeScope, sessionId: undefined, module: undefined };
@@ -352,15 +317,37 @@ export class HarnessAgentEngine implements AgentEngine {
 					return [...(knowledgeHits ?? []), ...(transcriptHits ?? [])].sort((a, b) => b.score - a.score).slice(0, 5);
 				}
 			: undefined;
-		const toolPort = withRecall(
-			withExplore(withReadCache(withBatchReads(basePort)), model),
-			this.opts.log,
-			this.opts.host.recall?.scorer,
-			runSearch,
-		);
 		const images = (attachments ?? []).flatMap((a) =>
 			a.data?.byteLength && a.mediaType.startsWith("image/") ? [{ mediaType: a.mediaType, base64: Buffer.from(a.data).toString("base64") }] : [],
 		);
+		// One assembly, everywhere: the decisions that diverged between the IDE and
+		// this engine (reserve clamping, prompt construction, nudge semantics) now
+		// live in the shared module — environment-specific pieces stay seam-injected.
+		const mode = this.opts.host.currentMode();
+		const assembly = await assembleHarnessRun({
+			settings,
+			transport: this.opts.transport ?? settings.apiShape ?? "auto",
+			root: this.opts.host.workspaceRoot,
+			mode,
+			task,
+			log: this.opts.log,
+			assembled,
+			resume: control.resume,
+			seams: {
+				confirm: (name, input, callId) => this.opts.host.approvals?.confirm(name, input, callId) ?? Promise.resolve(false),
+				check: async (name, input, callId) => {
+					const verdict = await assembled.pipeline.runPre({ name, input, callId });
+					return verdict.kind === "allow" ? "allow" : verdict.kind === "deny" ? "deny" : "ask";
+				},
+				shellExec: () => Promise.resolve({ ok: false, output: "shell execution unavailable in this host" }),
+				store: true,
+				conversations: true,
+				recallScorer: this.opts.host.recall?.scorer,
+				runSearch,
+				environment: this.opts.host.environment,
+			},
+		});
+		const { model, behavior, system } = assembly;
 		const contextParts: string[] = [];
 		const ledgerHasEvents = (await this.opts.log.read().catch(() => [])).length > 0;
 		if (!ledgerHasEvents) {
@@ -384,8 +371,8 @@ export class HarnessAgentEngine implements AgentEngine {
 				log: this.opts.log,
 				model,
 				behavior,
-				tools: toolPort,
-				...(this.opts.verifier ? { verifier: this.opts.verifier } : {}),
+				tools: assembly.toolPort,
+				verifier: this.opts.verifier ?? assembly.verifier,
 				emit: (e) => {
 					// Legacy cloud/eval surfaces expect the distinct run-paused card;
 					// the harness itself reports paused as a run-finished status.
@@ -395,8 +382,8 @@ export class HarnessAgentEngine implements AgentEngine {
 						this.opts.host.emit(e);
 					}
 				},
-				system: assembled.systemPrompt,
-				nudgeWrites: WRITE_MODES.has(this.opts.host.currentMode()),
+				system,
+				nudgeWrites: assembly.nudgeWrites,
 				writable: () => WRITE_MODES.has(this.opts.host.currentMode()),
 				limits: { maxTurns: settings.maxIterations },
 				...(this.opts.knowledgeStore ? { knowledgeStore: this.opts.knowledgeStore, ...(this.opts.knowledgeScope ? { knowledgeScope: this.opts.knowledgeScope } : {}), ...(this.opts.knowledgeEmbedder ? { knowledgeEmbedder: this.opts.knowledgeEmbedder } : {}) } : {}),
@@ -413,7 +400,7 @@ export class HarnessAgentEngine implements AgentEngine {
 				...(control.resumeInput ? { resumeInput: control.resumeInput } : {}),
 				...(contextParts.length ? { context: contextParts.join("\n\n") } : {}),
 				images,
-				plan: !control.resume && !isConversationalTask(task),
+				plan: assembly.plan,
 			},
 		);
 		return outcome;
