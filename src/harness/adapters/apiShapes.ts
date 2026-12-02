@@ -48,6 +48,23 @@ const openrouterResponsesExtras = (modelId: string): Record<string, unknown> => 
 	return { reasoning: { effort: "medium" } };
 };
 
+/** Non-OpenAI reasoning families the gateway-style providers normalize the same
+ *  effort param for — qwen3 thinking, deepseek reasoners, gemini thinking. The
+ *  opt-in is harmless for models without a reasoning channel (ignored upstream,
+ *  as openrouter's blanket application proves in production), so the regex errs
+ *  wide rather than missing a family whose thoughts the user should see. */
+const REASONING_CAPABLE = /(qwen-?3(?!.*instruct)|deepseek.*(r1|reasoner)|gemini.*(think|2\.5|3\.)|kimi.*think|magistral|minimax.*m2)/i;
+
+/** Vercel/gateway responses extras: the OpenAI-family summary+include probe plus
+ *  the effort opt-in for the other reasoning families — without it, qwen-3 runs
+ *  never engage thinking and the narration lands in plain text with the thoughts
+ *  channel starved (observed in production on qwen-3-30b). */
+const vercelResponsesExtras = (modelId: string): Record<string, unknown> => {
+	const openai = openaiResponsesExtras(modelId);
+	if (Object.keys(openai).length) return openai;
+	return REASONING_CAPABLE.test(modelId) ? { reasoning: { effort: "medium" } } : {};
+};
+
 const CHAT_AND_CLINE: ShapeTable = { chat: { extras: qwenChatExtras }, cline: {} };
 
 /**
@@ -67,7 +84,7 @@ export function providerShapes(providerId: string, baseUrl = ""): ShapeTable {
 			};
 		}
 		case "vercel-ai-gateway":
-			return { cline: {}, chat: { extras: qwenChatExtras }, responses: { extras: openaiResponsesExtras } };
+			return { cline: {}, chat: { extras: qwenChatExtras }, responses: { extras: vercelResponsesExtras } };
 		case "openrouter":
 			return { cline: {}, chat: { extras: qwenChatExtras }, responses: { stateless: true, extras: openrouterResponsesExtras } };
 		case "anthropic":
