@@ -397,9 +397,27 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	const superseded = supersededResultSeqs(state);
 	const resolutions = commandResolutions(state);
 	const toolMessages = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
+	// Evidence-consumed decay: calls that closed a step have served their purpose —
+	// the closure is the durable fact, and the payload's replay value drops to
+	// recovery-pointer regardless of size. Critical retention (failed commands)
+	// is exempt: iteration continues past step closure and the error text is
+	// still the working material.
+	const consumedEvidence = new Set<string>();
+	for (const id of state.ledger.order) {
+		const task = state.ledger.tasks[id];
+		for (const step of task?.steps ?? []) {
+			if (step.status === "done") for (const c of step.callIds ?? []) consumedEvidence.add(c);
+		}
+	}
 
 	const assembleAt = (level: ReductionLevel): Message[] => {
-		const recentSeqs = new Set(toolMessages.slice(-level.keepRecentResults).map((m) => m.seq));
+		// Position-graded detail tiers: the answering turn is privileged. The
+		// newest result keeps the full cap — the model is acting on it right now —
+		// while positions further back decay: the same information is worth less
+		// with every turn that doesn't use it. Position 0 is the newest.
+		const recentWindow = toolMessages.slice(-level.keepRecentResults);
+		const recentPos = new Map(recentWindow.map((m, i) => [m.seq, recentWindow.length - 1 - i]));
+		const POSITION_CAP_SCALE = [1.5, 0.5, 0.3, 0.2, 0.2, 0.2];
 		const digested = state.messages.map((m) => {
 			if (m.kind !== "tool") return m;
 			// A resolved or diagnostically stale failure collapses the moment the
@@ -407,18 +425,37 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			const resolution = resolutions.get(m.seq);
 			if (resolution) return { ...m, output: resolution };
 			if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
-			if (recentSeqs.has(m.seq)) return capResult(m, level.recentCapChars);
+			const pos = recentPos.get(m.seq);
+			if (pos !== undefined) return capResult(m, Math.floor(level.recentCapChars * (POSITION_CAP_SCALE[Math.min(pos, POSITION_CAP_SCALE.length - 1)] ?? 0.2)));
+			const retention0 = m.envelope?.retentionClass;
+			if (consumedEvidence.has((m as { callId?: string }).callId ?? "") && retention0 !== "critical") {
+				const answer = answerOf(m);
+				return { ...m, output: answer ? `[evidence consumed: ${answer} — this result closed its step; full output ${m.output.length} chars at seq ${m.seq}. Recover it with log_slice from ${m.seq} to ${m.seq} or recall_context.]` : pointerFor(m, m.seq) };
+			}
 			const len = m.output.length;
 			if (len <= DIGEST_OVER_CHARS) return m;
 			const protect = level.protectEmphasized && emphasized.has(categorizeTool(m.name));
-			if (level.digestHead === 0 && !protect) return { ...m, output: pointerFor(m, m.seq) };
+			// Retention-aware compression: the envelope's own criticality classification
+			// steers the ladder. Critical results — failed commands, test failures —
+			// keep their digest one level longer because the error text is the
+			// highest-value replay content in the system (compile-test iteration
+			// depends on it). Compactable results collapse to pointers one level
+			// earlier: their content was never the point.
+			const retention = m.envelope?.retentionClass;
+			const effectiveHead = retention === "critical" && level.digestHead === 0 && protect !== true ? DIGEST_HEAD_CHARS : level.digestHead;
+			// Compactable/ephemeral collapse regardless of purpose emphasis: the
+			// envelope's own classification — this content was never the point —
+			// is a stronger signal than the run-purpose heuristic.
+			if (retention === "compactable" || retention === "ephemeral") return { ...m, output: pointerFor(m, m.seq) };
+			if (level.digestHead === 0 && !protect && retention !== "critical") return { ...m, output: pointerFor(m, m.seq) };
+			if (effectiveHead === 0 && !protect) return { ...m, output: pointerFor(m, m.seq) };
 			// Verdict compression: a successful command's log is never needed again —
 			// the answer tier carries the outcome, no head-slice noise.
 			if (m.ok && RUN_COMMAND_TOOLS.test(m.name)) {
 				const answer = answerOf(m);
 				if (answer) return { ...m, output: `${answer}\n[command output compressed — verdict above is authoritative; full log recoverable with log_slice from ${m.seq} to ${m.seq}.]` };
 			}
-			return { ...m, output: digestFor(m, m.seq, level.digestHead) };
+			return { ...m, output: digestFor(m, m.seq, effectiveHead) };
 		});
 		const compacted = compactHistory(digested);
 		// Messages covered by a recap are replaced by it; the recap boundary sits on a chunk edge, so the prefix stays stable.

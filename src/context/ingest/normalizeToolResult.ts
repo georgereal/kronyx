@@ -44,13 +44,48 @@ function filePathFromInput(input: unknown): string | undefined {
 	return undefined;
 }
 
+/** Structural sketch of a source file: imports plus symbol signatures — the
+ * replay-relevant answer to "what's in this file" when the content is too
+ * large to carry. Capped hard; the sketch orients re-reads, it doesn't replace them. */
+function structuralSketch(output: string, maxLines = 14): string | undefined {
+	const significant = output
+		.split("\n")
+		.filter((l) => /^\s*(import |export |package |public |private |protected |class |interface |enum |function |const |type |abstract |data class |sealed |fun |def |struct |impl |fn |#include)/.test(l))
+		.map((l) => l.trimEnd())
+		.filter((l) => l.length > 3);
+	if (significant.length < 3) return undefined;
+	const sketch = significant.slice(0, maxLines).join("\n");
+	return clip(`structure:\n${sketch}${significant.length > maxLines ? `\n[+${significant.length - maxLines} more declarations]` : ""}`, 500);
+}
+
+/** The first error cluster of a failing command — compiler frame, test failure
+ * header — rather than raw head noise. This is what compile-test iteration
+ * actually re-reads. */
+function errorCluster(output: string, maxLines = 8): string | undefined {
+	const lines = output.split("\n");
+	const firstErr = lines.findIndex((l) => /error|Error|ERROR|FAIL|Exception|cannot find|undefined is not|TS\d{4}/.test(l));
+	if (firstErr < 0) return undefined;
+	return lines.slice(firstErr, firstErr + maxLines).join("\n").slice(0, 480);
+}
+
 function genericSummary(toolName: string, input: unknown, output: string, ok: boolean): { summary: string; structured?: Record<string, unknown> } {
 	const path = filePathFromInput(input);
 	const lines = output ? output.split("\n").length : 0;
-	if (/^run_command$/.test(toolName)) return { ...commandSummary(output) };
+		if (/^run_command$/.test(toolName)) {
+		const base = commandSummary(output);
+		if (!ok) {
+			const cluster = errorCluster(output);
+			if (cluster) return { summary: clip(`${base.summary}\nfirst errors:\n${cluster}`), structured: base.structured };
+		}
+		return { ...base };
+	}
 	if (/^(read_file|read_files|open_file)$/.test(toolName)) {
+		// The content is the point of a read — a bare metadata answer is worthless
+		// on replay. Large files answer with their structural sketch; small ones
+		// stay metadata-only because their content rides uncompressed anyway.
+		const sketch = output.length > 2000 ? structuralSketch(output) : undefined;
 		return {
-			summary: `${toolName} ${ok ? "read" : "failed to read"}${path ? ` ${path}` : ""}: ${output.length} chars, ${lines} lines.`,
+			summary: `${toolName} ${ok ? "read" : "failed to read"}${path ? ` ${path}` : ""}: ${output.length} chars, ${lines} lines.${sketch ? `\n${sketch}` : ""}`,
 			structured: { path, chars: output.length, lines },
 		};
 	}
@@ -62,8 +97,11 @@ function genericSummary(toolName: string, input: unknown, output: string, ok: bo
 	}
 	if (/^(search_files|grep|list_files|glob|find_files)$/.test(toolName)) {
 		const matches = countMatches(output, /\n/) + (output.trim() ? 1 : 0);
+		// Few matches: the results ARE the answer — inline them rather than
+		// describing them, so the replay tier carries the actual findings.
+		const inlined = output.trim() && output.length <= 480 ? `\n${output.trim().slice(0, 480)}` : "";
 		return {
-			summary: `${toolName} ${ok ? "returned" : "failed"} about ${matches} result line${matches === 1 ? "" : "s"}.`,
+			summary: `${toolName} ${ok ? "returned" : "failed"} about ${matches} result line${matches === 1 ? "" : "s"}.${inlined}`,
 			structured: { resultLines: matches, chars: output.length },
 		};
 	}

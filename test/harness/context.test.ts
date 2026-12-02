@@ -427,4 +427,93 @@ describe("context projection (M6)", () => {
 			expect(emitted).toHaveLength(0);
 		});
 	});
+	describe("compression tier-split (Phase 5)", () => {
+		const envelopeFor = (callId: string, toolName: string, retentionClass: string, summary: string) => ({
+			schemaVersion: 1, toolExecutionId: callId, toolName, status: "completed",
+			summary, evidenceRef: `execution://tool/${callId}/full-output`, truncated: false,
+			rawChars: 1, rawSha256: "x", retentionClass, provenance: { source: "tool_execution", verification: "observed" },
+		});
+		const toolTurn = async (log: MemoryEventLog, callId: string, name: string, output: string, retentionClass = "active") => {
+			await log.append({ type: "tool.requested", callId, name, input: {}, runId: "r" } as never);
+			await log.append({ type: "tool.finished", callId, name, ok: true, output, envelope: envelopeFor(callId, name, retentionClass, `${name} done`), runId: "r" } as never);
+		};
+		const big = (fill: string) => fill + "\n" + "y".repeat(DIGEST_OVER_CHARS + 800);
+
+		it("compactable results collapse to pointers while critical results keep digests at the same age", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await toolTurn(log, "crit", "read_file", big("error log content"), "critical");
+			await toolTurn(log, "comp", "list_files", big("routine listing"), "compactable");
+			// push both out of the recent window
+			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const crit = ctx.messages.find((m) => m.kind === "tool" && m.callId === "crit");
+			const comp = ctx.messages.find((m) => m.kind === "tool" && m.callId === "comp");
+			// compactable: pointer — content gone at level 0 already
+			expect(comp?.kind === "tool" && comp.output).toMatch(/compressed|elided/);
+			expect(comp?.kind === "tool" && comp.output).not.toContain("routine listing");
+			// critical: still digested — head content survives
+			expect(crit?.kind === "tool" && crit.output).toContain("error log content");
+		});
+
+		it("position-graded caps: newer results keep more detail than older ones", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			const size = 5000;
+			await toolTurn(log, "oldest", "read_file", big("O".repeat(size)));
+			await toolTurn(log, "middle", "read_file", big("M".repeat(size)));
+			await toolTurn(log, "newest", "read_file", big("N".repeat(size)));
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const len = (id: string) => {
+				const m = ctx.messages.find((x) => x.kind === "tool" && x.callId === id);
+				return m?.kind === "tool" ? m.output.length : 0;
+			};
+			// all three inside the recent window — but monotonically decaying budgets
+			expect(len("newest")).toBeGreaterThan(len("middle"));
+			expect(len("middle")).toBeGreaterThan(len("oldest"));
+		});
+
+		it("evidence-consumed results decay regardless of size once their step closes", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			// a small read — under every size threshold, would normally replay verbatim forever
+			await toolTurn(log, "evid", "read_file", "small but important content");
+			await toolTurn(log, "plain", "read_file", "equally small content");
+			// close a step with evid as its evidence
+			await log.append({
+				type: "task.created",
+				task: { id: "t1", title: "t", status: "pending", steps: [{ id: "s1", text: "s", status: "pending", callIds: [] }], evidence: [], dependsOn: [] },
+				runId: "r",
+			} as never);
+			await log.append({ type: "step.updated", taskId: "t1", stepId: "s1", to: "in_progress", callIds: [], runId: "r" } as never);
+			await log.append({ type: "step.updated", taskId: "t1", stepId: "s1", to: "done", callIds: ["evid"], runId: "r" } as never);
+			// push both out of the recent window
+			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const evid = ctx.messages.find((m) => m.kind === "tool" && m.callId === "evid");
+			const plain = ctx.messages.find((m) => m.kind === "tool" && m.callId === "plain");
+			expect(evid?.kind === "tool" && evid.output).toContain("evidence consumed");
+			expect(evid?.kind === "tool" && evid.output).not.toContain("small but important content");
+			// the non-evidence twin still replays verbatim
+			expect(plain?.kind === "tool" && plain.output).toBe("equally small content");
+		});
+
+		it("critical results are exempt from evidence-consumed decay", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			await toolTurn(log, "critfail", "read_file", "small failure output", "critical");
+			await log.append({
+				type: "task.created",
+				task: { id: "t1", title: "t", status: "pending", steps: [{ id: "s1", text: "s", status: "pending", callIds: [] }], evidence: [], dependsOn: [] },
+				runId: "r",
+			} as never);
+			await log.append({ type: "step.updated", taskId: "t1", stepId: "s1", to: "in_progress", callIds: [], runId: "r" } as never);
+			await log.append({ type: "step.updated", taskId: "t1", stepId: "s1", to: "done", callIds: ["critfail"], runId: "r" } as never);
+			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const crit = ctx.messages.find((m) => m.kind === "tool" && m.callId === "critfail");
+			expect(crit?.kind === "tool" && crit.output).toBe("small failure output");
+		});
+	});
+
 });
