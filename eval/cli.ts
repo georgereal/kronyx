@@ -14,6 +14,7 @@ import { writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from 
 import * as path from "node:path";
 import { analyze, runLive, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
 import { runLiveIDE } from "./ide";
+import { measureWire, type WireMeasurements } from "../src/harness/report/wireMeasurements";
 import { backfillFromArtifacts, ingestEvalRun, profilesTable } from "./profiles";
 import { SCENARIOS, sharedGates, type Gate } from "./scenarios";
 
@@ -21,6 +22,7 @@ interface ScenarioResult {
 	id: string;
 	analysis: Analysis;
 	gates: Gate[];
+	wire?: WireMeasurements;
 }
 
 function previousResults(): Map<string, Analysis> {
@@ -107,6 +109,16 @@ function renderConsole(results: ScenarioResult[], prev: Map<string, Analysis>): 
 		lines.push(`curve: ${a.inputTokensPerTurn.join(" → ")}`);
 		lines.push(`board: ${a.tasks.map((t) => `${t.title.slice(0, 40)} [${t.status}]`).join(" | ") || "(none)"}`);
 		lines.push(`tools: ${Object.entries(a.toolCalls).map(([n, c]) => `${n}×${c}`).join(" ")} | divergence=${a.divergence.episodes} reasoning=${a.reasoning.present}/${a.reasoning.emptySummary}empty`);
+		if (r.wire) {
+			const w = r.wire;
+			const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
+			lines.push(`wire: composition sys=${pct(w.composition.systemShare)} tools=${pct(w.composition.toolShare)} assistant=${pct(w.composition.assistantShare)} user=${pct(w.composition.userShare)} | per-turn bytes: ${w.turns.filter((t) => !t.purpose).map((t) => t.bytes.total).join(" → ")}`);
+			const p = w.toolOutputPersistence;
+			lines.push(`wire: tool-output persistence — ${p.outputsSeen} seen, ${p.verbatimInLaterTurn} verbatim in later turns, ${p.elidedInLaterTurn} elided${p.medianRetainedFraction ? `, median retained ${(p.medianRetainedFraction * 100).toFixed(0)}%` : ""} | reasoning ${w.reasoning.turnsWithReasoning}/${w.reasoning.totalTurns} turns (${w.reasoning.encrypted} enc, ${w.reasoning.emptySummary} empty)`);
+			lines.push(`wire: memory — recaps=${w.memory.recaps} compactions=${w.memory.compactions} closeouts=${w.memory.closeouts} failures=${w.memory.compactionFailures} reduction=[${w.memory.reductionLevels.join(",")}] | board task-events=${w.boardUpdates.taskEvents} step-events=${w.boardUpdates.stepEvents}`);
+			const sizes = Object.entries(w.toolOutputSizes).map(([n, s]) => `${n}:med${s.medianChars}/max${s.maxChars}`).join(" ");
+			if (sizes) lines.push(`wire: tool output chars ${sizes}`);
+		}
 		if (failedHarness.length) lines.push(`HARNESS FAILURES:\n${failedHarness.map((x) => `  ✗ ${x.name}${x.detail ? ` — ${x.detail}` : ""}`).join("\n")}`);
 		if (failedModel.length) lines.push(`model gaps (measured, not harness failures):\n${failedModel.map((x) => `  ○ ${x.name}${x.detail ? ` — ${x.detail}` : ""}`).join("\n")}`);
 	}
@@ -199,7 +211,7 @@ const ideWiring = process.argv.includes("--ide");
 				if (isFinal && sc.sequenceGates) stepGates.push(...sc.sequenceGates([...seqSteps, { run, a }]));
 				const modelGates = stepGates.filter((x) => x.kind === "model");
 				ingestEvalRun(PROVIDER, evalModel, stepId, a, { passed: modelGates.filter((x) => x.pass).length, total: modelGates.length });
-				results.push({ id: stepId, analysis: a, gates: stepGates });
+				results.push({ id: stepId, analysis: a, gates: stepGates, wire: measureWire(run.events) });
 				console.log(renderConsole([results.at(-1)!], new Map()));
 				seqSteps.push({ run, a });
 				history.push({ task: step.task, status: a.status, at: Date.now() });
