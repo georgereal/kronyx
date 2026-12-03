@@ -545,7 +545,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					// (bad pattern, missing file) — that IS a broken invocation.
 					const grepLike = /(?:^|[\s|;&])(?:[a-z-]*grep|rg)\b/.test(input.command);
 					if (code === 1 && !out.trim() && grepLike) {
-						resolve("exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input.)");
+						resolve("exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input. If you expected hits, re-examine the search itself before retrying: is the pattern what you actually mean, and are you searching the right tree?)");
 						return;
 					}
 					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));

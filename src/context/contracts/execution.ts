@@ -155,6 +155,13 @@ export interface ToolResultEnvelope {
 	rawChars: number;
 	rawSha256?: string;
 	retentionClass: "critical" | "active" | "compactable" | "ephemeral";
+	/** Evidence polarity of the result — structured, not prose-sniffed. Investigation
+	 *  tools classify their outcome honestly: positive (found/produced something),
+	 *  negative (ran correctly, found nothing — the answer is "no"), error (broken
+	 *  invocation), neutral (not evidence either way — writes, board admin). The
+	 *  negative-evidence escalation in the loop counts these; without the field
+	 *  every detector would be guessing at output text. */
+	outcome?: "positive" | "negative" | "error" | "neutral";
 	provenance: {
 		source: "tool_execution";
 		verification: VerificationStatus;

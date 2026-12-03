@@ -1139,6 +1139,53 @@ export class HarnessLoop {
 		return { level: capped, fingerprint, reason };
 	}
 
+	/** Highest streak tier already surfaced — notes don't re-fire below it. */
+	private negativeStreakNoted = 0;
+
+	/**
+	 * Negative-evidence escalation. Loop control catches identical repetition
+	 * and failure streaks, but the loop that actually burns users is semantic:
+	 * unique search/grep variations that ALL come back empty — hunting for
+	 * something that may not exist, with no exit plan. Every call is distinct
+	 * (repeat detection misses it), every call "succeeds" (failure detection
+	 * misses it). The honest count: consecutive negative outcomes since the
+	 * last positive evidence. Neutral results (writes, board admin) neither
+	 * count nor reset — they aren't evidence either way. Errors break the
+	 * streak: a broken invocation is a different problem, handled elsewhere.
+	 * Escalation pushes toward the exit the user actually wants: question the
+	 * premise, or question the user.
+	 */
+	private async negativeEvidenceCheck(outcome: "positive" | "negative" | "error" | "neutral" | undefined): Promise<void> {
+		if (outcome === undefined || outcome === "neutral") return;
+		if (outcome === "positive" || outcome === "error") {
+			this.negativeStreakNoted = 0;
+			return;
+		}
+		// Count the trailing negative streak across the projection — the loop's
+		// own counter would forget across recaps/compaction, the ledger doesn't.
+		let streak = 0;
+		for (let i = this.state.messages.length - 1; i >= 0; i--) {
+			const m = this.state.messages[i]!;
+			if (m.kind !== "tool") continue;
+			const o = m.envelope?.outcome;
+			if (o === "negative") streak++;
+			else if (o === "positive" || o === "error") break;
+		}
+		if (streak >= 5 && this.negativeStreakNoted < 5) {
+			this.negativeStreakNoted = 5;
+			await this.noteAll([{
+				rule: "evidence.negative",
+				text: `Persistent negative evidence: ${streak} investigation results in a row, all empty. Continuing to search variations is a loop without an exit plan. Stop and pick one: (a) state specifically what you expect to exist and WHY — which file, which symbol, what evidence says it should be there; or (b) ask the user with ask_user what they actually mean — include what you searched for and where you looked. The request may rest on a wrong assumption; surfacing that is a correct outcome, not a failure.`,
+			}]);
+		} else if (streak === 3 && this.negativeStreakNoted < 3) {
+			this.negativeStreakNoted = 3;
+			await this.noteAll([{
+				rule: "evidence.negative",
+				text: `Negative-evidence check: your last 3 investigation results all came back empty. Before searching further variations, re-examine the premise — what you're looking for may not exist, may be named differently, or may live somewhere you haven't looked. Re-read what the user actually asked and consider whether their description matches this codebase.`,
+			}]);
+		}
+	}
+
 	private async refused(call: ToolCall, output: string): Promise<void> {
 		await this.emit({ type: "tool.requested", callId: call.callId, name: call.name, input: call.input });
 		await this.finish(call, false, output);
@@ -1155,6 +1202,7 @@ export class HarnessLoop {
 		this.planDocFromCall(call, ok, output);
 		const after = await this.steering.run("afterTool", { call, ok, ledger: this.state.ledger });
 		await this.noteAll(after.notes);
+		await this.negativeEvidenceCheck(envelope.outcome);
 		// A saved/updated plan replaces what the run's board was built from —
 		// nudge the model to realign open tasks before drift scores the new plan
 		// as unproductive turns.

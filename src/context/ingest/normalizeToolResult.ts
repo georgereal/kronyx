@@ -117,6 +117,27 @@ export function evidenceRefFor(toolExecutionId: string): string {
 }
 
 /** Creates the stable ingestion envelope. Raw output remains in the ledger/artifact store; this is the compact model/context representation. */
+/** Evidence polarity per tool family — the structured signal the negative-evidence
+ *  escalation counts. "Negative" means the tool ran correctly and the answer is
+ *  "nothing there": zero search hits, the harness's no-matches grep marker, empty
+ *  listings. Errors are broken invocations, a different thing entirely. */
+function outcomeFor(toolName: string, ok: boolean, output: string): ToolResultEnvelope["outcome"] {
+	if (!ok) return "error";
+	if (/^(write_file|edit_file|append_file|insert_lines|file_editor|save_plan|task_)/.test(toolName)) return "neutral";
+	if (/^run_command$/.test(toolName)) {
+		// The no-matches marker is harness-generated stable text (fileTools.ts),
+		// not user prose — matching it is contract consumption, not sniffing.
+		if (/^exit 1\n\(no matches/.test(output)) return "negative";
+		return "positive";
+	}
+	if (/^(search_files|grep|list_files|glob|find_files|search_symbols)$/.test(toolName)) {
+		const meaningful = output.split("\n").filter((l) => l.trim() && !l.startsWith("(")).length;
+		return meaningful === 0 || /^(no matches|\(no results)/i.test(output.trim()) ? "negative" : "positive";
+	}
+	if (/^(read_file|read_files|open_file|log_slice|recall_context)$/.test(toolName)) return "positive";
+	return "neutral";
+}
+
 export function normalizeToolResult(input: NormalizeToolResultInput): ToolResultEnvelope {
 	const summary = genericSummary(input.toolName, input.input, input.output, input.ok);
 	const truncated = input.output.length > LARGE_OUTPUT_CHARS || /truncated|elided|\[…/.test(input.output.slice(0, 2000));
@@ -133,6 +154,7 @@ export function normalizeToolResult(input: NormalizeToolResultInput): ToolResult
 		rawChars: input.output.length,
 		rawSha256: sha256Text(input.output),
 		retentionClass: critical ? "critical" : input.output.length > LARGE_OUTPUT_CHARS ? "compactable" : "active",
+		outcome: outcomeFor(input.toolName, input.ok, input.output),
 		provenance: { source: "tool_execution", verification: input.ok ? "observed" : "unverified" },
 	};
 }

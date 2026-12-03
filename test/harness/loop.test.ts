@@ -238,6 +238,68 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		expect(events.some((e) => e.type === "steer.note" && e.rule === "tool.text" && e.text.includes('"noop"'))).toBe(true);
 	});
 
+	it("negative-evidence escalation: 3 empty investigation results steer toward premise re-examination", async () => {
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const { loop, log } = harness({
+			tools: fakeTools([searchSpec], () => ({ ok: true, output: "" })),
+			script: [
+				acting(call("s1", "search_files", { query: "foo" })),
+				acting(call("s2", "search_files", { query: "foo2" })),
+				acting(call("s3", "search_files", { query: "foo3" })),
+				finish("nothing found anywhere"),
+			],
+		});
+		await loop.run("find the flux capacitor wiring");
+		const events = await log.read();
+		const note = events.find((e) => e.type === "steer.note" && e.rule === "evidence.negative");
+		expect(note).toBeTruthy();
+		expect(note?.type === "steer.note" && note.text).toContain("re-examine the premise");
+	});
+
+	it("negative-evidence escalation: the grep no-matches marker counts as negative, positives reset the streak", async () => {
+		const cmdSpec: ToolSpec = { name: "run_command", description: "", inputSchema: {} };
+		const outputs: Record<string, string> = {
+			g1: 'exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input.)',
+			g2: 'exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input.)',
+			pos: "exit 0\nsrc/real.ts:12:the thing",
+			g3: 'exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input.)',
+		};
+		const { loop, log } = harness({
+			tools: fakeTools([cmdSpec], (name, input) => ({ ok: true, output: outputs[(input as { c?: string }).c ?? ""] ?? "exit 0\nok" })),
+			script: [
+				acting(call("c1", "run_command", { command: "grep x", c: "g1" })),
+				acting(call("c2", "run_command", { command: "grep y", c: "g2" })),
+				// a positive hit resets — no note should fire for a streak of 2
+				acting(call("c3", "run_command", { command: "grep z", c: "pos" })),
+				acting(call("c4", "run_command", { command: "grep w", c: "g3" })),
+				finish("done"),
+			],
+		});
+		await loop.run("x");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && e.rule === "evidence.negative")).toBe(false);
+	});
+
+	it("negative-evidence escalation: streak of 5 escalates to the ask_user exit", async () => {
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const { loop, log } = harness({
+			tools: fakeTools([searchSpec], () => ({ ok: true, output: "" })),
+			script: [
+				acting(call("s1", "search_files", { q: "1" })),
+				acting(call("s2", "search_files", { q: "2" })),
+				acting(call("s3", "search_files", { q: "3" })),
+				acting(call("s4", "search_files", { q: "4" })),
+				acting(call("s5", "search_files", { q: "5" })),
+				finish("done"),
+			],
+		});
+		await loop.run("x");
+		const events = await log.read();
+		const tier5 = events.find((e) => e.type === "steer.note" && e.rule === "evidence.negative" && e.text.includes("ask_user"));
+		expect(tier5).toBeTruthy();
+		expect(tier5?.type === "steer.note" && tier5.text).toContain("exit plan");
+	});
+
 	it("a tool call written in markup is retried the same way as JSON text", async () => {
 		const { loop, log } = harness({
 			script: [
