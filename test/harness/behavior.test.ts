@@ -16,7 +16,7 @@ const model = (texts: string[]): ModelPort => {
 describe("resolveBehaviorProfile", () => {
 	it("returns the default composition when no profile matches", () => {
 		const behavior = resolveBehaviorProfile({ providerId: "openai", modelId: "m" });
-		expect(Object.keys(behavior).sort()).toEqual(["context", "evidence", "loopControl", "planner", "recap", "steering"]);
+		expect(Object.keys(behavior).sort()).toEqual(["context", "evidence", "loopControl", "negativeEvidenceLevel", "planner", "recap", "steering"]);
 	});
 
 	it("applies a registered profile's overrides on provider/model match, keeping the rest default", () => {
