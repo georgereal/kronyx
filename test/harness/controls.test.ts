@@ -137,3 +137,45 @@ describe("file-reread detection (the inkling production loop shape)", () => {
 		expect(detect(h2, slice, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
 	});
 });
+
+describe("shell-write tracking (the inkling sed -i gap)", () => {
+	const rec = (fingerprint: string, i: number) => ({ fingerprint, resultHash: `h${i}`, callId: `c${i}` });
+
+	it("shellWriteTargets: unambiguous writes extracted, noise excluded", async () => {
+		const { shellWriteTargets } = await import("../../src/harness/core/canonical");
+		expect(shellWriteTargets("sed -i 's/a/b/' src/Foo.java")).toEqual(["src/Foo.java"]);
+		expect(shellWriteTargets("cat src/A.java > src/B.java")).toEqual(["src/B.java"]);
+		expect(shellWriteTargets("cp src/A.java src/B.java")).toEqual(["src/B.java"]);
+		expect(shellWriteTargets("cat > src/New.java")).toEqual(["src/New.java"]);
+		// negative controls — every write-shaped command in the real inkling log targeted /tmp
+		expect(shellWriteTargets("sed -n '1,60p' src/C.java > /tmp/cfg.txt")).toEqual([]);
+		expect(shellWriteTargets("mkdir -p /tmp/tr && cp src/A.java /tmp/tr/")).toEqual([]);
+		expect(shellWriteTargets("grep -rn x . > /tmp/out")).toEqual([]);
+		expect(shellWriteTargets("mvn test")).toEqual([]);
+		expect(shellWriteTargets("sed -n '1,40p' src/Foo.java")).toEqual([]);
+	});
+
+	it("edit via sed -i then re-reads is verification, not a loop — shell writes reset the reread counter", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const f = "src/Foo.java";
+		const history = [
+			`run_command:cat ${f}`, `run_command:cat ${f}`, `run_command:cat ${f}`, `run_command:cat ${f}`,
+			`run_command:sed -i s/a/b/ ${f}`,  // the shell edit — must reset
+			`run_command:cat ${f}`,
+		].map((fp, i) => rec(fp, i));
+		expect(detect(history, `run_command:cat ${f}`, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+
+	it("re-running a test command after a shell edit is iteration, not a repeat", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const cmd = "run_command:mvn clean test";
+		const edit = "run_command:sed -i s/a/b/ src/Foo.java";
+		const history = [
+			{ fingerprint: cmd }, { fingerprint: edit }, { fingerprint: cmd },
+			{ fingerprint: edit }, { fingerprint: cmd }, { fingerprint: edit }, { fingerprint: cmd },
+		].map((r, i) => ({ ...r, resultHash: "h", callId: `c${i}` }));
+		expect(detect(history, cmd, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+});

@@ -13,12 +13,26 @@
 
 import { DEFAULT_LOOP_DETECTOR, type LoopDetectorConfig, type LoopLevel } from "../core/contracts";
 
+import { shellWriteTargets } from "../core/canonical";
+
 import type { CallRecord, LoopReason, LoopControlPolicy } from "../core/policies/loopControl";
 
 export type { CallRecord, LoopReason };
 
 /** Write-ish tools: a state change. The fingerprint prefix is "tool:". */
 const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "rename_symbol"];
+
+/** Write detection over a fingerprint, shell-aware: `sed -i`/`>`/`cp` edits are
+ * writes exactly like write-tool edits — re-running tests or re-reading the file
+ * after them is iteration/verification, not looping. */
+const fingerprintWritesPath = (fp: string, path?: string): boolean => {
+	const colon = fp.indexOf(":");
+	const tool = fp.slice(0, colon);
+	if (WRITE_PREFIXES.some((w) => tool === w)) return path === undefined || fp.includes(path);
+	if (tool !== "run_command" && tool !== "start_process") return false;
+	const targets = shellWriteTargets(fp.slice(colon + 1));
+	return path === undefined ? targets.length > 0 : targets.includes(path);
+};
 
 /** Recovery tools are the harness's own prescribed path for compressed content
  * (the system prompt and the repeat prescription both direct the model to them).
@@ -75,7 +89,7 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	// Scoped to run_command: a write must not reset detection of write-loop
 	// fingerprints themselves, and read repeats have their own dynamics.
 	const isCommand = next.startsWith("run_command:");
-	const lastWrite = isCommand ? recent.map((r, i) => (WRITE_PREFIXES.some((w) => r.fingerprint.startsWith(`${w}:`)) ? i : -1)).reduce((a, b) => Math.max(a, b), -1) : -1;
+	const lastWrite = isCommand ? recent.map((r, i) => (fingerprintWritesPath(r.fingerprint) ? i : -1)).reduce((a, b) => Math.max(a, b), -1) : -1;
 	const sinceWrite = recent.slice(lastWrite + 1);
 	const sameCalls = sinceWrite.filter((r) => r.fingerprint === next);
 	if (sameCalls.length + 1 >= cfg.repeatThreshold) return "repeat";
@@ -127,7 +141,7 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 		for (let i = history.length - 1; i >= 0; i--) {
 			const fp = history[i]!.fingerprint;
 			const fpTool = fp.slice(0, fp.indexOf(":"));
-			if (WRITE_PREFIXES.some((w) => fpTool === w) && fp.includes(target)) break;
+			if (fingerprintWritesPath(fp, target)) break;
 			if (readTargetOf(fp) === target) reads++;
 		}
 		if (reads + 1 >= cfg.repeatThreshold + 2) return "repeat";

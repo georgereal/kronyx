@@ -44,3 +44,55 @@ export const callFingerprint = (name: string, input: unknown): string => {
 };
 
 export const hashText = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+/**
+ * Conservative extraction of workspace write targets from a shell command, for
+ * the harness's write tracking (stale-read supersede, change map, loop-control
+ * write-reset). Only unambiguous single-purpose shapes yield targets; anything
+ * ambiguous — substitutions, variables, globs, absolute paths — yields nothing.
+ * False negatives cost the status quo; false positives would collapse reads
+ * that should survive, so the bias is heavily toward missing.
+ */
+const WRITE_EXCLUDE = /^(\.\.\/|\.git\/|\.kronyx\/|node_modules\/)/;
+
+const cleanTarget = (raw: string | undefined): string | undefined => {
+	if (!raw) return undefined;
+	const t = raw.replace(/^['"]|['"]$/g, "");
+	if (!t || t.startsWith("/") || t.startsWith("-") || t.startsWith("$") || t.includes("*") || t.includes("$(") || t.includes("`")) return undefined;
+	if (WRITE_EXCLUDE.test(t)) return undefined;
+	if (!/[.\w]/.test(t)) return undefined;
+	return t;
+};
+
+export function shellWriteTargets(command: string): string[] {
+	const out = new Set<string>();
+	// Redirects are segment-independent operators, not pipe separators — split
+	// them out first so `foo > a` and `foo 2>> b` both yield their targets.
+	for (const piece of command.split(/(\|\||&&|;|\|)/)) {
+		if (/^(\|\||&&|;|\|)$/.test(piece.trim())) continue;
+		// Redirect targets: > or >> not preceded by a digit-only fd is still a
+		// write; `2>` writes a file too. Capture the token after the operator.
+		for (const m of piece.matchAll(/>>?\s*([^\s;&|]+)/g)) {
+			const t = cleanTarget(m[1]);
+			if (t) out.add(t);
+		}
+		const tokens = piece.replace(/>>?\s*[^\s;&|]+/g, " ").trim().split(/\s+/).filter(Boolean);
+		if (!tokens.length) continue;
+		const head = tokens[0];
+		const positional = tokens.slice(1).filter((t) => !t.startsWith("-"));
+		if (head === "sed" && tokens.some((t) => t === "-i" || t === "--in-place" || /^-i/.test(t))) {
+			// sed -i SCRIPT FILE — the file is the last positional.
+			const t = cleanTarget(positional.at(-1));
+			if (t && positional.length >= 2) out.add(t);
+		} else if ((head === "cp" || head === "mv" || head === "install") && positional.length >= 2) {
+			const dst = cleanTarget(positional.at(-1));
+			if (dst && !dst.endsWith("/")) out.add(dst);
+		} else if (head === "tee") {
+			for (const p of positional) {
+				const t = cleanTarget(p);
+				if (t) out.add(t);
+			}
+		}
+	}
+	return [...out];
+}

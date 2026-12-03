@@ -13,7 +13,7 @@
  * execution state rides as its own component.
  */
 
-import { canonicalJson, hashText } from "../../harness/core/canonical";
+import { canonicalJson, hashText , shellWriteTargets } from "../../harness/core/canonical";
 import { tasksOfRun } from "../../harness/core/taskLedger";
 import type { ToolCall, ToolSpec } from "../../harness/core/contracts";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -176,6 +176,11 @@ export function supersededResultSeqs(state: HarnessState): Set<number> {
 			for (const p of pathsOfInput(input)) latestRead.set(p, Math.max(latestRead.get(p) ?? 0, m.seq));
 		} else if (WRITE_TOOLS.test(m.name)) {
 			for (const p of pathsOfInput(input)) latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
+		} else if (RUN_COMMAND_TOOLS.test(m.name)) {
+			// Shell writes count exactly like write-tool writes: a pre-edit read is
+			// stale the moment sed -i lands, whichever mechanism made the edit.
+			const cmd = asRecord(input)?.command;
+			if (typeof cmd === "string") for (const p of shellWriteTargets(cmd)) latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
 		} else if (SEARCH_TOOLS.test(m.name)) {
 			latestSearch.set(`${m.name}:${canonicalJson(input ?? null)}`, Math.max(latestSearch.get(`${m.name}:${canonicalJson(input ?? null)}`) ?? 0, m.seq));
 		}
@@ -287,14 +292,19 @@ export function executionStateNote(state: HarnessState): string | undefined {
 	// Change map: successful writes, last-write-wins path order.
 	const written = new Map<string, number>();
 	for (const m of tools) {
-		if (!m.ok || !WRITE_TOOLS.test(m.name)) continue;
-		for (const p of pathsOfInput(inputs.get(m.callId))) written.set(p, m.seq);
+		if (!m.ok) continue;
+		if (WRITE_TOOLS.test(m.name)) {
+			for (const p of pathsOfInput(inputs.get(m.callId))) written.set(p, m.seq);
+		} else if (RUN_COMMAND_TOOLS.test(m.name)) {
+			const cmd = asRecord(inputs.get(m.callId))?.command;
+			if (typeof cmd === "string") for (const p of shellWriteTargets(cmd)) written.set(p, m.seq);
+		}
 	}
 	// Label honestly: this is the ledger's write-tool record, not workspace truth.
 	// "Modified" collides with git vocabulary (created files show untracked, writes
 	// from earlier sessions or shell redirections never appear here) — models burned
 	// real reasoning tokens reconciling the contradiction in production.
-	if (written.size) sections.push(`Written via write tools this session: ${[...written.keys()].slice(-14).join(", ")} (not git status — shell writes and prior sessions untracked)`);
+	if (written.size) sections.push(`Files written this session (write tools + shell): ${[...written.keys()].slice(-14).join(", ")} (ledger truth — prior sessions untracked; not git status)`);
 	if (!sections.length) return undefined;
 	const text = `Execution state:\n${sections.map((s) => `- ${s}`).join("\n")}`;
 	return text.length <= EXEC_STATE_CAP ? text : `${text.slice(0, EXEC_STATE_CAP - 80)}\n[… execution state truncated; detail recoverable from the ledger]`;
