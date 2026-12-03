@@ -81,3 +81,31 @@ export const defaultLoopControlPolicy: LoopControlPolicy = {
 	detect,
 	levelForStrikes,
 };
+
+/**
+ * The verdict that names the alternative. "Try a different approach" is noise —
+ * a looping model already thinks it IS trying different approaches (it varies
+ * flags, paths, phrasing). The prescription says what "different" actually means
+ * for this failure shape: where the answer already lives, what state must change
+ * before re-running, or which behavior replaces the loop entirely.
+ */
+export function prescriptionFor(reason: LoopReason | undefined, toolName: string): string {
+	const investigation = /^(read_file|read_files|open_file|search_files|search_symbols|list_files|glob|find_files|log_slice|recall_context)$/.test(toolName);
+	const command = /^(run_command|start_process)$/.test(toolName);
+	switch (reason) {
+		case "repeat":
+			if (investigation) {
+				return "You already have this exact result in context — use it. If it was compressed or elided, recover the full text with log_slice; do not re-fetch what you already fetched. If it did not answer your question, the answer is somewhere else: a different file, a different query — not this one again.";
+			}
+			if (command) {
+				return "Re-running the same command on unchanged state produces the same output. If it failed: the problem is in the code or configuration, not the command — change something first, then re-run to verify. If it succeeded: you already know the answer — act on it instead of asking again.";
+			}
+			return "This exact call already ran with the same input — repeating it changes nothing. Either act on the result you have, or change what you're doing, not just how you phrase it.";
+		case "stuck":
+			return "Same call, same result, repeatedly — the approach itself is exhausted, not its parameters. Stop and state what you are actually trying to learn or achieve, then pick a different mechanism. If the answer may not exist in this codebase, say so or ask the user rather than searching forever.";
+		case "alternation":
+			return "You are oscillating between two actions — each one re-checking or undoing the other. Commit to one direction and carry it through; if you genuinely cannot tell which, that uncertainty is the thing to surface — ask the user.";
+		default:
+			return "Try a different approach.";
+	}
+}

@@ -678,6 +678,31 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		expect(blocked).toMatchObject({ ok: false });
 	});
 
+	it("flag-drift does not escape repeat detection — grep -r foo and grep foo -r are the same attempt", async () => {
+		const cmdSpec: ToolSpec = { name: "run_command", description: "", inputSchema: {} };
+		// three semantically identical greps with shuffled flags, then a genuinely different command
+		const variants = [
+			call("v1", "run_command", { command: "grep -rn flux src/" }),
+			call("v2", "run_command", { command: "grep flux src/ -rn" }),
+			call("v3", "run_command", { command: "grep flux -rn src/" }),
+			call("v4", "run_command", { command: "npm test" }),
+		];
+		const { loop, log } = harness({
+			verifier: passingVerifier,
+			tools: fakeTools([cmdSpec], (name, input) => ({ ok: true, output: `exit 0\n${(input as { command: string }).command}` })),
+			loop: loopCfg,
+			script: [...variants.map((c) => acting(c)), finish("done")],
+		});
+		await loop.run("x");
+		const verdicts = (await log.read()).filter((e) => e.type === "loop.verdict");
+		// v3 is the third repetition of the same semantic command → repeat fires
+		expect(verdicts.length).toBeGreaterThan(0);
+		expect(verdicts.some((e) => e.type === "loop.verdict" && e.reason === "repeat")).toBe(true);
+		// and the warn note names the alternative now — not just "try a different approach"
+		const warn = (await log.read()).find((e) => e.type === "steer.note" && e.rule === "loop.warn");
+		expect(warn?.type === "steer.note" && warn.text).toMatch(/same command on unchanged state/);
+	});
+
 	it("read-only repeats escalate warn → block but never strip or pause the run", async () => {
 		const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {} };
 		const calls = [1, 2, 3, 4, 5, 6, 7].map((i) => acting(call(`r${i}`, "read_file", { path: "a" })));

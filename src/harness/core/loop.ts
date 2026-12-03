@@ -26,6 +26,7 @@ import {
 } from "./contracts";
 import { callFingerprint } from "./canonical";
 import { LOG_SLICE, LOG_SLICE_SPEC, SYSTEM_INSTRUCTIONS } from "../defaults/context";
+import { prescriptionFor } from "../defaults/loopControl";
 import { settledCalls } from "../defaults/evidence";
 import { statelessStrategy } from "../defaults/strategy";
 import { READ_FILES } from "../tools/batchReads";
@@ -1088,11 +1089,11 @@ export class HarnessLoop {
 			return "stop";
 		}
 		if (verdict.level === "block" || verdict.level === "strip") {
-			await this.finish(call, false, `Blocked: this call repeats earlier calls (${verdict.reason}). Change approach.`);
+			await this.finish(call, false, `Blocked: this call repeats earlier calls (${verdict.reason}). ${prescriptionFor(verdict.reason, call.name)}`);
 			return "done";
 		}
 		if (verdict.level === "warn") {
-			await this.noteAll([{ rule: "loop.warn", text: `You are repeating ${call.name} (${verdict.reason}). Try a different approach.` }]);
+			await this.noteAll([{ rule: "loop.warn", text: `You are repeating ${call.name} (${verdict.reason}). ${prescriptionFor(verdict.reason, call.name)}` }]);
 		}
 		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, attachments: [...this.attachedPaths], callShapes: this.state.callShapes });
 		await this.noteAll(beforeTool.notes);
