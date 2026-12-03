@@ -66,6 +66,25 @@ The harness is a bookkeeper, not a supervisor. There is no intent detection and 
 
 ## Live eval harness (eval/)
 
+**The role of evals — read this first.** Evals exist because production runs
+surfaced failures that automation should have caught first, including changes
+that made things worse instead of better. The mandate is simple and has no
+scope limit: **everything production runs exercise must be tested in evals
+before it ever reaches a production run.** The user should never be the
+discovery mechanism for a harness bug, a tool-output defect, a schema impasse,
+an escalation failure, or a model regression. This means:
+
+- Evals measure the SYSTEM, not just models: harness correctness (loop
+  control, escalation, compression, recovery, steering), tool-run fidelity
+  (honest negative results, salvage behavior, envelope classification), AND
+  per-model behavior. A bug in any of the three is an eval gap by definition.
+- Every production failure converts into an eval scenario or scripted test —
+  the production-to-eval conversion loop is the primary way the suite grows.
+  Adversarial scripted-model tests (deterministic, no API cost) cover harness
+  responses; live-model scenarios cover per-model behavior.
+- "The harness is fixed, only models vary" is a rejected assumption — the
+  harness is part of the system under test, always.
+
 `npm run eval` — the live-model verification loop. Runs every scenario against every uncommented `KRONYX_EVAL_MODEL` line in `.env.eval` (multi-model is the default methodology: any harness/intelligence change must hold across structurally different models, not just one). Results land in `eval/results/<timestamp>/<model-slug>/<scenario>/` with raw `session.jsonl`, `analysis.json`, `meta.json`, and a per-model `report.md`; the exit code is non-zero only on harness-invariant failures.
 
 - **Architecture**: `eval/engine.ts` (vitest-free machinery: fixture workspace, `runLive`, `analyze`), `eval/scenarios.ts` (scenarios + gates as data — add a scenario by appending one object), `eval/cli.ts` (runner/reporter), `scripts/eval-live.mjs` (esbuild bundle runner; better-sqlite3 stays external, built into `eval/.build`).
