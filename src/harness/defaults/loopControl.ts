@@ -20,7 +20,54 @@ export type { CallRecord, LoopReason };
 /** Write-ish tools: a state change. The fingerprint prefix is "tool:". */
 const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "rename_symbol"];
 
+/** Recovery tools are the harness's own prescribed path for compressed content
+ * (the system prompt and the repeat prescription both direct the model to them).
+ * Flagging them as repeats is self-defeating: the model does exactly what it was
+ * taught, gets blocked, and falls back to re-running cat/sed — the loop the block
+ * was meant to prevent. They still record in history; they just never verdict. */
+const RECOVERY_TOOLS = /^(log_slice|recall_context):/;
+
+/**
+ * Read-target extraction from a fingerprint, for the file-reread detector.
+ * The production loop shape: the same file read over and over with the commands
+ * never identical — sed ranges drift, cat vs sed vs head alternate, compound
+ * echo separators decorate them — so exact-fingerprint repeat is blind to it.
+ * Returns the normalized file path when the call is purely a read of one file.
+ */
+export function readTargetOf(fingerprint: string): string | undefined {
+	const colon = fingerprint.indexOf(":");
+	const tool = fingerprint.slice(0, colon);
+	const rest = fingerprint.slice(colon + 1);
+	if (tool === "read_file" || tool === "open_file") {
+		return rest.match(/"path":"([^"]+)"/)?.[1];
+	}
+	if (tool === "file_editor") {
+		if (!/"command":"(view|read)"/.test(rest)) return undefined;
+		return rest.match(/"path":"([^"]+)"/)?.[1];
+	}
+	if (tool !== "run_command" && tool !== "start_process") return undefined;
+	// Shell reads: every segment must be a plain read of the same file (echo
+	// separators tolerated — models use them as visual dividers constantly).
+	const segments = rest.split(/(\|\||&&|;|\|)/).filter((s) => !/^(\|\||&&|;|\|)$/.test(s));
+	let target: string | undefined;
+	for (const seg of segments) {
+		const tokens = seg.trim().split(/\s+/).filter(Boolean);
+		if (!tokens.length) continue;
+		if (tokens[0] === "echo") continue;
+		if (!/^(cat|sed|head|tail|less|more)$/.test(tokens[0]!)) return undefined;
+		const positional = tokens.slice(1).filter((t) => !t.startsWith("-") && !/^\d+,\d+p?$|^\d+p$|^'.*'$|^\+?\d+$/.test(t));
+		const file = positional.at(-1)?.replace(/^'|'$/g, "");
+		// sed scripts count as positional args too; the file is the last one.
+		if (!file || file.includes("/dev/null")) return undefined;
+		if (positional.length > 2) return undefined; // multiple files — not a single-file read
+		if (target === undefined) target = file;
+		else if (target !== file) return undefined;
+	}
+	return target;
+}
+
 export function detect(history: readonly CallRecord[], next: string, cfg: LoopDetectorConfig): LoopReason | undefined {
+	if (RECOVERY_TOOLS.test(next)) return undefined;
 	const recent = history.slice(-(cfg.window - 1));
 	// Repetitions only count since the last write: re-running the same test or
 	// build after editing files is iteration — a new experiment on changed
@@ -65,6 +112,26 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	const need = cfg.alternationThreshold * 2;
 	const tail = [...history.slice(-(need - 1)).map((r) => r.fingerprint), next];
 	if (tail.length === need && tail[0] !== tail[1] && tail.every((fp, i) => i < 2 || fp === tail[i - 2])) return "alternation";
+
+	// File reread: the same file read over and over across read_file / file_editor
+	// view / cat / sed / head / tail, with the invocations never identical (ranges
+	// drift, tools alternate) — invisible to every fingerprint detector above, and
+	// the dominant production loop shape. Counted since the last write to that file:
+	// re-reading after your own edit is legitimate verification. The threshold is
+	// looser than exact-repeat because progressive chunk-reading of a large file is
+	// legitimate — but by repeatThreshold+2 reads the content is in the log and
+	// recoverable via log_slice, so further reads are amnesia, not investigation.
+	const target = readTargetOf(next);
+	if (target) {
+		let reads = 0;
+		for (let i = history.length - 1; i >= 0; i--) {
+			const fp = history[i]!.fingerprint;
+			const fpTool = fp.slice(0, fp.indexOf(":"));
+			if (WRITE_PREFIXES.some((w) => fpTool === w) && fp.includes(target)) break;
+			if (readTargetOf(fp) === target) reads++;
+		}
+		if (reads + 1 >= cfg.repeatThreshold + 2) return "repeat";
+	}
 	return undefined;
 }
 

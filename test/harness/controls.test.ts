@@ -78,3 +78,62 @@ describe("intervening writes reset command-repeat detection", () => {
 		expect(detect(history, w, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
 	});
 });
+
+describe("file-reread detection (the inkling production loop shape)", () => {
+	const rec = (fingerprint: string, i: number) => ({ fingerprint, resultHash: `h${i}`, callId: `c${i}` });
+
+	it("repeated reads of the same file across cat/sed/read_file with drifting ranges are a loop", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const f = "src/main/java/com/threadestimator/ThreadEstimatorService.java";
+		// The exact shape from the inkling production run: never identical commands,
+		// so exact-fingerprint repeat is blind — but the same file 5+ times.
+		const history = [
+			`read_file:{"end_line":120,"path":"${f}"}`,
+			`run_command:cat -n ${f}`,
+			`run_command:sed '1,40p' ${f} -n`,
+			`run_command:sed '14,88p' ${f} -n`,
+			`run_command:cat ${f}`,
+		].map((fp, i) => rec(fp, i));
+		const next = `run_command:sed '44,88p' ${f} -n`;
+		expect(detect(history, next, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
+	});
+
+	it("progressive reading is protected by volume, and writes to the file reset the count", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const f = "src/Big.java";
+		// Only 3 reads — under the looser threshold, no verdict.
+		const few = [`run_command:cat ${f}`, `run_command:sed '1,100p' ${f} -n`, `run_command:sed '100,200p' ${f} -n`].map((fp, i) => rec(fp, i));
+		expect(detect(few, `run_command:sed '200,300p' ${f} -n`, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+		// 5 reads but a write to the file intervened — re-reading after editing is verification.
+		const withWrite = [
+			`run_command:cat ${f}`, `run_command:cat ${f}`, `run_command:cat ${f}`,
+			`file_editor:{"command":"str_replace","path":"${f}"}`,
+			`run_command:cat ${f}`,
+		].map((fp, i) => rec(fp, i));
+		expect(detect(withWrite, `run_command:cat ${f}`, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+
+	it("compound commands with echo separators still resolve their read target", async () => {
+		const { readTargetOf } = await import("../../src/harness/defaults/loopControl");
+		expect(readTargetOf("run_command:cat src/Config.java ; echo X ; cat src/Other.java")).toBeUndefined(); // two different files — not a single-file read
+		expect(readTargetOf("run_command:cat src/A.java ; echo == ; sed '1,40p' src/A.java -n")).toBe("src/A.java");
+		expect(readTargetOf("run_command:git status ; git diff --stat")).toBeUndefined();
+		expect(readTargetOf('read_file:{"path":"src/A.java"}')).toBe("src/A.java");
+	});
+
+	it("recovery tools are exempt: recall_context and log_slice never verdict as repeats", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		// The production bug: inkling recalled compressed content exactly as the
+		// system prompt teaches, and loop control blocked the third recall as a
+		// "repeat" — pushing it back to cat/sed re-reads. Recovery is never a loop.
+		const recall = 'recall_context:{"toolCallId":"abc123"}';
+		const history = [recall, recall, recall].map((fp, i) => rec(fp, i));
+		expect(detect(history, recall, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+		const slice = 'log_slice:{"from":100,"to":200}';
+		const h2 = [slice, slice, slice].map((fp, i) => rec(fp, i));
+		expect(detect(h2, slice, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+});
