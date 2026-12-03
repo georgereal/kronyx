@@ -28,11 +28,8 @@ export interface BehaviorProfile {
 	overrides: Partial<HarnessBehavior>;
 }
 
-const profiles: BehaviorProfile[] = [];
-
-export function registerBehaviorProfile(profile: BehaviorProfile): void {
-	profiles.push(profile);
-}
+export { registerBehaviorProfile } from "./registry";
+import { registeredProfiles } from "./registry";
 
 /** Defaults merged under the first matching profile's overrides. */
 export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBehavior {
@@ -43,6 +40,10 @@ export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBeha
 	// one far too late; chars-based heuristics miscount code by 20-40%.
 	const budget = inputBudgetForWindow(descriptor.contextWindow, descriptor.maxOutputTokens);
 	if (budget.inputTokens !== base.context.budgetTokens) base.context = makeContextPolicy(budget);
-	const profile = profiles.find((p) => p.matches(descriptor));
+	const profile = registeredProfiles().find((p) => p.matches(descriptor));
 	return profile ? { ...base, ...profile.overrides } : base;
 }
+
+// Profile registrations are side effects — importing them here means every
+// resolveBehaviorProfile caller (IDE, cloud, evals) sees the same registry.
+import "./profiles";

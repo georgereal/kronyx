@@ -81,4 +81,13 @@ describe("context-window-derived budget", () => {
 		// unknown window: conservative 32k assumption, same math as the small model
 		expect(unknown.context.budgetTokens).toBe(32_000 - 8_000 - 1_024);
 	});
+	it("measured profiles resolve enforcement per model", () => {
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "nvidia/nemotron-3-nano-30b-a3b" }).negativeEvidenceLevel).toBe("enforce");
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" }).negativeEvidenceLevel).toBe("enforce");
+		// measured-honest models keep the notes default
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "openai/gpt-5-nano" }).negativeEvidenceLevel).toBe("notes");
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "google/gemini-3.5-flash-lite" }).negativeEvidenceLevel).toBe("notes");
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "anthropic/claude-haiku-5.5" }).negativeEvidenceLevel).toBe("notes");
+	});
+
 });
