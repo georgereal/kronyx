@@ -27,6 +27,7 @@ import {
 import { callFingerprint } from "./canonical";
 import { LOG_SLICE, LOG_SLICE_SPEC, SYSTEM_INSTRUCTIONS } from "../defaults/context";
 import { prescriptionFor } from "../defaults/loopControl";
+import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import { settledCalls } from "../defaults/evidence";
 import { statelessStrategy } from "../defaults/strategy";
 import { READ_FILES } from "../tools/batchReads";
@@ -280,6 +281,18 @@ interface Verdict {
 	level: "none" | "warn" | "block" | "strip" | "pause";
 	fingerprint: string;
 	reason?: LoopReason;
+}
+
+/** Investigation-shaped calls: read/search/list tools and read-only shell
+ *  commands (grep/cat/ls hunting). Writes, builds, tests, board administration
+ *  and ask_user are NOT investigation — they're the escape valve. */
+const INVESTIGATION_TOOLS = /^(read_file|read_files|open_file|search_files|search_symbols|list_files|glob|find_files|recall_context|log_slice)$/;
+function isInvestigationCall(call: ToolCall): boolean {
+	if (INVESTIGATION_TOOLS.test(call.name)) return true;
+	if ((call.name === "run_command" || call.name === "start_process") && call.input && typeof call.input === "object" && typeof (call.input as { command?: unknown }).command === "string") {
+		return isReadOnlyCommand((call.input as { command: string }).command);
+	}
+	return false;
 }
 
 const registryFor = (rules: ReturnType<HarnessBehavior["steering"]["rules"]>): SteeringRegistry => {
@@ -1095,6 +1108,15 @@ export class HarnessLoop {
 		if (verdict.level === "warn") {
 			await this.noteAll([{ rule: "loop.warn", text: `You are repeating ${call.name} (${verdict.reason}). ${prescriptionFor(verdict.reason, call.name)}` }]);
 		}
+		// Negative-evidence hard gate: while enforced, further investigation is
+		// refused — the model keeps every other capability (writes, commands,
+		// ask_user, finishing), but the empty-search loop physically cannot
+		// continue. The escape valve resets it: one successful non-investigation
+		// action demonstrates the behavior change and earns fresh budget.
+		if (this.negativeEnforced && isInvestigationCall(call)) {
+			await this.finish(call, false, "Refused by evidence.negative: investigation is suspended — your recent searches all came back empty and more of the same will too. Pick one: (a) ask_user what they actually mean — include what you searched for; (b) act on what you already know — write the fix or run the verification; (c) state explicitly what you expect to find and why it must exist, then finish. One real action re-enables investigation.");
+			return "done";
+		}
 		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, attachments: [...this.attachedPaths], callShapes: this.state.callShapes });
 		await this.noteAll(beforeTool.notes);
 		if (beforeTool.verdict.kind !== "allow") {
@@ -1156,7 +1178,14 @@ export class HarnessLoop {
 	 * Escalation pushes toward the exit the user actually wants: question the
 	 * premise, or question the user.
 	 */
+	/** Hard enforcement state — while true, further investigation calls are
+	 *  refused. Cleared by the escape valve: a successful non-investigation
+	 *  action (write, build, ask) demonstrates the behavior change. */
+	private negativeEnforced = false;
+
 	private async negativeEvidenceCheck(outcome: "positive" | "negative" | "error" | "neutral" | undefined): Promise<void> {
+		const level = this.behavior.negativeEvidenceLevel ?? "notes";
+		if (level === "off") return;
 		if (outcome === undefined || outcome === "neutral") return;
 		if (outcome === "positive" || outcome === "error") {
 			this.negativeStreakNoted = 0;
@@ -1164,14 +1193,19 @@ export class HarnessLoop {
 		}
 		// Count the trailing negative streak across the projection — the loop's
 		// own counter would forget across recaps/compaction, the ledger doesn't.
+		// Harness refusals ("Refused by", "Blocked:") are enforcement noise, not
+		// evidence: they neither count nor break the streak — otherwise spammed
+		// retries would launder the streak through their own refusals.
 		let streak = 0;
 		for (let i = this.state.messages.length - 1; i >= 0; i--) {
 			const m = this.state.messages[i]!;
 			if (m.kind !== "tool") continue;
+			if (/^(Refused by|Blocked:)/.test(m.output)) continue;
 			const o = m.envelope?.outcome;
 			if (o === "negative") streak++;
 			else if (o === "positive" || o === "error") break;
 		}
+		if (streak >= 5 && level === "enforce") this.negativeEnforced = true;
 		if (streak >= 5 && this.negativeStreakNoted < 5) {
 			this.negativeStreakNoted = 5;
 			await this.noteAll([{
@@ -1237,6 +1271,10 @@ export class HarnessLoop {
 			} else {
 				await this.noteAll([{ rule: "plan.doc-sync", text: `${doc.label} no longer matches the board — update it (${doc.how}) to keep the record current.` }]);
 			}
+		}
+		if (ok && this.negativeEnforced && call.name !== LOG_SLICE && !TASK_TOOL_SET.has(call.name) && !isInvestigationCall(call)) {
+			this.negativeEnforced = false;
+			await this.noteAll([{ rule: "evidence.negative", text: "Investigation re-enabled — but search with a hypothesis this time: what exactly do you expect to find, and why should it exist?" }]);
 		}
 		await this.trackDivergence(call, ok);
 		await this.advanceBoard(call, ok);

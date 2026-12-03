@@ -111,6 +111,11 @@ export async function assembleHarnessRun(args: {
 		maxOutputTokens: clampedMaxTokens,
 		capabilities: model.capabilities,
 	});
+	// User-level enforcement override beats the profile default: negative-evidence
+	// enforcement is a grey area (blocking investigation can be wrong), so the
+	// user — not just the profile — gets a say. off/notes/enforce.
+	const neLevel = (settings as { negativeEvidence?: string }).negativeEvidence;
+	if (neLevel === "off" || neLevel === "notes" || neLevel === "enforce") behavior.negativeEvidenceLevel = neLevel;
 
 	// update_progress is hidden on every harness run: the task board is the
 	// progress display, so a parallel narrative channel is invention-prone by

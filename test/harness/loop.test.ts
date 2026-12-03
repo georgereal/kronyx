@@ -280,6 +280,79 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		expect(events.some((e) => e.type === "steer.note" && e.rule === "evidence.negative")).toBe(false);
 	});
 
+	it("enforce level: investigation is refused at streak 5, a real action re-enables it", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const scripted = scriptedModel([
+			acting(call("s1", "search_files", { q: "1" })),
+			acting(call("s2", "search_files", { q: "2" })),
+			acting(call("s3", "search_files", { q: "3" })),
+			acting(call("s4", "search_files", { q: "4" })),
+			acting(call("s5", "search_files", { q: "5" })),
+			// streak now 5 — this further search must be REFUSED
+			acting(call("s6", "search_files", { q: "6" })),
+			// the escape valve: a real write — investigation re-enables
+			acting(call("w1", "noop", {})),
+			acting(call("s7", "search_files", { q: "7" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "run-1", log, model: scripted.model,
+			tools: fakeTools([searchSpec, noopSpec], (name) => ({ ok: true, output: name === "search_files" ? "" : "wrote" })),
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		await loop.run("x");
+		const events = await log.read();
+		const s6 = events.find((e) => e.type === "tool.finished" && e.callId === "s6");
+		expect(s6?.type === "tool.finished" && s6.ok).toBe(false);
+		expect(s6?.type === "tool.finished" && s6.output).toContain("investigation is suspended");
+		expect(s6?.type === "tool.finished" && s6.output).toContain("ask_user");
+		// after the write (escape valve), s7 runs — not refused
+		const s7 = events.find((e) => e.type === "tool.finished" && e.callId === "s7");
+		expect(s7?.type === "tool.finished" && s7.output).not.toContain("investigation is suspended");
+		// and the re-enable note fires
+		expect(events.some((e) => e.type === "steer.note" && e.text.includes("Investigation re-enabled"))).toBe(true);
+	});
+
+	it("notes level (default): streak 5+ does NOT refuse investigation", async () => {
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const { loop, log } = harness({
+			tools: fakeTools([searchSpec], () => ({ ok: true, output: "" })),
+			script: [
+				acting(call("s1", "search_files", { q: "1" })),
+				acting(call("s2", "search_files", { q: "2" })),
+				acting(call("s3", "search_files", { q: "3" })),
+				acting(call("s4", "search_files", { q: "4" })),
+				acting(call("s5", "search_files", { q: "5" })),
+				acting(call("s6", "search_files", { q: "6" })),
+				finish("done"),
+			],
+		});
+		await loop.run("x");
+		const s6 = (await log.read()).find((e) => e.type === "tool.finished" && e.callId === "s6");
+		expect(s6?.type === "tool.finished" && s6.output).not.toContain("investigation is suspended");
+	});
+
+	it("off level: no negative-evidence notes at all", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
+		const scripted = scriptedModel([
+			acting(call("s1", "search_files", { q: "1" })),
+			acting(call("s2", "search_files", { q: "2" })),
+			acting(call("s3", "search_files", { q: "3" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "run-1", log, model: scripted.model,
+			tools: fakeTools([searchSpec], () => ({ ok: true, output: "" })),
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "off" },
+		});
+		await loop.run("x");
+		expect((await log.read()).some((e) => e.type === "steer.note" && e.rule === "evidence.negative")).toBe(false);
+	});
+
 	it("negative-evidence escalation: streak of 5 escalates to the ask_user exit", async () => {
 		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
 		const { loop, log } = harness({

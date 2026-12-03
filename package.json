@@ -628,6 +628,17 @@
 					"type": "string",
 					"default": "http://localhost:4000",
 					"description": "Base URL of the Kronyx backend API used by Agent Mode cloud sessions (the web app's BACKEND_URL)."
+				},
+				"kronyx.harness.negativeEvidence": {
+					"type": "string",
+					"enum": [
+						"",
+						"off",
+						"notes",
+						"enforce"
+					],
+					"default": "",
+					"description": "Negative-evidence enforcement: how hard the harness pushes when a run loops on empty search results. Empty uses the model profile default (notes). 'enforce' additionally refuses further investigation until the model acts \u2014 strong models rarely need it, small models loop semantically and do."
 				}
 			}
 		}

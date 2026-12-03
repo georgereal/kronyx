@@ -29,6 +29,16 @@ export interface HarnessBehavior {
 	evidence: EvidencePolicy;
 	/** Optional model-aware recall ranking; the tool wrapper stays common. */
 	recall?: RecallProvider;
+	/** Negative-evidence enforcement level — how hard the harness pushes when a
+	 *  run loops on empty investigation results:
+	 *  - "off": no notes, no blocks (maximum autonomy, loop risk);
+	 *  - "notes" (default): steer notes at streak 3/5 — guidance, enforcement-free;
+	 *  - "enforce": notes plus hard refusals of further investigation calls while
+	 *    the streak stands. The escape valve: any non-investigation action (write,
+	 *    command, ask_user) resets the budget — the model must change behavior,
+	 *    not just phrasing. Profiles tune per model: strong models rarely need
+	 *    the hard gate; small models loop semantically and do. */
+	negativeEvidenceLevel: "off" | "notes" | "enforce";
 }
 
 /** Every stage defaults to today's behavior. */
@@ -40,5 +50,6 @@ export function defaultBehavior(): HarnessBehavior {
 		loopControl: defaultLoopControlPolicy,
 		steering: defaultSteeringPolicy,
 		evidence: defaultEvidencePolicy,
+		negativeEvidenceLevel: "notes",
 	};
 }

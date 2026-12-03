@@ -1150,8 +1150,10 @@ export class SessionController {
 		let assembly;
 		try {
 			if (!assembled) throw new Error("tool assembly unavailable — engine host missing");
+			const neSetting = vscode.workspace.getConfiguration("kronyx").get<string>("harness.negativeEvidence", "");
+			const settingsWithFlags = neSetting ? { ...settings, negativeEvidence: neSetting } : settings;
 			assembly = await assembleHarnessRun({
-				settings,
+				settings: settingsWithFlags,
 				transport,
 				root,
 				mode,
