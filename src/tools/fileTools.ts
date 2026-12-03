@@ -706,6 +706,37 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					return `Created ${guard.relative(abs)}`;
 				}
 				case "str_replace": {
+					// Batch-edits salvage: models trained on multi-edit conventions emit
+					// edits: [{old_text|old_str, new_text|new_str}, …] instead of top-level
+					// old_str/new_str. The intent is complete and unambiguous — refusing it
+					// produced a production impasse (5 identical refusals in one run, the
+					// error text meaningless to a model that believes it IS passing old/new).
+					// Apply each edit in sequence against the evolving text; a failure
+					// names its index and the file stays unchanged.
+					const editsRaw = (input as unknown as { edits?: unknown }).edits;
+					if (!input.old_str && !input.old_text && Array.isArray(editsRaw) && editsRaw.length > 0) {
+						let text = normalizeEol(await readText(abs));
+						for (let i = 0; i < editsRaw.length; i++) {
+							const entry = editsRaw[i] as Record<string, unknown>;
+							const oldE = normalizeEol((entry.old_str ?? entry.old_text ?? "") as string);
+							const newE = normalizeEol((entry.new_str ?? entry.new_text ?? "") as string);
+							if (!oldE) throw new Error(`edits[${i}] has no old_text/old_str — each entry needs the exact text to replace and its replacement.`);
+							const matches = findMatches(text, oldE);
+							if (matches.length === 0)
+								throw new Error(
+									`edits[${i}] matched nothing in ${guard.relative(abs)} — the file is unchanged (no edits written). ` +
+										noMatchMessage("str_replace", guard.relative(abs), text, oldE),
+								);
+							if (matches.length > 1 && matches[0].strategy === "exact") throw new Error(`edits[${i}] matched ${matches.length} locations — add more surrounding context. The file is unchanged.`);
+							const match = matches[0];
+							const replacement = match.strategy === "exact" ? newE : adaptIndentation(text.slice(match.start, match.end), oldE, newE);
+							text = text.slice(0, match.start) + replacement + text.slice(match.end);
+						}
+						assertWritable(abs);
+						await snapshot();
+						await writeText(abs, text);
+						return `Edited ${guard.relative(abs)} — ${editsRaw.length} replacement(s) applied in sequence.`;
+					}
 					const text = normalizeEol(await readText(abs));
 					const oldText = normalizeEol(input.old_str ?? input.old_text ?? "");
 					if (!oldText) {

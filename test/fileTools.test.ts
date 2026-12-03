@@ -279,3 +279,35 @@ describe("file_editor edit_file-shape tolerance", () => {
 		await expect(run("file_editor", { path: "a.ts" })).rejects.toThrow(/needs a command/);
 	});
 });
+
+describe("batch-edits salvage (the inkling str_replace impasse)", () => {
+	it("edits: [{old_text, new_text}] applies in sequence instead of hard-refusing", async () => {
+		writeFileSync(path.join(root, "Config.java"), "class Config {\n  int A = 1;\n  int B = 2;\n}\n");
+		const out = await run("file_editor", {
+			command: "str_replace",
+			path: "Config.java",
+			edits: [
+				{ old_text: "int A = 1;", new_text: "int A = 10;" },
+				{ new_text: "int B = 20;", old_text: "int B = 2;" },
+			],
+		});
+		expect(String(out)).toContain("2 replacement(s)");
+		expect(read("Config.java")).toContain("int A = 10;");
+		expect(read("Config.java")).toContain("int B = 20;");
+	});
+
+	it("a non-matching entry fails atomically naming its index — file unchanged", async () => {
+		writeFileSync(path.join(root, "Config.java"), "class Config {\n  int A = 1;\n}\n");
+		await expect(
+			run("file_editor", {
+				command: "str_replace",
+				path: "Config.java",
+				edits: [
+					{ old_text: "int A = 1;", new_text: "int A = 10;" },
+					{ old_text: "NOT IN FILE", new_text: "x" },
+				],
+			}),
+		).rejects.toThrow(/edits\[1\]/);
+		expect(read("Config.java")).toContain("int A = 1;");
+	});
+});
