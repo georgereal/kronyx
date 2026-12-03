@@ -230,6 +230,21 @@ describe("list_files and search_files", () => {
 		await expect(run("run_command", { command: "false | tail -1" })).rejects.toThrow(/exit 1/);
 	});
 
+	it("grep exit 1 with empty output is a negative result, not a tool error", async () => {
+		const out = await run("run_command", { command: "echo hello | grep zzz" });
+		expect(out).toMatch(/exit 1/);
+		expect(out).toMatch(/no matches/);
+		expect(out).not.toMatch(/failed silently/);
+	});
+
+	it("grep exit 2 — a broken invocation — stays an error", async () => {
+		await expect(run("run_command", { command: "grep zzz /nonexistent-path-xyz" })).rejects.toThrow(/exit 2/);
+	});
+
+	it("non-grep exit 1 with empty output still rejects as a failure", async () => {
+		await expect(run("run_command", { command: "false | tail -1" })).rejects.toThrow(/exit 1/);
+	});
+
 	it("reports a passing command as exit 0 with its output", async () => {
 		expect(await run("run_command", { command: "echo hi" })).toBe("exit 0\nhi");
 	});

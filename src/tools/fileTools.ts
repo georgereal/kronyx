@@ -538,6 +538,16 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					// void by retrying blind variations or repeating themselves. Name the
 					// silence and point at the fix so the next attempt produces evidence.
 					if (code !== 0 && !text) text = "(no output — the command failed silently: stdout and stderr were both empty. Drop quiet flags like -q, break pipelines into steps, or add echo/verbose output so the failing step shows its error.)";
+					// grep-family exit 1 with empty output is a negative RESULT, not a
+					// failure: the search ran correctly and matched nothing. Presenting
+					// it as a tool error teaches the model to retry blind variations of
+					// a question whose honest answer is "no". Exit 2+ stays an error
+					// (bad pattern, missing file) — that IS a broken invocation.
+					const grepLike = /(?:^|[\s|;&])(?:[a-z-]*grep|rg)\b/.test(input.command);
+					if (code === 1 && !out.trim() && grepLike) {
+						resolve("exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input.)");
+						return;
+					}
 					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));
 					else resolve(`exit 0\n${text}`);
 				});
