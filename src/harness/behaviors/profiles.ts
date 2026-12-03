@@ -22,6 +22,18 @@ registerBehaviorProfile({
 	overrides: { negativeEvidenceLevel: "enforce" },
 });
 
+// thinkingmachines/inkling-2-mini: 71% reread ratio in its first measured
+// production run (2026-12-03) — 99 turns without converging, 2.46M input
+// tokens, 3 steering interventions ignored. One run is thin evidence, but
+// reread ratio is a mechanical measurement rather than a judgment call, and
+// the cost asymmetry argues for enforcement: a false enforce costs a strong
+// model some autonomy, a false notes costs this one millions of tokens in
+// re-read loops. Revisit if later runs show notes-level sufficing.
+registerBehaviorProfile({
+	matches: (d) => /inkling|thinkingmachines/i.test(d.modelId) || /thinkingmachines/i.test(d.providerId),
+	overrides: { negativeEvidenceLevel: "enforce" },
+});
+
 // solar-mini-4-5: 26% reread ratio + 44% manual close rate over 50 eval
 // runs, and the matrix documented command-looping (35-51 commands, zero
 // writes) even scoped to a single feature. Semantic loop-prone: it varies
