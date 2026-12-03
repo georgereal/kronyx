@@ -63,6 +63,9 @@ export interface HarnessState {
 	history: CallRecord[];
 	/** Consecutive flagged tool calls since the last unflagged one. Drives the loop ladder. */
 	strikes: number;
+	/** Whether the previous loop verdict was clean — decay requires two consecutive
+	 *  clean verdicts so alternating loop/jitter can't launder escalation. */
+	prevVerdictClean: boolean;
 	/** Mutating-evidence shape of each requested call, by callId — "write" or
 	 *  "command". Counted into counters at successful finish; entries for answered
 	 *  calls are inert. Powers the write-evidence finish check. */
@@ -98,6 +101,7 @@ export const initialState = (): HarnessState => ({
 	outcomes: {},
 	history: [],
 	strikes: 0,
+	prevVerdictClean: false,
 	verdicts: [],
 	contextManifests: [],
 	compactions: [],
@@ -147,6 +151,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let compactions = state.compactions;
 	let closeouts = state.closeouts;
 	let strikes = state.strikes;
+	let prevVerdictClean = state.prevVerdictClean;
 	let recap = state.recap;
 	let closeoutCovers = state.closeoutCovers;
 	let compactionFailures = state.compactionFailures;
@@ -248,9 +253,19 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			push({ kind: "system", text: event.text, seq: event.seq });
 			break;
 		case "loop.verdict":
-			// Decay, not reset: one clean call shouldn't absolve a pattern of
-			// looping — the edit→read→edit rhythm otherwise escapes escalation.
-			strikes = event.level === "none" ? Math.max(0, strikes - 1) : strikes + 1;
+			// Decay requires consecutive clean calls: a strike erodes only when the
+			// previous verdict was ALSO clean. The production escape hatch was
+			// alternation laundering — loop once, do one unrelated clean call, loop
+			// again: flagged(+1)/clean(-1) oscillation pinned the ladder at warn
+			// forever while the loop ran for hundreds of turns. Genuine recovery
+			// produces runs of clean calls, which still decay; jitter doesn't.
+			if (event.level === "none") {
+				if (prevVerdictClean) strikes = Math.max(0, strikes - 1);
+				prevVerdictClean = true;
+			} else {
+				strikes += 1;
+				prevVerdictClean = false;
+			}
 			break;
 		case "context.compaction_failed":
 			compactionFailures++;
@@ -269,6 +284,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			// since the model acts on the recap rather than on its earlier calls.
 			history = [];
 			strikes = 0;
+			prevVerdictClean = false;
 			break;
 		case "context.manifest":
 			contextManifests = [...contextManifests, event.manifest].slice(-200);
@@ -277,6 +293,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			compactions = [...compactions, event.record].slice(-100);
 			history = [];
 			strikes = 0;
+			prevVerdictClean = false;
 			// A task-closeout compaction is a rebind boundary for server-side
 			// conversations too: the next request bootstraps from the compact
 			// projection instead of carrying the completed task's raw tail forward.
@@ -313,7 +330,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
 }
 
 /** Replays a whole log from scratch. */

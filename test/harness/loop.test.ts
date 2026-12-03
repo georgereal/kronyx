@@ -929,13 +929,14 @@ describe("HarnessLoop: loop controller (M5)", () => {
 				acting(call("p2", "noop", { path: "a" })),
 				acting(call("p3", "noop", { path: "a" })),
 				acting(call("q1", "noop", { path: "b" })),
+				acting(call("q2", "noop", { path: "c" })),
 				acting(call("p4", "noop", { path: "a" })),
 				finish(),
 			],
 		});
 		await loop.run("x");
 		const levels = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e.type === "loop.verdict" ? e.level : ""));
-		expect(levels).toEqual(["warn", "none", "warn"]);
+		expect(levels).toEqual(["warn", "none", "none", "warn"]);
 	});
 });
 

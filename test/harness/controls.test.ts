@@ -179,3 +179,46 @@ describe("shell-write tracking (the inkling sed -i gap)", () => {
 		expect(detect(history, cmd, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
 	});
 });
+
+describe("strike escalation is alternation-proof (the 1c46484f meta-loop)", () => {
+	it("flagged/clean alternation still escalates — jitter no longer launders the ladder", async () => {
+		const { project } = await import("../../src/harness/core/projections");
+		const { MemoryEventLog } = await import("../../src/harness/core/eventLog");
+		// The exact production pattern: every flagged call separated by one clean
+		// call pinned the ladder at warn for hundreds of turns. Now: warn(+1),
+		// none(no decay — previous verdict was flagged), warn(+1) → strikes 2 → block.
+		const log = new MemoryEventLog(() => 1);
+		let seq = 0;
+		for (const e of [
+			{ type: "loop.verdict", level: "warn", fingerprint: "a" },
+			{ type: "loop.verdict", level: "none", fingerprint: "b" },
+			{ type: "loop.verdict", level: "warn", fingerprint: "a" },
+			{ type: "loop.verdict", level: "none", fingerprint: "b" },
+			{ type: "loop.verdict", level: "block", fingerprint: "a" },
+		]) {
+			seq++;
+			await log.append({ ...e, seq, runId: "r" } as never);
+		}
+		const state = project(await log.read());
+		expect(state.strikes).toBe(3);
+	});
+
+	it("genuine recovery still decays — consecutive clean calls erode strikes", async () => {
+		const { project } = await import("../../src/harness/core/projections");
+		const { MemoryEventLog } = await import("../../src/harness/core/eventLog");
+		const log = new MemoryEventLog(() => 1);
+		let seq = 0;
+		for (const e of [
+			{ type: "loop.verdict", level: "warn", fingerprint: "a" },
+			{ type: "loop.verdict", level: "warn", fingerprint: "a" },
+			{ type: "loop.verdict", level: "none", fingerprint: "b" },
+			{ type: "loop.verdict", level: "none", fingerprint: "c" },
+			{ type: "loop.verdict", level: "none", fingerprint: "d" },
+		]) {
+			seq++;
+			await log.append({ ...e, seq, runId: "r" } as never);
+		}
+		const state = project(await log.read());
+		expect(state.strikes).toBe(0);
+	});
+});
