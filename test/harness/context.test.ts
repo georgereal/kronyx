@@ -298,7 +298,7 @@ describe("context projection (M6)", () => {
 			const ctx = buildContext(state, tools);
 			const note = ctx.messages.find((m) => m.kind === "system" && m.text.startsWith("Execution state:"));
 			expect(note?.kind === "system" && note.text).toMatch(/Validation: FAILED — `npm test`/);
-			expect(note?.kind === "system" && note.text).toMatch(/Files modified: src\/a\.ts/);
+			expect(note?.kind === "system" && note.text).toMatch(/Written via write tools this session: src\/a\.ts/);
 		});
 	});
 

@@ -290,7 +290,11 @@ export function executionStateNote(state: HarnessState): string | undefined {
 		if (!m.ok || !WRITE_TOOLS.test(m.name)) continue;
 		for (const p of pathsOfInput(inputs.get(m.callId))) written.set(p, m.seq);
 	}
-	if (written.size) sections.push(`Files modified: ${[...written.keys()].slice(-14).join(", ")}`);
+	// Label honestly: this is the ledger's write-tool record, not workspace truth.
+	// "Modified" collides with git vocabulary (created files show untracked, writes
+	// from earlier sessions or shell redirections never appear here) — models burned
+	// real reasoning tokens reconciling the contradiction in production.
+	if (written.size) sections.push(`Written via write tools this session: ${[...written.keys()].slice(-14).join(", ")} (not git status — shell writes and prior sessions untracked)`);
 	if (!sections.length) return undefined;
 	const text = `Execution state:\n${sections.map((s) => `- ${s}`).join("\n")}`;
 	return text.length <= EXEC_STATE_CAP ? text : `${text.slice(0, EXEC_STATE_CAP - 80)}\n[… execution state truncated; detail recoverable from the ledger]`;

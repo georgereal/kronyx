@@ -116,7 +116,7 @@ export function buildRunCloseout(input: {
 		`Closeout of prior run (${input.outcome}):`,
 		objective ? `Objective: ${objective}` : "",
 		finalText ? `Final report: ${finalText}` : "",
-		files.size ? `Files modified: ${[...files.keys()].slice(0, 20).join(", ")}` : "Files modified: none recorded",
+		files.size ? `Files written by that run: ${[...files.keys()].slice(0, 20).join(", ")}` : "Files written by that run: none recorded",
 		uniqueCommands.length ? `Validation (${validationStatus}): ${uniqueCommands.join("; ")}` : "Validation: not run",
 		unresolvedIssues.length ? `Unresolved issues: ${unresolvedIssues.map((i) => i.description).join("; ")}` : "",
 		`Evidence range: seq ${first}-${last}; use log_slice/recall_context for full outputs instead of re-deriving them.`,
