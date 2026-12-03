@@ -141,7 +141,11 @@ function outcomeFor(toolName: string, ok: boolean, output: string): ToolResultEn
 export function normalizeToolResult(input: NormalizeToolResultInput): ToolResultEnvelope {
 	const summary = genericSummary(input.toolName, input.input, input.output, input.ok);
 	const truncated = input.output.length > LARGE_OUTPUT_CHARS || /truncated|elided|\[…/.test(input.output.slice(0, 2000));
-	const critical = !input.ok || /^run_command$/.test(input.toolName) || /^run_tests?/.test(input.toolName);
+	// recall_context/log_slice are critical on success too: they are explicit recovery
+	// of content compression already elided once. Letting a recovered result compress
+	// again recreates the amnesia it just cured — the model must recover it again,
+	// and the recovery loop replaces the re-read loop it was meant to prevent.
+	const critical = !input.ok || /^run_command$/.test(input.toolName) || /^run_tests?/.test(input.toolName) || /^(recall_context|log_slice)$/.test(input.toolName);
 	return {
 		schemaVersion: 1,
 		toolExecutionId: input.toolExecutionId,
