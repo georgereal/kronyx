@@ -517,3 +517,26 @@ describe("context projection (M6)", () => {
 	});
 
 });
+
+describe("plan-admin collapse (work vs plan-management separation)", () => {
+	it("board-admin outputs collapse to labeled mentions past the answering turn", async () => {
+		const { buildHarnessContextProjection } = await import("../../src/context/adapters/harnessProjection");
+		const { MemoryEventLog } = await import("../../src/harness/core/eventLog");
+		const { project } = await import("../../src/harness/core/projections");
+		const log = new MemoryEventLog(() => 1);
+		let seq = 0;
+		const add = async (e: Record<string, unknown>) => { seq++; await log.append({ ...e, seq, runId: "r" } as never); };
+		await add({ type: "user.input", text: "build x" });
+		// a board-admin call with a big noisy output, then real work after it
+		await add({ type: "model.response", turn: 1, text: "", toolCalls: [{ callId: "a1", name: "task_replace", input: { tasks: [] } }] });
+		await add({ type: "tool.finished", callId: "a1", name: "task_replace", ok: true, output: "BOARD JSON ECHO ".repeat(40) });
+		await add({ type: "model.response", turn: 2, text: "", toolCalls: [{ callId: "a2", name: "read_file", input: { path: "src/x.ts" } }] });
+		await add({ type: "tool.finished", callId: "a2", name: "read_file", ok: true, output: "const x = 1;" });
+		const state = project(await log.read());
+		const ctx = buildHarnessContextProjection(state as never, [], "sys");
+		const admin = ctx.messages.find((m) => m.kind === "tool" && (m as never as { name?: string }).name === "task_replace") as never as { output: string } | undefined;
+		expect(admin?.output).toContain("[plan admin: task_replace");
+		expect(admin?.output).toContain("not work output");
+		expect(admin?.output.length).toBeLessThan(200);
+	});
+});

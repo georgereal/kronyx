@@ -98,6 +98,8 @@ export function countMessagesTokens(messages: readonly Message[]): number {
 export type ToolCategory = "evidence" | "repository" | "mutation" | "other";
 
 export const READ_TOOLS = /^(read_file|read_files|open_file)$/;
+/** Board/plan-management tools: their outputs administer the plan, they are never work evidence. */
+export const BOARD_ADMIN_TOOLS = /^(task_create|task_replace|task_update|task_remove|task_milestone|task_closeout|task_step_add|task_step_update|save_plan|list_plans)$/;
 export const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|file_editor|apply_patch)/;
 export const SEARCH_TOOLS = /^(search_files|grep|list_files|list_dir|glob|find_files)$/;
 
@@ -440,6 +442,17 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			if (resolution) return { ...m, output: resolution };
 			if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
 			const pos = recentPos.get(m.seq);
+			// Plan-admin results are management noise, not work: the authoritative
+			// board renders fresh every turn as a trailing system component, so the
+			// output that produced it is redundant the moment the turn passes — and
+			// replaying big board echoes blurs the line between plan management and
+			// the work itself, which small models demonstrably conflate. Only the
+			// answering turn keeps the confirmation; everything older collapses to a
+			// labeled mention that says what it was. read_plan is exempt: the plan
+			// document's content is NOT in the board rendering — it's real work content.
+			if (BOARD_ADMIN_TOOLS.test(m.name) && pos !== 0) {
+				return { ...m, output: `[plan admin: ${m.name} at seq ${m.seq} — the authoritative current board is in the Task board section below. This was plan management, not work output.]` };
+			}
 			if (pos !== undefined) return capResult(m, Math.floor(level.recentCapChars * (POSITION_CAP_SCALE[Math.min(pos, POSITION_CAP_SCALE.length - 1)] ?? 0.2)));
 			const retention0 = m.envelope?.retentionClass;
 			if (consumedEvidence.has((m as { callId?: string }).callId ?? "") && retention0 !== "critical") {
