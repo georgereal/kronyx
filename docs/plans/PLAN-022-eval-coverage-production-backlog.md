@@ -81,3 +81,22 @@ Once profile data accumulates: eval gates keyed off measured per-model baselines
 ## Verification standing rule
 
 Every fix ships with a regression test replicating the exact production event sequence (the logs cited above are the fixtures). Every eval scenario runs through `eval:ide` wiring. Full suite green before each commit — the standing rule, no exceptions.
+
+---
+
+## Status
+
+| Item | State | Evidence |
+|---|---|---|
+| 1.1 recovery deadlock | done | `begin()` resets the phase `recover()` left Paused; `recovery.test.ts` regression; live `crash-resume` passes on gpt-5-nano. Verified against the production log (`ThreadEstimator/.kronyx/harness/Kronyx-Local-Session-27.jsonl`, run `1a204fa6`): replaying its events without the fix leaves the run paused with zero work turns; with the fix it runs. The replay test was temporary and isn't committed, since it depends on the private path. |
+| 1.2 silent-hang watchdog | done (IDE) | `StallWatch` + transient `run-stalled` chat phase; `harness.stallSeconds` (180). Cloud worker not wired. |
+| 1.3 blocked → stale | done | `blocked` may be retired by a replacement board; regression replays the nano ghost-hunt sequence. |
+| 1.4 unpaired tool card | done | Ledger errors in task tools become failed results; failed runs close open calls before `run.status failed`. Both guarded by tests. |
+| 2.1 adversarial suite | done | `test/harness/adversarial.test.ts` (7 cases). |
+| 2.2 live scenarios | partly done | `schema-gauntlet`, `loop-termination`, `crash-resume` added; harness gates green on gpt-5-nano. Ghost-hunt matrix across all configured models not re-run (cost). `recovery-resume` is covered by `crash-resume` plus the scripted test. |
+| 2.3 tool-fidelity gates | done | `src/harness/report/fidelity.ts`, applied to every eval step. |
+| 3.1 schema tracking | done | `schemaVariation.ts`; counts in profile means, fingerprints per run, `schemaFingerprintsFor`. |
+| 3.2 alias layer | deferred | Waits for 3.1 data, per the plan. |
+| 3.3 per-model assertions | deferred | Waits for accumulated profiles. |
+
+Eval infrastructure: runs execute in temp workspaces (`--root=<repo>` is copied first), and the IDE wiring is the default (`--direct` for the legacy runner).

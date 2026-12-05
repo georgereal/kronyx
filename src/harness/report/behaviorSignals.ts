@@ -7,11 +7,13 @@
 
 import type { SessionEvent } from "../core/contracts/events";
 import type { RunProfileSignals } from "../../context/knowledge/modelProfiles";
+import { schemaVariations, type ToolSchemaSpec } from "./schemaVariation";
 
 export function computeBehaviorSignals(
 	events: SessionEvent[],
 	outcome: { status: string },
 	wallMs: number,
+	specs: readonly ToolSchemaSpec[] = [],
 ): RunProfileSignals {
 	const usageTurns: number[] = [];
 	let reasoningPresent = 0;
@@ -100,6 +102,7 @@ export function computeBehaviorSignals(
 	const mirrorWarnings = events.filter((ev) => ev.type === "steer.note" && (ev as { rule?: string }).rule === "save_plan.mirror").length;
 	const planSaves = toolCalls["save_plan"] ?? 0;
 
+	const variations = schemaVariations(events, specs);
 	const first = usageTurns[0] ?? 0;
 	const last = usageTurns[usageTurns.length - 1] ?? 0;
 	return {
@@ -123,5 +126,7 @@ export function computeBehaviorSignals(
 		mirrorWarnings,
 		planSaves,
 		groundingReads,
+		schemaVariants: variations.length,
+		schemaRefusals: variations.filter((v) => v.outcome === "refused").length,
 	};
 }

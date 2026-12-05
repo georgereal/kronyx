@@ -219,9 +219,11 @@ describe("read-shaped signal interchangeability", () => {
 		expect(signalHits({ tool: "read_file", path: "Config.java" }, { name: "read_file", input: { path: "src/Config.java" } })).toBe(true);
 	});
 
-	it("read signals never hit write or shell calls", async () => {
+	it("read signals hit obvious shell reconnaissance but never writes or verification commands", async () => {
 		const { signalHits } = await import("../../src/harness/core/taskLedger");
 		expect(signalHits({ tool: "explore_codebase" }, { name: "write_file", input: { path: "x" } })).toBe(false);
-		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "ls" } })).toBe(false);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "ls" } })).toBe(true);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "npm test" } })).toBe(false);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "cat x > y" } })).toBe(false);
 	});
 });

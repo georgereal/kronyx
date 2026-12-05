@@ -26,6 +26,13 @@ export interface BehaviorProfile {
 	matches(d: ModelDescriptor): boolean;
 	/** Only the stages that differ from the defaults. */
 	overrides: Partial<HarnessBehavior>;
+	/** Output reserve (tokens) this model's requests should carry, when the default is wrong for its provider's per-request budget. */
+	outputReserveTokens?: number;
+}
+
+/** The output reserve a matching profile sets, if any (read before the behaviour is resolved). */
+export function profileOutputReserve(d: ModelDescriptor): number | undefined {
+	return registeredProfiles().find((p) => p.matches(d))?.outputReserveTokens;
 }
 
 export { registerBehaviorProfile } from "./registry";
@@ -38,9 +45,14 @@ export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBeha
 	// output reserve minus the provider/tokenizer safety margin. A fixed budget
 	// compacts a large-window model needlessly (amnesia loops) and a small-window
 	// one far too late; chars-based heuristics miscount code by 20-40%.
-	const budget = inputBudgetForWindow(descriptor.contextWindow, descriptor.maxOutputTokens);
-	if (budget.inputTokens !== base.context.budgetTokens) base.context = makeContextPolicy(budget);
+	// The reserve the budget subtracts must be the one the wire actually carries:
+	// descriptor override first, then the profile's — otherwise the input budget and
+	// the loop's truncation detection measure against a reserve the request never
+	// had (the eval shape: wire at the profile's 16k, detection still firing at the
+	// 8k default and mislabeling naturally-ending empty responses as truncations).
 	const profile = registeredProfiles().find((p) => p.matches(descriptor));
+	const budget = inputBudgetForWindow(descriptor.contextWindow, descriptor.maxOutputTokens ?? profile?.outputReserveTokens);
+	if (budget.inputTokens !== base.context.budgetTokens) base.context = makeContextPolicy(budget);
 	return profile ? { ...base, ...profile.overrides } : base;
 }
 

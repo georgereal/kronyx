@@ -132,6 +132,25 @@ describe("signal validation and matching", () => {
 		expect(parsed?.tasks[0]?.steps[1]?.signal).toEqual({ tool: "run_command", path: "npm test" });
 	});
 
+	it("parsePlan strips unsupported character-class glob paths instead of deadlocking the sketch", () => {
+		const parsed = parsePlan(JSON.stringify({
+			tasks: [{ id: "inv1", title: "X", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "find Excel code", signal: { tool: "search_files", path: "**/*[Ee]xcel*" } }] }],
+		}));
+		expect(parsed?.tasks[0]?.steps[0]?.signal).toEqual({ tool: "search_files" });
+	});
+
+	it("parsePlan keeps duplicate pathless investigation signals; evidence allocation prevents one-call overclosure", () => {
+		const parsed = parsePlan(JSON.stringify({
+			tasks: [{ id: "inv1", title: "X", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "search for the constants", signal: { tool: "search_files" } },
+				{ id: "s2", text: "read the constants", signal: { tool: "read_file" } },
+				{ id: "s3", text: "read the tests", signal: { tool: "read_file" } },
+			] }],
+		}));
+		const steps = parsed?.tasks[0]?.steps ?? [];
+		expect(steps.map((s) => s.signal)).toEqual([{ tool: "search_files" }, { tool: "read_file" }, { tool: "read_file" }]);
+	});
+
 	it("a path-qualified read signal is satisfied by any read-shaped call touching that file", async () => {
 		const { signalHits } = await import("../../src/harness/core/taskLedger");
 		const sig = { tool: "search_files", path: "calculator.js" };
@@ -142,9 +161,142 @@ describe("signal validation and matching", () => {
 		expect(signalHits(sig, { name: "read_file", input: { path: "other.js" } })).toBe(false);
 		expect(signalHits(sig, { name: "write_file", input: { path: "calculator.js" } })).toBe(false);
 	});
+
+	it("read-only shell reconnaissance satisfies investigation signals, but verification and mutation do not", async () => {
+		const { signalHits } = await import("../../src/harness/core/taskLedger");
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "cd repo && cat src/Config.java" } })).toBe(true);
+		expect(signalHits({ tool: "read_file", path: "Config.java" }, { name: "run_command", input: { command: "cd repo && cat src/Config.java" } })).toBe(true);
+		expect(signalHits({ tool: "read_file", path: "Config.java" }, { name: "run_command", input: { command: "cd repo && cat src/Other.java" } })).toBe(false);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "mvn test" } })).toBe(false);
+		expect(signalHits({ tool: "read_file" }, { name: "run_command", input: { command: "cat src/Config.java > copy.java" } })).toBe(false);
+	});
 });
 
 describe("harness-owned board", () => {
+	it("production-shaped investigation sketch graduates to informed replan without re-reading activated dependency evidence", async () => {
+		const sketchJson = JSON.stringify({
+			tasks: [
+				{ id: "inv1", title: "Locate the Excel reader and trace the current read path", acceptance: { kind: "none" }, dependsOn: [], steps: [
+					{ id: "s1", text: "Find the Excel reader implementation and any related tests in the repository", signal: { tool: "search_files", path: "**/*[Ee]xcel*" } },
+					{ id: "s2", text: "Explore the repository layout to see where the reader sits and how it is invoked", signal: { tool: "explore_codebase" } },
+					{ id: "s3", text: "Read the reader implementation to trace how workbooks and rows are currently loaded" },
+				] },
+				{ id: "inv2", title: "Determine available streaming and formula/value support plus constraints", acceptance: { kind: "none" }, dependsOn: ["inv1"], steps: [
+					{ id: "s1", text: "Identify the spreadsheet library and its APIs", signal: { tool: "search_files", path: "**/pom.xml" } },
+					{ id: "s2", text: "Check callers, tests, and docs describing the expected reading behavior", signal: { tool: "search_files", path: "**/*Test*" } },
+					{ id: "s3", text: "Note constraints the change must preserve" },
+				] },
+			],
+		});
+		const informedTasks = [{ id: "t1", title: "Implement streaming reads", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Edit reader", signal: { tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } }] }];
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("search", "search_files", { pattern: "(?i)xlsx|excel|workbook|xls", path: "." })),
+			acting(call("reader", "read_file", { path: "src/main/java/com/threadestimator/ExcelReader.java" })),
+			acting(call("test-read", "read_file", { path: "src/test/java/com/threadestimator/ExcelReaderTest.java" })),
+			acting(call("pom", "read_file", { path: "pom.xml" })),
+			acting(call("replace", "task_replace", { tasks: informedTasks })),
+			acting(call("edit", "edit_file", { path: "src/main/java/com/threadestimator/ExcelReader.java", edits: [{ old_text: "a", new_text: "b" }] })),
+			finish("implemented"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["search_files", "read_file", "edit_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("add streaming reads", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const replans = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan");
+		expect(replans).toHaveLength(1);
+		const closedManualSteps = events.filter((e) => e.type === "step.updated" && (e as { stepId?: string }).stepId === "s3" && (e as { to?: string }).to === "done");
+		expect(closedManualSteps.length).toBeGreaterThanOrEqual(2);
+		const pomFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "pom")!;
+		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace")!;
+		expect(replans[0]!.seq).toBeGreaterThan(pomFinished.seq);
+		expect(replans[0]!.seq).toBeLessThan(replaceFinished.seq);
+		expect(m.left()).toBe(0);
+	});
+
+	it("repaired reconnaissance signals consume distinct evidence calls instead of all greening on one read", async () => {
+		const sketchJson = JSON.stringify({
+			tasks: [
+				{ id: "inv1", title: "Locate the four tunables and their current use sites", acceptance: { kind: "none" }, steps: [
+					{ id: "s1", text: "Search the workspace for the tunables", signal: { tool: "search_files" } },
+					{ id: "s2", text: "Read the source files containing the declarations" },
+					{ id: "s3", text: "Inspect the existing Config fields and construction patterns" },
+					{ id: "s4", text: "Map CLI argument parsing and JSON request schema" },
+				] },
+				{ id: "inv2", title: "Determine build, test, and documentation context", acceptance: { kind: "none" }, steps: [
+					{ id: "s1", text: "Explore the project layout to identify the build system" },
+					{ id: "s2", text: "Search docs and saved plans for the intended migration" },
+					{ id: "s3", text: "Find existing tests that touch these tunables" },
+				] },
+			],
+		});
+		const informedTasks = [{ id: "t1", title: "Implement", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Write target", signal: { tool: "write_file", path: "target.java" } }] }];
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("search", "search_files", { pattern: "MIN_TIME", path: "." })),
+			acting(call("read-config", "read_file", { path: "src/Config.java" })),
+			acting(call("read-main", "read_file", { path: "src/ThreadEstimator.java" })),
+			acting(call("read-pom", "read_file", { path: "pom.xml" })),
+			acting(call("list", "list_files", { path: "." })),
+			acting(call("read-docs", "read_file", { path: "README.md" })),
+			acting(call("search-tests", "search_files", { pattern: "MIN_TIME", file_glob: "**/*Test*" })),
+			acting(call("replace", "task_replace", { tasks: informedTasks })),
+			acting(call("write", "write_file", { path: "target.java", content: "x" })),
+			finish("implemented"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["search_files", "read_file", "list_files", "write_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("move the tunables", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const investigationSteps = [...(loop.projection.ledger.tasks.inv1?.steps ?? []), ...(loop.projection.ledger.tasks.inv2?.steps ?? [])];
+		expect(investigationSteps.map((s) => s.status)).toEqual(Array(7).fill("done"));
+		// The omitted signals were repaired from the workspace-facing reconnaissance verbs.
+		expect(investigationSteps.every((s) => s.signal)).toBe(true);
+		const proofs = investigationSteps.map((s) => s.callIds[0]);
+		expect(new Set(proofs).size).toBe(proofs.length);
+		expect(proofs).toEqual(["search", "read-config", "read-main", "read-pom", "list", "read-docs", "search-tests"]);
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan")).toHaveLength(1);
+		expect(m.left()).toBe(0);
+	});
+
+	it("read evidence gathered before a dependency activates still closes the dependent investigation step", async () => {
+		const sketchJson = JSON.stringify({
+			tasks: [
+				{ id: "inv1", title: "Inspect the entry point", acceptance: { kind: "none" }, dependsOn: [], steps: [{ id: "s1", text: "Read target", signal: { tool: "read_file", path: "target.java" } }] },
+				{ id: "inv2", title: "Inspect the build constraints", acceptance: { kind: "none" }, dependsOn: ["inv1"], steps: [
+					{ id: "s1", text: "Inspect the build file", signal: { tool: "read_file", path: "pom.xml" } },
+					{ id: "s2", text: "Note constraints the change must preserve" },
+				] },
+			],
+		});
+		const informedTasks = [{ id: "t1", title: "Implement", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Edit target", signal: { tool: "edit_file", path: "target.java" } }] }];
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("pom-early", "read_file", { path: "pom.xml" })),
+			acting(call("target", "read_file", { path: "target.java" })),
+			acting(call("replace", "task_replace", { tasks: informedTasks })),
+			acting(call("edit", "edit_file", { path: "target.java", edits: [{ old_text: "a", new_text: "b" }] })),
+			finish("implemented"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["read_file", "edit_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("implement after investigating", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "tool.requested" && (e as { name?: string }).name === "read_file" && JSON.stringify((e as { input?: unknown }).input).includes("pom.xml"))).toHaveLength(1);
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan")).toHaveLength(1);
+		expect(loop.projection.ledger.tasks.inv2?.steps[0]?.status).toBe("done");
+		expect(loop.projection.ledger.tasks.inv2?.steps[0]?.callIds).toEqual(["pom-early"]);
+	});
+
 	it("the planner writes the board before the first model turn; the model never sees task tools", async () => {
 		const m = scripted([{ text: PLAN_JSON, toolCalls: [] }, acting(call("r", "read_file", { path: "a.ts" })), finish("done")]);
 		const log = new MemoryEventLog(() => 1);
@@ -625,4 +777,40 @@ describe("boardOf attribution", () => {
 		expect(board[0]?.steps[0]).toMatchObject({ id: "s1", callIds: ["c1", "c2"] });
 		expect(board[0]?.steps[1]).toMatchObject({ id: "s2", callIds: [] });
 	});
+
+	it("remaps colliding replacement ids instead of refusing — harness owns the id space", async () => {
+		// v9 eval deadlock: the model replanned with ids that done/stale history already
+		// owned ("r1" reused 7+ times) and every attempt was refused. Model ids are
+		// payload-local aliases; collisions mint fresh harness ids and the mapping is
+		// returned so the model can correct its references.
+		const firstTasks = [{ id: "r1", title: "First plan task", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Write a file", signal: { tool: "write_file", path: "a.java" } }] }];
+		const replacementTasks = [
+			{ id: "r1", title: "Replacement root", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Write b", signal: { tool: "write_file", path: "b.java" } }] },
+			{ id: "r2", title: "Replacement dependent", acceptance: { kind: "none" }, dependsOn: ["r1"], steps: [{ id: "s1", text: "Write c", signal: { tool: "write_file", path: "c.java" } }] },
+		];
+		const m = scripted([
+			acting(call("replace1", "task_replace", { tasks: firstTasks })),
+			acting(call("replace2", "task_replace", { tasks: replacementTasks })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["write_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("implement things", undefined, undefined, {});
+		const events = await log.read();
+		const replace2 = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace2")!;
+		// The colliding alias r1 must not refuse — it mints a fresh id and says so.
+		expect((replace2 as { ok?: boolean }).ok).toBe(true);
+		expect(String((replace2 as { output?: string }).output)).toContain("r1→");
+		// Both replacement tasks exist, the remapped one under its minted id.
+		const created = events.filter((e) => e.type === "task.created").map((e) => (e as { task?: { id: string } }).task!.id);
+		expect(created.filter((id) => id === "r1")).toHaveLength(1); // only the first plan's
+		const remapped = created.find((id) => /^r1\d+$/.test(id) && id !== "r1") ?? created.find((id) => id !== "r1" && id !== "r2");
+		expect(remapped).toBeTruthy();
+		// dependsOn followed the remap: the dependent points at the minted id, not the alias.
+		const dependent = (loop.projection.ledger.tasks as Record<string, { dependsOn?: string[]; planId?: string } | undefined>)["r2"];
+		expect(dependent?.dependsOn).toEqual([remapped]);
+	});
 });
+

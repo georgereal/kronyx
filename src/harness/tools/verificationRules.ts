@@ -1,0 +1,94 @@
+/**
+ * Declarative verification-semantics ledger.
+ *
+ * This file is the maintenance surface for shell-verification knowledge learned
+ * from evals: add a tool alias, validation goal, inherently validating tool, or
+ * shell operator here rather than editing classifier logic. Every row should be
+ * backed by a regression test that names the observed command shape.
+ */
+
+export interface InherentVerificationRule {
+	/** Executable basename, without a leading `./`. */
+	executable: string;
+	/** First arguments that make the executable validating. Omit when any invocation validates. */
+	firstArguments?: readonly string[];
+	/** Why this invocation is verification even without an explicit test/build goal. */
+	rationale: string;
+}
+
+export interface ShellOperatorRule {
+	/** Shell token as it appears unquoted. Longer tokens are matched first. */
+	token: ";" | "\n" | "||" | "&" | "&&" | "|";
+	/** Whether this operator can hide the verification command's exit status. */
+	masksExit: boolean;
+	/** Operators such as `;` are harmless when they are only trailing syntax. */
+	requiresFollowingCommand: boolean;
+	/** Eval-derived reason this classification is correct for the harness runner. */
+	rationale: string;
+}
+
+export interface VerificationRules {
+	/** Executable basenames recognized as build/test/check entry points. `./mvnw` and `./gradlew` are handled as invocation syntax, not separate entries. */
+	executables: readonly string[];
+	/** Goal words that make an invocation of one of `executables` validation-oriented. */
+	validatingGoals: readonly string[];
+	/** Tools that validate by their nature, or when their first argument is a validating subcommand. */
+	inherentlyValidating: readonly InherentVerificationRule[];
+	/** Shell-control semantics after the verification executable. */
+	shellOperators: readonly ShellOperatorRule[];
+	/** Source-file extensions whose successful writes create a compile/test obligation. Documentation and data writes do not. */
+	implementationSourceExtensions: readonly string[];
+	/** Flags that exclude tests from a build invocation. An acceptance command carrying one proves compilation at most — never behavior. */
+	testSkippingFlags: readonly string[];
+}
+
+export const VERIFICATION_RULES: VerificationRules = {
+	executables: [
+		"mvn",
+		"mvnw",
+		"gradle",
+		"gradlew",
+		"npm",
+		"pnpm",
+		"yarn",
+		"bun",
+		"npx",
+		"pytest",
+		"go",
+		"cargo",
+		"ctest",
+		"vitest",
+		"jest",
+		"tsc",
+		"eslint",
+		"make",
+		"cmake",
+		"javac",
+		"dotnet",
+		"composer",
+		"bundle",
+		"rake",
+	],
+	validatingGoals: ["test", "tests", "spec", "compile", "build", "verify", "check", "typecheck", "lint", "package", "surefire"],
+	inherentlyValidating: [
+		{ executable: "pytest", rationale: "pytest always executes tests" },
+		{ executable: "ctest", rationale: "ctest always executes tests" },
+		{ executable: "vitest", rationale: "vitest always executes tests" },
+		{ executable: "jest", rationale: "jest always executes tests" },
+		{ executable: "tsc", rationale: "tsc typechecks even without an explicit goal word" },
+		{ executable: "eslint", rationale: "eslint validates lint correctness" },
+		{ executable: "javac", rationale: "javac compiles sources" },
+		{ executable: "go", firstArguments: ["test"], rationale: "go test is inherently validating" },
+		{ executable: "cargo", firstArguments: ["test", "check"], rationale: "cargo test/check are inherently validating" },
+	],
+	shellOperators: [
+		{ token: "&&", masksExit: false, requiresFollowingCommand: true, rationale: "failure-closed: the right side runs only after success" },
+		{ token: "||", masksExit: true, requiresFollowingCommand: true, rationale: "a succeeding fallback can turn a failed verification into exit 0" },
+		{ token: "|", masksExit: false, requiresFollowingCommand: true, rationale: "the harness runner enables pipefail, so pipelines preserve verification failure" },
+		{ token: ";", masksExit: true, requiresFollowingCommand: true, rationale: "a sequence exits with the last command, hiding an earlier verification failure" },
+		{ token: "\n", masksExit: true, requiresFollowingCommand: true, rationale: "a multi-line script exits with the last command, hiding an earlier verification failure" },
+		{ token: "&", masksExit: true, requiresFollowingCommand: true, rationale: "backgrounding detaches verification failure from the shell result" },
+	],
+	implementationSourceExtensions: ["java", "js", "jsx", "ts", "tsx", "mts", "cts", "kt", "kts", "py", "go", "rs", "c", "cc", "cpp", "cxx", "h", "hpp", "cs", "rb", "php", "swift", "scala", "sql"],
+	testSkippingFlags: ["-DskipTests", "-Dmaven.test.skip=true", "-Dskip.tests", "-x test", "--skipTests", "--tests=none"],
+};

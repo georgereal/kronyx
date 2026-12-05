@@ -70,7 +70,8 @@ export class SandboxCore {
 				this.handle = undefined;
 			}
 			return ok;
-		} catch {
+		} catch (error) {
+			this.onLifecycle?.("error", id, { op: "pause", message: error instanceof Error ? error.message : String(error) });
 			return false;
 		}
 	}
@@ -108,8 +109,9 @@ export class SandboxCore {
 		this.creds = creds;
 		try {
 			this.handle = (await this.provider.connect(id, creds)) ?? undefined;
-		} catch {
+		} catch (error) {
 			this.handle = undefined;
+			this.onLifecycle?.("error", id, { op: "connect", message: error instanceof Error ? error.message : String(error) });
 			return null;
 		}
 		if (!this.handle) return null;
@@ -135,8 +137,9 @@ export class SandboxCore {
 		if (!this.provider.capabilities.resume || !this.provider.resume) return null;
 		try {
 			this.handle = (await this.provider.resume(id, creds, opts)) ?? undefined;
-		} catch {
+		} catch (error) {
 			this.handle = undefined;
+			this.onLifecycle?.("error", id, { op: "resume", message: error instanceof Error ? error.message : String(error) });
 			return null;
 		}
 		if (!this.handle) return null;

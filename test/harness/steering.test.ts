@@ -202,3 +202,152 @@ describe("step.grounding evidence classes", () => {
 		expect(runDeny.kind === "deny" && runDeny.reason).toContain("run the command");
 	});
 });
+
+describe("implementation.verify-before-reconstruction", () => {
+	const rules = () => {
+		const registered = builtinRules({ writable: true });
+		return {
+			before: registered.find((r) => r.rule.id === "implementation.verify-before-reconstruction")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: registered.find((r) => r.rule.id === "implementation.verify-before-reconstruction.state")!.rule as HookRule<SteerContext["afterTool"]>,
+			failureRepair: registered.find((r) => r.rule.id === "implementation.verify-failure-repair")!.rule as HookRule<SteerContext["afterTool"]>,
+			verifySuccess: registered.find((r) => r.rule.id === "implementation.verify-success-next-step")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const beforeCtx = (name: string, input: unknown, turn: number): SteerContext["beforeTool"] => ({
+		call: { callId: `${name}-${turn}`, name, input },
+		ledger: emptyLedger(),
+		outcomes: {},
+		turn,
+	});
+	const afterCtx = (name: string, input: unknown, ok: boolean, turn: number, output = ""): SteerContext["afterTool"] => ({
+		call: { callId: `${name}-${turn}`, name, input },
+		ok,
+		output,
+		ledger: emptyLedger(),
+		turn,
+	});
+
+	it("refuses post-write reconstruction until a failure-closed verification command runs", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		// Same response batch: the model could not yet have seen the steering feedback.
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 1))).toEqual({ kind: "allow" });
+		const denied = await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2));
+		expect(denied).toMatchObject({ kind: "deny" });
+		expect(denied.kind === "deny" && denied.reason).toContain("compiled or tested");
+		// A masked compound command is not acceptable evidence.
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test; echo done" }, 2))).toMatchObject({ kind: "deny" });
+		// A failure-closed verification command is allowed, and even a failing run
+		// clears the obligation because its errors are the edit specification.
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 2))).toEqual({ kind: "allow" });
+		await after.decide(afterCtx("run_command", { command: "mvn test" }, false, 2));
+		// Bounded re-reads per failed-verification cycle: three targeted reads are
+		// legitimate repair context; the fourth is substitution and refused.
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 3))).toEqual({ kind: "allow" });
+		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 3));
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 4))).toEqual({ kind: "allow" });
+		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 4));
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 5))).toEqual({ kind: "allow" });
+		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 5));
+		const secondRead = await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 6));
+		expect(secondRead).toMatchObject({ kind: "deny" });
+		expect(secondRead.kind === "deny" && secondRead.reason).toContain("smallest edit");
+		const rerun = await before.decide(beforeCtx("run_command", { command: "mvn test" }, 6));
+		expect(rerun).toMatchObject({ kind: "deny" });
+		expect(rerun.kind === "deny" && rerun.reason).toContain("no successful edit");
+	});
+
+	it("does not let shell mutation/inspection bypass the post-write verification obligation", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		const shell = await before.decide(beforeCtx("run_command", { command: "rm -f src/Placeholder.java && cat src/A.java" }, 2));
+		expect(shell).toMatchObject({ kind: "deny" });
+		expect(shell.kind === "deny" && shell.reason).toContain("bypass");
+	});
+
+	it("rejects empty implementation source files as placeholder progress", async () => {
+		const { before } = rules();
+		const empty = await before.decide(beforeCtx("write_file", { path: "src/Placeholder.java", content: "" }, 1));
+		expect(empty).toMatchObject({ kind: "deny" });
+		expect(empty.kind === "deny" && empty.reason).toContain("not implementation progress");
+		expect(await before.decide(beforeCtx("write_file", { path: "src/Real.java", content: "class Real {}" }, 1))).toEqual({ kind: "allow" });
+	});
+
+	it("does not create a compile obligation for documentation writes or failed writes", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "docs/readme.md", content: "docs" }, true, 1));
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2))).toEqual({ kind: "allow" });
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, false, 2));
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 3))).toEqual({ kind: "allow" });
+	});
+
+	it("turns a failed verification into a smallest-error repair instruction", async () => {
+		const { failureRepair } = rules();
+		const output = "[ERROR] /repo/src/A.java:[110,1] class, interface, enum, or record expected\n[ERROR] more";
+		const decision = await failureRepair.decide(afterCtx("run_command", { command: "mvn test" }, false, 2, output));
+		expect(decision.kind).toBe("note");
+		expect(decision.kind === "note" && decision.text).toContain("smallest edit");
+		expect(decision.kind === "note" && decision.text).toContain("class, interface, enum, or record expected");
+		expect(await failureRepair.decide(afterCtx("run_command", { command: "mvn test" }, true, 3, ""))).toEqual({ kind: "allow" });
+	});
+
+	it("integration-progress enforcement arms only after a write plus passing verification, then disarms on integration", async () => {
+		const { before, after } = rules();
+		const ledger = {
+			order: ["t1"],
+			tasks: {
+				t1: {
+					id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status: "in_progress" as const,
+					steps: [{ id: "s2", text: "Wire ExcelReader.read() through the streaming path", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } }],
+					evidence: [],
+				},
+			},
+			verified: [],
+		};
+		const helperInput = { path: "src/main/java/com/threadestimator/XlsxRowStream.java", content: "class XlsxRowStream {}" };
+		const integrationInput = { path: "src/main/java/com/threadestimator/ExcelReader.java", edits: [{ old_text: "x", new_text: "y" }] };
+
+		// A baseline compile pass before any implementation write must not arm the
+		// gate — helper creation is a legitimate implementation start.
+		await after.decide({ ...afterCtx("run_command", { command: "mvn test" }, true, 1), ledger });
+		const firstHelper = await before.decide({ ...beforeCtx("write_file", helperInput, 2), ledger });
+		expect(firstHelper).toEqual({ kind: "allow" });
+
+		// The helper write lands, then verification passes: the helper compiles, so
+		// further helper-only expansion is refused until integration starts.
+		await after.decide({ ...afterCtx("write_file", helperInput, true, 2), ledger });
+		await after.decide({ ...afterCtx("run_command", { command: "mvn test" }, true, 3), ledger });
+		const polish = await before.decide({ ...beforeCtx("write_file", helperInput, 4), ledger });
+		expect(polish).toMatchObject({ kind: "deny" });
+		expect(polish.kind === "deny" && polish.reason).toContain("ExcelReader.java");
+		const integration = await before.decide({ ...beforeCtx("edit_file", integrationInput, 4), ledger });
+		expect(integration).toEqual({ kind: "allow" });
+
+		// Once the integration write lands, the gate disarms permanently:
+		// post-integration repair must be free to edit the helper again.
+		await after.decide({ ...afterCtx("edit_file", integrationInput, true, 4), ledger });
+		await after.decide({ ...afterCtx("run_command", { command: "mvn test" }, true, 5), ledger });
+		const repair = await before.decide({ ...beforeCtx("write_file", helperInput, 6), ledger });
+		expect(repair).toEqual({ kind: "allow" });
+	});
+
+	it("points a passing verification at the next write-signaled board step", async () => {
+		const { verifySuccess } = rules();
+		const ledger = {
+			order: ["t1"],
+			tasks: {
+				t1: {
+					id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status: "in_progress" as const,
+					steps: [{ id: "s2", text: "Wire ExcelReader.read() through the streaming path", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } }],
+					evidence: [],
+				},
+			},
+			verified: [],
+		};
+		const decision = await verifySuccess.decide({ ...afterCtx("run_command", { command: "mvn test" }, true, 4), ledger });
+		expect(decision.kind).toBe("note");
+		expect(decision.kind === "note" && decision.text).toContain("ExcelReader.java");
+		expect(decision.kind === "note" && decision.text).toContain("smallest integrating edit");
+	});
+
+});

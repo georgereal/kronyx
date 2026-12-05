@@ -85,6 +85,13 @@ describe("shape constraints", () => {
 		expect(table.responses?.stateless).toBe(true);
 		expect(table.responses?.extras?.("any-model")).toMatchObject({ reasoning: { effort: "medium" } });
 	});
+	it("openrouter responses extras omit the reasoning opt-in for solar-mini (measured starvation)", () => {
+		// effort medium inflates solar's hidden reasoning until pure-reasoning turns
+		// die at the reasoning budget with zero visible output — the Dec-5 eval's
+		// exactly-8192 empty responses. No param means provider default.
+		const table = providerShapes("openrouter", "https://openrouter.ai/api/v1");
+		expect(table.responses?.extras?.("upstage/solar-mini-4-5")).toEqual({});
+	});
 	it("qwen3 chat extras opt into thinking; instruct variants do not", () => {
 		const table = providerShapes("vercel-ai-gateway", "");
 		expect(table.chat?.extras?.("alibaba/qwen3.7-flash")).toMatchObject({ enable_thinking: true });

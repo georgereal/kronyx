@@ -67,6 +67,8 @@ export type EventBody =
 	| { type: "context.cleared" }
 	| { type: "context.compaction_failed"; error: string; consecutive: number }
 	| { type: "loop.verdict"; level: LoopLevel; fingerprint: string; reason?: string }
+	/** A failure the harness caught and kept going past. Recorded so it is visible, never silent. */
+	| { type: "harness.error"; site: string; message: string }
 	| { type: "run.status"; status: RunStatus; reason?: string }
 	/** A server-side conversation was created for this session. Bound to one provider and model. */
 	| { type: "conversation.bound"; conversationId: string; provider: string; model: string }
@@ -136,6 +138,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"context.cleared",
 	"context.compaction_failed",
 	"loop.verdict",
+	"harness.error",
 	"run.status",
 	"conversation.bound",
 	"conversation.sent",
@@ -456,6 +459,8 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			};
 		case "context.cleared":
 			return { type };
+		case "harness.error":
+			return { type, site: expectString(o.site, "event.site"), message: expectString(o.message, "event.message") };
 		case "loop.verdict":
 			return {
 				type,

@@ -123,7 +123,7 @@ const markTaskStart = (ledger: Ledger, taskId: string, seq: number): Ledger => {
  *  shell commands count unless provably read-only — greping your way to a green
  *  board is not implementation evidence. Conservative by design: undercounting
  *  costs one extra finish challenge, overcounting would hide hollow completions. */
-function classifyCallShape(name: string, input: unknown): "write" | "command" | undefined {
+export function classifyCallShape(name: string, input: unknown): "write" | "command" | undefined {
 	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines") return "write";
 	if (name === "file_editor") {
 		const command = (input as { command?: unknown } | undefined)?.command;

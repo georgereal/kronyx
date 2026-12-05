@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import type { AgentTool } from "@cline/shared";
@@ -38,8 +37,6 @@ export const WRITE_TOOL_NAMES = new Set([
 ]);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-/** A repeat read within this many model turns of the original is deduplicated (the original is still in context). */
-const DEDUPE_TURNS = 8;
 // Aggregate byte budget for one search_files result — matches past it are
 // context-cost noise; narrowing the query is always the right next step.
 const SEARCH_OUTPUT_BYTES = 12_000;
@@ -63,9 +60,6 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 	const guard = new WorkspaceGuard(options.root);
 	const ignoreIndex = localIgnoreIndex(guard.root);
 	const maxReadLines = options.maxReadLines ?? 2000;
-	/** Per-run read ledger: `path:range` → content hash and the call that returned it. */
-	const seenReads = new Map<string, { hash: string; toolCallId?: string; turn: number }>();
-
 	const assertWritable = (abs: string) => {
 		if (options.isDirty?.(abs)) {
 			throw new Error(
@@ -125,7 +119,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			},
 			required: ["path"],
 		},
-		async execute(input, context) {
+		async execute(input) {
 			const abs = guard.resolve(input.path);
 			const text = normalizeEol(await readText(abs));
 			const secret = secretFileStub(guard.relative(abs), text, await ignoreIndex());
@@ -138,15 +132,6 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const page = input.end_line === undefined ? Math.min(maxReadLines, 400) : maxReadLines;
 			const end = Math.min(requestedEnd, start + page - 1);
 			const rel = guard.relative(abs);
-			// Re-reading unchanged content shortly after it was returned adds nothing new; point at the earlier result.
-			const key = `${rel}:${start}-${end}`;
-			const hash = createHash("sha1").update(text).digest("hex");
-			const prior = seenReads.get(key);
-			const turn = context?.iteration ?? 0;
-			if (prior && prior.hash === hash && prior.toolCallId && prior.toolCallId !== context?.toolCallId && turn - prior.turn <= DEDUPE_TURNS) {
-				return `${rel} (lines ${start}-${end} of ${lines.length}) is unchanged since your earlier read_file (toolCallId "${prior.toolCallId}") — you already have the full content in context. Do not re-read it: act on what you have (make the edit, run the command, write the answer). If it was elided, recall_context with that toolCallId returns the full text.`;
-			}
-			seenReads.set(key, { hash, toolCallId: context?.toolCallId, turn });
 			const width = String(end).length;
 			const body = lines
 				.slice(start - 1, end)
@@ -894,7 +879,37 @@ function noMatchMessage(label: string, file: string, text: string, oldText: stri
 			.join("\n");
 		message += ` The most similar text (${Math.round(region.score * 100)}% similar) is:\n${numbered}\nRe-read the file and copy old_text exactly, without line numbers.`;
 	} else {
-		message += " Re-read the file with read_file before editing.";
+		// Nothing similar anywhere — the model is editing blind, and under the
+		// harness's repair gates re-reading may be physically refused. Dead-ending
+		// the model with advice it cannot follow corners it; the edit attempt itself
+		// was the action those gates want, so the feedback carries the current
+		// content. Junk-edit harvesting is self-limiting: repeated failing edits
+		// escalate in loop control long before this beats the honest read budget.
+		const lines = text.split("\n");
+		const budget = 6000;
+		let body: string;
+		if (text.length <= budget) {
+			body = lines.map((line, i) => `${i + 1}| ${line}`).join("\n");
+		} else {
+			const head: string[] = [];
+			let used = 0;
+			for (const line of lines) {
+				if (used > budget / 2) break;
+				head.push(line);
+				used += line.length + 1;
+			}
+			const tail: string[] = [];
+			used = 0;
+			for (const line of [...lines].reverse()) {
+				if (used > budget / 2) break;
+				tail.unshift(line);
+				used += line.length + 1;
+			}
+			body = head.map((line, i) => `${i + 1}| ${line}`).join("\n")
+				+ `\n… ${lines.length - head.length - tail.length} lines elided …\n`
+				+ tail.map((line, i) => `${lines.length - tail.length + i + 1}| ${line}`).join("\n");
+		}
+		message += ` No similar text exists anywhere in the file — your memory of its contents is wrong. The current content is:\n${body}\nCopy old_text exactly from these bytes (without the line-number prefixes), or write the file wholesale if it should not exist in this form.`;
 	}
 	return message;
 }

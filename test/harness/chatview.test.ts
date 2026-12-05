@@ -83,4 +83,16 @@ describe("chat webview smoke", () => {
 		const html = timeline.innerHTML;
 		expect(html).toContain("Implement N1");
 	});
+
+	it("a silent run is flagged as possibly stuck, and the flag clears on the next activity (PLAN-022 1.2)", async () => {
+		const { win, post } = bootChat();
+		const phase = () => win.document.getElementById("phase-text")!.textContent ?? "";
+		post({ type: "run-started" });
+		post({ type: "run-stalled", idleMs: 180_000 });
+		await flush();
+		expect(phase()).toContain("No activity for 3 min");
+		post({ type: "assistant-delta", text: "still here" });
+		await flush();
+		expect(phase()).not.toContain("No activity");
+	});
 });

@@ -115,6 +115,40 @@ describe("crash recovery (M7)", () => {
 	});
 });
 
+describe("recovery-then-fresh-run (PLAN-022 1.1 production wedge)", () => {
+	const PLAN = JSON.stringify({
+		tasks: [{ id: "t1", title: "Survey the workspace", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "reply with the findings" }] }],
+	});
+
+	it("a fresh planned run after recovering a crashed run on the same session log reaches its first work turn", async () => {
+		// Production shape: the session log is shared across runs. A run died
+		// mid tool call; the next message starts a new planned run on the same log.
+		const log = new MemoryEventLog(() => 1);
+		const crashed: string[] = [];
+		await new HarnessLoop({ runId: "r1", log, model: model(), tools: tools(crashed) }).run("first");
+		const all = await log.read();
+		const cut = all.findIndex((e) => e.type === "tool.finished" && e.callId === "b");
+		const replay = new MemoryEventLog(() => 1);
+		for (const e of all.slice(0, cut)) await replay.append({ ...stripMeta(e), runId: e.runId } as never);
+
+		let turn = 0;
+		const requests: number[] = [];
+		const next: ModelPort = {
+			async complete() {
+				requests.push(++turn);
+				return turn === 1 ? { text: PLAN, toolCalls: [] } : { text: "findings", toolCalls: [] };
+			},
+		};
+		const loop = new HarnessLoop({ runId: "r2", log: replay, model: next, tools: tools([]) });
+		await loop.recover();
+		const outcome = await loop.run("second task", undefined, undefined, { plan: true });
+
+		expect(outcome.status).not.toBe("paused");
+		expect(requests.length).toBeGreaterThan(1);
+		expect((await replay.read()).some((e) => e.type === "model.response" && e.runId === "r2")).toBe(true);
+	});
+});
+
 function stripMeta(event: SessionEvent): Record<string, unknown> {
 	const { seq: _seq, at: _at, runId: _runId, ...body } = event;
 	return body;

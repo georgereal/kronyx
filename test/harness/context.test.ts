@@ -43,12 +43,17 @@ describe("context projection (M6)", () => {
 		expect(LOG_SLICE_SPEC.name).toBe("log_slice");
 	});
 
-	it("digests an old large tool result with its seq and leaves recent results intact", async () => {
+	it("collapses an old large tool result to a pointer with its seq and leaves the current turn intact", async () => {
 		const log = await bigResultLog(DIGEST_OVER_CHARS + 500);
+		await log.append({ type: "model.response", text: "", toolCalls: [{ callId: "after", name: "read_file", input: { path: "b" } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
+		await log.append({ type: "tool.requested", callId: "after", name: "read_file", input: { path: "b" }, runId: "r" } as never);
+		await log.append({ type: "tool.finished", callId: "after", name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 		const state = stateFrom(await log.read());
 		const ctx = buildContext(state, tools);
 		const big = ctx.messages.find((m) => m.kind === "tool" && m.callId === "big");
-		expect(big?.kind === "tool" && big.output).toMatch(/digest.*seq 3.*log_slice from 3 to 3/);
+		// Older results collapse to the minimal line: seq and a recovery pointer, no replayed content.
+		expect(big?.kind === "tool" && big.output).toMatch(/seq 3.*log_slice from 3 to 3/);
+		expect(big?.kind === "tool" && big.output).not.toContain("y".repeat(100));
 		const recent = ctx.messages.filter((m) => m.kind === "tool" && m.callId.startsWith("small"));
 		expect(recent.every((m) => m.kind === "tool" && m.output === "ok")).toBe(true);
 	});
@@ -111,6 +116,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
 			await commandTurn(log, "p1", "npm test", true, bigOut("BUILD SUCCESS verbose noise"));
 			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) {
+				await log.append({ type: "model.response", text: "", toolCalls: [{ callId: `small${i}`, name: "read_file", input: { i } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 				await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
 				await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 			}
@@ -150,6 +156,7 @@ describe("context projection (M6)", () => {
 		];
 		for (const b of body) await log.append({ ...(b as object), runId: "r" } as never);
 		for (let i = 0; i < KEEP_RECENT_RESULTS; i++) {
+			await log.append({ type: "model.response", text: "", toolCalls: [{ callId: `small${i}`, name: "read_file", input: { i } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 			await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
 			await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 		}
@@ -323,12 +330,11 @@ describe("context projection (M6)", () => {
 			const state = stateFrom(await log.read());
 			const wide = buildContext(state, tools);
 			expect(wide.reductionLevel).toBe(0);
-			// A budget that fits only a fraction of the results forces graduated reduction.
+			// Older results are minimal lines at every level, so a tight budget shows in the estimate.
 			const tight = buildContext(state, tools, SYSTEM_INSTRUCTIONS, "r", { inputTokens: 2500, outputReserveTokens: 1000 });
-			expect(tight.reductionLevel).toBeGreaterThan(0);
 			const old = tight.messages.find((m) => m.kind === "tool" && m.callId === "c0");
 			expect(old?.kind === "tool" && old.output).toMatch(/tool result elided|tool result digest/);
-			expect(tight.estimatedInputTokens).toBeLessThan(wide.estimatedInputTokens!);
+			expect(tight.estimatedInputTokens).toBeLessThanOrEqual(wide.estimatedInputTokens!);
 		});
 
 		it("marks a critical budget violation honestly when even maximum reduction cannot fit", async () => {
@@ -434,15 +440,17 @@ describe("context projection (M6)", () => {
 			rawChars: 1, rawSha256: "x", retentionClass, provenance: { source: "tool_execution", verification: "observed" },
 		});
 		const toolTurn = async (log: MemoryEventLog, callId: string, name: string, output: string, retentionClass = "active") => {
+			await log.append({ type: "model.response", text: "", toolCalls: [{ callId, name, input: {} }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 			await log.append({ type: "tool.requested", callId, name, input: {}, runId: "r" } as never);
 			await log.append({ type: "tool.finished", callId, name, ok: true, output, envelope: envelopeFor(callId, name, retentionClass, `${name} done`), runId: "r" } as never);
 		};
 		const big = (fill: string) => fill + "\n" + "y".repeat(DIGEST_OVER_CHARS + 800);
 
-		it("compactable results collapse to pointers while critical results keep digests at the same age", async () => {
+		it("compactable results collapse to pointers while failed critical results keep digests at the same age", async () => {
 			const log = new MemoryEventLog(() => 1);
 			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
-			await toolTurn(log, "crit", "read_file", big("error log content"), "critical");
+			await log.append({ type: "tool.requested", callId: "crit", name: "read_file", input: {}, runId: "r" } as never);
+			await log.append({ type: "tool.finished", callId: "crit", name: "read_file", ok: false, output: big("error log content"), envelope: envelopeFor("crit", "read_file", "critical", "read_file failed"), runId: "r" } as never);
 			await toolTurn(log, "comp", "list_files", big("routine listing"), "compactable");
 			// push both out of the recent window
 			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
@@ -452,11 +460,11 @@ describe("context projection (M6)", () => {
 			// compactable: pointer — content gone at level 0 already
 			expect(comp?.kind === "tool" && comp.output).toMatch(/compressed|elided/);
 			expect(comp?.kind === "tool" && comp.output).not.toContain("routine listing");
-			// critical: still digested — head content survives
+			// failed critical: still digested — the error head survives
 			expect(crit?.kind === "tool" && crit.output).toContain("error log content");
 		});
 
-		it("position-graded caps: newer results keep more detail than older ones", async () => {
+		it("only the current turn keeps its content: older results collapse to minimal lines", async () => {
 			const log = new MemoryEventLog(() => 1);
 			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
 			const size = 5000;
@@ -464,13 +472,15 @@ describe("context projection (M6)", () => {
 			await toolTurn(log, "middle", "read_file", big("M".repeat(size)));
 			await toolTurn(log, "newest", "read_file", big("N".repeat(size)));
 			const ctx = buildContext(stateFrom(await log.read()), tools);
-			const len = (id: string) => {
+			const out = (id: string) => {
 				const m = ctx.messages.find((x) => x.kind === "tool" && x.callId === id);
-				return m?.kind === "tool" ? m.output.length : 0;
+				return m?.kind === "tool" ? m.output : "";
 			};
-			// all three inside the recent window — but monotonically decaying budgets
-			expect(len("newest")).toBeGreaterThan(len("middle"));
-			expect(len("middle")).toBeGreaterThan(len("oldest"));
+			expect(out("newest")).toContain("NNNN");
+			expect(out("middle")).not.toContain("MMMM");
+			expect(out("oldest")).not.toContain("OOOO");
+			expect(out("middle").length).toBeLessThan(300);
+			expect(out("oldest").length).toBeLessThan(300);
 		});
 
 		it("evidence-consumed results decay regardless of size once their step closes", async () => {

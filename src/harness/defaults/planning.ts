@@ -23,14 +23,16 @@ import {
 } from "../core/contracts";
 import { emptyLedger } from "../core/taskLedger";
 import type { PlanningPolicy, PlanResult } from "../core/policies/planning";
+import { parseRunIntent, type RunIntent } from "../planning/taskIntent";
 
 export type { PlanResult };
 
 export const PLANNER_SYSTEM = [
 	"You are the planner inside the Kronyx harness. Turn the user's task into a small checklist the harness will track and verify.",
 	"Reply with JSON only, no prose:",
-	'{"tasks":[{"id":"t1","title":"short title","acceptance":{"kind":"command","command":"shell command that exits 0 when done"},"dependsOn":[],"steps":[{"id":"s1","text":"what to do","signal":{"tool":"tool_name","path":"optional/glob/**"}}]}]}',
+	'{"deliverable":"implementation","tasks":[{"id":"t1","title":"short title","acceptance":{"kind":"command","command":"shell command that exits 0 when done"},"dependsOn":[],"steps":[{"id":"s1","text":"what to do","signal":{"tool":"tool_name","path":"optional/glob/**"}}]}]}',
 	"Rules:",
+	"- deliverable is the user's requested end product: implementation means files/repo state should change, operation means commands/tests/benchmarks should run without requiring edits, answer means research/explanation/review with no required state change. Choose implementation for mixed asks that include a required change.",
 	"- 1-4 tasks, 3-8 coarse steps each (explore, implement, verify — not individual file reads). Scale to the ask: a question or survey gets 1-2 lightweight tasks with acceptance none; implementation gets the full pipeline.",
 	"- A step gets a signal ONLY when the step is itself one concrete tool action — reading or searching named files, exploring, writing a file, running a command. Analysis, comparison and write-up steps get NO signal key: their proof is the answer itself, and a forced signal stalls the board on work that needs no call. When in doubt, omit the signal. Signal tools: read_file, search_files, list_files, write_file, edit_file, run_command, explore_codebase. Add path only when the step names a concrete file — never invent one; a signal no real call can match stalls the board.",
 	'- acceptance: kind command with a real verification command (tests, lint, build) when one exists, written bare (mvn test, npm test) — never piped through grep/head (grep\'s exit reflects matches, not the build), never constant-output. Otherwise kind none. Never use reviewer.',
@@ -43,6 +45,7 @@ export const PLANNER_SYSTEM = [
 // exists, by the executing model that read the workspace, never blind here.
 const INVESTIGATION_FIRST_RULES = [
 	"This initial board is an INVESTIGATION SKETCH: plan ONLY the reconnaissance steps — reading, searching, exploring the code, docs, and any plans/ artifacts relevant to the task. Do NOT plan implementation steps (writing, editing, building) — the implementation plan is made after the investigation, informed by what is actually in the workspace.",
+	"Reconnaissance actions need signals even when the exact file is not known yet: use a tool-level signal such as {\"tool\":\"read_file\"}, {\"tool\":\"search_files\"}, or {\"tool\":\"list_files\"} with NO path rather than inventing filename globs. Synthesis/replanning steps may omit signals.",
 	"A blind implementation plan would be a guess; the harness deliberately defers it. 1-2 tasks, few steps, acceptance none.",
 ].join("\n");
 
@@ -77,17 +80,40 @@ function parseSignal(value: unknown): StepSignal | undefined {
 	const raw = o.path === undefined ? undefined : expectString(o.path, "signal.path");
 	// The planner never sees the repo, so small models invent placeholder paths
 	// ("<path_to_calculator_js>") — a string no real call can ever match, which
-	// stalls the step forever. An invalid path is stripped, not the signal: a
-	// tool-level signal still closes on real evidence.
-	const path = raw && !/[<>]/.test(raw) ? raw : undefined;
+	// stalls the step forever. Character-class globs ("**/*[Ee]xcel*") are likewise
+	// outside the signal matcher's supported * ** ? / {a,b} vocabulary. Strip the
+	// invalid path, not the signal: a tool-level signal still closes on real evidence.
+	const path = raw && !/[<>]/.test(raw) && !/[[\]]/.test(raw) ? raw : undefined;
 	return { tool: expectString(o.tool, "signal.tool"), ...(path === undefined ? {} : { path }) };
+}
+
+/** Small planners often write a concrete reconnaissance action but omit the
+ * signal the prompt asked for. Repair that omission from the verb: the board
+ * can then consume one real investigation call per step instead of either
+ * deadlocking behind a manual close or inferring several distinct questions
+ * from the same broad evidence. Analysis/write-up steps deliberately stay
+ * signal-free. */
+function inferReconnaissanceSignal(text: string): StepSignal | undefined {
+	// The verb alone is ambiguous ("review the diff" is analysis, not retrieval).
+	// Infer only when the object is plainly workspace evidence — code, files, docs,
+	// tests, build metadata, or a filename — never abstract synthesis material.
+	const workspaceObject = /\b(workspace|repo(?:sitory)?|project|source|code|files?|docs?|documentation|plans?|tests?|build|layout|structure|callers?|implementation|entry points?|config(?:uration)?|schema|cli|json|library|apis?|pom\.xml|\.[a-z0-9]{1,5})\b/i.test(text);
+	if (!workspaceObject) return undefined;
+	if (/\b(explore|layout|structure|tree)\b/i.test(text)) return { tool: "list_files" };
+	if (/\b(search|find|locate|identify|map)\b/i.test(text)) return { tool: "search_files" };
+	if (/\b(read|inspect|examine|review|trace|open)\b/i.test(text)) return { tool: "read_file" };
+	return undefined;
 }
 
 export interface ParsedPlan {
 	tasks: Task[];
 	continueIds: string[];
+	/** Planner-classified requested end product, when present. */
+	intent?: RunIntent;
 	/** Slug of a saved plan the planner says already answers the task — skip adoption and answer from it. */
 	reusePlan?: string;
+	/** Items the parser dropped as unusable, one line each. */
+	dropped?: string[];
 }
 
 /** Parses the planner's JSON reply into ledger tasks + adopted ids. Returns null when unusable. */
@@ -95,7 +121,7 @@ export function parsePlan(raw: string): ParsedPlan | null {
 	const start = raw.indexOf("{");
 	const end = raw.lastIndexOf("}");
 	if (start < 0 || end <= start) return null;
-	let doc: { tasks?: unknown; continue?: unknown; reuse_plan?: unknown };
+	let doc: { tasks?: unknown; continue?: unknown; reuse_plan?: unknown; deliverable?: unknown };
 	try {
 		doc = JSON.parse(raw.slice(start, end + 1));
 	} catch {
@@ -105,12 +131,14 @@ export function parsePlan(raw: string): ParsedPlan | null {
 	// reply overall is handled by the caller. A malformed doc returns null.
 	// {"reuse_plan":"<slug>"} alone is the reuse-an-artifact answer.
 	const reusePlan = typeof doc.reuse_plan === "string" ? doc.reuse_plan : undefined;
-	if (!Array.isArray(doc.tasks)) return reusePlan ? { tasks: [], continueIds: [], reusePlan } : null;
+	const intent = parseRunIntent(doc.deliverable);
+	if (!Array.isArray(doc.tasks)) return reusePlan ? { tasks: [], continueIds: [], reusePlan, ...(intent ? { intent } : {}) } : null;
 	const continueIds = Array.isArray(doc.continue) ? doc.continue.filter((d): d is string => typeof d === "string") : [];
 	const tasks: Task[] = [];
 	const usedIds = new Set<string>();
 	const rawToFinal = new Map<string, string>();
 	const rawDeps = new Map<string, string[]>();
+	const dropped: string[] = [];
 	for (const [i, value] of doc.tasks.slice(0, MAX_TASKS).entries()) {
 		try {
 			const o = expectObject(value, `tasks[${i}]`);
@@ -125,13 +153,22 @@ export function parsePlan(raw: string): ParsedPlan | null {
 					const id = slug(String(so.id ?? `s${j + 1}`), `s${j + 1}`);
 					if (seenSteps.has(id)) continue;
 					seenSteps.add(id);
-					const signal = parseSignal(so.signal);
-					steps.push({ id, text: expectString(so.text, `steps[${j}].text`), status: "pending", callIds: [], ...(signal ? { signal } : {}) });
-				} catch {
+					const text = expectString(so.text, `steps[${j}].text`);
+					let signal = parseSignal(so.signal) ?? inferReconnaissanceSignal(text);
+					// A pathless shell signal is not evidence of any particular work: every
+					// command would satisfy it, including verification or mutation. Command
+					// signals need the command text in path to mean anything.
+					if (signal && !signal.path && (signal.tool === "run_command" || signal.tool === "start_process")) signal = undefined;
+					steps.push({ id, text, status: "pending", callIds: [], ...(signal ? { signal } : {}) });
+				} catch (error) {
+					dropped.push(`task ${i + 1} step ${j + 1}: ${error instanceof Error ? error.message : String(error)}`);
 					continue;
 				}
 			}
-			if (!steps.length) continue;
+			if (!steps.length) {
+				dropped.push(`task ${i + 1}: no usable steps`);
+				continue;
+			}
 			let id = slug(String(o.id ?? `t${i + 1}`), `t${i + 1}`);
 			while (usedIds.has(id)) id = `${id}-${i + 1}`;
 			usedIds.add(id);
@@ -146,14 +183,15 @@ export function parsePlan(raw: string): ParsedPlan | null {
 				steps,
 				evidence: [],
 			});
-		} catch {
+		} catch (error) {
+			dropped.push(`task ${i + 1}: ${error instanceof Error ? error.message : String(error)}`);
 			continue;
 		}
 	}
 	// Dependencies name tasks the way the planner wrote them; remap them to the ids the tasks received, dropping any that name no task.
 	const finalIds = new Set(tasks.map((t) => t.id));
 	for (const t of tasks) t.dependsOn = (rawDeps.get(t.id) ?? []).map((d) => rawToFinal.get(d) ?? slug(d, d)).filter((d) => finalIds.has(d) && d !== t.id);
-	return { tasks, continueIds, ...(reusePlan ? { reusePlan } : {}) };
+	return { tasks, continueIds, ...(reusePlan ? { reusePlan } : {}), ...(intent ? { intent } : {}), ...(dropped.length ? { dropped } : {}) };
 }
 
 /** Deterministic board when the planner can't produce one: a single task with no machine check. */
@@ -203,12 +241,12 @@ export async function makePlan(model: ModelPort, taskText: string, opts: { signa
 			signal: opts.signal,
 		});
 		const parsed = parsePlan(response.text);
-		if (parsed === null) return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true };
+		if (parsed === null) return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true, error: `planner reply had no usable JSON plan (${response.text.length} chars)` };
 		// An empty answer with no board to continue still needs a plan.
 		if (parsed.tasks.length === 0 && parsed.continueIds.length === 0 && !parsed.reusePlan && !opts.board) return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true };
 		return { ...parsed, ...(response.usage ? { usage: response.usage } : {}) };
-	} catch {
-		return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true };
+	} catch (error) {
+		return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true, error: error instanceof Error ? error.message : String(error) };
 	}
 }
 

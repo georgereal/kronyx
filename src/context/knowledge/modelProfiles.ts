@@ -10,6 +10,7 @@
  */
 
 import type { Database } from "better-sqlite3";
+import { mergeSchemaFingerprints, type SchemaFingerprint } from "../../harness/report/schemaVariation";
 
 /** One run's measured behavioral signals — every field a ratio or count
  *  computable from the session events alone, no judgement embedded. */
@@ -44,6 +45,10 @@ export interface RunProfileSignals {
 	 *  scenario carried no model gates, so means never fold vacuous data. */
 	qualityPassed: number;
 	qualityTotal: number;
+	/** calls whose argument shape departed from the tool's schema and were accepted anyway (salvage/tolerance). */
+	schemaVariants: number;
+	/** calls refused for their argument shape — schema noise, separate from semantic failure. */
+	schemaRefusals: number;
 }
 
 export interface RunProfileRecord {
@@ -53,6 +58,8 @@ export interface RunProfileRecord {
 	scenario?: string;
 	ts: string;
 	signals: RunProfileSignals;
+	/** Per-run argument-shape fingerprints (schemaVariation.ts). Kept on the raw record; aggregated per model by schemaFingerprintsFor. */
+	schemaFingerprints?: SchemaFingerprint[];
 }
 
 export interface ModelProfile {
@@ -154,6 +161,7 @@ function zeroMeans(): RunProfileSignals {
 		loopVerdicts: 0, refusals: 0, divergenceEpisodes: 0, steeringInterventions: 0,
 		reasoningPresent: 0, reasoningEmptySummary: 0,
 		mirrorWarnings: 0, planSaves: 0, groundingReads: 0, qualityPassed: 0, qualityTotal: 0,
+		schemaVariants: 0, schemaRefusals: 0,
 	};
 }
 
@@ -162,7 +170,7 @@ const NUMERIC_KEYS = [
 	"rereadRatio", "verificationAfterGreenRatio", "manualCloseRatio", "boardChurnPerTask",
 	"loopVerdicts", "refusals", "divergenceEpisodes", "steeringInterventions",
 	"reasoningPresent", "reasoningEmptySummary",
-	"mirrorWarnings", "planSaves", "groundingReads",
+	"mirrorWarnings", "planSaves", "groundingReads", "schemaVariants", "schemaRefusals",
 ] as const;
 
 /** Pure fold: one run record into an existing profile (or a fresh one).
@@ -256,4 +264,11 @@ export function listModelProfiles(db: Database): ModelProfile[] {
 		feedbackNegative: (r as unknown as { feedback_negative?: number }).feedback_negative ?? 0,
 		traits: JSON.parse(r.traits_json) as string[], firstSeen: r.first_seen, lastSeen: r.last_seen,
 	}));
+}
+
+/** Argument-shape fingerprints for one model, aggregated across its recorded runs — most frequent first. */
+export function schemaFingerprintsFor(db: Database, providerId: string, modelId: string): SchemaFingerprint[] {
+	migrateModelProfiles(db);
+	const rows = db.prepare(`SELECT record_json FROM model_profile_runs WHERE provider_id=? AND model_id=?`).all(providerId, modelId) as { record_json: string }[];
+	return mergeSchemaFingerprints(rows.flatMap((r) => (JSON.parse(r.record_json) as RunProfileRecord).schemaFingerprints ?? []));
 }

@@ -85,6 +85,8 @@ export type RunViewEvent =
 		}
 	| { type: "run-finished"; status: string; text: string; iterations: number }
 	| { type: "run-failed"; error: string; errorKind?: RunErrorKind; retryable?: boolean }
+	/** No activity for the stall threshold while running — transient, never persisted. */
+	| { type: "run-stalled"; idleMs: number }
 	/** The step cap was reached; the agent is kept so the user can continue or stop. */
 	| { type: "run-paused"; iterations: number; limit: number; text: string }
 	// Multi-agent orchestration events (emitted by the executor, not the runner).

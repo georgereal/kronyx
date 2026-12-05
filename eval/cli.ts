@@ -5,6 +5,8 @@
  * raw session.jsonl), diffs key metrics against the previous run, and exits
  * non-zero when any gate fails. Options:
  *   --scenario=<id>   run only one scenario
+ *   --root=<repo>     run the task in a temp copy of this repo (never the repo itself)
+ *   --direct          bypass the IDE wiring and use the legacy direct runner
  *   --no-diff         skip the previous-run comparison
  *   --profiles        print the accumulated per-model comparison table
  *   --backfill        re-ingest historical eval artifacts into the store (--fresh rebuilds)
@@ -12,11 +14,19 @@
 
 import { writeFileSync, readFileSync, existsSync, readdirSync, mkdirSync } from "node:fs";
 import * as path from "node:path";
-import { analyze, runLive, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, MODELS, PROVIDER, type Analysis } from "./engine";
+import { analyze, runLive, fixtureWorkspace, workspaceCopy, simulateCrash, evalToolSpecs, RESULTS_DIR, LIVE, MODELS, PROVIDER, type Analysis } from "./engine";
 import { runLiveIDE } from "./ide";
 import { measureWire, type WireMeasurements } from "../src/harness/report/wireMeasurements";
-import { backfillFromArtifacts, ingestEvalRun, profilesTable } from "./profiles";
+import { backfillFromArtifacts, ingestEvalRun, profilesTable, schemaTable } from "./profiles";
 import { SCENARIOS, sharedGates, type Gate } from "./scenarios";
+import { toolFidelityGates } from "../src/harness/report/fidelity";
+import { steeringGates } from "../src/harness/report/steering";
+import { schemaFingerprints, schemaVariations } from "../src/harness/report/schemaVariation";
+import { FileEventLog } from "../src/harness/core/eventLog";
+import { classifyRunError } from "../src/agent/errorKind";
+import { modelGate, withCompletionContract } from "../src/harness/report/gates";
+import { assertBackupBuilds, assertPristine, backupLocation, restoreTree } from "./inPlace";
+import { envFile, persistEvalRun } from "./persist";
 
 interface ScenarioResult {
 	id: string;
@@ -128,6 +138,7 @@ function renderConsole(results: ScenarioResult[], prev: Map<string, Analysis>): 
 async function main() {
 	if (process.argv.includes("--profiles")) {
 		console.log(profilesTable());
+		console.log(schemaTable());
 		process.exit(0);
 	}
 	if (process.argv.includes("--backfill")) {
@@ -143,14 +154,22 @@ async function main() {
 	// Gates are the shared harness invariants — the point is verifying harness
 	// behavior on real workloads, not fixture-specific file checks.
 	const modelFlag = process.argv.find((x) => x.startsWith("--model="))?.slice("--model=".length);
-const ideWiring = process.argv.includes("--ide");
+// Default: the same wiring the IDE runs (assembleHarnessRun + composeHarnessUserContext).
+// --direct keeps the legacy runner for comparison only.
+const ideWiring = !process.argv.includes("--direct");
 	const customTask = process.argv.find((x) => x.startsWith("--task="))?.slice("--task=".length);
-	const customRoot = process.argv.find((x) => x.startsWith("--root="))?.slice("--root=".length);
+	const customRepo = process.argv.find((x) => x.startsWith("--root="))?.slice("--root=".length);
+	// Copied per run inside the model loop, not hoisted: a shared copy contaminates
+	// every later model with the earlier ones' writes — the ladder comparison (and any
+	// artifact postmortem) is only meaningful when each model starts from the same pristine tree.
+	const customRepoPath = customRepo;
 	const customMode = (process.argv.find((x) => x.startsWith("--mode="))?.slice("--mode=".length) ?? "plan") as "plan" | "code";
+	const customTurns = Number(process.argv.find((x) => x.startsWith("--turns="))?.slice("--turns=".length) ?? "") || undefined;
 	if (customTask && !SCENARIOS.length) { /* unreachable — SCENARIOS is static */ }
 	const scenarios = customTask
 		? [{
 				id: "custom", mode: customMode, task: customTask,
+				...(customTurns ? { maxTurns: customTurns } : {}),
 				gates: (_run: never, a: Analysis) => {
 					const gates = sharedGates(a);
 					if (customMode === "plan") gates.push({ name: "delivers via save_plan", pass: a.savePlanCalled, kind: "model" });
@@ -172,12 +191,23 @@ const ideWiring = process.argv.includes("--ide");
 		mkdirSync(modelDir, { recursive: true });
 		const results: ScenarioResult[] = [];
 		for (const sc of scenarios) {
+			// In-place scenarios work in the user's repository: it must match its backup
+			// before the model runs, and is restored (and re-verified) afterwards, even
+			// when the run fails.
+			const inPlaceRoot = sc.inPlace && sc.prepare ? sc.prepare() : undefined;
+			const backup = inPlaceRoot ? backupLocation(envFile("KRONYX_EVAL_PROJECT_BACKUP")) : undefined;
+			if (inPlaceRoot && backup) {
+				assertPristine(inPlaceRoot, backup.manifest);
+				assertBackupBuilds(backup.tar);
+			}
+			try {
 			// Sequenced scenarios run their steps in one shared workspace, each
 			// later step receiving the earlier ones as the cross-run memory index —
 			// the eval-side mirror of the production run-ledger wiring.
 			const stepDefs = sc.steps ?? [{ mode: sc.mode, task: sc.task }];
 			const sequenced = stepDefs.length > 1;
-			const seqRoot = sequenced && !customRoot ? fixtureWorkspace() : undefined;
+			const customRoot = customRepoPath ? workspaceCopy(customRepoPath) : undefined;
+			const seqRoot = sequenced && !customRepoPath ? fixtureWorkspace(sc.fixture) : undefined;
 			const seqSteps: { run: Awaited<ReturnType<typeof runLive>>; a: Analysis }[] = [];
 			const history: { task: string; status: string; at: number }[] = [];
 			let zeroTurn = false;
@@ -189,13 +219,21 @@ const ideWiring = process.argv.includes("--ide");
 				// same-session shape of a user sending the next prompt after
 				// stopping the last run mid-work.
 				const prior = seqSteps.at(-1)?.run;
+				// A simulated crash leaves the prior log on disk without its stop tail;
+				// the continuation reopens it so recover() reads what a dead process left.
+				const continuation = step.continuesSession && prior
+					? step.simulateCrash
+						? { log: await FileEventLog.open(prior.logPath), logPath: prior.logPath, eventsFromSeq: await simulateCrash(prior.logPath) }
+						: { log: prior.log, logPath: prior.logPath, eventsFromSeq: prior.totalEvents }
+					: {};
 				const runner = ideWiring ? runLiveIDE : runLive;
 				const run = await runner(step.mode, step.task, stepId, {
 					model: evalModel, resultsDir: modelDir,
-					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : {}),
+					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : inPlaceRoot ? { root: inPlaceRoot } : { fixture: sc.fixture }),
 					...(history.length ? { history } : {}),
+					...(sc.maxTurns ? { maxTurns: sc.maxTurns } : {}),
 					...(step.abortWhen ? { abortWhen: step.abortWhen } : {}),
-					...(step.continuesSession && prior ? { log: prior.log, logPath: prior.logPath, eventsFromSeq: prior.totalEvents } : {}),
+					...continuation,
 				});
 				const a = analyze(run);
 				if (a.turns === 0) {
@@ -208,15 +246,38 @@ const ideWiring = process.argv.includes("--ide");
 				writeFileSync(path.join(modelDir, stepId, "analysis.json"), JSON.stringify(a, null, 2));
 				const isFinal = i === stepDefs.length - 1;
 				const stepGates = sc.gates(run, a);
+				stepGates.push(...toolFidelityGates(run.events));
+				stepGates.push(...steeringGates(run.events, seqSteps.flatMap((x) => x.run.events)));
+				// A provider moderation refusal is the provider's outcome, not a harness
+				// invariant broken: the step's harness gates become model-kind and the
+				// refusal is recorded as its own gap.
+				const providerKind = classifyRunError(run.outcome.reason ?? "").errorKind;
+				if (providerKind === "provider_refusal" || providerKind === "provider_quota") {
+					for (const x of stepGates) if (x.kind === "harness") x.kind = "model";
+					stepGates.push(modelGate(`provider ${providerKind === "provider_quota" ? "refused the per-request budget (HTTP 402)" : "moderation refused the request"} (provider gap)`, false, run.outcome.reason?.slice(0, 80)));
+				}
 				if (isFinal && sc.sequenceGates) stepGates.push(...sc.sequenceGates([...seqSteps, { run, a }]));
+				// Completion is a contract: a "completed" loop only passes when its work gates do.
+				const contracted = withCompletionContract(stepGates, run.outcome.status);
+				stepGates.splice(0, stepGates.length, ...contracted);
 				const modelGates = stepGates.filter((x) => x.kind === "model");
-				ingestEvalRun(PROVIDER, evalModel, stepId, a, { passed: modelGates.filter((x) => x.pass).length, total: modelGates.length });
+				const variations = schemaVariations(run.events, evalToolSpecs(run.root));
+				ingestEvalRun(PROVIDER, evalModel, stepId, a, { passed: modelGates.filter((x) => x.pass).length, total: modelGates.length }, {
+					variants: variations.length, refusals: variations.filter((v) => v.outcome === "refused").length, fingerprints: schemaFingerprints(variations),
+				});
 				results.push({ id: stepId, analysis: a, gates: stepGates, wire: measureWire(run.events) });
+				for (const line of await persistEvalRun({ scenario: stepId, model: evalModel, workspace: run.root, runId: run.events.find((e) => e.runId)?.runId ?? stepId, status: run.outcome.status, reason: run.outcome.reason, events: run.events, gates: stepGates.map((x) => ({ name: x.name, pass: x.pass, kind: x.kind, detail: x.detail })), wallMs: run.wallMs, at: Date.now() })) console.log(`[eval] ${line}`);
 				console.log(renderConsole([results.at(-1)!], new Map()));
 				seqSteps.push({ run, a });
 				history.push({ task: step.task, status: a.status, at: Date.now() });
 			}
 			if (zeroTurn) break;
+			} finally {
+				if (inPlaceRoot && backup) {
+					restoreTree(inPlaceRoot, backup.tar, backup.manifest);
+					console.log(`[eval] ${inPlaceRoot} restored from backup and verified`);
+				}
+			}
 		}
 		const prev = process.argv.includes("--no-diff") ? new Map<string, Analysis>() : previousResults();
 		const md = renderMarkdown(results, prev, evalModel);

@@ -21,7 +21,7 @@ import type { ModelPort, ToolPort } from "./core/contracts";
 import type { EventLog } from "./core/eventLog";
 import type { HarnessBehavior } from "./core/behavior";
 import { createModelAdapter, type TransportKind } from "./adapters";
-import { resolveBehaviorProfile } from "./behaviors";
+import { profileOutputReserve, resolveBehaviorProfile } from "./behaviors";
 import { createHarnessToolPort } from "./tools/toolPort";
 import { withBatchReads } from "./tools/batchReads";
 import { withReadCache } from "./tools/readCache";
@@ -32,6 +32,8 @@ import { buildSystemPrompt } from "../agent/systemPrompt";
 import { isConversationalTask } from "../agent/taskGuard";
 import { READ_ONLY_HIDDEN, type ToolSet } from "../agent/toolSet";
 import { WRITE_MODES } from "../agent/types";
+import { clampOutputTokens } from "../context/budget/allocate";
+import { DEFAULT_OUTPUT_RESERVE } from "../context/contracts/model";
 import type { AgentMode, ProviderSettings } from "../agent/types";
 
 export interface AssemblySeams {
@@ -89,8 +91,13 @@ export async function assembleHarnessRun(args: {
 	// Output-reserve clamp with catalog fallback. Settings objects often lack
 	// contextWindow entirely — without the lookup the clamp silently never
 	// engages, which is exactly how the production 400s survived two earlier fixes.
+	// An unknown window clamps against the fallback the budget uses, never not at all.
 	const window = settings.contextWindow ?? seams.contextWindowForModel?.(settings.modelId);
-	const clampedMaxTokens = settings.maxTokens && window ? Math.min(settings.maxTokens, Math.floor(window / 4)) : settings.maxTokens;
+	// Always send a cap. With none, providers apply their own output default — gemini's
+	// 65k reservation was refused per request (HTTP 402, weight_exceeds_budget) while the
+	// same key served 8k requests. The reserve is the one the budget already assumes.
+	const profileReserve = profileOutputReserve({ providerId: settings.providerId, modelId: settings.modelId, profile: settings.profile });
+	const clampedMaxTokens = clampOutputTokens(settings.maxTokens ?? profileReserve ?? DEFAULT_OUTPUT_RESERVE, window);
 
 	const model = createModelAdapter(transport, {
 		providerId: settings.providerId,

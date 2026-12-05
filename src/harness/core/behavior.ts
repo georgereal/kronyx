@@ -12,6 +12,7 @@ import type { LoopControlPolicy } from "./policies/loopControl";
 import type { SteeringPolicy } from "./policies/steering";
 import type { RecallProvider } from "./policies/recall";
 import type { EvidencePolicy } from "./policies/evidence";
+import type { TextToolCallRecovery } from "./policies/textToolCalls";
 import { defaultContextPolicy } from "../defaults/context";
 import { defaultRecapPolicy } from "../defaults/recap";
 import { defaultPlanningPolicy } from "../defaults/planning";
@@ -39,6 +40,8 @@ export interface HarnessBehavior {
 	 *    not just phrasing. Profiles tune per model: strong models rarely need
 	 *    the hard gate; small models loop semantically and do. */
 	negativeEvidenceLevel: "off" | "notes" | "enforce";
+	/** Recovers tool calls a model wrote in its text channel in its own syntax. Absent by default: a call is only a call when the provider parsed it. */
+	textToolCalls?: TextToolCallRecovery;
 }
 
 /** Every stage defaults to today's behavior. */

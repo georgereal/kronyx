@@ -12,6 +12,8 @@
  */
 
 import { registerBehaviorProfile } from "./index";
+import { solarSteeringPolicy } from "./solarSteering";
+import { solarTextToolCalls } from "./solarToolSyntax";
 
 // nemotron-3-nano-30b: 80% reread ratio across measured runs — the extreme
 // outlier in the matrix. Its loop shape is re-reading the same files hoping
@@ -38,9 +40,18 @@ registerBehaviorProfile({
 // runs, and the matrix documented command-looping (35-51 commands, zero
 // writes) even scoped to a single feature. Semantic loop-prone: it varies
 // the command, not the approach. enforce gives the loop a hard wall.
+// Solar's run-level measurements (threadestimator-fix-then-run: 120 turns, 96 shell
+// reads of source, 40 whole-file rewrites) justify source-read guidance plus a
+// one-shot hard checkpoint before overwriting a file it has already read. See solarSteering.ts.
 registerBehaviorProfile({
 	matches: (d) => /solar-mini/i.test(d.modelId),
-	overrides: { negativeEvidenceLevel: "enforce" },
+	overrides: { negativeEvidenceLevel: "enforce", steering: { rules: solarSteeringPolicy }, textToolCalls: solarTextToolCalls },
+	// Output reservation: controlled probes (Dec 5, funded account) show 16k tokens accepted
+	// even at 18k chars of prompt — the earlier 402 weight_exceeds_budget refusals were
+	// OpenRouter's worst-case-cost-vs-credit-balance check firing during an account credit
+	// crunch, not a structural per-request cap (solar-mini's true ceiling is 131k). 16k gives
+	// long design generations room to complete instead of dying mid-turn at 4k.
+	outputReserveTokens: 16384,
 });
 
 // gpt-5-nano: 23% reread but ghost-hunt honest (marked the board blocked

@@ -103,6 +103,16 @@ export const BOARD_ADMIN_TOOLS = /^(task_create|task_replace|task_update|task_re
 export const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|file_editor|apply_patch)/;
 export const SEARCH_TOOLS = /^(search_files|grep|list_files|list_dir|glob|find_files)$/;
 
+/** file_editor is a multiplexer: view/symbols are reads, the edit commands are writes. */
+const READ_FILE_EDITOR_COMMANDS: ReadonlySet<string> = new Set(["view", "symbols"]);
+export function isWriteToolCall(name: string, input: unknown): boolean {
+	if (name === "file_editor") {
+		const command = (input as { command?: unknown } | undefined)?.command;
+		return !READ_FILE_EDITOR_COMMANDS.has(String(command ?? ""));
+	}
+	return WRITE_TOOLS.test(name);
+}
+
 export function categorizeTool(name: string): ToolCategory {
 	if (/^(run_command|run_tests?)$/.test(name)) return "evidence";
 	if (WRITE_TOOLS.test(name)) return "mutation";
@@ -165,35 +175,90 @@ function toolInputsByCallId(state: HarnessState): Map<string, unknown> {
  */
 const SUPERSEDE_MIN_CHARS = 240;
 
+/** Recovery tools: their results are the recovery path itself, so they collapse once they are older than the recent window. */
+const RECOVERY_TOOLS = /^(recall_context|log_slice)$/;
+
+/** The first line an edit touched, from the edit tool's result ("at line N" or "(lines N+)"). */
+const editLineOf = (output: string): number | undefined => {
+	const nums = [...output.matchAll(/at line (\d+)/g)].map((x) => Number(x[1]));
+	const plus = /\(lines (\d+)\+\)/.exec(output);
+	if (plus) nums.push(Number(plus[1]));
+	return nums.length ? Math.min(...nums) : undefined;
+};
+
+/** Legacy dedupe stubs carry a file header but no file lines: metadata about an earlier read, not coverage. */
+const contentlessReadStub = (output: string): boolean => output.slice(0, 400).includes(" is unchanged since your earlier read_file ");
+
+/** Line range whose content a single-path read actually returned, from its "(lines A-B of N)" header. */
+const readRange = (m: { output: string }): { start: number; end: number } | undefined => {
+	if (contentlessReadStub(m.output)) return undefined;
+	const h = /\(lines (\d+)-(\d+) of \d+\)/.exec(m.output.slice(0, 200));
+	return h ? { start: Number(h[1]), end: Number(h[2]) } : undefined;
+};
+
 export function supersededResultSeqs(state: HarnessState): Set<number> {
 	const inputs = toolInputsByCallId(state);
 	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
-	const latestRead = new Map<string, number>();
 	const latestWrite = new Map<string, number>();
+	// Writes per path with the first line they touched (undefined when unknown, which supersedes every read).
+	const writesByPath = new Map<string, Array<{ seq: number; line?: number }>>();
 	const latestSearch = new Map<string, number>();
+	// Successful reads per path, with the lines each returned: a later read supersedes an earlier
+	// one only when it covers the earlier one's lines. A partial read of another range never
+	// collapses content the model still needs (solar re-read whole files after range reads).
+	const readsByPath = new Map<string, Array<{ seq: number; range?: { start: number; end: number } }>>();
 	for (const m of tools) {
 		if (!m.ok) continue;
 		const input = inputs.get(m.callId);
 		if (READ_TOOLS.test(m.name)) {
-			for (const p of pathsOfInput(input)) latestRead.set(p, Math.max(latestRead.get(p) ?? 0, m.seq));
-		} else if (WRITE_TOOLS.test(m.name)) {
-			for (const p of pathsOfInput(input)) latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
+			const paths = pathsOfInput(input);
+			for (const p of paths) {
+				const list = readsByPath.get(p) ?? [];
+				// A single-path read covers its header's lines; with no header, a read without start_line is the whole file.
+				// A contentless dedupe stub covers nothing — it is a pointer-shaped result, not file content.
+				const ranged = (input as { start_line?: unknown } | undefined)?.start_line !== undefined;
+				const range = paths.length !== 1 || contentlessReadStub(m.output) ? undefined : readRange(m) ?? (ranged ? undefined : { start: 1, end: Number.MAX_SAFE_INTEGER });
+				list.push({ seq: m.seq, range });
+				readsByPath.set(p, list);
+			}
+		} else if (isWriteToolCall(m.name, input)) {
+			for (const p of pathsOfInput(input)) {
+				latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
+				writesByPath.set(p, [...(writesByPath.get(p) ?? []), { seq: m.seq, line: editLineOf(m.output) }]);
+			}
 		} else if (RUN_COMMAND_TOOLS.test(m.name)) {
 			// Shell writes count exactly like write-tool writes: a pre-edit read is
 			// stale the moment sed -i lands, whichever mechanism made the edit.
 			const cmd = asRecord(input)?.command;
-			if (typeof cmd === "string") for (const p of shellWriteTargets(cmd)) latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
+			if (typeof cmd === "string") for (const p of shellWriteTargets(cmd)) {
+				latestWrite.set(p, Math.max(latestWrite.get(p) ?? 0, m.seq));
+				writesByPath.set(p, [...(writesByPath.get(p) ?? []), { seq: m.seq, line: undefined }]);
+			}
 		} else if (SEARCH_TOOLS.test(m.name)) {
 			latestSearch.set(`${m.name}:${canonicalJson(input ?? null)}`, Math.max(latestSearch.get(`${m.name}:${canonicalJson(input ?? null)}`) ?? 0, m.seq));
 		}
 	}
+	/** A later read of the same path covers this read's lines (whole-file reads cover everything). */
+	const coveredLater = (p: string, m: { seq: number; output: string }): boolean => {
+		const mine = readRange(m) ?? { start: 1, end: Number.MAX_SAFE_INTEGER };
+		return (readsByPath.get(p) ?? []).some((r) => r.seq > m.seq && r.range !== undefined && r.range.start <= mine.start && r.range.end >= mine.end);
+	};
+	/**
+	 * A later write invalidates this read only where the write touched the read's lines. Lines above
+	 * an edit keep their numbers, so a read that ends before the edit's first line is still the file's
+	 * content. An unknown write position invalidates every read of the path.
+	 */
+	const writeSupersedes = (p: string, m: { seq: number; output: string }): boolean => {
+		const mine = readRange(m) ?? { start: 1, end: Number.MAX_SAFE_INTEGER };
+		return (writesByPath.get(p) ?? []).some((w) => w.seq > m.seq && (w.line === undefined || mine.end >= w.line));
+	};
 	const superseded = new Set<number>();
 	for (const m of tools) {
 		if (m.output.length < SUPERSEDE_MIN_CHARS) continue;
 		const input = inputs.get(m.callId);
 		if (READ_TOOLS.test(m.name)) {
 			const paths = pathsOfInput(input);
-			if (paths.length > 0 && paths.every((p) => (latestRead.get(p) ?? 0) > m.seq || (latestWrite.get(p) ?? 0) > m.seq)) superseded.add(m.seq);
+			if (paths.length > 0 && paths.every((p) => writeSupersedes(p, m) || coveredLater(p, m))) superseded.add(m.seq);
 		} else if (SEARCH_TOOLS.test(m.name) && m.ok) {
 			if ((latestSearch.get(`${m.name}:${canonicalJson(input ?? null)}`) ?? 0) > m.seq) superseded.add(m.seq);
 		}
@@ -229,7 +294,7 @@ export function commandResolutions(state: HarnessState): Map<number, string> {
 		byCommand.set(command, list);
 	}
 	const writeSeqs = new Set(
-		state.messages.filter((m) => m.kind === "tool" && WRITE_TOOLS.test(m.name) && m.ok).map((m) => m.seq),
+		state.messages.filter((m) => m.kind === "tool" && isWriteToolCall(m.name, inputs.get(m.callId)) && m.ok).map((m) => m.seq),
 	);
 	const mentions = new Map<number, string>();
 	for (const [command, runs] of byCommand) {
@@ -295,7 +360,7 @@ export function executionStateNote(state: HarnessState): string | undefined {
 	const written = new Map<string, number>();
 	for (const m of tools) {
 		if (!m.ok) continue;
-		if (WRITE_TOOLS.test(m.name)) {
+		if (isWriteToolCall(m.name, inputs.get(m.callId))) {
 			for (const p of pathsOfInput(inputs.get(m.callId))) written.set(p, m.seq);
 		} else if (RUN_COMMAND_TOOLS.test(m.name)) {
 			const cmd = asRecord(inputs.get(m.callId))?.command;
@@ -335,8 +400,15 @@ const answerOf = (m: Extract<Message, { kind: "tool" }>): string | undefined => 
 const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string => {
 	const answer = answerOf(m);
 	const recovery = `Recover it with log_slice from ${seq} to ${seq} or recall_context.]`;
-	if (answer) return `[tool result compressed: ${answer} — full output ${m.output.length} chars at seq ${seq}. ${recovery}`;
-	return `[tool result elided: ${m.name} returned ${m.output.length} chars at seq ${seq}. ${recovery}`;
+	// Name what the result held, so the model knows whether it already has the lines it needs.
+	const what = (() => {
+		const input = m.envelope ? undefined : undefined;
+		void input;
+		const h = /^([^\n(]+?) \(lines (\d+)-(\d+) of \d+\)/.exec(m.output.slice(0, 200));
+		return h ? `${h[1]} lines ${h[2]}-${h[3]}` : undefined;
+	})();
+	if (answer) return `[tool result compressed: ${answer} — full output ${m.output.length} chars at seq ${seq}${what ? ` (${what})` : ""}. ${recovery}`;
+	return `[tool result elided: ${m.name} returned ${m.output.length} chars at seq ${seq}${what ? ` (${what})` : ""}. ${recovery}`;
 };
 
 const supersededPointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string =>
@@ -412,7 +484,6 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	const emphasized = new Set(PURPOSE_EMPHASIS[purpose] ?? []);
 	const superseded = supersededResultSeqs(state);
 	const resolutions = commandResolutions(state);
-	const toolMessages = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
 	// Evidence-consumed decay: calls that closed a step have served their purpose —
 	// the closure is the durable fact, and the payload's replay value drops to
 	// recovery-pointer regardless of size. Critical retention (failed commands)
@@ -426,14 +497,48 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		}
 	}
 
+	const inputs = toolInputsByCallId(state);
 	const assembleAt = (level: ReductionLevel): Message[] => {
 		// Position-graded detail tiers: the answering turn is privileged. The
 		// newest result keeps the full cap — the model is acting on it right now —
 		// while positions further back decay: the same information is worth less
 		// with every turn that doesn't use it. Position 0 is the newest.
-		const recentWindow = toolMessages.slice(-level.keepRecentResults);
-		const recentPos = new Map(recentWindow.map((m, i) => [m.seq, recentWindow.length - 1 - i]));
-		const POSITION_CAP_SCALE = [1.5, 0.5, 0.3, 0.2, 0.2, 0.2];
+		// Only the current turn's results keep their content: the tool results after the last
+		// assistant message — what the model is acting on now. Anything older is a minimal line
+		// (what ran, its verdict, a recovery pointer). Replaying the 2nd-6th most recent results at
+		// decaying caps was still ~20k chars per request on a small run.
+		const lastAssistant = state.messages.map((m) => m.kind).lastIndexOf("assistant");
+		const currentTurn = new Set(state.messages.slice(lastAssistant + 1).filter((m) => m.kind === "tool").map((m) => m.seq));
+		// Working set: files read in the last few model turns. A file the model is still working on
+		// keeps every read it made, partial or whole, so it never re-reads what it already holds.
+		const WORKING_TURNS = 3;
+		const assistantIdx = state.messages.map((m, i) => (m.kind === "assistant" ? i : -1)).filter((i) => i >= 0);
+		const workingFrom = assistantIdx.length >= WORKING_TURNS ? assistantIdx[assistantIdx.length - WORKING_TURNS]! : 0;
+		const workingPaths = new Set<string>();
+		for (const m of state.messages.slice(workingFrom)) {
+			if (m.kind !== "tool" || !READ_TOOLS.test(m.name)) continue;
+			for (const p of pathsOfInput(inputs.get(m.callId))) workingPaths.add(p);
+		}
+		const CURRENT_TURN_CAP_SCALE = 1.5;
+		// Recovery results are deliberately fetched working material, not ordinary
+		// history. Keep the two newest successful recoveries through a short use
+		// window (the answering turn plus two further model turns); after that they
+		// collapse back to pointers. Unbounded replay was output bloat, but
+		// collapsing them immediately recreated the compression-amnesia loop.
+		const assistantsAfter = new Map<number, number>();
+		let assistantsSeen = 0;
+		for (let i = state.messages.length - 1; i >= 0; i--) {
+			const message = state.messages[i]!;
+			if (message.kind === "tool") assistantsAfter.set(message.seq, assistantsSeen);
+			else if (message.kind === "assistant") assistantsSeen++;
+		}
+		const RECOVERY_USE_TURNS = 2;
+		const protectedRecovery = new Set(
+			state.messages
+				.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && m.ok && RECOVERY_TOOLS.test(m.name) && (assistantsAfter.get(m.seq) ?? 0) <= RECOVERY_USE_TURNS)
+				.slice(-2)
+				.map((m) => m.seq),
+		);
 		const digested = state.messages.map((m) => {
 			if (m.kind !== "tool") return m;
 			// A resolved or diagnostically stale failure collapses the moment the
@@ -441,7 +546,11 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			const resolution = resolutions.get(m.seq);
 			if (resolution) return { ...m, output: resolution };
 			if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
-			const pos = recentPos.get(m.seq);
+			const pos = currentTurn.has(m.seq) ? 0 : undefined;
+			if (pos === undefined && READ_TOOLS.test(m.name) && m.ok && !superseded.has(m.seq)) {
+				const paths = pathsOfInput(inputs.get(m.callId));
+				if (paths.length === 1 && workingPaths.has(paths[0]!) && m.output.length <= RECENT_RESULT_CAP_CHARS) return m;
+			}
 			// Plan-admin results are management noise, not work: the authoritative
 			// board renders fresh every turn as a trailing system component, so the
 			// output that produced it is redundant the moment the turn passes — and
@@ -453,7 +562,8 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			if (BOARD_ADMIN_TOOLS.test(m.name) && pos !== 0) {
 				return { ...m, output: `[plan admin: ${m.name} at seq ${m.seq} — the authoritative current board is in the Task board section below. This was plan management, not work output.]` };
 			}
-			if (pos !== undefined) return capResult(m, Math.floor(level.recentCapChars * (POSITION_CAP_SCALE[Math.min(pos, POSITION_CAP_SCALE.length - 1)] ?? 0.2)));
+			if (pos !== undefined) return capResult(m, Math.floor(level.recentCapChars * CURRENT_TURN_CAP_SCALE));
+			if (protectedRecovery.has(m.seq)) return capResult(m, Math.floor(level.recentCapChars * CURRENT_TURN_CAP_SCALE));
 			const retention0 = m.envelope?.retentionClass;
 			if (consumedEvidence.has((m as { callId?: string }).callId ?? "") && retention0 !== "critical") {
 				const answer = answerOf(m);
@@ -461,6 +571,17 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			}
 			const len = m.output.length;
 			if (len <= DIGEST_OVER_CHARS) return m;
+			// Older results collapse to a minimal line at every level: what ran and its verdict,
+			// with a recovery pointer. Only the newest results carry their output; anything older
+			// is recovered on demand (log_slice / recall_context). Replaying a digest of each older
+			// result inflated every later request (solar: ~1k chars per old result, 30k by turn 18).
+			// Failed results keep their error digest, since the error text is what the next fix needs.
+			const keepErrorDigest = m.envelope?.retentionClass === "critical" && !m.ok && !RECOVERY_TOOLS.test(m.name);
+			if (!keepErrorDigest) {
+				const answer = m.ok && RUN_COMMAND_TOOLS.test(m.name) ? answerOf(m) : undefined;
+				if (answer) return { ...m, output: `${answer}\n[command output compressed — verdict above is authoritative; full log recoverable with log_slice from ${m.seq} to ${m.seq}.]` };
+				return { ...m, output: pointerFor(m, m.seq) };
+			}
 			const protect = level.protectEmphasized && emphasized.has(categorizeTool(m.name));
 			// Retention-aware compression: the envelope's own criticality classification
 			// steers the ladder. Critical results — failed commands, test failures —

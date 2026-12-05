@@ -576,6 +576,12 @@
 					"default": true,
 					"description": "OpenAI transport on direct api.openai.com: keep the run's history in a server-side Conversation and send only new items each turn, with server-side compaction. Other providers always send the full history."
 				},
+				"kronyx.harness.stallSeconds": {
+					"type": "number",
+					"default": 180,
+					"minimum": 30,
+					"description": "Seconds of silence (no events and no streamed output) before a running agent is flagged as possibly stuck in the chat. Waiting on your approval never counts."
+				},
 				"kronyx.harness.debug": {
 					"type": "boolean",
 					"default": false,

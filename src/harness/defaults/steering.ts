@@ -10,15 +10,18 @@
 import type { HookPoint, HookRule, ToolCall } from "../core/contracts";
 import type { SteeringPolicy } from "../core/policies/steering";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
-import { openTasks, TASK_TOOL_NAMES, TASK_TOOL_SET, type Ledger } from "../core/taskLedger";
+import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
+import { VERIFICATION_RULES } from "../tools/verificationRules";
+import { classifyCallShape } from "../core/projections";
+import { openTasks, TASK_TOOL_NAMES, TASK_TOOL_SET, WRITE_ISH, type Ledger } from "../core/taskLedger";
 
 export interface SteerContext {
 	/** `readOnly[i]` marks call i as provably read-only — a read tool, or a shell
 	 *  call (`run_command`/`start_process`) whose command classifies read-only.
 	 *  Shell reads can't hide behind run_command this way. */
 	beforeModel: { turn: number; ledger: Ledger; recentTurns: ReadonlyArray<{ calls: readonly string[]; readOnly?: readonly boolean[]; text?: string }> };
-	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">> };
-	afterTool: { call: ToolCall; ok: boolean; ledger: Ledger };
+	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">>; turn?: number };
+	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; turn?: number };
 	onStop: { ledger: Ledger };
 	onError: { message: string; ledger: Ledger };
 }
@@ -107,7 +110,12 @@ const SHELL_TOOLS = new Set(["run_command", "start_process"]);
 
 /** True when a tool call is provably read-only: a read tool, or a shell call whose command classifies read-only. */
 export const callIsReadOnly = (name: string, input: unknown): boolean =>
-	READ_ONLY_TOOL_NAMES.has(name) || (SHELL_TOOLS.has(name) && isReadOnlyCommand(String((input as { command?: unknown })?.command ?? "")));
+	READ_ONLY_TOOL_NAMES.has(name) ||
+	(name === "file_editor" && READ_EDITOR_COMMANDS.has(String((input as { command?: unknown })?.command ?? ""))) ||
+	(SHELL_TOOLS.has(name) && isReadOnlyCommand(String((input as { command?: unknown })?.command ?? "")));
+
+/** file_editor commands that only look at a file. Viewing is a read; a repeated view must escalate like a repeated read, not as a write. */
+const READ_EDITOR_COMMANDS: ReadonlySet<string> = new Set(["view", "symbols"]);
 
 
 
@@ -298,9 +306,208 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 		};
 	};
 
+	/**
+	 * Implementation writes create a verification obligation. The first response
+	 * batch may already contain both the write and its verification, so reads in
+	 * that same turn are tolerated; from the next model turn onward, further
+	 * reconstruction is refused until a failure-closed compile/test invocation
+	 * runs. Even a failed verification clears the obligation — the compiler/test
+	 * output is the feedback loop the edit needs.
+	 */
+	const implementationVerification = (): RegisteredRule[] => {
+		let owedSinceTurn: number | undefined;
+		let failureRepairNotes = 0;
+		let repairSinceTurn: number | undefined;
+		// Bounded re-reads per failed-verification cycle: one was the measured cornering
+		// failure (a weak model cannot extract a structural API repair from a single
+		// re-read — refusals cornered it into board churn); unbounded is the v2 read
+		// collapse. Three targeted reads per failure, reset when verification reruns.
+		const MAX_REPAIR_READS = 3;
+		let repairReads = 0;
+		/** The failure output being repaired, distilled to its error lines. Behavioral
+		 *  test failures are not self-localizing the way compile errors are — the edit
+		 *  spec is the whole failure list, and once compression elides it the model
+		 *  cannot see what it is repairing. Carrying the spec inside the refusals
+		 *  themselves breaks the deadlock: the model is never more than one action
+		 *  away from the spec, so re-reading the world is never necessary (measured
+		 *  v8 endgame: 3 reads spent, edit refused blind, verification rerun refused
+		 *  without an edit — a perfect standoff while the failure detail sat elided). */
+		let lastFailureSpec = "";
+		const failureSpecFrom = (output: string | undefined): string => {
+			const lines = (output ?? "")
+				.split(/\r?\n/)
+				.map((line) => line.trim())
+				.filter((line) => line.length > 8 && /error|fail|cannot find symbol|expected|ERR!|Tests run/i.test(line))
+				.slice(0, 8);
+			const joined = lines.join(" | ");
+			return joined.length > 700 ? `${joined.slice(0, 700)}…` : joined;
+		};
+		const shellCommand = (call: ToolCall): string => String(((call.input ?? {}) as { command?: unknown }).command ?? "");
+		const isShell = (call: ToolCall): boolean => SHELL_TOOLS.has(call.name);
+		const sourcePath = (call: ToolCall): string => String(((call.input ?? {}) as { path?: unknown }).path ?? "");
+		const implementationFile = (path: string): boolean => VERIFICATION_RULES.implementationSourceExtensions.includes(path.split(".").pop()?.toLowerCase() ?? "");
+		const harnessRefusal = (output: string | undefined): boolean => /^(Refused by|Blocked:)/.test(output ?? "");
+		const normalizeTarget = (path: string): string => path.replace(/\\/g, "/").replace(/^\.\//, "");
+		const targetMatches = (signalPath: string, actualPath: string): boolean => {
+			const wanted = normalizeTarget(signalPath);
+			const actual = normalizeTarget(actualPath);
+			return actual === wanted || actual.endsWith(`/${wanted}`) || (!wanted.includes("/") && actual.split("/").pop() === wanted);
+		};
+		const openWriteTargets = (ledger: Ledger): Array<{ taskId: string; stepId: string; text: string; path?: string }> => {
+			const targets: Array<{ taskId: string; stepId: string; text: string; path?: string }> = [];
+			for (const taskId of openTasks(ledger)) {
+				const task = ledger.tasks[taskId];
+				if (!task || task.origin === "divergence") continue;
+				for (const step of task.steps) {
+					if (step.status === "done" || step.status === "failed" || step.status === "blocked" || !step.signal || !WRITE_ISH.has(step.signal.tool)) continue;
+					targets.push({ taskId, stepId: step.id, text: step.text, ...(step.signal?.path ? { path: step.signal.path } : {}) });
+				}
+			}
+			return targets;
+		};
+		const nextWriteTarget = (ledger: Ledger): { taskId: string; stepId: string; text: string; path?: string } | undefined => openWriteTargets(ledger)[0];
+		// Integration-progress enforcement (eval-driven): a helper file is a legitimate
+		// implementation start, but once implementation writes exist AND verification
+		// passes, the helper compiles — further writes must land on the board's write
+		// targets (the integration/test work) rather than polish the helper forever.
+		// The gate never arms before the first write (baseline compiles are not
+		// implementation evidence) and disarms permanently once any write has landed
+		// on a board write target: integration has started, and post-integration repair
+		// must be free to edit anywhere.
+		const implementationWritePaths = new Set<string>();
+		let integrationStarted = false;
+		let requireBoardTarget = false;
+		const before: HookRule<SteerContext["beforeTool"]> = {
+			id: "implementation.verify-before-reconstruction",
+			point: "beforeTool",
+			order: 11,
+			decide: ({ call, turn, ledger }) => {
+				const command = shellCommand(call);
+				const verification = isShell(call) && isVerificationCommand(command);
+				if (verification && verificationExitCanBeMasked(command)) {
+					return { kind: "deny", reason: `This verification command can hide failure behind later shell control flow. Run compile/test as one failure-closed command (for example \`mvn test\` or \`npm test\`); use \`&&\` if a follow-up truly must run, or inspect output in a separate call.` };
+				}
+				const input = (call.input ?? {}) as Record<string, unknown>;
+				const emptyWholeFile = call.name === "write_file" && typeof input.content === "string" && input.content.trim().length === 0;
+				if (emptyWholeFile && implementationFile(sourcePath(call))) {
+					return { kind: "deny", reason: `An empty ${sourcePath(call)} source file is not implementation progress. Write the smallest real compiling skeleton or make a targeted edit instead — do not use placeholder files to satisfy the implementation gate.` };
+				}
+				if (requireBoardTarget && !integrationStarted && classifyCallShape(call.name, call.input) === "write") {
+					const targets = openWriteTargets(ledger).filter((target) => target.path);
+					const actual = sourcePath(call);
+					if (targets.length > 0 && !targets.some((target) => targetMatches(target.path!, actual))) {
+						const target = nextWriteTarget(ledger)!;
+						const aim = target.path ? ` targets ${target.path}` : "";
+						return { kind: "deny", reason: `The current implementation compiles, so further helper-only polishing is not progress. Advance the board instead: next write-signaled step ${target.taskId}/${target.stepId}${aim} — "${target.text}". Make the smallest edit in that target now. If compilation broke, run the failing verification first and repair that error.` };
+					}
+				}
+				if (owedSinceTurn !== undefined && isShell(call) && !verification && (turn ?? 0) !== owedSinceTurn) {
+					return { kind: "deny", reason: "Source code has changed but has not been compiled or tested yet. Do not use shell mutation/inspection commands to bypass that feedback loop: run one failure-closed compile/test command now, then use its output as the next edit specification." };
+				}
+				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
+				if (verification && repairSinceTurn !== undefined && (turn ?? 0) !== repairSinceTurn) {
+					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
+					return { kind: "deny", reason: `This verification already failed and no successful edit has landed since. Do not rerun it unchanged: make the smallest edit against the first compiler/test error first, then rerun the same command.${spec}` };
+				}
+				if (!verification && repairSinceTurn !== undefined && reconstruction && (turn ?? 0) !== repairSinceTurn && repairReads >= MAX_REPAIR_READS) {
+					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
+					return { kind: "deny", reason: `The failed compile/test output is the edit specification, and you have already re-read context ${MAX_REPAIR_READS} times since it failed. Make the smallest edit against the first named error now — often one import, symbol, or brace — then rerun the same verification. Do not restart broad file reconstruction.${spec}` };
+				}
+				if (owedSinceTurn === undefined || verification) return { kind: "allow" };
+				if (TASK_TOOL_SET.has(call.name) || classifyCallShape(call.name, call.input) === "write") return { kind: "allow" };
+				if (!reconstruction) return { kind: "allow" };
+				// Calls in the same response batch as the write were planned before
+				// the harness could steer; enforcement starts on the next model turn.
+				if ((turn ?? 0) === owedSinceTurn) return { kind: "allow" };
+				return { kind: "deny", reason: `Source code has changed but has not been compiled or tested yet. Stop reconstructing context and run one failure-closed verification command for this project now (for example \`mvn test\` or \`npm test\`). Treat its errors as the next edit specification; then reads are legitimate again.` };
+			},
+		};
+		const after: HookRule<SteerContext["afterTool"]> = {
+			id: "implementation.verify-before-reconstruction.state",
+			point: "afterTool",
+			order: 11,
+			decide: ({ call, ok, turn, output, ledger }) => {
+				if (ok && classifyCallShape(call.name, call.input) === "write" && implementationFile(sourcePath(call))) {
+					owedSinceTurn = turn ?? 0;
+					repairSinceTurn = undefined;
+					repairReads = 0;
+					lastFailureSpec = "";
+					const written = normalizeTarget(sourcePath(call));
+					implementationWritePaths.add(written);
+					if (!integrationStarted && openWriteTargets(ledger).some((target) => target.path && targetMatches(target.path, written))) integrationStarted = true;
+					return { kind: "allow" };
+				}
+				const command = shellCommand(call);
+				const verifying = isShell(call) && isVerificationCommand(command) && !verificationExitCanBeMasked(command);
+				if (verifying && !harnessRefusal(output)) {
+					owedSinceTurn = undefined;
+					if (!ok) {
+						repairSinceTurn = turn ?? 0;
+						repairReads = 0;
+						lastFailureSpec = failureSpecFrom(output);
+					} else {
+						repairSinceTurn = undefined;
+						repairReads = 0;
+						lastFailureSpec = "";
+					}
+					requireBoardTarget = ok && !integrationStarted && implementationWritePaths.size > 0 && openWriteTargets(ledger).some((target) => target.path);
+					return { kind: "allow" };
+				}
+				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
+				if (ok && repairSinceTurn !== undefined && reconstruction && (turn ?? 0) !== repairSinceTurn) repairReads++;
+				return { kind: "allow" };
+			},
+		};
+		const failureRepair: HookRule<SteerContext["afterTool"]> = {
+			id: "implementation.verify-failure-repair",
+			point: "afterTool",
+			order: 12,
+			decide: ({ call, ok, output }) => {
+				if (ok || failureRepairNotes >= 3 || harnessRefusal(output)) return { kind: "allow" };
+				const command = shellCommand(call);
+				if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command)) return { kind: "allow" };
+				failureRepairNotes++;
+				const first = (output ?? "")
+					.split(/\r?\n/)
+					.map((line) => line.trim())
+					.find((line) => line.length > 0 && /\berror\b|\bfailed\b|cannot find symbol|expected|ERR!/i.test(line));
+				const detail = first ? ` First error: ${first.slice(0, 240)}` : "";
+				return {
+					kind: "note",
+					text: `Verification failed. Do not redesign or rewrite the whole implementation. Treat the compiler/test output as the edit specification: repair only the first named error with the smallest edit — often deleting or fixing the exact lines it names — then rerun the same verification. One error at a time.${detail}`,
+				};
+			},
+		};
+		const verifySuccessNextStep: HookRule<SteerContext["afterTool"]> = {
+			id: "implementation.verify-success-next-step",
+			point: "afterTool",
+			order: 13,
+			decide: ({ call, ok, ledger }) => {
+				const command = shellCommand(call);
+				if (!ok || !isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command)) return { kind: "allow" };
+				for (const taskId of openTasks(ledger)) {
+					const task = ledger.tasks[taskId];
+					if (!task || task.origin === "divergence") continue;
+					const step = task.steps.find((candidate) => candidate.status !== "done" && candidate.status !== "failed" && candidate.status !== "blocked" && candidate.signal && WRITE_ISH.has(candidate.signal.tool));
+					if (!step) continue;
+					const target = step.signal?.path ? ` targeting ${step.signal.path}` : "";
+					return { kind: "note", text: `Verification passed. Do not keep polishing the current file in isolation: advance the board now. The next write-signaled step is ${taskId}/${step.id}${target}: "${step.text}". Make the smallest integrating edit for that step, then run the tests/acceptance command.` };
+				}
+				return { kind: "allow" };
+			},
+		};
+		return [
+			{ point: "beforeTool", rule: before as HookRule<unknown> },
+			{ point: "afterTool", rule: after as HookRule<unknown> },
+			{ point: "afterTool", rule: failureRepair as HookRule<unknown> },
+			{ point: "afterTool", rule: verifySuccessNextStep as HookRule<unknown> },
+		];
+	};
+
 	return [
 		{ point: "onStop", rule: finishOpenWork as HookRule<unknown> },
 		{ point: "beforeTool", rule: stepGrounding as HookRule<unknown> },
+		...implementationVerification(),
 		{ point: "beforeTool", rule: listRepeat() as HookRule<unknown> },
 		{ point: "beforeTool", rule: planDiscipline() as HookRule<unknown> },
 	];

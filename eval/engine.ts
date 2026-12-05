@@ -24,6 +24,7 @@ import { shellExec } from "../src/harness/tools/exec";
 import { createFileTools } from "../src/tools/fileTools";
 import { READ_ONLY_HIDDEN } from "../src/agent/toolSet";
 import { buildSystemPrompt } from "../src/agent/systemPrompt";
+import type { ToolSchemaSpec } from "../src/harness/report/schemaVariation";
 
 // ---------- env ----------
 
@@ -74,7 +75,7 @@ if (LIVE) mkdirSync(RESULTS_DIR, { recursive: true });
 
 // ---------- fixture workspace ----------
 
-export function fixtureWorkspace(): string {
+export function fixtureWorkspace(extra?: (root: string) => void): string {
 	const root = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-"));
 	writeFileSync(
 		path.join(root, "calculator.js"),
@@ -110,7 +111,53 @@ test("subtract subtracts", () => {
 		JSON.stringify({ name: "calc-fixture", version: "1.0.0", scripts: { test: "node --test" } }, null, 2) + "\n",
 	);
 	writeFileSync(path.join(root, "README.md"), "# Calc fixture\n\nA tiny calculator with add/subtract, tested with node --test.\n");
+	extra?.(root);
 	return root;
+}
+
+/** A throwaway copy of a real workspace. Every eval run edits its own copy —
+ *  never the user's repo. Dependency, VCS and build output is not copied. */
+export function workspaceCopy(src: string): string {
+	const root = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-ws-"));
+	const skip = new Set(["node_modules", ".git", "dist", "build", "out", "target", ".devhost", ".kronyx"]);
+	fs.cpSync(src, root, { recursive: true, filter: (p) => !skip.has(path.basename(p)) || p === src });
+	return root;
+}
+
+/**
+ * A temp copy of a real repository at a git ref. The repository itself is never
+ * read beyond `git archive`, so a broken working tree in the user's project
+ * cannot leak into an eval baseline, and no run ever writes to it.
+ */
+export function gitSnapshot(repo: string, ref: string): string {
+	const archive = spawnSync("git", ["-C", repo, "archive", ref], { maxBuffer: 1 << 30 });
+	if (archive.status !== 0) throw new Error(`git archive ${ref} in ${repo} failed: ${archive.stderr?.toString().trim()}`);
+	const root = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-proj-"));
+	const untar = spawnSync("tar", ["-x", "-C", root], { input: archive.stdout });
+	if (untar.status !== 0) throw new Error(`unpacking ${ref} failed: ${untar.stderr?.toString().trim()}`);
+	return root;
+}
+
+/** The tool schemas the eval workspace offers — what schema-variation tracking checks calls against. */
+export function evalToolSpecs(root: string): ToolSchemaSpec[] {
+	return createFileTools({ root, onFileChanged: () => {} }).map((t) => ({ name: t.name, inputSchema: t.inputSchema }));
+}
+
+/**
+ * Dead-process simulation for crash-resume scenarios: a crashed run never
+ * writes its stop/pause tail, so the log ends at its last in-flight events
+ * with status still `running`. Drops only the host-written tail (status and
+ * snapshot events after the last `running`) and keeps the in-flight calls the
+ * crashed run had already logged — recover() must close those. Returns the
+ * surviving event count.
+ */
+export async function simulateCrash(logPath: string): Promise<number> {
+	const lines = readFileSync(logPath, "utf8").split("\n").filter((l) => l.trim());
+	const events = lines.map((l) => JSON.parse(l) as { type: string; status?: string });
+	const lastRunning = events.map((e) => e.type === "run.status" && e.status === "running").lastIndexOf(true);
+	const kept = lines.filter((_, i) => !(i > lastRunning && (events[i]!.type === "run.status" || events[i]!.type === "execution.state_snapshotted")));
+	writeFileSync(logPath, kept.join("\n") + "\n");
+	return kept.length;
 }
 
 // ---------- harness wiring (mirrors sessionController, minus vscode) ----------
@@ -143,10 +190,10 @@ export function evalTraits(providerId: string, modelId: string): string[] {
 	}
 }
 
-export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string; log?: FileEventLog; logPath?: string; abortWhen?: (view: RunViewEvent) => boolean; eventsFromSeq?: number } = {}): Promise<LiveRun> {
+export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string; fixture?: (root: string) => void; history?: { task: string; status: string; at: number }[]; log?: FileEventLog; logPath?: string; abortWhen?: (view: RunViewEvent) => boolean; eventsFromSeq?: number } = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
-	const root = opts.root ?? fixtureWorkspace();
+	const root = opts.root ?? fixtureWorkspace(opts.fixture);
 	// The log must NOT live at a fixed path in the workspace: custom-root runs
 	// share the workspace across models and across invocations, and a reused
 	// log file silently merges one run's events into the next (doubled boards,

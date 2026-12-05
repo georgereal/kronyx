@@ -189,8 +189,16 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 /** HTTP failure with the status attached, so callers can tell a missing conversation (404) from other errors. */
 const httpError = (status: number, detail: string): Error => Object.assign(new Error(`HTTP ${status}: ${detail}`), { status });
 
-/** POST a streaming request; retries rate limits and transient 5xx before the stream starts. */
-export async function postStream(url: string, apiKey: string, body: unknown, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+/** The request with its output cap set to `cap` (chat: max_tokens, responses: max_output_tokens). */
+const withOutputCap = (body: unknown, cap: number): unknown => {
+	const b = body as Record<string, unknown>;
+	return "max_output_tokens" in b ? { ...b, max_output_tokens: cap } : { ...b, max_tokens: cap };
+};
+
+/** POST a streaming request; retries rate limits and transient 5xx before the stream starts, and a per-request budget refusal once with a cap the provider says it can afford. */
+export async function postStream(url: string, apiKey: string, initial: unknown, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+	let body = initial;
+	let fitted = false;
 	for (let attempt = 0; ; attempt++) {
 		const res = await fetch(url, {
 			method: "POST",
@@ -200,9 +208,21 @@ export async function postStream(url: string, apiKey: string, body: unknown, sig
 		});
 		if (res.ok && res.body) return res.body;
 		const detail = (await res.text().catch(() => "")).slice(0, 500);
+		// In-flight exhaustion (402) clears when the key's in-flight requests settle;
+		// honour the provider's Retry-After when it gives one, within the backoff bound.
+		const inFlight = res.status === 402 && /in_flight|in-flight/.test(detail);
+		// Per-request weight: the provider names what the key can afford for this
+		// prompt ("can only afford 10201"). Retry once with an output cap that fits.
+		const affordable = res.status === 402 ? Number(/can only afford (\d+)/.exec(detail)?.[1] ?? "") : NaN;
+		if (Number.isFinite(affordable) && affordable > 0 && attempt === 0 && !fitted) {
+			fitted = true;
+			body = withOutputCap(body, Math.max(256, Math.floor(affordable * 0.9)));
+			continue;
+		}
 		const delay = RETRY_DELAYS_MS[attempt];
-		if (!RETRY_STATUS.has(res.status) || delay === undefined) throw httpError(res.status, detail || res.statusText);
-		await sleep(delay, signal);
+		if (!(RETRY_STATUS.has(res.status) || inFlight) || delay === undefined) throw httpError(res.status, detail || res.statusText);
+		const retryAfter = Number(res.headers.get("retry-after") ?? "");
+		await sleep(inFlight && Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 120) * 1000 : delay, signal);
 	}
 }
 

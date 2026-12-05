@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { log } from "./log";
+import { contextWindowIn } from "./context/knowledge/contextWindows";
 import type { ProviderSettings } from "./agent/types";
 import { isProviderKey, providerKeyToField, saveUserConfig, userConfig, type UserProviderConfig } from "./userConfig";
 import { selectProvider, type ModelSelection, type ProviderError } from "./providerSelection";
@@ -193,9 +194,9 @@ export interface ModelOption {
 export function modelContextWindow(modelId: string | undefined, profile?: ProviderProfile): number | undefined {
 	if (!modelId) return undefined;
 	return (
-		profile?.models?.find((m) => m.id === modelId)?.contextWindow ??
-		configuredModels().find((m) => m.id === modelId)?.contextWindow ??
-		profiles().flatMap((p) => p.models ?? []).find((m) => m.id === modelId)?.contextWindow
+		contextWindowIn(modelId, profile?.models) ??
+		contextWindowIn(modelId, configuredModels()) ??
+		contextWindowIn(modelId, profiles().flatMap((p) => p.models ?? []))
 	);
 }
 

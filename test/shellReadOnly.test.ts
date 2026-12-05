@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isReadOnlyCommand } from "../src/harness/tools/shellReadOnly";
+import { isLikelyReconnaissanceCommand, isReadOnlyCommand } from "../src/harness/tools/shellReadOnly";
 
 describe("isReadOnlyCommand", () => {
 	it("accepts plain read commands and read pipelines", () => {
@@ -63,5 +63,48 @@ describe("isReadOnlyCommand", () => {
 		expect(isReadOnlyCommand("")).toBe(false);
 		expect(isReadOnlyCommand("   ")).toBe(false);
 		expect(isReadOnlyCommand("some_random_binary --flag")).toBe(false);
+	});
+
+	it("does not split on separators inside quotes (a grep alternation is one pattern, not a pipe)", () => {
+		expect(isReadOnlyCommand('grep -rn "Config later\\|ConfigLater\\|later" src/main/java src/test/java | head -40')).toBe(true);
+		expect(isReadOnlyCommand("grep -rn 'a;b' src/")).toBe(true);
+		expect(isReadOnlyCommand('echo "x && rm -rf build" && ls')).toBe(true);
+	});
+
+	it("still splits real separators outside quotes, so a write after a quoted read is still a write", () => {
+		expect(isReadOnlyCommand('grep -rn "later" src/ && rm -rf build')).toBe(false);
+		expect(isReadOnlyCommand('grep -rn "later" src/; touch out.txt')).toBe(false);
+	});
+
+	it("accepts awk comparisons and printf in single quotes, but still rejects awk that writes or runs a command", () => {
+		expect(isReadOnlyCommand("cd /x && awk 'NR>=111 && NR<=165 {printf \"%3d| %s\\n\", NR, $0}' src/A.java")).toBe(true);
+		expect(isReadOnlyCommand("awk 'NR<=165 {print NR}' src/A.java")).toBe(true);
+		expect(isReadOnlyCommand("awk '{print > \"out.txt\"}' src/A.java")).toBe(false);
+		expect(isReadOnlyCommand("awk '{system(\"rm -rf x\")}' src/A.java")).toBe(false);
+		expect(isReadOnlyCommand("awk '{print | \"sh\"}' src/A.java")).toBe(false);
+		expect(isReadOnlyCommand("echo \"$(rm -rf x)\"")).toBe(false);
+		expect(isReadOnlyCommand("grep -n '$(x)' src/A.java")).toBe(true);
+	});
+});
+
+
+	it("treats javap API inspection as read-only reconnaissance", () => {
+		expect(isReadOnlyCommand("javap -classpath ~/.m2/x.jar org.example.Foo | head")).toBe(true);
+		expect(isLikelyReconnaissanceCommand("cd repo && javap -classpath ~/.m2/x.jar org.example.Foo")).toBe(true);
+	});
+
+describe("isLikelyReconnaissanceCommand", () => {
+	it("recognizes shell control-flow read loops that the strict classifier cannot prove", () => {
+		expect(isLikelyReconnaissanceCommand('cd repo && for f in Config ThreadEstimator; do echo "===== $f ====="; cat -n "src/$f.java"; done')).toBe(true);
+		expect(isLikelyReconnaissanceCommand('for d in backups/*/; do echo "--- $d"; ls -a "$d"; done')).toBe(true);
+		expect(isLikelyReconnaissanceCommand('cd repo && echo "=== git log ===" && git log --all --oneline | head -20')).toBe(true);
+	});
+
+	it("does not mistake verification, runtimes, or mutating scavenging for reconnaissance", () => {
+		expect(isLikelyReconnaissanceCommand("mvn test 2>&1 | tail -40")).toBe(false);
+		expect(isLikelyReconnaissanceCommand("npm test")).toBe(false);
+		expect(isLikelyReconnaissanceCommand("node scripts/verify.js | grep ok")).toBe(false);
+		expect(isLikelyReconnaissanceCommand("mkdir -p _ref && cp backup.java _ref/")).toBe(false);
+		expect(isLikelyReconnaissanceCommand("cat src/A.java > out.txt")).toBe(false);
 	});
 });

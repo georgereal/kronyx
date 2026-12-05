@@ -56,3 +56,19 @@ export function sharedGates(a: Analysis): Gate[] {
 		h("momentum never fires before green", a.steering.momentumNoFalseFire),
 	];
 }
+
+/**
+ * Completion is a contract, not a status: the loop stopping as "completed" only
+ * counts when the run's own work gates also pass. A run that stopped with work
+ * undone (a refused stop, a broken build) is a model failure, not a pass.
+ */
+export function withCompletionContract(gates: Gate[], status: string): Gate[] {
+	const work = gates.filter((g) => g.kind === "model" && g.name !== "run completes" && g.name !== "user sees a final summary" && !/provider /.test(g.name));
+	const failed = work.filter((g) => !g.pass).map((g) => g.name);
+	return gates.map((g) => {
+		if (g.name !== "run completes") return g;
+		const pass = status === "completed" && failed.length === 0;
+		const detail = status !== "completed" ? g.detail : failed.length ? `work gates failed: ${failed.slice(0, 3).join("; ")}` : g.detail;
+		return { ...g, pass, detail };
+	});
+}

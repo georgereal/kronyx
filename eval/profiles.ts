@@ -8,8 +8,10 @@
 import Database from "better-sqlite3";
 import * as path from "node:path";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { ingestRunProfile, listModelProfiles, type ModelProfile, type RunProfileRecord } from "../src/context/knowledge/modelProfiles";
-import { analyze, type Analysis, type LiveRun } from "./engine";
+import { ingestRunProfile, listModelProfiles, schemaFingerprintsFor, type ModelProfile, type RunProfileRecord } from "../src/context/knowledge/modelProfiles";
+import type { SchemaFingerprint } from "../src/harness/report/schemaVariation";
+import { analyze, evalToolSpecs, type Analysis, type LiveRun } from "./engine";
+import { schemaFingerprints, schemaVariations } from "../src/harness/report/schemaVariation";
 import { SCENARIOS } from "./scenarios";
 
 /** Model-gate quality for a historical run: scenario definitions are keyed by
@@ -37,7 +39,7 @@ const STORE_PATH = path.resolve(process.cwd(), "eval/profiles.sqlite");
 const PROVIDER_ALIASES: Record<string, string> = { "open-router": "openrouter", "vercel": "vercel-ai-gateway" };
 const canonicalProvider = (p: string) => PROVIDER_ALIASES[p] ?? p;
 
-export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis, quality?: { passed: number; total: number }): ModelProfile | undefined {
+export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis, quality?: { passed: number; total: number }, schema?: { variants: number; refusals: number; fingerprints: SchemaFingerprint[] }): ModelProfile | undefined {
 	providerId = canonicalProvider(providerId);
 	// A run that never reached the model (invalid id, upstream 400) carries
 	// zero behavioral signal — ingesting it would poison the means.
@@ -70,7 +72,10 @@ export function ingestEvalRun(providerId: string, modelId: string, scenario: str
 				groundingReads: a.behavior.groundingReads,
 				qualityPassed: quality?.passed ?? 0,
 				qualityTotal: quality?.total ?? 0,
+				schemaVariants: schema?.variants ?? 0,
+				schemaRefusals: schema?.refusals ?? 0,
 			},
+			...(schema ? { schemaFingerprints: schema.fingerprints } : {}),
 		};
 		return ingestRunProfile(db, rec);
 	} finally {
@@ -101,6 +106,25 @@ export function profilesTable(): string {
 			const quality = qt ? `${((qp / qt) * 100).toFixed(0)}% (${qp}/${qt})` : "—";
 			const wall = p.means.wallMs ? `${(p.means.wallMs / 1000).toFixed(0)}s` : "—";
 			lines.push(`| ${p.providerId}/${p.modelId} | ${p.runCount} (${p.evalRunCount}e/${p.productionRunCount}p) | ${(p.convergenceRate * 100).toFixed(0)}% | ${wall} | ${(p.means.totalInputTokens / 1000).toFixed(0)}k | ${quality} | ${(p.means.rereadRatio * 100).toFixed(0)}% | ${(p.means.verificationAfterGreenRatio * 100).toFixed(0)}% | ${(p.means.manualCloseRatio * 100).toFixed(0)}% | ${groundingPerPlan} | ${p.traits.join(", ") || "—"} |`);
+		}
+		return lines.join("\n");
+	} finally {
+		db.close();
+	}
+}
+
+/** Argument-shape table (3.1): per model, how often calls departed from the tool schema, whether the harness absorbed them, and the most frequent shapes. */
+export function schemaTable(top = 5): string {
+	if (!existsSync(STORE_PATH)) return "";
+	const db = new Database(STORE_PATH, { readonly: true });
+	try {
+		const rows = listModelProfiles(db);
+		if (!rows.length) return "";
+		const lines = ["", "| provider/model | schema variants/run | refusals/run | top argument shapes (count, accepted/refused) |", "|---|---|---|---|"];
+		for (const p of rows) {
+			const fps = schemaFingerprintsFor(db, p.providerId, p.modelId).slice(0, top);
+			const shapes = fps.map((f) => `${f.tool}(${f.receivedKeys.join(",")}) ${f.count} (${f.accepted}/${f.refused})`).join("; ") || "—";
+			lines.push(`| ${p.providerId}/${p.modelId} | ${p.means.schemaVariants.toFixed(2)} | ${p.means.schemaRefusals.toFixed(2)} | ${shapes} |`);
 		}
 		return lines.join("\n");
 	} finally {
@@ -174,6 +198,7 @@ export function backfillFromArtifacts(fresh: boolean): string {
 			};
 			const a = analyze(run);
 			if (a.turns === 0) { skipped++; continue; }
+			const variations = schemaVariations(events, evalToolSpecs(dir));
 			const db = new Database(STORE_PATH);
 			try {
 				ingestRunProfile(db, {
@@ -190,7 +215,9 @@ export function backfillFromArtifacts(fresh: boolean): string {
 						steeringInterventions: a.steeringInterventions, reasoningPresent: a.reasoning.present, reasoningEmptySummary: a.reasoning.emptySummary,
 						mirrorWarnings: a.steering.mirrorNotes, planSaves: a.toolCalls["save_plan"] ?? 0, groundingReads: a.behavior.groundingReads,
 						qualityPassed: qualityOf(scenario, run, a).passed, qualityTotal: qualityOf(scenario, run, a).total,
+						schemaVariants: variations.length, schemaRefusals: variations.filter((v) => v.outcome === "refused").length,
 					},
+					schemaFingerprints: schemaFingerprints(variations),
 				});
 				n++;
 			} finally {

@@ -569,6 +569,8 @@
 
 
 	let runningNow = false;
+	/** Idle ms reported by the host's silent-hang watchdog; cleared by the next event. */
+	let stalledIdle = 0;
 	/** True from submit until the first event after run-started — the gap where
 	 * the prompt sits with nothing rendered (model call in flight). */
 	let awaitingFirst = false;
@@ -579,6 +581,7 @@
 	const refreshPhase = () => {
 		if (permPending.size) return setPhase("Waiting for your approval…");
 		if (!runningNow) return setPhase("");
+		if (stalledIdle) return setPhase(`No activity for ${Math.round(stalledIdle / 60000)} min — the run may be stuck. Stop and resend if it doesn't move.`);
 		if (awaitingFirst) return setPhase("Analyzing your request…");
 		const busy = [...tools.values()].some((/** @type {any} */ c = undefined) => c.isConnected && c.classList?.contains("running"));
 		if (busy) return setPhase(lastVerb || "Working…");
@@ -1759,6 +1762,11 @@
 			awaitingFirst = false;
 			refreshPhase();
 		}
+		// Any activity proves the run is alive — the stall flag clears with it.
+		if (stalledIdle && msg.type !== "run-stalled") {
+			stalledIdle = 0;
+			refreshPhase();
+		}
 		if (typeof msg.iteration === "number" && msg.iteration > 0) {
 			iterMax = Math.max(iterMax, msg.iteration);
 			iterMin = iterMin ? Math.min(iterMin, msg.iteration) : msg.iteration;
@@ -2681,6 +2689,10 @@
 				}
 				break;
 			}
+			case "run-stalled":
+				stalledIdle = msg.idleMs;
+				refreshPhase();
+				break;
 			case "run-failed": {
 				const card = el("div", "step failed");
 				card.appendChild(el("div", "label", "Run failed"));

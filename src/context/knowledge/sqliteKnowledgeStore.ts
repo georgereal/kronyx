@@ -39,21 +39,21 @@ export function migrateKnowledgeStore(db: Database): void {
 	db.exec(`CREATE INDEX IF NOT EXISTS knowledge_records_scope ON knowledge_records(scope_key, type, lifecycle_status)`);
 }
 
-const asRecord = (row: unknown): KnowledgeRecord | undefined => {
+const asRecord = (row: unknown): KnowledgeRecord => {
 	try {
 		return JSON.parse(String((row as Record<string, unknown>).record_json ?? "")) as KnowledgeRecord;
-	} catch {
-		return undefined;
+	} catch (error) {
+		throw new Error(`knowledge record is unreadable: ${error instanceof Error ? error.message : String(error)}`);
 	}
 };
 
-const asChunk = (row: Record<string, unknown>): KnowledgeChunk | undefined => {
+const asChunk = (row: Record<string, unknown>): KnowledgeChunk => {
 	try {
 		const chunk = JSON.parse(String(row.chunk_json ?? "")) as KnowledgeChunk;
 		if (row.embedding) chunk.embedding = bufferToFloat32(row.embedding as Uint8Array);
 		return chunk;
-	} catch {
-		return undefined;
+	} catch (error) {
+		throw new Error(`knowledge chunk is unreadable: ${error instanceof Error ? error.message : String(error)}`);
 	}
 };
 

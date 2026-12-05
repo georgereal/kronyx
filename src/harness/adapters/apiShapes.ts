@@ -44,7 +44,14 @@ const openaiResponsesExtras = (modelId: string): Record<string, unknown> => {
 
 /** OpenRouter normalizes the OpenAI-convention reasoning param upstream; effort enables reasoning for reasoning-capable models. */
 const openrouterResponsesExtras = (modelId: string): Record<string, unknown> => {
-	void modelId;
+	// solar-mini is reasoning-channel-capable, and the blanket effort opt-in is the
+	// opposite of harmless for it (measured eval shape, Dec-5): effort medium inflates
+	// hidden reasoning to 10-33k chars per turn, and pure-reasoning responses die at
+	// the reasoning budget — 8192 tokens consumed with zero visible text or tool call.
+	// The same model with no reasoning param generates 13k+ tokens of visible output
+	// fine. Omitting the param lets the provider default decide instead of forcing
+	// the starvation shape.
+	if (/solar-mini/i.test(modelId)) return {};
 	return { reasoning: { effort: "medium" } };
 };
 

@@ -85,11 +85,15 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	const recent = history.slice(-(cfg.window - 1));
 	// Repetitions only count since the last write: re-running the same test or
 	// build after editing files is iteration — a new experiment on changed
-	// state — not a loop. Reads and board edits don't reset it.
-	// Scoped to run_command: a write must not reset detection of write-loop
-	// fingerprints themselves, and read repeats have their own dynamics.
+	// state — not a loop. For commands, any write resets the window. For a file
+	// read, only a write to that same file does: re-reading X after editing X
+	// sees new content, so the repeat count restarts (ThreadEstimator run: an
+	// ExcelReader.java edit was followed by a read flagged as a repeat). Writes
+	// never reset detection of write-loop fingerprints themselves.
 	const isCommand = next.startsWith("run_command:");
-	const lastWrite = isCommand ? recent.map((r, i) => (fingerprintWritesPath(r.fingerprint) ? i : -1)).reduce((a, b) => Math.max(a, b), -1) : -1;
+	const editedTarget = readTargetOf(next);
+	const lastWriteIn = (match: (fp: string) => boolean) => recent.map((r, i) => (match(r.fingerprint) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+	const lastWrite = isCommand ? lastWriteIn((fp) => fingerprintWritesPath(fp)) : editedTarget ? lastWriteIn((fp) => fingerprintWritesPath(fp, editedTarget)) : -1;
 	const sinceWrite = recent.slice(lastWrite + 1);
 	const sameCalls = sinceWrite.filter((r) => r.fingerprint === next);
 	if (sameCalls.length + 1 >= cfg.repeatThreshold) return "repeat";
@@ -140,7 +144,6 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 		let reads = 0;
 		for (let i = history.length - 1; i >= 0; i--) {
 			const fp = history[i]!.fingerprint;
-			const fpTool = fp.slice(0, fp.indexOf(":"));
 			if (fingerprintWritesPath(fp, target)) break;
 			if (readTargetOf(fp) === target) reads++;
 		}
@@ -170,11 +173,14 @@ export const defaultLoopControlPolicy: LoopControlPolicy = {
  * for this failure shape: where the answer already lives, what state must change
  * before re-running, or which behavior replaces the loop entirely.
  */
-export function prescriptionFor(reason: LoopReason | undefined, toolName: string): string {
+export function prescriptionFor(reason: LoopReason | undefined, toolName: string, exactRepeat = true): string {
 	const investigation = /^(read_file|read_files|open_file|search_files|search_symbols|list_files|glob|find_files|log_slice|recall_context)$/.test(toolName);
 	const command = /^(run_command|start_process)$/.test(toolName);
 	switch (reason) {
 		case "repeat":
+			if (!exactRepeat) {
+				return "You have already fetched this same file or target several times through different read tools, commands, or ranges. Use the clearest result you already have, or recover the exact earlier output with log_slice. Re-fetch it only after the file changes; otherwise choose the actually missing target — or say that the target may not exist instead of scanning it again.";
+			}
 			if (investigation) {
 				return "You already have this exact result in context — use it. If it was compressed or elided, recover the full text with log_slice; do not re-fetch what you already fetched. If it did not answer your question, the answer is somewhere else: a different file, a different query — not this one again.";
 			}

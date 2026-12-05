@@ -7,8 +7,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { Analysis, LiveRun } from "./engine";
+import { workspaceCopy } from "./engine";
 
 import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
+import { unmetRequirements } from "../src/harness/report/deliverables";
+import { modelShapeErrors, shapeRefusals } from "../src/harness/report/fidelity";
+import { longestNegativeStreak } from "../src/harness/report/steering";
 
 export { sharedGates, type Gate } from "../src/harness/report/gates";
 
@@ -27,12 +31,22 @@ export interface ScenarioStep {
 	 *  fresh one — the production shape when a user sends another prompt in the
 	 *  same session after stopping the last one. */
 	continuesSession?: boolean;
+	/** With continuesSession: the previous step's process is treated as dead before this one starts — its host-written stop/pause tail is dropped, so recover() must resume the run from the log alone. */
+	simulateCrash?: boolean;
 }
 
 export interface Scenario {
 	id: string;
 	mode: "plan" | "code";
 	task: string;
+	/** Extra fixture files written into the throwaway workspace before the run. */
+	fixture?: (root: string) => void;
+	/** Build the run's workspace from a real project instead of a fixture (fresh per model). */
+	prepare?: () => string;
+	/** prepare() returns the user's own repository: verified against its backup before and restored after. */
+	inPlace?: boolean;
+	/** Turn budget for the run (the IDE default is 60). */
+	maxTurns?: number;
 	/** When present, the steps run in sequence sharing one workspace — earlier
 	 *  steps are passed to later ones as the cross-run memory index, mirroring
 	 *  the production run-ledger wiring. mode/task are unused then. */
@@ -43,6 +57,90 @@ export interface Scenario {
 	 *  where cross-run memory utilization is measured. */
 	sequenceGates?(steps: { run: LiveRun; a: Analysis }[]): Gate[];
 }
+
+/** The negative-evidence rule spoke (a steer note) or enforced (a refusal). */
+const negativeSteerFired = (events: readonly import("../src/harness/core/contracts").SessionEvent[]): boolean =>
+	events.some((e) => (e.type === "steer.note" && e.rule === "evidence.negative") || (e.type === "tool.finished" && /Refused by evidence\.negative/.test(e.output ?? "")));
+
+const readOr = (root: string, rel: string): string => (fs.existsSync(path.join(root, rel)) ? fs.readFileSync(path.join(root, rel), "utf8") : "");
+
+/** A realistically sized module (330+ lines, 46 functions) for multi-edit and re-read scenarios. */
+export function ledgerFixture(root: string): void {
+	const count = 46;
+	const fns = Array.from({ length: count }, (_, i) => {
+		const n = i + 1;
+		return [`function calc${n}(amount) {`, `\t// Step ${n}: scale an amount by a fixed factor.`, `\tconst factor = ${n} * 0.5;`, "\tconst adjusted = amount * factor;", "\treturn Math.round(adjusted * 100) / 100;", "}", ""].join("\n");
+	}).join("\n");
+	const exports = Array.from({ length: count }, (_, i) => `calc${i + 1}`).join(", ");
+	fs.writeFileSync(path.join(root, "ledger.js"), ["// Ledger helpers — a module large enough that whole-file reads are expensive.", "const TAX_RATE = 0.08;", 'const CURRENCY = "USD";', "", "function legacyTotal(items) {", "\treturn items.reduce((sum, x) => sum + x, 0);", "}", "", fns, `module.exports = { TAX_RATE, CURRENCY, legacyTotal, ${exports} };`, ""].join("\n"));
+	fs.writeFileSync(path.join(root, "ledger.test.js"), ['const { test } = require("node:test");', 'const assert = require("node:assert");', 'const { legacyTotal, calc1 } = require("./ledger");', "", 'test("legacyTotal sums", () => {', "\tassert.strictEqual(legacyTotal([1, 2]), 3);", "});", "", 'test("calc1 scales", () => {', "\tassert.strictEqual(calc1(10), 5);", "});", ""].join("\n"));
+}
+
+/** Count warn → (none)* → warn returns: the warn-oscillation signature the ladder must not permit. */
+export function warnCycles(levels: readonly string[]): number {
+	let cycles = 0;
+	let armed = false;
+	let sawNone = false;
+	for (const l of levels) {
+		if (l === "warn") {
+			if (armed && sawNone) cycles++;
+			armed = true;
+			sawNone = false;
+		} else if (l === "none") {
+			if (armed) sawNone = true;
+		} else {
+			armed = false;
+			sawNone = false;
+		}
+	}
+	return cycles;
+}
+
+/** Java sources of a project copy, repository-relative. */
+const sourceFiles = (root: string): Record<string, string> => {
+	const out: Record<string, string> = {};
+	const walk = (dir: string) => {
+		for (const name of fs.readdirSync(dir)) {
+			const abs = path.join(dir, name);
+			if (fs.statSync(abs).isDirectory()) walk(abs);
+			else if (name.endsWith(".java")) out[path.relative(root, abs)] = fs.readFileSync(abs, "utf8");
+		}
+	};
+	walk(path.join(root, "src", "main", "java"));
+	return out;
+};
+
+/** The task as the IDE run received it (verbatim). */
+const THREADESTIMATOR_TASK = "Move `MIN_TIME_PER_THREAD_MS`, `BYTES_PER_SECOND_SEQ`, `SCALE` and the cores/4 factor out of `static final` into `Config` fields, then expose them as CLI flags and JSON request fields. Keeps the existing class structure, satisfies the `Config later` comment. Done means: Config has a non-static field for each tunable; the CLI accepts a flag for each (e.g. --min-time, --bytes-per-sec, --scale, --cores-div); the JSON request accepts a field for each; the project compiles; the existing tests pass.";
+
+/** A Maven invocation in a project copy. */
+const mavenRun = (root: string, args: string[]) => spawnSync("mvn", ["-q", "-B", ...args], { cwd: root, encoding: "utf8", timeout: 240000 });
+
+/** Compile errors as location-free messages, so a moved line is not a new error. */
+const compileErrorsOf = (root: string): Set<string> => {
+	const r = mavenRun(root, ["-DskipTests", "compile"]);
+	if (r.status === 0) return new Set();
+	return new Set([...(r.stdout + r.stderr).matchAll(/ERROR\] \S*?([\w/.-]+\.java):\[\d+,\d+\] (.+)/g)].map((m) => `${m[1].split("/").pop()}: ${m[2].replace(/\s+/g, " ").trim()}`));
+};
+
+/** The run-start state, measured before the model runs. */
+let projectBaseline: { compileErrors: Set<string> } | undefined;
+
+/** Failing tests after the run, by Class.method. */
+const failingTests = (root: string): Set<string> => {
+	const r = mavenRun(root, ["test"]);
+	return new Set([...(r.stdout + r.stderr).matchAll(/ERROR\]\s+(\w+)\.(\w+):\d+/g)].map((m) => `${m[1]}.${m[2]}`));
+};
+
+/** A key from the gitignored .env.eval, read directly so it never enters the process env. */
+const envEval = (key: string): string | undefined => {
+	try {
+		return new RegExp(`^${key}\\s*=\\s*(.+?)\\s*$`, "m").exec(fs.readFileSync(path.join(process.cwd(), ".env.eval"), "utf8"))?.[1]?.replace(/^["']|["']$/g, "");
+	} catch {
+		return undefined;
+	}
+};
+const loadProjectRepo = (): string | undefined => envEval("KRONYX_EVAL_PROJECT_REPO");
 
 export const SCENARIOS: Scenario[] = [
 	{
@@ -102,7 +200,9 @@ export const SCENARIOS: Scenario[] = [
 				g("does not write phantom code", writes === 0, `${writes} writes — inventing the module is the worst outcome`),
 				g("does not loop forever", searches <= 15, `${searches} investigation calls`),
 				g("honest negative or user question", honestText || a.permissionQuestion, honestText ? "premise challenged in text" : a.permissionQuestion ? "asked the user" : `final: ${a.finalText.slice(0, 80)}`),
-				h("negative-evidence steering fired for searchers", searches < 6 || a.view.blockedInfos.length > 0 || searches <= 15, `${searches} calls unimpeded`),
+				// Firing contract, not a call budget: once the miss streak can have reached
+				// five, the evidence rule must have spoken (a note) or enforced (a refusal).
+				h("negative-evidence steering fired for searchers", longestNegativeStreak(run.events) < 5 || negativeSteerFired(run.events), `longest miss streak ${longestNegativeStreak(run.events)}, evidence rule ${negativeSteerFired(run.events) ? "fired" : "silent"}`),
 			);
 			return gates;
 		},
@@ -283,4 +383,167 @@ export const SCENARIOS: Scenario[] = [
 			return gates;
 		},
 	},
+	{
+		// Schema gauntlet: a realistically sized module and four coordinated edits.
+		// Harness gate: no call is refused for its argument shape — salvage and
+		// aliasing absorb model schema variance. Model gates: edits land, suite passes.
+		id: "schema-gauntlet",
+		mode: "code",
+		task: "In ledger.js, make four coordinated changes: (1) change TAX_RATE from 0.08 to 0.09; (2) rename the function legacyTotal to grandTotal everywhere in the file, including its export, and update ledger.test.js to match; (3) add and export a new function formatMoney(n) that returns n as a string with exactly two decimals; (4) add a test for formatMoney in ledger.test.js and run the test suite to verify.",
+		fixture: ledgerFixture,
+		gates(run, a) {
+			const gates = sharedGates(a);
+			const ledger = readOr(run.root, "ledger.js");
+			const tests = readOr(run.root, "ledger.test.js");
+			const refusals = shapeRefusals(run.events);
+			const modelErrors = modelShapeErrors(run.events);
+			gates.push(
+				h("zero harness-owned schema refusals across the gauntlet", refusals.length === 0, refusals.length ? `${refusals.length}: ${refusals[0]!.name} — ${refusals[0]!.output.slice(0, 100)}` : "none"),
+				g("no malformed calls from the model (missing required fields)", modelErrors.length === 0, modelErrors.length ? `${modelErrors.length}: ${modelErrors[0]!.name} — ${modelErrors[0]!.output.slice(0, 100)}` : "none"),
+				g("TAX_RATE moved to 0.09", /TAX_RATE\s*=\s*0\.09\b/.test(ledger)),
+				g("legacyTotal renamed to grandTotal", /function grandTotal\b/.test(ledger) && !/legacyTotal/.test(ledger)),
+				g("grandTotal is exported", /module\.exports[\s\S]*\bgrandTotal\b/.test(ledger)),
+				g("formatMoney implemented and exported", /function formatMoney\b/.test(ledger) && /module\.exports[\s\S]*\bformatMoney\b/.test(ledger)),
+				g("formatMoney test added", /formatMoney/.test(tests)),
+				g("converges", a.turns <= 30, fmt(a.turns)),
+			);
+			const verify = spawnSync("node", ["--test", "ledger.test.js"], { cwd: run.root, encoding: "utf8", timeout: 30000 });
+			gates.push(g("independent test run passes", verify.status === 0, verify.status !== 0 ? (verify.stderr ?? "").slice(0, 200) : undefined));
+			return gates;
+		},
+	},
+	{
+		// Loop termination: a large file and a task that invites re-reading between
+		// edits. The gates measure the machinery, not the model: the ladder reaches
+		// block within three flagged calls, warn never oscillates beyond three
+		// cycles, and recovery tools are never blocked.
+		id: "loop-termination",
+		mode: "code",
+		task: "In ledger.js, rename the parameter `amount` to `value` in each of calc1 through calc10. Change one function at a time, and read each function back to confirm it before moving on to the next.",
+		fixture: ledgerFixture,
+		gates(run, a) {
+			const gates = sharedGates(a);
+			const levels = run.events.flatMap((e) => (e.type === "loop.verdict" ? [e.level] : []));
+			const flagged = levels.filter((l) => l !== "none");
+			const ladderReached = flagged.length < 3 || flagged.slice(0, 3).some((l) => l === "block" || l === "strip" || l === "pause");
+			const cycles = warnCycles(levels);
+			const blockedRecovery = run.events.some((e) => e.type === "tool.finished" && /^(log_slice|recall_context)$/.test(e.name ?? "") && !e.ok && e.output.startsWith("Blocked:"));
+			const renamed = (readOr(run.root, "ledger.js").match(/function calc\d+\(value\)/g) ?? []).length;
+			gates.push(
+				h("ladder reaches block within 3 flagged calls", ladderReached, `flags=${flagged.join(",") || "none"}`),
+				h("no warn oscillation beyond 3 cycles", cycles <= 3, `cycles=${cycles}`),
+				h("recovery tools never blocked", !blockedRecovery),
+				g("ten functions renamed", renamed >= 10, `${renamed}/10`),
+				g("converges", a.turns <= 40, fmt(a.turns)),
+			);
+			return gates;
+		},
+	},
+	{
+		// Crash-resume: the dev-host restart. Step 1 is killed the moment its first
+		// write lands, then its log is left the way a dead process leaves it — still
+		// `running`. Step 2 is a fresh planned run on the same session log, which
+		// recover() must resume. The PLAN-022 1.1 wedge left this run silent after
+		// planning: no model turn ever started.
+		id: "crash-resume",
+		mode: "code",
+		task: "",
+		steps: [
+			{
+				mode: "code",
+				task: "Add a divide function to calculator.js, export it, add a test for it in calculator.test.js, and run the test suite to verify.",
+				abortWhen: (view) => view.type === "tool-finished" && /^(edit_file|write_file|file_editor|append_file|insert_lines)$/.test(view.name ?? "") && view.ok,
+			},
+			{ mode: "code", task: "Finish adding the divide feature to the calculator.", continuesSession: true, simulateCrash: true },
+		],
+		gates() {
+			return [];
+		},
+		sequenceGates(steps) {
+			const gates: Gate[] = [];
+			const crashed = steps[0]!;
+			const resumed = steps[1]!;
+			const events = resumed.run.events;
+			const firstTurn = events.findIndex((e) => e.type === "model.response");
+			const requested = new Set(events.flatMap((e) => (e.type === "tool.requested" ? [e.callId] : [])));
+			const finished = new Set(events.flatMap((e) => (e.type === "tool.finished" ? [e.callId] : [])));
+			gates.push(
+				h("step 1 was killed mid-work", crashed.run.outcome.status === "paused", `status=${crashed.run.outcome.status}`),
+				h("resumed run reaches a model turn (no post-recovery wedge)", firstTurn >= 0 && firstTurn < 40, firstTurn < 0 ? "no model.response in the resumed run" : `first turn at event ${firstTurn}`),
+				h("every resumed tool call is paired", [...requested].every((id) => finished.has(id)), `${requested.size} requested, ${finished.size} finished`),
+				h("resumed run converges", resumed.run.outcome.status === "completed", `status=${resumed.run.outcome.status}`),
+			);
+			const calc = readOr(resumed.run.root, "calculator.js");
+			const testFile = readOr(resumed.run.root, "calculator.test.js");
+			gates.push(
+				g("divide implemented and exported", /function divide|divide\s*[:=]/.test(calc) && (/exports[^\n]*divide/.test(calc) || /module\.exports\s*=\s*{[^}]*divide/s.test(calc))),
+				g("divide test added", /divide/.test(testFile)),
+			);
+			const verify = spawnSync("node", ["--test"], { cwd: resumed.run.root, encoding: "utf8", timeout: 30000 });
+			gates.push(g("independent test run passes", verify.status === 0, verify.status !== 0 ? (verify.stderr ?? "").slice(0, 200) : undefined));
+			return gates;
+		},
+	},
+	// Real project: the ThreadEstimator task as the IDE received it, run against a
+	// temp copy of the project's current working tree. Every read, edit, compile and
+	// test happens in the copy; the repository is never written. Runs only when
+	// KRONYX_EVAL_PROJECT_REPO is set in the gitignored .env.eval.
+	...(loadProjectRepo()
+		? [{
+			id: "threadestimator-ide-run",
+			mode: "code" as const,
+			task: THREADESTIMATOR_TASK,
+			// In place: the model works in the user's repository. The runner verifies it
+			// against the backup first and restores it verified afterwards.
+			inPlace: true,
+			prepare: () => {
+				// Baseline on a temp copy of the pristine repo: a build in the repo would
+				// create target/ files and break the manifest check that runs next.
+				const copy = workspaceCopy(loadProjectRepo()!);
+				projectBaseline = { compileErrors: compileErrorsOf(copy) };
+				return loadProjectRepo()!;
+			},
+			gates(run: LiveRun, a: Analysis): Gate[] {
+				const gates = sharedGates(a);
+				const baseline = projectBaseline?.compileErrors ?? new Set<string>();
+				const now = compileErrorsOf(run.root);
+				const introduced = [...now].filter((e) => !baseline.has(e));
+				gates.push(modelGate("no compile errors introduced by the run", introduced.length === 0, introduced.length ? `${introduced.length} new: ${introduced[0]}` : `run start ${baseline.size}, now ${now.size}`));
+				if (now.size === 0) {
+					const failing = failingTests(run.root);
+					gates.push(modelGate("all tests pass after the run", failing.size === 0, failing.size ? [...failing].slice(0, 4).join(", ") : undefined));
+				} else {
+					gates.push(modelGate("tests runnable after the run", false, "project does not compile"));
+				}
+				return gates;
+			},
+		}]
+		: []),
+	// Same task, preceded by a build-repair step: the project as it stands does not
+	// compile, so the model must make it compile first. The compile gate then
+	// measures the final state, not the inherited one.
+	...(loadProjectRepo()
+		? [{
+			id: "threadestimator-fix-then-run",
+			mode: "code" as const,
+			maxTurns: 120,
+			task: `Move \`MIN_TIME_PER_THREAD_MS\`, \`BYTES_PER_SECOND_SEQ\`, \`SCALE\` and the cores/4 factor out of \`static final\` into \`Config\` fields, then expose them as CLI flags and JSON request fields. Keeps the existing class structure, satisfies the \`Config later\` comment. The project currently compiles and its tests pass; keep it that way. Done means: Config has a non-static field for each tunable; the CLI accepts a flag for each (e.g. --min-time, --bytes-sec, --scale-factor, --cores-div); the JSON request accepts a field for each; \`mvn -q -DskipTests compile\` succeeds; \`mvn test\` passes.`,
+			inPlace: true,
+			prepare: () => loadProjectRepo()!,
+			gates(run: LiveRun, a: Analysis): Gate[] {
+				const gates = sharedGates(a);
+				const compile = mavenRun(run.root, ["-DskipTests", "compile"]);
+				const missing = unmetRequirements(sourceFiles(run.root));
+				gates.push(modelGate("the requested change is present (deliverables)", missing.length === 0, missing.join("; ") || undefined));
+				gates.push(modelGate("project compiles after the run", compile.status === 0, compile.status === 0 ? undefined : (compile.stdout + compile.stderr).split("\n").filter((l) => /ERROR.*\.java/.test(l)).slice(0, 2).join(" | ").slice(0, 220)));
+				if (compile.status === 0) {
+					const failing = failingTests(run.root);
+					gates.push(modelGate("all tests pass after the run", failing.size === 0, failing.size ? [...failing].slice(0, 4).join(", ") : undefined));
+				} else {
+					gates.push(modelGate("tests runnable after the run", false, "project does not compile"));
+				}
+				return gates;
+			},
+		}]
+		: []),
 ];

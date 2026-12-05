@@ -9,6 +9,8 @@ export type RunErrorKind =
 	| "sandbox_death"
 	| "rate_limit"
 	| "context_overflow"
+	| "provider_refusal"
+	| "provider_quota"
 	| "auth"
 	| "no_such_tool"
 	| "stopped"
@@ -23,6 +25,15 @@ export function classifyRunError(message: string): { errorKind: RunErrorKind; re
 	if (/rate.?limit|\b429\b|too many requests|quota|throttl/.test(m)) return { errorKind: "rate_limit", retryable: true };
 	if (/context (length|window|overflow)|maximum context|too many tokens|prompt is too long|exceeds.*(token|context)/.test(m))
 		return { errorKind: "context_overflow", retryable: true };
+	// The provider's own moderation refused the prompt. Retrying the same prompt
+	// gets the same refusal, so this is terminal and reported as a provider refusal.
+	if (/flagged as potentially violating|usage polic|content.?policy|moderation/.test(m)) return { errorKind: "provider_refusal", retryable: false };
+	// HTTP 402 has two variants. In-flight exhaustion is concurrency on the key: it
+	// clears when in-flight requests settle (Retry-After), so it is a retryable rate limit.
+	if (/in_flight_budget|in-flight/.test(m)) return { errorKind: "rate_limit", retryable: true };
+	// Per-request budget: the output reservation exceeds what the key may spend on one
+	// call. Retrying the same request gets the same refusal, so it is terminal.
+	if (/\b402\b|exceed your available credits|insufficient (credits|balance)|payment required|weight_exceeds_budget/.test(m)) return { errorKind: "provider_quota", retryable: false };
 	if (/unauthorized|\b401\b|\b403\b|invalid api key|authentication|permission denied/.test(m))
 		return { errorKind: "auth", retryable: false };
 	if (/stopped by user|aborted/.test(m)) return { errorKind: "stopped", retryable: false };

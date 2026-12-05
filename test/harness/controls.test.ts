@@ -70,6 +70,29 @@ describe("intervening writes reset command-repeat detection", () => {
 		expect(detect(history, cmd, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
 	});
 
+	it("a read after an edit to the same file is not a repeat (ThreadEstimator run: edit then re-read flagged)", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const read = `read_file:{"path":"src/ExcelReader.java"}`;
+		const edit = `file_editor:{"command":"str_replace","path":"src/ExcelReader.java"}`;
+		const history = [
+			{ fingerprint: read, resultHash: "h1" }, { fingerprint: read, resultHash: "h1" },
+			{ fingerprint: edit, resultHash: "e" },
+		].map((r, i) => ({ ...r, callId: `c${i}` }));
+		expect(detect(history, read, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+
+	it("an edit to a different file does not clear the re-read count", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const read = `read_file:{"path":"src/ExcelReader.java"}`;
+		const other = `file_editor:{"command":"str_replace","path":"src/Config.java"}`;
+		const history = [
+			{ fingerprint: read, resultHash: "h1" }, { fingerprint: read, resultHash: "h1" }, { fingerprint: other, resultHash: "e" },
+		].map((r, i) => ({ ...r, callId: `c${i}` }));
+		expect(detect(history, read, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
+	});
+
 	it("write loops themselves are still detected — writes don't reset write fingerprints", async () => {
 		const { detect } = await import("../../src/harness/defaults/loopControl");
 		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
@@ -121,6 +144,13 @@ describe("file-reread detection (the inkling production loop shape)", () => {
 		expect(readTargetOf("run_command:cat src/A.java ; echo == ; sed '1,40p' src/A.java -n")).toBe("src/A.java");
 		expect(readTargetOf("run_command:git status ; git diff --stat")).toBeUndefined();
 		expect(readTargetOf('read_file:{"path":"src/A.java"}')).toBe("src/A.java");
+	});
+
+	it("repeat prescriptions distinguish exact repeats from same-target rereads", async () => {
+		const { prescriptionFor } = await import("../../src/harness/defaults/loopControl");
+		expect(prescriptionFor("repeat", "file_editor", true)).toContain("exact call");
+		expect(prescriptionFor("repeat", "file_editor", false)).toContain("different read tools, commands, or ranges");
+		expect(prescriptionFor("repeat", "file_editor", false)).not.toContain("exact call");
 	});
 
 	it("recovery tools are exempt: recall_context and log_slice never verdict as repeats", async () => {

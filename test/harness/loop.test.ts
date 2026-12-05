@@ -585,6 +585,8 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		// model's replan; momentum fires only once the informed (write-shaped) board greens.
 		expect(replans.length).toBe(1);
 		expect((replans[0] as { text?: string }).text).toMatch(/reconnaissance sketch/);
+		// The replan asks for the ask restated as checkable deliverables before the implementation tasks.
+		expect((replans[0] as { text?: string }).text).toMatch(/restate the ask as deliverables/i);
 		const readFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r1")!;
 		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "tr1")!;
 		expect(replans[0]!.seq).toBeGreaterThan(readFinished.seq);
@@ -592,6 +594,169 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		expect(momentum.length).toBe(1);
 		const writeFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w1")!;
 		expect(momentum[0]!.seq).toBeGreaterThan(writeFinished.seq);
+	});
+
+	it("informed replan: one spaced reminder fires when the model ignores the first and keeps investigating", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls <= 5) return { text: "", toolCalls: [{ callId: `x${calls}`, name: "list_files", input: { path: `.${calls}` } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "the requested code is absent", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }, { name: "list_files", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const replans = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan");
+		expect(replans).toHaveLength(2);
+		expect((replans[1] as { text?: string }).text).toContain("Continuing broad reconnaissance is not one of the exits");
+		expect((replans[1] as { text?: string }).text).toContain("ask_user which workspace/version");
+	});
+
+	it("informed replan enforcement: enforce-level profiles refuse broad reconnaissance after the reminder until the board is replaced", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		const informedTasks = [{ id: "n1", title: "Implement", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Write calculator", signal: { tool: "write_file", path: "calculator.js" } }] }];
+		let calls = 0;
+		const executions: string[] = [];
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls <= 5) return { text: "", toolCalls: [{ callId: `x${calls}`, name: "list_files", input: { path: `.${calls}` } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 6) return { text: "", toolCalls: [{ callId: "blocked-read", name: "read_file", input: { path: "other.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 7) return { text: "", toolCalls: [{ callId: "replace", name: "task_replace", input: { tasks: informedTasks } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 8) return { text: "", toolCalls: [{ callId: "after-replan", name: "read_file", input: { path: "other.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 9) return { text: "", toolCalls: [{ callId: "write", name: "write_file", input: { path: "calculator.js", content: "x" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const specs = ["read_file", "list_files", "write_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async (name: string) => { executions.push(name); return { ok: true, output: "ok" }; } };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true, behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" } });
+		await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const blocked = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "blocked-read") as { ok?: boolean; output?: string } | undefined;
+		expect(blocked?.ok).toBe(false);
+		expect(blocked?.output).toContain("Refused by informed.replan");
+		expect(blocked?.output).toContain("ask_user which workspace/version");
+		expect(executions.filter((name) => name === "read_file")).toHaveLength(2); // r1 and after-replan; blocked-read never ran
+	});
+
+	it("informed replan enforcement recognizes shell read loops as reconnaissance too", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const shellExecutions: string[] = [];
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "x3", name: "read_file", input: { path: "other-before.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "x4", name: "list_files", input: { path: "src" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 5) return { text: "", toolCalls: [{ callId: "x5", name: "search_files", input: { pattern: "before" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 6) return { text: "", toolCalls: [{ callId: "shell-loop", name: "run_command", input: { command: "for f in Config Main; do cat \"$f.java\"; done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 7) return { text: "", toolCalls: [{ callId: "recovery-loop", name: "log_slice", input: { from: 1, to: 2 } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 8) return { text: "", toolCalls: [{ callId: "read-again", name: "read_file", input: { path: "other.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 9) return { text: "", toolCalls: [{ callId: "search-again", name: "search_files", input: { pattern: "missing" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "the requested code is absent", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const specs = ["read_file", "list_files", "run_command", "search_files"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async (name: string) => { if (name === "run_command") shellExecutions.push(name); return { ok: true, output: "ok" }; } };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true, behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" } });
+		const outcome = await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const blocked = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "shell-loop") as { ok?: boolean; output?: string } | undefined;
+		expect(blocked?.ok).toBe(false);
+		expect(blocked?.output).toContain("Refused by informed.replan");
+		const recovery = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "recovery-loop") as { ok?: boolean; output?: string } | undefined;
+		expect(recovery?.ok).toBe(false);
+		expect(recovery?.output).toContain("Refused by informed.replan");
+		expect(shellExecutions).toHaveLength(0);
+		expect(outcome.status).toBe("paused");
+		expect(outcome.reason).toContain("informed.replan ignored");
+		const stopped = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "search-again") as { ok?: boolean; output?: string } | undefined;
+		expect(stopped?.output).toContain("Stopped by informed.replan");
+	});
+
+	it("informed replan enforcement treats a multi-call batch as one decision turn", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const executions: string[] = [];
+		const usage = { inputTokens: 1, outputTokens: 1, cachedTokens: 0 };
+		const investigation = (callId: string, name: string, input: Record<string, string>) => ({ callId, name, input });
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage };
+				if (calls === 2) return { text: "", toolCalls: [investigation("r1", "read_file", { path: "calculator.js" })], usage };
+				if (calls === 3) return { text: "", toolCalls: [investigation("x3", "list_files", { path: ".3" })], usage };
+				if (calls === 4) return { text: "", toolCalls: [investigation("x4", "list_files", { path: ".4" })], usage };
+				if (calls === 5) return { text: "", toolCalls: [
+					investigation("reminder-trigger", "list_files", { path: ".5" }),
+					investigation("same-batch-read", "read_file", { path: "same.js" }),
+					investigation("same-batch-search", "search_files", { pattern: "same" }),
+				], usage };
+				if (calls === 6) return { text: "", toolCalls: [
+					investigation("post-reminder-a", "list_files", { path: ".6" }),
+					investigation("post-reminder-b", "read_file", { path: "post.js" }),
+					investigation("post-reminder-c", "search_files", { pattern: "post" }),
+				], usage };
+				if (calls === 7) return { text: "", toolCalls: [investigation("probe-7", "list_files", { path: ".7" })], usage };
+				if (calls === 8) return { text: "", toolCalls: [investigation("probe-8", "list_files", { path: ".8" })], usage };
+				if (calls === 9) return { text: "", toolCalls: [investigation("probe-9", "list_files", { path: ".9" })], usage };
+				return { text: "the requested code is absent", toolCalls: [], usage };
+			},
+		};
+		const specs = ["read_file", "list_files", "search_files"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async (name: string) => { executions.push(name); return { ok: true, output: "ok" }; } };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true, behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" } });
+		const outcome = await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const finished = (callId: string) => events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === callId) as { ok?: boolean; output?: string } | undefined;
+		expect(finished("same-batch-read")?.ok).toBe(true);
+		expect(finished("same-batch-search")?.ok).toBe(true);
+		for (const callId of ["post-reminder-a", "post-reminder-b", "post-reminder-c", "probe-7", "probe-8"]) {
+			expect(finished(callId)?.ok).toBe(false);
+			expect(finished(callId)?.output).toContain("Refused by informed.replan");
+			expect(finished(callId)?.output).not.toContain("Stopped by informed.replan");
+		}
+		expect(finished("probe-9")?.output).toContain("Stopped by informed.replan");
+		expect(outcome.status).toBe("paused");
+		expect(outcome.reason).toContain("informed.replan ignored");
 	});
 
 	it("informed replan: read-only runs never get the replan note — there is nothing to implement", async () => {
@@ -789,16 +954,17 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		expect(outcome.status).toBe("completed");
 		expect(scripted.remaining()).toBe(0);
 		const levels = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e.type === "loop.verdict" ? e.level : ""));
-		// These reads return identical output every time — an unchanged repeat,
-		// which skips the warn entirely: the first flag already blocks (the dedupe
-		// stub inside the result was the warning), and every later one is blocked.
-		expect(levels).toEqual(["block", "block", "block", "block", "block"]);
+		// Each read is its own turn, so earlier results collapse to pointers and the model no
+		// longer holds them: those re-reads are recovery, not repeats, until COLLAPSED_REREAD_LIMIT
+		// of them pile up. Then the unchanged repeat blocks, and every later one is blocked.
+		expect(levels).toEqual(["block", "block"]);
 		const events = await log.read();
 		const reads = events.filter((e) => e.type === "tool.finished" && e.name === "read_file");
 		expect(reads.length).toBe(7);
 		// The first two reads execute unflagged; every flagged one is refused.
-		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(2);
-		expect(reads.filter((e) => e.type === "tool.finished" && !e.ok && e.output.includes("Blocked")).length).toBe(5);
+		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(5);
+		expect(reads.filter((e) => e.type === "tool.finished" && !e.ok && e.output.includes("Blocked")).length).toBe(2);
+		expect(events.filter((e) => e.type === "run.status" && (e.status === "paused" || e.status === "failed")).length).toBe(0);
 	});
 
 	it("read-only repeats keep the warn ladder when the content actually changes between reads", async () => {
@@ -1407,5 +1573,494 @@ describe("HarnessLoop: malformed tool arguments", () => {
 		expect(refusedResult?.ok).toBe(false);
 		expect(refusedResult?.output).toContain("Malformed arguments");
 		expect(refusedResult?.output).toContain("noop");
+	});
+});
+
+describe("HarnessLoop: implementation-step signal inference", () => {
+	it("infers replacement-plan prose signals so writes and tests auto-close the implementation board", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read ExcelReader", signal: { tool: "read_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } },
+			] }],
+		});
+		const replacementTasks = [{ id: "n1", title: "Implement streaming Excel reads", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Deliverable: preserve behavior in src/main/java/com/threadestimator/ExcelReader.java" },
+			{ id: "s2", text: "Implement streaming row reads in ExcelReader with cached formula values" },
+			{ id: "s3", text: "mvn -q test passes" },
+		] }];
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "replace", name: "task_replace", input: { tasks: replacementTasks } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "implementation" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 5) return { text: "", toolCalls: [{ callId: "v1", name: "run_command", input: { command: "mvn -q test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const specs = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("improve ExcelReader", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const created = events.find((e) => e.type === "task.created" && (e as { task?: { id?: string } }).task?.id === "n1") as { task?: { steps?: Array<{ id: string; signal?: { tool: string; path?: string } }> } } | undefined;
+		expect(created?.task?.steps?.find((s) => s.id === "s2")?.signal).toEqual({ tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" });
+		expect(created?.task?.steps?.find((s) => s.id === "s3")?.signal).toEqual({ tool: "run_command", path: "mvn -q test" });
+		const writeClosed = events.find((e) => e.type === "step.updated" && e.stepId === "s2" && e.to === "done") as { callIds?: string[] } | undefined;
+		const testClosed = events.find((e) => e.type === "step.updated" && e.stepId === "s3" && e.to === "done") as { callIds?: string[] } | undefined;
+		expect(writeClosed?.callIds).toEqual(["w1"]);
+		expect(testClosed?.callIds).toEqual(["v1"]);
+		expect(loop.projection.ledger.tasks.n1?.status).toBe("done");
+	});
+});
+
+describe("HarnessLoop: informed replacement board validation", () => {
+	it("rejects a deliverables-only replacement and preserves the board until an implementation-shaped replacement arrives", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read ExcelReader", signal: { tool: "read_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } },
+			] }],
+		});
+		const deliverablesOnly = [{ id: "bad1", title: "Deliverables: streamed xlsx reader", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Production read path no longer constructs a full XSSFWorkbook" },
+			{ id: "s2", text: "Formula cells are read from cached results" },
+			{ id: "s3", text: "Tests cover multi-row input and formula results; mvn compile and mvn test both green" },
+		] }];
+		const implementation = [{ id: "impl1", title: "Implement streaming Excel reads", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Implement streaming row reads in src/main/java/com/threadestimator/ExcelReader.java" },
+			{ id: "s2", text: "mvn -q test passes" },
+		] }];
+		let calls = 0;
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "bad-replace", name: "task_replace", input: { tasks: deliverablesOnly } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "good-replace", name: "task_replace", input: { tasks: implementation } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 5) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "implementation" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 6) return { text: "", toolCalls: [{ callId: "v1", name: "run_command", input: { command: "mvn -q test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const specs = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("improve ExcelReader", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const bad = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "bad-replace") as { ok?: boolean; output?: string } | undefined;
+		expect(bad?.ok).toBe(false);
+		expect(bad?.output).toContain("no implementation action step");
+		expect(events.some((e) => e.type === "task.created" && (e as { task?: { id?: string } }).task?.id === "bad1")).toBe(false);
+		expect(events.some((e) => e.type === "task.created" && (e as { task?: { id?: string } }).task?.id === "impl1")).toBe(true);
+		expect(loop.projection.ledger.tasks.impl1?.status).toBe("done");
+	});
+});
+
+describe("HarnessLoop: run deliverable intent", () => {
+	it("answer/exploration asks complete from investigation without informed.replan or write-evidence challenge", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			deliverable: "answer",
+			tasks: [{ id: "t1", title: "Survey architecture", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const model = { complete: async () => {
+			calls++;
+			if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			return { text: "The architecture is a small calculator module.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+		} };
+		const tools = { specs: () => [{ name: "read_file", description: "", inputSchema: {} }], execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("explore the repository and explain the architecture", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan")).toBe(false);
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.write-evidence")).toBe(false);
+	});
+
+	it("operation asks require execution-shaped replacements, not writes", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			deliverable: "operation",
+			tasks: [{ id: "t1", title: "Find test command", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read package", signal: { tool: "read_file", path: "package.json" } },
+			] }],
+		});
+		const replacement = [{ id: "ops1", title: "Run tests", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Run npm test and report the result" },
+		] }];
+		let calls = 0;
+		const model = { complete: async () => {
+			calls++;
+			if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "package.json" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 3) return { text: "", toolCalls: [{ callId: "replace", name: "task_replace", input: { tasks: replacement } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 4) return { text: "", toolCalls: [{ callId: "cmd", name: "run_command", input: { command: "npm test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			return { text: "Tests passed.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+		} };
+		const specs = ["read_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("run the test suite and report failures", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const replace = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace") as { ok?: boolean } | undefined;
+		expect(replace?.ok).toBe(true);
+		expect(loop.projection.ledger.tasks.ops1?.status).toBe("done");
+	});
+
+	it("accepts implementation prose as actionable and resolves class targets from files actually read", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const planJson = JSON.stringify({
+			deliverable: "implementation",
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read ExcelReader", signal: { tool: "read_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } },
+			] }],
+		});
+		const replacement = [{ id: "impl1", title: "Implement streaming reads", acceptance: { kind: "none" }, steps: [
+			{ id: "s1", text: "Replace the XSSFWorkbook read path in ExcelReader with a streaming event reader that uses cached formula values" },
+			{ id: "s2", text: "mvn -q test passes" },
+		] }];
+		let calls = 0;
+		const model = { complete: async () => {
+			calls++;
+			if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 3) return { text: "", toolCalls: [{ callId: "replace", name: "task_replace", input: { tasks: replacement } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 4) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "implementation" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			if (calls === 5) return { text: "", toolCalls: [{ callId: "v1", name: "run_command", input: { command: "mvn -q test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+		} };
+		const specs = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async () => ({ ok: true, output: "ok" }) };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true });
+		const outcome = await loop.run("improve the Excel reader and support formula values", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const replace = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace") as { ok?: boolean; output?: string } | undefined;
+		expect(replace?.ok).toBe(true);
+		const created = events.find((e) => e.type === "task.created" && (e as { task?: { id?: string } }).task?.id === "impl1") as { task?: { steps?: Array<{ id: string; signal?: { tool: string; path?: string } }> } } | undefined;
+		expect(created?.task?.steps?.find((s) => s.id === "s1")?.signal).toEqual({ tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" });
+		expect(loop.projection.ledger.tasks.impl1?.status).toBe("done");
+	});
+});
+
+describe("HarnessLoop: implementation-start control", () => {
+	const implementationTask = call("create-impl", "task_create", {
+		id: "impl",
+		title: "Implement target",
+		acceptance: { kind: "none" },
+		steps: [{ id: "s1", text: "Implement target.js", signal: { tool: "edit_file", path: "target.js" } }],
+	});
+	const readSpecs: ToolSpec[] = ["read_file", "write_file", "edit_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+
+	it("enforce-level profiles refuse endless pre-write reconstruction after the informed implementation board exists", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const script = [
+			acting(implementationTask),
+			acting(call("r1", "read_file", { path: "a.js" })),
+			acting(call("r2", "read_file", { path: "b.js" })),
+			acting(call("r3", "read_file", { path: "c.js" })),
+			acting(call("r4", "read_file", { path: "d.js" })),
+			acting(call("r5", "read_file", { path: "e.js" })),
+			acting(call("r6", "read_file", { path: "f.js" })),
+			acting(call("compile-before-write", "run_command", { command: "npm test" })),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.start")).toBe(true);
+		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r6") as { ok?: boolean; output?: string } | undefined;
+		expect(refused?.ok).toBe(false);
+		expect(refused?.output).toContain("Refused by implementation.start");
+		expect(refused?.output).toContain("smallest compiling increment");
+		const compile = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "compile-before-write") as { ok?: boolean; output?: string } | undefined;
+		expect(compile?.ok).toBe(false);
+		expect(compile?.output).toContain("Verification and further shell/API inspection unlock");
+		const write = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w1") as { ok?: boolean } | undefined;
+		expect(write?.ok).toBe(true);
+		const lockedRequests = model.requests.filter((request) =>
+			request.tools.some((tool) => tool.name === "write_file") &&
+			!request.tools.some((tool) => tool.name === "read_file" || tool.name === "run_command"),
+		);
+		expect(lockedRequests.length).toBeGreaterThan(0);
+		expect(lockedRequests[0]?.tools.map((tool) => tool.name)).toContain("task_replace");
+		expect(lockedRequests[0]?.tools.map((tool) => tool.name)).toContain("ask_user");
+	});
+
+	it("counts a batched reconstruction turn as one decision turn rather than three", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const script = [
+			acting(implementationTask),
+			acting(
+				call("r1", "read_file", { path: "a.js" }),
+				call("r2", "read_file", { path: "b.js" }),
+				call("r3", "read_file", { path: "c.js" }),
+			),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.start")).toBe(false);
+		for (const id of ["r1", "r2", "r3"]) {
+			expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === id) as { ok?: boolean } | undefined)?.ok).toBe(true);
+		}
+	});
+
+	it("uses implementation-shaped output-truncation recovery while the first write is still owed", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const behavior = defaultBehavior();
+		const script = [
+			acting(implementationTask),
+			{ text: "", calls: [], usage: { inputTokens: 100, outputTokens: behavior.context.outputReserveTokens, cachedTokens: 0 } },
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r1", log, model: model.model, tools: fakeTools(readSpecs), writable: true, behavior });
+		const outcome = await loop.run("implement target.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const note = events.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "provider.output-truncated") as { text?: string } | undefined;
+		expect(note?.text).toContain("compiling skeleton");
+		expect(note?.text).toContain("smallest implementation action");
+	});
+
+	it("re-arms the investigation budget after each write: a short mid-implementation lookup is not refused", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const createTwoStep = call("create-two", "task_create", {
+			id: "impl",
+			title: "Implement targets",
+			acceptance: { kind: "none" },
+			steps: [
+				{ id: "s1", text: "Implement target.js", signal: { tool: "edit_file", path: "target.js" } },
+				{ id: "s2", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } },
+			],
+		});
+		const script = [
+			acting(createTwoStep),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			acting(call("compile", "run_command", { command: "npm test" })),
+			acting(call("r1", "read_file", { path: "a.js" })),
+			acting(call("r2", "read_file", { path: "b.js" })),
+			acting(call("w2", "write_file", { path: "other.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js and other.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		for (const id of ["r1", "r2", "w2"]) {
+			expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === id) as { ok?: boolean } | undefined)?.ok, id).toBe(true);
+		}
+	});
+
+	it("refuses a mid-implementation investigation collapse: reads after a green compile cannot crowd out the next write", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const createTwoStep = call("create-two", "task_create", {
+			id: "impl",
+			title: "Implement targets",
+			acceptance: { kind: "none" },
+			steps: [
+				{ id: "s1", text: "Implement target.js", signal: { tool: "edit_file", path: "target.js" } },
+				{ id: "s2", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } },
+			],
+		});
+		const script = [
+			acting(createTwoStep),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			acting(call("compile", "run_command", { command: "npm test" })),
+			acting(call("r1", "read_file", { path: "a.js" })),
+			acting(call("r2", "read_file", { path: "b.js" })),
+			acting(call("r3", "read_file", { path: "c.js" })),
+			acting(call("r4", "read_file", { path: "d.js" })),
+			acting(call("r5", "read_file", { path: "e.js" })),
+			acting(call("r6", "read_file", { path: "f.js" })),
+			acting(call("r7", "read_file", { path: "g.js" })),
+			acting(call("w2", "write_file", { path: "other.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		await loop.run("implement target.js and other.js");
+		const events = await log.read();
+		// The advisory fires once the post-write investigation bridge is stretched.
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.start")).toBe(true);
+		// Early reads inside the budget execute; the reads past the refusal budget are refused.
+		for (const id of ["r1", "r2", "r3"]) {
+			expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === id) as { ok?: boolean } | undefined)?.ok, id).toBe(true);
+		}
+		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r7") as { ok?: boolean; output?: string } | undefined;
+		expect(refused?.ok).toBe(false);
+		expect(refused?.output).toContain("Refused by implementation.start");
+		// The write exit stays open throughout — the gate never deadlocks implementation.
+		expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w2") as { ok?: boolean } | undefined)?.ok).toBe(true);
+	});
+
+	it("notes then stops consecutive board-only churn while implementation write work is open", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const createTwoStep = call("create-two", "task_create", {
+			id: "impl",
+			title: "Implement targets",
+			acceptance: { kind: "none" },
+			steps: [
+				{ id: "s1", text: "Implement target.js", signal: { tool: "edit_file", path: "target.js" } },
+				{ id: "s2", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } },
+			],
+		});
+		const stepUp = (id: string) => call(id, "task_step_update", { taskId: "impl", stepId: "s2", status: "in_progress" });
+		const script = [
+			acting(createTwoStep),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			acting(stepUp("b1")),
+			acting(stepUp("b2")),
+			acting(stepUp("b3")),
+			acting(stepUp("b4")),
+			acting(stepUp("b5")),
+			acting(stepUp("b6")),
+			acting(stepUp("b7")),
+			finish("done"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "board.churn")).toBe(true);
+		expect(outcome.status).toBe("paused");
+		// The churn stop must not execute the late board calls.
+		const late = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "b6") as { ok?: boolean; output?: string } | undefined;
+		expect(late?.ok).toBe(false);
+		expect(late?.output).toContain("board-only churn");
+	});
+
+	it("does not count board administration interleaved with external work as churn", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const createTwoStep = call("create-two", "task_create", {
+			id: "impl",
+			title: "Implement targets",
+			acceptance: { kind: "none" },
+			steps: [
+				{ id: "s1", text: "Implement target.js", signal: { tool: "edit_file", path: "target.js" } },
+				{ id: "s2", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } },
+			],
+		});
+		const script = [
+			acting(createTwoStep),
+			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
+			acting(call("b1", "task_step_update", { taskId: "impl", stepId: "s1", status: "done", callIds: [] })),
+			acting(call("c1", "run_command", { command: "npm test" })),
+			acting(call("b2", "task_step_update", { taskId: "impl", stepId: "s2", status: "in_progress" })),
+			acting(call("c2", "run_command", { command: "npm test -- --watch=false" })),
+			acting(call("b3", "task_update", { id: "impl", status: "in_progress" })),
+			acting(call("w2", "write_file", { path: "other.js", content: "implementation v2" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "board.churn")).toBe(false);
+	});
+
+	it("task_replace corrects the plan but does not reset the pre-write investigation budget", async () => {
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const replacement = [{ id: "impl2", title: "Implement replacement", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } }] }];
+		const script = [
+			acting(implementationTask),
+			acting(call("r1", "read_file", { path: "a.js" })),
+			acting(call("r2", "read_file", { path: "b.js" })),
+			acting(call("r3", "read_file", { path: "c.js" })),
+			acting(call("r4", "read_file", { path: "d.js" })),
+			acting(call("r5", "read_file", { path: "e.js" })),
+			acting(call("replace", "task_replace", { tasks: replacement })),
+			acting(call("r6", "read_file", { path: "f.js" })),
+			acting(call("w1", "write_file", { path: "other.js", content: "implementation" })),
+			finish("implemented"),
+		];
+		const model = scriptedModel(script);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model.model,
+			tools: fakeTools(readSpecs),
+			writable: true,
+			behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce" },
+		});
+		const outcome = await loop.run("implement target.js");
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r6") as { ok?: boolean; output?: string } | undefined;
+		expect(refused?.ok).toBe(false);
+		expect(refused?.output).toContain("Refused by implementation.start");
 	});
 });

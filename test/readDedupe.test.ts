@@ -14,14 +14,15 @@ async function setup() {
 	return { root, readFile, writeFileTool };
 }
 
-describe("read_file dedupe", () => {
-	it("returns a pointer for an unchanged re-read shortly after the original", async () => {
+describe("read_file re-reads", () => {
+	it("returns content for an unchanged re-read because the earlier result may have been compressed out of context", async () => {
 		const { readFile } = await setup();
 		const first = await readFile.execute({ path: "a.ts" }, ctx(1, "c1"));
 		const second = await readFile.execute({ path: "a.ts" }, ctx(2, "c2"));
 		expect(first).toContain("1| export const a = 1;");
-		expect(second).toContain('toolCallId "c1"');
-		expect(second).not.toContain("| export");
+		expect(second).toContain("1| export const a = 1;");
+		expect(second).toContain("2| export const b = 2;");
+		expect(second).not.toContain("unchanged since your earlier read_file");
 	});
 
 	it("returns full content again after the file changes", async () => {

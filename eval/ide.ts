@@ -28,6 +28,8 @@ import { shellExec } from "../src/harness/tools/exec";
 import { createFileTools } from "../src/tools/fileTools";
 import { assembleToolSet } from "../src/agent/toolSet";
 import { assembleHarnessRun, composeHarnessUserContext } from "../src/harness/assemble";
+import { contextWindowIn } from "../src/context/knowledge/contextWindows";
+import { refreshUserConfig } from "../src/userConfig";
 import type { RunnerHost } from "../src/agent/types";
 import { analyze, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, PROVIDER, BASE_URL, ENV, evalTraits, type LiveRun } from "./engine";
 
@@ -35,6 +37,7 @@ export interface IdeRunOpts {
 	model?: string;
 	resultsDir?: string;
 	root?: string;
+	fixture?: (root: string) => void;
 	log?: FileEventLog;
 	logPath?: string;
 	abortWhen?: (view: RunViewEvent) => boolean;
@@ -47,7 +50,7 @@ export interface IdeRunOpts {
 export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: string, opts: IdeRunOpts = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
-	const root = opts.root ?? fixtureWorkspace();
+	const root = opts.root ?? fixtureWorkspace(opts.fixture);
 	const logDir = mkdtempSync(path.join(os.tmpdir(), "kronyx-eval-ide-log-"));
 	const logPath = opts.logPath ?? path.join(logDir, `eval-ide-${scenario}.jsonl`);
 	const log = opts.log ?? (await FileEventLog.open(logPath));
@@ -61,6 +64,15 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 		isDirty: () => false,
 		relativePath: (abs) => path.relative(root, abs),
 		currentMode: () => mode,
+		// No human in the loop: the approval guard auto-allows and records what
+		// would have asked. Without a channel every code-mode write is denied
+		// ("No approval channel is available") — the eval measured nothing else.
+		approvals: {
+			confirm: async (name, input) => {
+				approvals.push({ name, input, decision: "allow" });
+				return true;
+			},
+		},
 		emit: () => {},
 		ideTools: true,
 		tools: async () => createFileTools({ root, onFileChanged: () => {} }),
@@ -79,6 +91,8 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 
 	// The shared assembly — identical decisions to sessionController: output
 	// clamp, system prompt, hidden tools, nudge/plan semantics, trait ingestion.
+	// Load the user's profile catalog once, so the window lookup below sees what the IDE sees.
+	const catalog = (await refreshUserConfig()).profiles?.flatMap((p) => p.models ?? []);
 	const assembly = await assembleHarnessRun({
 		settings: settings as never,
 		transport: "auto",
@@ -102,6 +116,9 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 			store: false,
 			conversations: false,
 			environment: "the user's VS Code workspace",
+			// Same window the IDE resolves (profile catalog, then configured models), so
+			// the eval's budget matches the IDE's for the same model.
+			contextWindowForModel: (modelId) => contextWindowIn(modelId, catalog),
 			traits: async () => evalTraits(PROVIDER, evalModel),
 		},
 	});

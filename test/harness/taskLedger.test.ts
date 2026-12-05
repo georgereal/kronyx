@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyLedgerEvent, blockedTasks, checkRemove, checkTransition, emptyLedger, LedgerError, openTasks, parseTaskStepAddInput, type Ledger } from "../../src/harness/core/taskLedger";
+import { acceptanceProblem, applyLedgerEvent, blockedTasks, checkRemove, checkTransition, emptyLedger, LedgerError, openTasks, parseTaskStepAddInput, type Ledger } from "../../src/harness/core/taskLedger";
 import type { EventBody, Task } from "../../src/harness/core/contracts";
 
 const task = (id: string, dependsOn: string[] = []): Task => ({ id, title: id, acceptance: { kind: "command", command: "npm test" }, dependsOn, status: "pending", steps: [], evidence: [] });
@@ -54,6 +54,14 @@ describe("task ledger rules", () => {
 		expect(blockedTasks(ledger)).toEqual(["b"]);
 	});
 
+	it("retires a blocked task when a replacement board supersedes it", () => {
+		// nano ghost-hunt (PLAN-022 1.3): the model blocked inv1, then task_replace tried blocked → stale.
+		let ledger = apply(withTasks(task("a")), { type: "task.updated", id: "a", to: "blocked" });
+		expect(checkTransition(ledger, "a", "stale")).toEqual({ ok: true });
+		ledger = apply(ledger, { type: "task.updated", id: "a", to: "stale" });
+		expect(ledger.tasks["a"]?.status).toBe("stale");
+	});
+
 	it("refuses a task that does not start as pending", () => {
 		expect(() => apply(emptyLedger(), { type: "task.created", task: { ...task("a"), status: "done" } })).toThrow(/pending/);
 	});
@@ -89,5 +97,19 @@ describe("task_step_add signal", () => {
 	it("keeps a declared signal so mid-run steps can auto-close", () => {
 		const { step } = parseTaskStepAddInput({ taskId: "t1", id: "s9", text: "verify it", signal: { tool: "run_command", path: undefined } });
 		expect(step.signal).toEqual({ tool: "run_command" });
+	});
+});
+
+describe("acceptanceProblem", () => {
+	it("rejects test-skipping acceptance commands — they prove compilation at most", () => {
+		for (const command of ["mvn -DskipTests test", "mvn test -Dmaven.test.skip=true", "gradle build -x test", "./gradlew build -x test", "mvn -DskipTests=true verify"]) {
+			expect(acceptanceProblem(command), command).toBeTruthy();
+		}
+	});
+
+	it("accepts failure-closed test-running acceptance commands", () => {
+		for (const command of ["mvn test", "mvn -o -q test", "npm test", "! grep -q forbidden src/x.java && mvn test"]) {
+			expect(acceptanceProblem(command), command).toBeUndefined();
+		}
 	});
 });

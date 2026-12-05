@@ -346,7 +346,11 @@ export function analyze(run: AnalyzeInput): Analysis {
 	// investigation-only board correctly gets informed.replan instead of momentum.
 	const advisories = new Set(["informed.replan", "plan.authorship"]);
 	const replanNotesGreen = events.filter((e) => e.type === "steer.note" && advisories.has((e as { rule?: string }).rule ?? "")).length;
-	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && momentumNotes === 0 && replanNotesGreen === 0);
+	// A completion the harness refused (finish.write-evidence, open-work) is not
+	// work continuing past green — the challenge is the correct advisory, and a
+	// momentum note saying "done" would contradict it.
+	const completionChallenged = boardGreenSeq > 0 && events.some((e) => e.type === "stop.refused" && e.seq > boardGreenSeq);
+	const momentumFiresWhenGreen = !(boardGreenSeq > 0 && turnsAfterGreen > 0 && !completionChallenged && momentumNotes === 0 && replanNotesGreen === 0);
 	const momentumNoFalseFire = !(momentumNotes > 0 && boardGreenSeq === 0);
 
 	// ---- conditional harness invariants: correct harness response to whatever

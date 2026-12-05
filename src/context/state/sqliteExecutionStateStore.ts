@@ -31,8 +31,9 @@ export class SqliteExecutionStateStore implements ExecutionStateStore {
 		if (!row) return undefined;
 		try {
 			return assertExecutionState(JSON.parse(String((row as Record<string, unknown>).state_json)) as ExecutionState);
-		} catch {
-			return undefined;
+		} catch (error) {
+			// A stored state that cannot be read is data loss, not an absent state: fail loudly.
+			throw new Error(`execution state for session ${sessionId} is unreadable: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
 

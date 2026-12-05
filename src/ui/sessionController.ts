@@ -20,6 +20,7 @@ import { appendFact, createIdeRecallScorer, embedTexts, embeddingModel, indexFil
 import { buildRunIndex, indexRunDigests, searchRunDigests } from "./runMemory";
 import { createFileTools } from "../tools/fileTools";
 import { FileEventLog } from "../harness/core/eventLog";
+import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";
 import { runHarness } from "../harness/core/runner";
 import { buildHarnessReport } from "../harness/report/report";
@@ -32,6 +33,7 @@ import { userConfig } from "../userConfig";
 import { insertMemoryEvent, listRecentRuns, openStore, upsertHarnessReport } from "../store";
 import { ingestRunFeedback, ingestRunProfile, listModelProfiles } from "../context/knowledge/modelProfiles";
 import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
+import { schemaFingerprints, schemaVariations } from "../harness/report/schemaVariation";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
 import { createIdeTools } from "./ideTools";
@@ -195,6 +197,8 @@ export class SessionController {
 	private harnessPaused = false;
 	/** The harness loop of the run in flight, for compact-now. */
 	private activeHarnessLoop: HarnessLoop | undefined;
+	/** Silent-hang watchdog of the run in flight (PLAN-022 1.2). */
+	private stallWatch: StallWatch | undefined;
 	private lastTransport: TransportKind = "auto";
 	/** MCP connections are per-session: config change rebuilds on next runner. */
 	private mcp: { key: string; tools: import("@cline/shared").AgentTool<any, string>[] } | undefined;
@@ -676,6 +680,7 @@ export class SessionController {
 		// Wall-clock stamp at emission: the live UI shows this exact time and the
 		// persisted copy carries it into replays.
 		(event as { ts?: number }).ts ??= Date.now();
+		this.stallWatch?.touch();
 		// run-finished carries the run's identity so result cards are rateable
 		// per run — the webview posts feedback back keyed by runId, and the
 		// provider/model here is the run's own, not whatever is configured when
@@ -1209,7 +1214,6 @@ export class SessionController {
 		const composed = await composeHarnessUserContext({ root, memory });
 		harnessNotes.push(...composed.notes);
 		const context = composed.context;
-		const repoGuide = composed.repoGuide;
 		const harnessStartedAt = Date.now();
 		try {
 			const nudgeWrites = WRITE_MODES.has(mode) && !isConversationalTask(task);
@@ -1226,6 +1230,18 @@ export class SessionController {
 						embed: (texts: string[], op: string) => embedTexts(settings.baseUrl, settings.apiKey, texts, op, root),
 					}
 				: undefined;
+			const stall = new StallWatch({
+				thresholdMs: vscode.workspace.getConfiguration("kronyx").get<number>("harness.stallSeconds", 180) * 1000,
+				onStall: (idleMs) => {
+					// A diagnostic, not a harness event: the kernel alone writes the run's durable log, and a stalled loop cannot.
+					const event = { type: "run-stalled" as const, idleMs };
+					this.surface.post(event);
+					this.deps.persistEvent(this.name, event, this.runId);
+					this.deps.output.appendLine(`[${this.name}] [run-stalled] no activity for ${Math.round(idleMs / 1000)}s (run ${this.runId})`);
+				},
+			});
+			this.stallWatch = stall;
+			stall.start();
 			const outcome = await runHarness(
 				{
 					runId: this.runId,
@@ -1272,11 +1288,12 @@ export class SessionController {
 			try {
 				if (store) {
 					const events = await log.read();
-					const signals = computeBehaviorSignals(events, outcome, Date.now() - harnessStartedAt);
+					const specs = toolPort.specs();
+					const signals = computeBehaviorSignals(events, outcome, Date.now() - harnessStartedAt, specs);
 					if (signals.turns > 0) {
 						ingestRunProfile(store, {
 							providerId: settings.providerId, modelId: settings.modelId, source: "production",
-							ts: new Date().toISOString(), signals,
+							ts: new Date().toISOString(), signals, schemaFingerprints: schemaFingerprints(schemaVariations(events, specs)),
 						});
 					}
 				}
@@ -1284,6 +1301,8 @@ export class SessionController {
 				/* profile ingestion is observability — never fail the run over it */
 			}
 		} finally {
+			this.stallWatch?.stop();
+			this.stallWatch = undefined;
 			this.harnessAbort = undefined;
 			this.activeHarnessLoop = undefined;
 		}
@@ -1367,9 +1386,10 @@ export class SessionController {
 		this.surface.post(event);
 		this.deps.persistEvent(this.name, event, this.runId);
 		void root;
+		this.stallWatch?.hold();
 		const decision = await new Promise<"allow" | "always" | "deny" | "alwaysTool" | "alwaysRule">((resolve) => {
 			this.pendingPermissions.set(id, { toolName, input, resolve });
-		});
+		}).finally(() => this.stallWatch?.release());
 		const response = { type: "permission-response" as const, id, decision };
 		this.surface.post(response);
 		this.deps.persistEvent(this.name, response, this.runId);

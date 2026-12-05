@@ -23,8 +23,17 @@ export interface ProjectionBudget {
 }
 
 /** Input budget math shared by behavior resolution and tests: window minus output reserve minus provider/tokenizer margin. */
+/** The window every budget number is derived from: the catalog's, or the conservative fallback when unknown. */
+export const effectiveWindow = (contextWindowTokens?: number): number => Math.max(1, contextWindowTokens ?? FALLBACK_WINDOW_TOKENS);
+
+/** The output cap sent to the provider. Clamped against the same effective window the input budget uses, so an unknown window can never leave the reserve equal to the real limit (PLAN-022 production 400s: 40960 requested out of a 40960 window). */
+export function clampOutputTokens(maxTokens: number | undefined, contextWindowTokens?: number): number | undefined {
+	if (!maxTokens) return maxTokens;
+	return Math.min(maxTokens, Math.floor(effectiveWindow(contextWindowTokens) / 4));
+}
+
 export function inputBudgetForWindow(contextWindowTokens: number | undefined, outputReserveTokens?: number): ProjectionBudget {
-	const window = Math.max(1, contextWindowTokens ?? FALLBACK_WINDOW_TOKENS);
+	const window = effectiveWindow(contextWindowTokens);
 	// The reserve is clamped to a quarter of the window: an unclamped reserve equal
 	// to the window (a user setting maxTokens to the model's full context) zeroes
 	// the input budget, which silently defeats the entire reduction ladder — every

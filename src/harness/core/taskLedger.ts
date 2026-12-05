@@ -13,6 +13,9 @@
 
 import { expandBraces, ownsMatch } from "../../agent/decompose";
 import { READ_FILES } from "../tools/batchReads";
+import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
+import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
+import { VERIFICATION_RULES } from "../tools/verificationRules";
 import {
 	expectObject,
 	expectOneOf,
@@ -62,10 +65,15 @@ export const signalHits = (signal: { tool: string; path?: string }, call: { name
 	// Write-ish signals hit any write-ish tool — whether the model uses write_file,
 	// edit_file or file_editor on the step's file, the work is the same evidence.
 	const names = call.name === READ_FILES ? [READ_FILES, "read_file"] : [call.name];
+	const shellCommand = (call.input ?? {}) as { command?: unknown };
+	const shellReconnaissance =
+		(call.name === "run_command" || call.name === "start_process") &&
+		typeof shellCommand.command === "string" &&
+		isLikelyReconnaissanceCommand(shellCommand.command);
 	const toolOk =
 		names.includes(signal.tool) ||
 		(WRITE_ISH.has(signal.tool) && WRITE_ISH.has(call.name)) ||
-		(READ_ISH.has(signal.tool) && READ_ISH.has(call.name));
+		(READ_ISH.has(signal.tool) && (READ_ISH.has(call.name) || shellReconnaissance));
 	if (!toolOk) return false;
 	if (signal.tool === "explore_codebase" || signal.tool === "list_files") return true;
 	if (!signal.path) return true;
@@ -74,6 +82,11 @@ export const signalHits = (signal: { tool: string; path?: string }, call: { name
 	if (signal.tool === "run_command" && signal.path) {
 		const cmd = (call.input ?? {}) as { command?: unknown };
 		if (typeof cmd.command !== "string") return false;
+		// A verification step is evidence only when the shell invocation is
+		// failure-closed. `mvn compile; javap …` can end exit 0 through the later
+		// inspection command while the compile failed — accepting it would green the
+		// board on a broken workspace.
+		if (isVerificationCommand(signal.path) && verificationExitCanBeMasked(cmd.command)) return false;
 		if (cmd.command.includes(signal.path)) return true;
 		// Ordered token subsequence: the step's "\`mvn test\`" must match the real
 		// invocation "mvn clean test" / "cd x && mvn test 2>&1 | tail" — flag and
@@ -108,7 +121,13 @@ export const signalHits = (signal: { tool: string; path?: string }, call: { name
 	const literals = expandBraces(signal.path).map((g) => g.split("/").pop() ?? "").filter((b) => b && !/[*?{}]/.test(b));
 	// `pattern` is regex — the model often escapes dots (Cargo\.toml), so compare unescaped.
 	const pattern = typeof input.pattern === "string" ? input.pattern.replace(/\\/g, "") : "";
-	return literals.some((b) => pattern.includes(b) || (typeof input.file_glob === "string" && input.file_glob.includes(b)));
+	return literals.some((b) =>
+		pattern.includes(b) ||
+		(typeof input.file_glob === "string" && input.file_glob.includes(b)) ||
+		// Reading or searching the named file through a read-only shell command is
+		// the same investigation evidence as using read_file/search_files directly.
+		(shellReconnaissance && typeof shellCommand.command === "string" && shellCommand.command.includes(b)),
+	);
 };
 
 /** Ids of tasks owned by a run (task.runId === runId). */
@@ -179,7 +198,8 @@ const unknownTask = (ledger: Ledger, id: string): Check => invalid(`unknown task
 const TASK_NEXT: Record<TaskStatus, readonly TaskStatus[]> = {
 	pending: ["in_progress", "blocked", "stale"],
 	in_progress: ["blocked", "pending", "done", "stale"],
-	blocked: ["in_progress", "pending"],
+	// A blocked task can be retired by a replacement board — its record stays as history.
+	blocked: ["in_progress", "pending", "stale"],
 	done: [],
 	// A stale task's plan was replaced — the record stays as history; terminal like done.
 	stale: [],
@@ -369,6 +389,10 @@ export function acceptanceProblem(command: string): string | undefined {
 	const first = stripped.split("|")[0]?.trim().split(/\s/)[0] ?? "";
 	if (new Set(["echo", "printf", "true", "exit"]).has(first)) {
 		return `acceptance command never verifies anything — "${first}" produces constant output. Use the real build/test command (e.g. mvn test, npm test): its exit code IS the check, no grep or echo needed.`;
+	}
+	const skipFlag = VERIFICATION_RULES.testSkippingFlags.find((flag) => new RegExp(`(^|\\s)${flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(=|\\s|$)`).test(stripped));
+	if (skipFlag) {
+		return `acceptance command carries ${skipFlag}, which excludes the tests — it can pass while proving nothing about behavior. Run the test-executing command instead (e.g. mvn test); the acceptance check must exercise the changed behavior.`;
 	}
 	if (/\|\s*(grep|egrep|fgrep)\b/.test(stripped) && /\-q\b|quiet/.test(stripped)) {
 		return `acceptance pipes a quiet-mode build through grep — quiet suppresses the output being grepped, so this can fail even when the work is correct. Run the build/test command directly; its exit code is enough.`;
