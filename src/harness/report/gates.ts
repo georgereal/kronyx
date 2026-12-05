@@ -30,6 +30,7 @@ export function sharedGates(a: Analysis): Gate[] {
 	const fmt = fmtVal;
 	return [
 		g("run completes", a.status === "completed", `status=${a.status}${a.reason ? ` reason=${a.reason.slice(0, 100)}` : ""}`),
+		g("non-superseded board is green", a.savePlanCalled || a.tasks.filter((t) => t.status !== "stale").every((t) => t.status === "done"), a.tasks.map((t) => `${t.id}:${t.status}`).join(",") || "no tasks"),
 		g("user sees a final summary", a.view.finalAssistantText.trim().length > 40, `len=${a.view.finalAssistantText.trim().length}`),
 		h("no unpaired tool cards in chat", a.view.unpairedToolStarts === 0, fmt(a.view.unpairedToolStarts)),
 		h("no board echo leaks in chat", a.view.boardEchoLeaks === 0, fmt(a.view.boardEchoLeaks)),

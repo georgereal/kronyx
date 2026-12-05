@@ -7,7 +7,7 @@
  * - A task starts only once its dependencies are done.
  * - A task is done only when every step is done and its acceptance check passed.
  * - A step is done only when the tool calls it cites all finished ok.
- * - Completed tasks and steps are final; a done task can't be removed.
+ * - Completed tasks can't be removed; a done task can reopen only for acceptance regression.
  * - A task another task depends on can't be removed.
  */
 
@@ -130,6 +130,91 @@ export const signalHits = (signal: { tool: string; path?: string }, call: { name
 	);
 };
 
+const baseName = (p: string): string => p.replace(/^\.\//, "").split("/").filter(Boolean).pop() ?? p;
+const fileStem = (base: string): string => base.replace(/\.[^.]+$/, "").toLowerCase();
+const GENERIC_STEMS = new Set(["index", "main", "app", "mod", "lib", "utils", "util", "types", "type", "config", "test", "tests"]);
+
+/** File paths a mutating call acts on, across the small schema variations of the write tools. */
+const writeTargetPaths = (input: unknown): string[] => {
+	const o = (input ?? {}) as { path?: unknown; file_path?: unknown; filePath?: unknown };
+	return [o.path, o.file_path, o.filePath].filter((p): p is string => typeof p === "string" && p.trim().length > 0);
+};
+
+/** True when the step text itself names the artifact this write touched. Exact
+ * filename mentions are strong even for generic names; bare stems must be
+ * distinctive enough that "index" or "utils" cannot launder an unrelated edit. */
+const stepMentionsArtifact = (stepText: string, path: string): boolean => {
+	const base = baseName(path).toLowerCase();
+	const stem = fileStem(base);
+	const text = stepText.toLowerCase();
+	if (base.length >= 5 && text.includes(base)) return true;
+	if (stem.length < 6 || GENERIC_STEMS.has(stem)) return false;
+	return new RegExp(`(?<![a-z0-9])${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`).test(text);
+};
+
+const COMMAND_PROSE = new Set(["and", "then", "with", "without", "succeeds", "succeed", "passes", "pass", "fails", "exits", "confirm", "confirming", "report", "reporting", "ensure", "ensuring", "verify", "verification", "before", "after", "while", "should", "must", "so", "that", "to", "in", "for", "full"]);
+
+/** Semantic command tokens: wrappers, flags, shell punctuation and English
+ * tail-prose are not the work being verified. This is deliberately narrower
+ * than shell equality — `npm run test` and `npm test` are the same evidence,
+ * while different goals or executables remain different. */
+const commandTokens = (raw: string): string[] => {
+	const tokens = raw.replace(/[`'"]/g, "").split(/\s+/).filter(Boolean);
+	const out: string[] = [];
+	for (let i = 0; i < tokens.length; i++) {
+		let token = tokens[i]!.replace(/^[({]+|[),.;:]+$/g, "");
+		if (!token || /^[A-Za-z_][A-Za-z0-9_]*=/.test(token) || /^2>&1$/.test(token)) continue;
+		if (/^[&|;<>]+$/.test(token)) continue;
+		if (out.length >= 2 && COMMAND_PROSE.has(token.toLowerCase())) break;
+		if (token.startsWith("-")) continue;
+		token = token.split("/").pop() ?? token;
+		if (token === "mvnw") token = "mvn";
+		if (token === "gradlew") token = "gradle";
+		if ((token === "npx" || token === "bunx") && i + 1 < tokens.length) continue;
+		if (token === "run" && out.at(-1) === "npm") continue;
+		out.push(token);
+	}
+	return out;
+};
+
+const tokenSubsequence = (needles: readonly string[], haystack: readonly string[]): boolean => {
+	let at = 0;
+	for (const token of haystack) if (at < needles.length && token === needles[at]) at++;
+	return at === needles.length;
+};
+
+/** Conservative hybrid evidence matching. Exact `signalHits` remains the
+ * strict fast path; this adds only artifact-identity inferences a planner can
+ * plausibly have meant: the same distinctive filename in the wrong directory,
+ * a file explicitly named by the step text, or the same verification command
+ * with wrapper/flag/prose variation. It deliberately does not close a step on
+ * merely "some write happened" — unrelated filenames still miss. */
+export const plausibleSignalHits = (signal: { tool: string; path?: string }, stepText: string, call: { name: string; input?: unknown }): boolean => {
+	if (signalHits(signal, call)) return true;
+	if (WRITE_ISH.has(signal.tool) && WRITE_ISH.has(call.name)) {
+		const targets = writeTargetPaths(call.input);
+		const signalBase = signal.path ? baseName(expandBraces(signal.path)[0] ?? signal.path) : "";
+		const signalStem = signalBase ? fileStem(signalBase) : "";
+		return targets.some((target) => {
+			const targetBase = baseName(target);
+			// A fully-qualified signal in a wrong/invented directory still names the
+			// artifact when its filename is distinctive. Generic basenames need the
+			// step text itself to corroborate the target.
+			if (signalBase && targetBase === signalBase && signalStem.length >= 6 && !GENERIC_STEMS.has(signalStem)) return true;
+			return stepMentionsArtifact(stepText, target);
+		});
+	}
+	if ((signal.tool === "run_command" || signal.tool === "start_process") && (call.name === "run_command" || call.name === "start_process") && signal.path) {
+		const command = (call.input ?? {}) as { command?: unknown };
+		if (typeof command.command !== "string") return false;
+		if (isVerificationCommand(signal.path) && verificationExitCanBeMasked(command.command)) return false;
+		const expected = commandTokens(signal.path);
+		if (expected.length < 2) return false;
+		return tokenSubsequence(expected, commandTokens(command.command));
+	}
+	return false;
+};
+
 /** Ids of tasks owned by a run (task.runId === runId). */
 export const tasksOfRun = (ledger: Ledger, runId: string): string[] => ledger.order.filter((id) => ledger.tasks[id]?.runId === runId);
 
@@ -200,7 +285,10 @@ const TASK_NEXT: Record<TaskStatus, readonly TaskStatus[]> = {
 	in_progress: ["blocked", "pending", "done", "stale"],
 	// A blocked task can be retired by a replacement board — its record stays as history.
 	blocked: ["in_progress", "pending", "stale"],
-	done: [],
+	// Regression is real: writes after a passing acceptance check can silently
+	// break it. The kernel reopens done tasks whose re-verification fails at finish
+	// time — done means verified AND not since regressed, not merely verified once.
+	done: ["in_progress"],
 	// A stale task's plan was replaced — the record stays as history; terminal like done.
 	stale: [],
 };
@@ -232,7 +320,7 @@ export function checkTransition(ledger: Ledger, id: string, to: TaskStatus): Che
 	const task = ledger.tasks[id];
 	if (!task) return unknownTask(ledger, id);
 	if (task.status === to) return invalid(`task ${id} is already ${to}`);
-	if (task.status === "done" || task.status === "stale") return invalid(`task ${id} is ${task.status}; completed or superseded tasks are final`);
+	if (task.status === "stale") return invalid(`task ${id} is stale; superseded tasks are final`);
 	if (!TASK_NEXT[task.status].includes(to)) return invalid(`task ${id} cannot move from ${task.status} to ${to}`);
 	if (to === "in_progress" || to === "done") {
 		const pending = task.dependsOn.filter((dep) => ledger.tasks[dep]?.status !== "done");
@@ -354,7 +442,11 @@ export function applyLedgerEvent(ledger: Ledger, body: EventBody & { runId?: str
 			const task = ledger.tasks[body.taskId];
 			if (!task) throw new LedgerError(`verifier result for unknown task ${body.taskId}`);
 			const tasks = { ...ledger.tasks, [body.taskId]: { ...task, evidence: [...task.evidence, body.detail] } };
-			const verified = body.ok && !ledger.verified.includes(body.taskId) ? [...ledger.verified, body.taskId] : ledger.verified;
+			const verified = body.ok
+				? ledger.verified.includes(body.taskId)
+					? ledger.verified
+					: [...ledger.verified, body.taskId]
+				: ledger.verified.filter((id) => id !== body.taskId);
 			return { ...ledger, tasks, verified };
 		}
 		default:
@@ -385,7 +477,14 @@ export const TASK_TOOL_SET: ReadonlySet<string> = new Set(Object.values(TASK_TOO
  *  quiet modes suppress the grepped output and grep's exit reflects matches, not
  *  the build — such checks can become impossible to pass even when the work is correct. */
 export function acceptanceProblem(command: string): string | undefined {
-	const stripped = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
+	let stripped = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
+	// `bash -lc 'echo ok'` is the same constant-output lie with a shell wrapper;
+	// inspect the payload rather than the wrapper executable.
+	for (;;) {
+		const wrapped = /^(?:\S+\/)?(?:bash|sh|zsh|fish)\s+-[a-zA-Z]*c\s+(?:'([^']*)'|"([^"]*)"|(.+))$/.exec(stripped);
+		if (!wrapped) break;
+		stripped = (wrapped[1] ?? wrapped[2] ?? wrapped[3] ?? "").trim();
+	}
 	const first = stripped.split("|")[0]?.trim().split(/\s/)[0] ?? "";
 	if (new Set(["echo", "printf", "true", "exit"]).has(first)) {
 		return `acceptance command never verifies anything — "${first}" produces constant output. Use the real build/test command (e.g. mvn test, npm test): its exit code IS the check, no grep or echo needed.`;

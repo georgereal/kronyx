@@ -106,10 +106,10 @@ describe("scenario: premature completion", () => {
 		expect(r.loop.projection.ledger.tasks.parser?.status).toBe("done");
 	});
 
-	it("marks the task blocked after repeated failed finishes instead of looping", async () => {
+	it("pauses after repeated failed finishes instead of completing unfinished work", async () => {
 		const r = await run({ verifier: fail, limits: { maxRefusals: 2 }, steps: [acting(createTask("a", ["x"])), finish(), finish(), finish()] });
-		expect(r.outcome).toMatchObject({ status: "completed" });
-		expect(r.loop.projection.ledger.tasks.a?.status).toBe("blocked");
+		expect(r.outcome).toMatchObject({ status: "paused" });
+		expect(r.loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
 	});
 });
 
@@ -196,9 +196,8 @@ describe("scenario: verifier", () => {
 				finish(),
 			],
 		});
-		// No frozen pause: the open task is honestly marked blocked and the run ends.
-		expect(r.loop.projection.ledger.tasks.a?.status).toBe("blocked");
-		expect(r.outcome.status).not.toBe("paused");
+		expect(r.loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
+		expect(r.outcome.status).toBe("paused");
 	});
 });
 
@@ -255,11 +254,10 @@ describe("scenario: non-offered tool calls", () => {
 });
 
 describe("scenario: open-tasks ask", () => {
-	it("continue resets the refusal window; decline ends with tasks blocked", async () => {
-		// decline — no user willing to continue: blocked, not frozen
+	it("continue resets the refusal window; decline pauses rather than completing unfinished work", async () => {
 		const r1 = await run({ limits: { maxRefusals: 0 }, steps: [acting(createTask("a", ["x"])), finish()] });
-		expect(r1.loop.projection.ledger.tasks.a?.status).toBe("blocked");
-		expect(r1.outcome.status).not.toBe("paused");
+		expect(r1.loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
+		expect(r1.outcome.status).toBe("paused");
 		// continue — the window resets and the model gets another chance. The first
 		// finish hits the open task and fires the ask; the model then closes the work.
 		const r2 = await run({

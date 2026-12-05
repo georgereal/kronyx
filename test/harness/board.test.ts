@@ -689,7 +689,7 @@ describe("harness-owned board", () => {
 		expect(events.some((e) => e.type === "task.updated" && e.id === "inv1" && e.to === "done")).toBe(true);
 	});
 
-	it("marks a task blocked when its acceptance can never pass, then finishes", async () => {
+	it("pauses when acceptance never passes instead of cascading blocked tasks into completion", async () => {
 		const DEP_PLAN = JSON.stringify({
 			tasks: [
 				{ id: "inv1", title: "Write a doc", acceptance: { kind: "command", command: "test -s DOC.md" }, steps: [{ id: "s1", text: "write the doc" }] },
@@ -697,21 +697,17 @@ describe("harness-owned board", () => {
 			],
 		});
 		const fail: VerifierPort = { check: async () => ({ ok: false, detail: "file missing" }) };
-		// Two finishes: the first refusal lets the model retry, the second close-out blocks inv1 (and cascades to inv2).
-		const m = scripted([{ text: DEP_PLAN, toolCalls: [] }, finish("can't write"), finish("blocked")]);
+		const m = scripted([{ text: DEP_PLAN, toolCalls: [] }, finish("can't write"), finish("still blocked"), finish("still blocked"), finish("still blocked")]);
 		const log = new MemoryEventLog(() => 1);
 		const { tools } = fakeTools([readSpec]);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: fail, writable: true });
 		const outcome = await loop.run("write and review", undefined, undefined, { plan: true });
-		expect(outcome.status).toBe("completed");
+		expect(outcome.status).toBe("paused");
 		const events = await log.read();
-		const t1Blocked = events.find((e) => e.type === "task.updated" && e.id === "inv1" && e.to === "blocked");
-		expect(t1Blocked?.type === "task.updated" && t1Blocked.reason).toContain("acceptance");
-		const t2Blocked = events.find((e) => e.type === "task.updated" && e.id === "inv2" && e.to === "blocked");
-		expect(t2Blocked?.type === "task.updated" && t2Blocked.reason).toContain("dependency inv1");
-		expect(events.some((e) => e.type === "steer.note" && e.rule === "finish.blocked")).toBe(true);
-		expect(loop.projection.ledger.tasks.inv1?.status).toBe("blocked");
-		expect(loop.projection.ledger.tasks.inv2?.status).toBe("blocked");
+		expect(events.some((e) => e.type === "run.status" && (e as { status?: string }).status === "completed")).toBe(false);
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.open-paused")).toBe(true);
+		expect(loop.projection.ledger.tasks.inv1?.status).not.toBe("blocked");
+		expect(loop.projection.ledger.tasks.inv2?.status).not.toBe("blocked");
 	});
 
 	it("a read_files batch satisfies a read_file signal", async () => {
@@ -812,5 +808,83 @@ describe("boardOf attribution", () => {
 		const dependent = (loop.projection.ledger.tasks as Record<string, { dependsOn?: string[]; planId?: string } | undefined>)["r2"];
 		expect(dependent?.dependsOn).toEqual([remapped]);
 	});
-});
 
+	it("closes a write step when the signal directory was wrong but the artifact identity matches", async () => {
+		const planJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Create streaming reader", acceptance: { kind: "command", command: "npm test" }, steps: [{ id: "s1", text: "Create StreamingExcelReader.java skeleton", signal: { tool: "write_file", path: "wrong/dir/StreamingExcelReader.java" } }] }],
+		});
+		const m = scripted([
+			{ text: planJson, toolCalls: [] },
+			acting(call("w1", "write_file", { path: "src/main/java/com/threadestimator/StreamingExcelReader.java", content: "class" })),
+			finish("done"),
+		]);
+		const { tools } = fakeTools([{ name: "write_file", description: "", inputSchema: {} }]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("implement streaming", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		expect(loop.projection.ledger.tasks.inv1?.steps[0]).toMatchObject({ status: "done", callIds: ["w1"] });
+	});
+
+	it("does not infer an unrelated write as step evidence, and repeated finishes pause instead of completing blocked work", async () => {
+		const planJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Add reader tests", acceptance: { kind: "command", command: "npm test" }, steps: [{ id: "s1", text: "Add ExcelReaderTest.java coverage", signal: { tool: "write_file", path: "src/test/java/com/threadestimator/ExcelReaderTest.java" } }] }],
+		});
+		const m = scripted([
+			{ text: planJson, toolCalls: [] },
+			acting(call("w1", "write_file", { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "impl" })),
+			finish("done"), finish("done"), finish("done"), finish("done"),
+		]);
+		const { tools } = fakeTools([{ name: "write_file", description: "", inputSchema: {} }]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("add tests", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("paused");
+		expect(loop.projection.ledger.tasks.inv1?.status).not.toBe("blocked");
+		expect(loop.projection.ledger.tasks.inv1?.steps[0]?.status).not.toBe("done");
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.evidence-unmatched")).toBe(true);
+		expect(events.some((e) => e.type === "run.status" && (e as { status?: string }).status === "completed")).toBe(false);
+	});
+
+	it("reopens done tasks when post-verification writes regress acceptance at finish", async () => {
+		const planJson = JSON.stringify({
+			tasks: [
+				{ id: "t1", title: "Implement feature", acceptance: { kind: "command", command: "check-one" }, steps: [{ id: "s1", text: "Write one", signal: { tool: "write_file", path: "one.java" } }] },
+			],
+		});
+		const m = scripted([
+			{ text: planJson, toolCalls: [] },
+			acting(call("w1", "write_file", { path: "one.java", content: "v1" })),
+			// The mid-run task_update makes the first verdict genuinely land here.
+			// The next write is then a mutation after verification — the nano shape.
+			acting(call("close1", "task_update", { id: "inv1", status: "done" })),
+			acting(call("w2", "write_file", { path: "two.java", content: "v2" })),
+			finish("all done"),
+			finish("repaired"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["write_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const counts: Record<string, number> = {};
+		const verifier = {
+			check: async (task: { acceptance: { kind: string; command?: string } }) => {
+				const cmd = task.acceptance.command ?? "";
+				counts[cmd] = (counts[cmd] ?? 0) + 1;
+				if (cmd === "check-one" && counts[cmd] === 2) return { ok: false, detail: "failed: check-one\nregression" };
+				return { ok: true, detail: `passed: ${cmd}` };
+			},
+		};
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: verifier as never, writable: true });
+		const outcome = await loop.run("implement features", undefined, undefined, { plan: true });
+		const events = await log.read();
+		expect(counts["check-one"] ?? 0).toBe(3);
+		const notes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.acceptance-regressed");
+		expect(notes).toHaveLength(1);
+		const reopen = events.find((e) => e.type === "task.updated" && (e as { id?: string }).id === "inv1" && (e as { to?: string }).to === "in_progress" && !!(e as { reason?: string }).reason?.includes("acceptance regressed"));
+		expect(reopen).toBeDefined();
+		expect(outcome.status).toBe("completed");
+		expect(loop.projection.ledger.tasks.inv1?.status).toBe("done");
+	});
+
+});

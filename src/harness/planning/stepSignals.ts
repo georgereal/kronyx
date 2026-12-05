@@ -18,7 +18,7 @@ const MAX_COMMAND_CHARS = 200;
 const SOURCE_EXT = /\.(java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md)$/i;
 const SOURCE_EXT_PATTERN = "java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md";
 
-const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|that)$/i;
+const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|that|to|in|for|full)$/i;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

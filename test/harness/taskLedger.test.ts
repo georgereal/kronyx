@@ -26,12 +26,18 @@ describe("task ledger rules", () => {
 		expect(checkTransition(verified(ledger, "a"), "a", "done")).toEqual({ ok: true });
 	});
 
-	it("keeps completed tasks final", () => {
+	it("allows only regression reopening from done, never removal or other transitions", () => {
 		let ledger = apply(withTasks(task("a")), { type: "task.updated", id: "a", to: "in_progress" });
 		ledger = apply(verified(ledger, "a"), { type: "task.updated", id: "a", to: "done" });
-		const reopen = checkTransition(ledger, "a", "in_progress");
-		expect(reopen).toMatchObject({ ok: false, code: "invalid" });
-		expect(reopen.ok === false && reopen.message).toMatch(/final/);
+		expect(checkTransition(ledger, "a", "in_progress")).toEqual({ ok: true });
+		expect(checkTransition(ledger, "a", "blocked")).toMatchObject({ ok: false, code: "invalid" });
+	});
+
+	it("a later failing verdict unverifies the task", () => {
+		let ledger = verified(withTasks(task("a")), "a");
+		expect(ledger.verified).toEqual(["a"]);
+		ledger = apply(ledger, { type: "verifier.result", taskId: "a", ok: false, detail: "regressed" });
+		expect(ledger.verified).toEqual([]);
 	});
 
 	it("protects a completed task from removal", () => {
@@ -105,6 +111,11 @@ describe("acceptanceProblem", () => {
 		for (const command of ["mvn -DskipTests test", "mvn test -Dmaven.test.skip=true", "gradle build -x test", "./gradlew build -x test", "mvn -DskipTests=true verify"]) {
 			expect(acceptanceProblem(command), command).toBeTruthy();
 		}
+	});
+
+	it("rejects constant-output acceptance hidden behind a shell wrapper", () => {
+		expect(acceptanceProblem("bash -lc 'echo Implementation started'")).toBeTruthy();
+		expect(acceptanceProblem('sh -c "true"')).toBeTruthy();
 	});
 
 	it("accepts failure-closed test-running acceptance commands", () => {

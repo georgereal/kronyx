@@ -59,7 +59,7 @@ import { acceptanceProblem,
 	nextPlanId,
 	openSteps,
 	openTasks,
-	signalHits,
+	plausibleSignalHits,
 	READ_ISH,
 	WRITE_ISH,
 	LedgerError,
@@ -1260,13 +1260,16 @@ export class HarnessLoop {
 	private windowProof(taskId: string, step: Task["steps"][number]): string | undefined {
 		const task = this.state.ledger.tasks[taskId];
 		const signal = step.signal;
-		if (!signal || !this.signalable(signal.tool) || task?.startedSeq === undefined) return undefined;
-		// Investigation evidence remains evidence when a dependency activates late:
-		// reading pom.xml before inv2 formally starts still satisfies "inspect pom.xml".
-		// Writes and verification commands stay intention-scoped — a pre-plan mutation
-		// must not satisfy work the plan only later asked for.
-		const since = READ_ISH.has(signal.tool) ? Math.max(task.createdSeq ?? 0, this.runStartSeq) : task.startedSeq;
-		const candidates = settledCalls(this.state, since).map((s) => s.call).filter((c) => signalHits(signal, c));
+		if (!signal || !this.signalable(signal.tool) || task?.createdSeq === undefined) return undefined;
+		// Artifact proof is scoped to the plan's existence, not dependency activation:
+		// a mutation predating the plan never counts, but a write done after this task
+		// existed is real even when an upstream dependency had not opened the step yet.
+		// Verification commands are different: they certify the state at execution time,
+		// so a recurring compile/test must run after its own step activates.
+		const artifactSignal = READ_ISH.has(signal.tool) || WRITE_ISH.has(signal.tool);
+		const since = artifactSignal ? Math.max(task.createdSeq ?? 0, this.runStartSeq) : task.startedSeq;
+		if (since === undefined) return undefined;
+		const candidates = settledCalls(this.state, since).map((s) => s.call).filter((c) => plausibleSignalHits(signal, step.text, c));
 		if (!signal.path) {
 			// A pathless signal is broad by necessity: any read/search/list matches it.
 			// It can prove one unnamed reconnaissance step, not every such step. Explicit
@@ -1641,7 +1644,7 @@ export class HarnessLoop {
 			return task?.acceptance.kind === "command" || (task?.steps ?? []).some((step) => step.signal?.tool === "run_command");
 		});
 		const onPlan =
-			open.some((o) => signalHits(o.step.signal!, call)) ||
+			open.some((o) => plausibleSignalHits(o.step.signal!, o.step.text, call)) ||
 			// Compile/test invocations serving a command acceptance or verify step are
 			// the implementation repair loop, not divergence — exact signal matching is
 			// intentionally narrower than that semantic fact (`mvn compile` repairs the
@@ -1713,7 +1716,7 @@ export class HarnessLoop {
 				// behind it: the model reads the exact file the step demands, the
 				// evidence is real, and the board cannot see it.
 				const openStepsList = task.steps.filter((st) => !stepSettled(st));
-				const hitIdx = openStepsList.findIndex((st) => st.signal && signalHits(st.signal, call));
+				const hitIdx = openStepsList.findIndex((st) => st.signal && plausibleSignalHits(st.signal, st.text, call));
 				if (hitIdx === -1) continue;
 				if (!(await running(id))) continue;
 				// Signal-free predecessors cascade-close on the downstream evidence:
@@ -2100,6 +2103,44 @@ export class HarnessLoop {
 		return this.isWritable() && !!this.deps.nudgeWrites && this.state.counters.writes === 0 && this.state.counters.commands === 0;
 	}
 
+
+	/** Finish-time acceptance re-verification. A passing verdict is proof of the state
+	 *  at its seq — writes after it can silently regress the behavior it certified, and
+	 *  confident fast models are the most likely to do exactly that (verify early, polish
+	 *  late, finish). Before the run may complete, every done task whose latest passing
+	 *  acceptance predates a later mutation is re-run; a failure reopens the task and the
+	 *  model is sent back with the regression evidence. Passes record fresh verdicts
+	 *  through the normal verifier.result projection, so this converges in one pass. */
+	private async reverifyStaleAcceptance(): Promise<boolean> {
+		if (!this.deps.verifier || !this.isWritable()) return false;
+		const ledger = this.state.ledger;
+		let reopened = false;
+		for (const id of tasksOfRun(ledger, this.deps.runId)) {
+			const task = ledger.tasks[id];
+			if (!task || task.status !== "done" || task.origin === "divergence") continue;
+			if (task.acceptance.kind !== "command") continue;
+			const acceptanceCommand = task.acceptance.command;
+			const mine = this.state.verdicts.filter((v) => v.command === acceptanceCommand && v.seq > this.runStartSeq);
+			const last = mine[mine.length - 1];
+			if (!last?.ok) continue;
+			const stale = settledCalls(this.state, last.seq).some((s) => !callIsReadOnly(s.call.name, s.call.input));
+			if (!stale) continue;
+			const verdict = await this.deps.verifier.check(task);
+			await this.emit({ type: "verifier.result", taskId: id, ok: verdict.ok, detail: verdict.detail, command: acceptanceCommand });
+			if (verdict.ok) continue;
+			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
+				await this.emit({ type: "task.updated", id, to: "in_progress", reason: "acceptance regressed: writes after the passing verification broke it" });
+			}
+			reopened = true;
+			await this.emit({
+				type: "steer.note",
+				rule: "finish.acceptance-regressed",
+				text: `${id} "${task.title}" passed its acceptance earlier, but files changed after that check and it now FAILS: ${verdict.detail.slice(0, 1500)} — repair the regression and do not break verified work again: before finishing, re-run the acceptance and confirm it stays green.`,
+			});
+		}
+		return reopened;
+	}
+
 	private async closeBoard(): Promise<void> {
 		// Only this run's tasks close — prior runs' plans are their own record.
 		for (const id of [...tasksOfRun(this.state.ledger, this.deps.runId)]) {
@@ -2115,7 +2156,19 @@ export class HarnessLoop {
 				continue;
 			}
 			if (task.dependsOn.some((d) => this.state.ledger.tasks[d]?.status !== "done")) continue;
-			const openSteps = task.steps.filter((s) => !stepSettled(s) && s.status !== "blocked");
+			// Closeout must recover evidence that landed while a dependency kept the
+			// step inactive: nothing new needs to run for the board to see that proof.
+			for (const step of task.steps.filter((s) => !stepSettled(s) && s.status !== "blocked" && s.signal)) {
+				const proof = this.windowProof(id, step);
+				if (!proof) continue;
+				if (step.status !== "in_progress" && checkStepUpdate(this.state.ledger, id, step.id, "in_progress", [], this.state.outcomes).ok) {
+					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "in_progress", callIds: [] });
+				}
+				if (checkStepUpdate(this.state.ledger, id, step.id, "done", [proof], this.state.outcomes).ok) {
+					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "done", callIds: [proof] });
+				}
+			}
+			const openSteps = (this.state.ledger.tasks[id]?.steps ?? []).filter((s) => !stepSettled(s) && s.status !== "blocked");
 			// Signals for tools this run can't call (mode-stripped or adopted from
 			// a different tool set) can't deadlock the board — acceptance covers them.
 			const stranded = openSteps.filter((s) => s.signal && this.signalable(s.signal.tool));
@@ -2123,7 +2176,12 @@ export class HarnessLoop {
 				// A write-mode run with no successful write or command has not done its work: the stranded
 				// steps stay open so the stop pauses the run, instead of blocking them and closing it green.
 				if (this.noWriteEvidence()) continue;
-				await this.stallTask(id, `signaled step(s) never completed: ${stranded.map((s) => s.id).join(", ")}`);
+				const missing = stranded.map((s) => `${id}/${s.id} "${s.text.slice(0, 90)}" (expected ${s.signal!.tool}${s.signal!.path ? ` ${s.signal!.path}` : ""})`).join("; ");
+				await this.emit({
+					type: "steer.note",
+					rule: "finish.evidence-unmatched",
+					text: `Finish is not allowed yet: ${missing}. Choose exactly one repair: (a) if real successful tool evidence already did this step in another shape, close it explicitly with task_step_update — the harness attaches the evidence, so only do this when the evidence truly proves it; (b) if the step or signal is wrong, correct the board (task_replace, or fail the step with a replacement); or (c) do the missing work/verification now. Do not finish with unattributed evidence or an unmatched plan step.`,
+				});
 				continue;
 			}
 			if (task.status !== "in_progress" && checkTransition(this.state.ledger, id, "in_progress").ok) {
@@ -2144,7 +2202,13 @@ export class HarnessLoop {
 				}
 			}
 			if (!verified) {
-				await this.stallTask(id, `acceptance check did not pass${failDetail ? `: ${failDetail}` : ""}`);
+				const acceptance = this.state.ledger.tasks[id]?.acceptance;
+				const acceptanceCommand = acceptance?.kind === "command" ? acceptance.command : undefined;
+				await this.emit({
+					type: "steer.note",
+					rule: "finish.acceptance-unverified",
+					text: `Finish is not allowed yet: ${id} "${task.title}" has no passing acceptance evidence${failDetail ? ` — latest failure: ${failDetail.slice(0, 1200)}` : ""}. Repair the smallest failing behavior, rerun ${acceptanceCommand ? `\`${acceptanceCommand}\`` : "the acceptance check"} failure-closed, and only then finish.`,
+				});
 				continue;
 			}
 			// Read-only runs never force-close unsettled steps: there is no
@@ -2187,9 +2251,6 @@ export class HarnessLoop {
 		return ` Finish ${depId} first.`;
 	}
 
-	/** Close-out attempts per task — a stalled task gets one refusal cycle to recover before the harness marks it blocked. */
-	private closeAttempts = new Map<string, number>();
-
 	/** Emit task.updated → blocked when the transition is legal, with the reason recorded on the event. */
 	private async blockTask(id: string, reason: string): Promise<void> {
 		const task = this.state.ledger.tasks[id];
@@ -2200,13 +2261,6 @@ export class HarnessLoop {
 		if (checkTransition(this.state.ledger, id, "blocked").ok) {
 			await this.emit({ type: "task.updated", id, to: "blocked", reason });
 		}
-	}
-
-	/** First stall just refuses (the model gets another turn); a second consecutive stall means the task can't complete — block it. */
-	private async stallTask(id: string, reason: string): Promise<void> {
-		const n = (this.closeAttempts.get(id) ?? 0) + 1;
-		this.closeAttempts.set(id, n);
-		if (n >= 2) await this.blockTask(id, reason);
 	}
 
 	/** Returns session-log events by seq so the model can recover elided output. Capped to keep the reply small. */
@@ -2600,6 +2654,11 @@ export class HarnessLoop {
 			return this.pause("no write evidence: no successful write or command, and no answer");
 		}
 		if (open.length === 0) {
+			// Verified-once is not verified-forever: re-run any acceptance that
+			// predates later writes before completion is allowed. A regression
+			// reopens the task and the model repairs it; only genuinely green
+			// boards reach Verify.
+			if (await this.reverifyStaleAcceptance()) return this.enter("ModelCall");
 			const verdict = await this.steering.run("onStop", { ledger });
 			await this.noteAll(verdict.notes);
 			if (verdict.verdict.kind === "allow") {
@@ -2656,24 +2715,18 @@ export class HarnessLoop {
 		}
 		if (this.window.refusals >= this.limits.maxRefusals) {
 			const names = open.map((id) => `${id} "${ledger.tasks[id]?.title ?? ""}"`).join(", ");
-			const question = `The agent keeps trying to finish but these tasks are still open: ${names}. Continue working, or end the run here (they will be marked blocked)?`;
+			const question = `The agent keeps trying to finish but these tasks are still open: ${names}. Continue working? Choosing no pauses the run for your direction — unfinished work will not be reported as complete.`;
 			const proceed = this.deps.onSteerAsk ? await this.deps.onSteerAsk(question) : false;
 			if (proceed) {
 				// Fresh refusal window — the user chose to let it keep working.
 				this.window.refusals = 0;
 			} else {
-				// A write-mode run that never wrote or ran anything has not done its work: pause it
-				// with the work still open so resuming can finish it. Blocking the tasks here would
-				// turn an undone run into a completed one (solar fix-then-run: zero edits, "completed").
 				if (this.noWriteEvidence()) {
 					await this.emit({ type: "steer.note", rule: "finish.no-evidence", text: `The run ended with open work and no successful write or command: ${names}. It is paused, not complete — resume to do the work.` });
 					return this.pause("no write evidence: open work ended with no successful write or command");
 				}
-				// No frozen run: the open tasks are honestly marked blocked and the
-				// run ends. The blocked list is surfaced in the finish note.
-				for (const id of open) await this.emit({ type: "task.updated", id, to: "blocked", reason: "ended with the work unfinished" });
-				await this.emit({ type: "steer.note", rule: "finish.blocked", text: `Run ended with open work marked blocked: ${names}` });
-				return this.enter("Verify");
+				await this.emit({ type: "steer.note", rule: "finish.open-paused", text: `The run is paused, not complete: ${names} remain open. Resume to repair the evidence or correct the plan; ending here must never be scored as completion.` });
+				return this.pause(`open work requires user direction: ${names}`);
 			}
 		}
 		this.window.refusals++;

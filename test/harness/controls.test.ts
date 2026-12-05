@@ -40,10 +40,10 @@ describe("task board (step 8)", () => {
 		};
 		const loop = new HarnessLoop({ runId: "r", log, model: scripted, tools });
 		await loop.run("x");
-		// The harness advances the board itself, then marks the task blocked at
-		// close-out: no verifier exists here, so the acceptance can never pass.
+		// No verifier exists here, so acceptance can never pass; unfinished work
+		// remains open rather than being laundered into a completed blocked run.
 		expect(boardOf(loop.projection)).toEqual([
-			{ id: "a", title: "Parser", status: "blocked", steps: [{ id: "s1", text: "write it", status: "in_progress", callIds: [] }] },
+			{ id: "a", title: "Parser", status: "in_progress", steps: [{ id: "s1", text: "write it", status: "in_progress", callIds: [] }] },
 		]);
 	});
 });

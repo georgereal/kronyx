@@ -122,27 +122,26 @@ describe("HarnessLoop: steering", () => {
 		expect(loop.projection.ledger.tasks.a?.status).toBe("done");
 	});
 
-	it("marks the task blocked after repeated failed finishes instead of looping", async () => {
+	it("pauses after repeated failed finishes instead of completing unfinished work", async () => {
 		const { loop, log } = harness({
 			verifier: failingVerifier,
 			limits: { maxRefusals: 2 },
 			script: [acting(createTask("a")), finish(), finish(), finish()],
 		});
 		const outcome = await loop.run("do a");
-		expect(outcome).toMatchObject({ status: "completed" });
-		expect(loop.projection.ledger.tasks.a?.status).toBe("blocked");
+		expect(outcome).toMatchObject({ status: "paused" });
+		expect(loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
 		const events = await log.read();
-		expect(events.some((e) => e.type === "task.updated" && e.id === "a" && e.to === "blocked")).toBe(true);
+		expect(events.some((e) => e.type === "run.status" && e.status === "completed")).toBe(false);
 	});
 
 	it("rejects marking a task done without a verifier configured", async () => {
 		const { loop } = harness({ script: [acting(createTask("a")), acting(setStatus("a", "in_progress")), acting(setStatus("a", "done")), finish()] , limits: { maxRefusals: 0 } });
 		const outcome = await loop.run("x");
-		// No frozen pause: with no user to ask, the open task is marked blocked and the run ends.
-		expect(loop.projection.ledger.tasks.a?.status).toBe("blocked");
+		expect(loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
 		const result = loop.projection.messages.find((m) => m.kind === "tool" && m.callId === "s-a-done");
 		expect(result).toMatchObject({ ok: false });
-		expect(outcome.status).not.toBe("paused");
+		expect(outcome.status).toBe("paused");
 	});
 
 	it("keeps a task open when its acceptance check fails", async () => {
@@ -152,8 +151,9 @@ describe("HarnessLoop: steering", () => {
 			tools: fakeTools([noopSpec]),
 			script: [...finishTaskScript("a"), finish()],
 		});
-		await loop.run("x");
-		expect(loop.projection.ledger.tasks.a?.status).toBe("blocked");
+		const outcome = await loop.run("x");
+		expect(outcome.status).toBe("paused");
+		expect(loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
 		expect(loop.projection.ledger.verified).toEqual([]);
 		const failed = loop.projection.messages.find((m) => m.kind === "tool" && m.callId === "s-a-done");
 		expect(failed).toMatchObject({ ok: false });

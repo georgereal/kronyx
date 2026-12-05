@@ -17,6 +17,11 @@ describe("completion contract (run completes only when its work does)", () => {
 		expect(g?.detail).toMatch(/project compiles/);
 	});
 
+	it("fails a completed loop whose non-superseded board is not green", () => {
+		const out = withCompletionContract([run(true), work("non-superseded board is green", false)], "completed");
+		expect(out.find((g) => g.name === "run completes")?.pass).toBe(false);
+	});
+
 	it("leaves a non-completed status failing", () => {
 		const out = withCompletionContract([run(false), work("project compiles after the run", true)], "paused");
 		expect(out.find((g) => g.name === "run completes")?.pass).toBe(false);

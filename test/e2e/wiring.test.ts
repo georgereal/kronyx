@@ -21,10 +21,10 @@ describe("eval wiring smoke (scripted model, no network)", () => {
 
 		const planJson = JSON.stringify({
 			tasks: [{
-				id: "t1", title: "Add multiply", acceptance: { kind: "command", command: "node --test" },
+				id: "t1", title: "Add multiply", acceptance: { kind: "command", command: "npm test" },
 				steps: [
 					{ id: "s1", text: "Edit `calc.js` to add multiply", signal: { tool: "edit_file", path: "calc.js" } },
-					{ id: "s2", text: "Run `node --test` to verify", signal: { tool: "run_command", path: "node --test" } },
+					{ id: "s2", text: "Run `npm test` to verify", signal: { tool: "run_command", path: "npm test" } },
 				],
 			}],
 		});
@@ -34,7 +34,7 @@ describe("eval wiring smoke (scripted model, no network)", () => {
 				call++;
 				if (call === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				if (call === 2) return { text: "", toolCalls: [{ callId: "w1", name: "edit_file", input: { path: "calc.js", edits: [{ old_text: "module.exports", new_text: "exports.mul=(a,b)=>a*b;\nmodule.exports" }] } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
-				if (call === 3) return { text: "", toolCalls: [{ callId: "r1", name: "run_command", input: { command: "node --test 2>&1 | true; echo pass" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (call === 3) return { text: "", toolCalls: [{ callId: "r1", name: "run_command", input: { command: "npm test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				return { text: "Done — added multiply and verified.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 			},
 		};
