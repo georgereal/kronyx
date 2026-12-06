@@ -13,6 +13,8 @@ import type { EventLog } from "./eventLog";
 import { DEFAULT_LIMITS, HarnessLoop, type HarnessLimits, type RunOutcome } from "./loop";
 import type { EmbeddingProvider, KnowledgeRecord, KnowledgeStore } from "../../context/knowledge/record";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
+import type { CheckpointProvider } from "./policies/checkpoint";
+import type { ReferenceProbe } from "./policies/references";
 import { persistCloseoutKnowledge, retrieveCloseoutKnowledge } from "../../context/knowledge/extractCloseout";
 
 const LEDGER_EVENTS = new Set(["task.created", "task.updated", "task.removed", "task.adopted", "step.added", "step.updated", "verifier.result"]);
@@ -27,6 +29,20 @@ export interface HarnessRunDeps {
 	model: ModelPort;
 	/** Resolved provider/model behavior; defaults inside the loop. */
 	behavior?: HarnessBehavior;
+	/** Opt-in workspace snapshot/restore seam (PLAN-024 6.1) — eval copies and
+	 *  other throwaway workspaces only; the provider decides availability. */
+	checkpoint?: CheckpointProvider;
+	/** Opt-in workspace symbol-reference seam — enables the finish-time
+	 *  integration gate. Absent = the gate stays off. */
+	referenceProbe?: ReferenceProbe;
+	/** Opt-in language-server symbol-facts seam (IDE only). */
+	symbolProbe?: import("./policies/symbols").SymbolProbe;
+	/** Workspace root — enables intake path normalization so absolute and
+	 *  relative spellings of the same file key identically everywhere. */
+	workspaceRoot?: string;
+	/** Opt-in unattended question answering (eval jobs): a would-be "question"
+	 *  pause gets an injected user.input answer instead. Absent → pause. */
+	answerQuestion?: (question: string) => Promise<string | undefined>;
 	tools: ToolPort;
 	verifier?: VerifierPort;
 	limits?: Partial<HarnessLimits>;
@@ -426,6 +442,11 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		log,
 		model: deps.model,
 		behavior: deps.behavior,
+		...(deps.checkpoint ? { checkpoint: deps.checkpoint } : {}),
+		...(deps.referenceProbe ? { referenceProbe: deps.referenceProbe } : {}),
+		...(deps.symbolProbe ? { symbolProbe: deps.symbolProbe } : {}),
+		...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
+		...(deps.answerQuestion ? { answerQuestion: deps.answerQuestion } : {}),
 		tools: deps.tools,
 		verifier: deps.verifier,
 		limits: deps.limits,

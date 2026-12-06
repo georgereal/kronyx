@@ -45,7 +45,7 @@ export type EventBody =
 	| { type: "run.history"; text: string }
 	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; providerItems?: ProviderItems }
 	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
-	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[] }
+	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[]; tools?: string[]; hiddenTools?: string[]; stripped?: boolean; implementationStartLocked?: boolean }
 	| { type: "tool.requested"; callId: string; name: string; input: unknown }
 	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string }
 	| { type: "task.created"; task: Task; usage?: Usage }
@@ -57,7 +57,7 @@ export type EventBody =
 	| { type: "verifier.result"; taskId: string; ok: boolean; detail: string; command?: string }
 	| { type: "stop.refused"; openTaskIds: string[] }
 	| { type: "budget.warning"; kind: "input_tokens"; used: number; limit: number }
-	| { type: "steer.note"; rule: string; text: string }
+	| { type: "steer.note"; rule: string; text: string; latencyMs?: number }
 	| { type: "user.question"; questions: Array<{ question: string; options?: string[] }> }
 	| { type: "context.recap"; covers: number; text: string; usage?: Usage; scope?: "interaction_history" | "task_closeout" }
 	| { type: "context.manifest"; manifest: ContextManifest }
@@ -69,6 +69,11 @@ export type EventBody =
 	| { type: "loop.verdict"; level: LoopLevel; fingerprint: string; reason?: string }
 	/** A failure the harness caught and kept going past. Recorded so it is visible, never silent. */
 	| { type: "harness.error"; site: string; message: string }
+	/** Observability-only record of one SymbolProbe attempt — never projected, never model-facing.
+	 *  Without it a silent probe (cold language server, timeout, empty completions) is
+	 *  indistinguishable from the probe never running (run 7a84ceaf: zero symbol-facts
+	 *  notes with zero evidence of why). */
+	| { type: "symbol.probe"; path: string; line: number; symbol?: string; outcome: "facts" | "empty" | "error"; latencyMs: number; members?: number; receiverMembers?: number; matches?: number }
 	| { type: "run.status"; status: RunStatus; reason?: string }
 	/** A server-side conversation was created for this session. Bound to one provider and model. */
 	| { type: "conversation.bound"; conversationId: string; provider: string; model: string }
@@ -139,6 +144,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"context.compaction_failed",
 	"loop.verdict",
 	"harness.error",
+	"symbol.probe",
 	"run.status",
 	"conversation.bound",
 	"conversation.sent",
@@ -254,6 +260,13 @@ function parseContextManifest(value: unknown, path: string): ContextManifest {
 		outputTokenReservation: expectInteger(o.outputTokenReservation, `${path}.outputTokenReservation`),
 		estimationMethod: expectOneOf(o.estimationMethod, ESTIMATION_METHODS, `${path}.estimationMethod`),
 		omittedContent,
+		...(o.contextWindow === undefined ? {} : {
+			contextWindow: {
+				tokens: expectInteger(expectObject(o.contextWindow, `${path}.contextWindow`).tokens, `${path}.contextWindow.tokens`),
+				source: expectOneOf(expectObject(o.contextWindow, `${path}.contextWindow`).source, ["settings", "catalog", "fallback"] as const, `${path}.contextWindow.source`),
+			},
+		}),
+		...(o.recapEnabled === undefined ? {} : { recapEnabled: expectBoolean(o.recapEnabled, `${path}.recapEnabled`) }),
 		truncationApplied: expectBoolean(o.truncationApplied, `${path}.truncationApplied`),
 		createdAt: expectString(o.createdAt, `${path}.createdAt`),
 	};
@@ -368,6 +381,10 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(o.purpose === undefined ? {} : { purpose: expectString(o.purpose, "event.purpose") }),
 				...(o.system === undefined ? {} : { system: expectString(o.system, "event.system", { allowEmpty: true }) }),
 				messages: o.messages,
+				...(o.tools === undefined ? {} : { tools: o.tools as string[] }),
+				...(o.hiddenTools === undefined ? {} : { hiddenTools: o.hiddenTools as string[] }),
+				...(o.stripped === undefined ? {} : { stripped: o.stripped as boolean }),
+				...(o.implementationStartLocked === undefined ? {} : { implementationStartLocked: o.implementationStartLocked as boolean }),
 			};
 		}
 		case "tool.requested":
@@ -426,7 +443,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			if (o.kind !== "input_tokens") throw new SchemaError("event.kind: expected input_tokens");
 			return { type, kind: "input_tokens", used: expectInteger(o.used, "event.used"), limit: expectInteger(o.limit, "event.limit", 1) };
 		case "steer.note":
-			return { type, rule: expectString(o.rule, "event.rule"), text: expectString(o.text, "event.text") };
+			return { type, rule: expectString(o.rule, "event.rule"), text: expectString(o.text, "event.text"), ...(o.latencyMs === undefined ? {} : { latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0) }) };
 		case "user.question": {
 			if (!Array.isArray(o.questions)) throw new SchemaError("event.questions: expected an array");
 			const questions = o.questions.map((q: unknown, i: number) => {
@@ -461,6 +478,17 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			return { type };
 		case "harness.error":
 			return { type, site: expectString(o.site, "event.site"), message: expectString(o.message, "event.message") };
+		case "symbol.probe":
+			return {
+				type,
+				path: expectString(o.path, "event.path", { allowEmpty: true }),
+				line: expectInteger(o.line, "event.line", 0),
+				...(o.symbol === undefined ? {} : { symbol: expectString(o.symbol, "event.symbol") }),
+				outcome: expectOneOf(o.outcome, ["facts", "empty", "error"] as const, "event.outcome"),
+				latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0),
+				...(o.members === undefined ? {} : { members: expectInteger(o.members, "event.members", 0) }),
+				...(o.matches === undefined ? {} : { matches: expectInteger(o.matches, "event.matches", 0) }),
+			};
 		case "loop.verdict":
 			return {
 				type,

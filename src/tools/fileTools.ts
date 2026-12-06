@@ -34,6 +34,8 @@ export const WRITE_TOOL_NAMES = new Set([
 	"stop_process",
 	"file_editor",
 	"rename_symbol",
+	"apply_code_action",
+	"format_document",
 ]);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -76,6 +78,30 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		const buffer = await fs.readFile(abs);
 		if (buffer.includes(0)) throw new Error(`${guard.relative(abs)} looks like a binary file.`);
 		return buffer.toString("utf8");
+	};
+
+	// Post-edit content echo: a successful edit is the model's evidence that the
+	// file changed, but the report alone leaves it holding stale text (measured:
+	// every compile error at "line N" triggered a re-read). Echoing the result
+	// ends that — small files come back whole so the Working-files projection
+	// can pin them; larger ones get the edited region ±15 lines, headered like a
+	// read result so it parses the same way but never qualifies as a full copy.
+	const ECHO_MAX_LINES = 400;
+	const ECHO_MAX_CHARS = 20_000;
+	const ECHO_REGION_CONTEXT = 15;
+	const numberedRegion = (rel: string, lines: readonly string[], start: number, end: number): string => {
+		const width = String(end).length;
+		const body = lines.slice(start - 1, end).map((l, i) => `${String(start + i).padStart(width)}| ${l}`).join("\n");
+		return `Current content of ${rel} (lines ${start}-${end} of ${lines.length}):\n${body}`;
+	};
+	const withCurrentContent = (output: string, rel: string, text: string, from?: number, to?: number): string => {
+		const lines = text.split("\n");
+		if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+		if (lines.length <= ECHO_MAX_LINES && text.length <= ECHO_MAX_CHARS)
+			return `${output}\n\n${numberedRegion(rel, lines, 1, lines.length)}`;
+		const start = Math.max(1, (from ?? 1) - ECHO_REGION_CONTEXT);
+		const end = Math.min(lines.length, (to ?? from ?? lines.length) + ECHO_REGION_CONTEXT);
+		return `${output}\n\n${numberedRegion(rel, lines, start, end)}`;
 	};
 
 	const writeText = async (abs: string, text: string) => {
@@ -167,7 +193,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		description:
 			"Edit an existing file by replacing text. Each edit's old_text must match the file (copy it from read_file without the line-number prefix) " +
 			"and should include enough surrounding lines to be unique. Indentation and whitespace differences are tolerated. " +
-			"Edits are applied in order and all-or-nothing.",
+			"Edits are applied in order; an edit that does not match is skipped and reported, the rest still apply.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -205,36 +231,56 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				else throw new Error(`edits array is missing — pass edits: [{old_text, new_text}], or a single top-level old_text/new_text pair (received keys: ${Object.keys(input).join(", ") || "none"}).`);
 			}
 
-			input.edits.forEach((edit, index) => {
+			const skipped: string[] = [];
+			const editedLines: number[] = [];
+			for (const [index, edit] of input.edits.entries()) {
 				const label = `Edit ${index + 1}`;
-				// file_editor uses old_str/new_str — models mix the two edit schemas,
-				// so accept the aliases rather than failing a call over a key name.
-				const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
-				const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
-				const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
-				if (oldText.trim() === "")
-					throw new Error(
-						`${label}: old_text is empty or missing (received keys: ${Object.keys(edit).join(", ") || "none"}) — pass the exact text to replace as old_text and its replacement as new_text. To add text without replacing, use insert_lines or append_file.`,
-					);
-				const matches = findMatches(text, oldText);
-				if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText));
-				if (matches.length > 1 && !edit.replace_all) {
-					const lines = matches.map((m) => lineNumberAt(text, m.start)).join(", ");
-					throw new Error(
-						`${label}: old_text matches ${matches.length} places (lines ${lines}). Add surrounding lines to make it unique, or set replace_all.`,
-					);
+				try {
+					// file_editor uses old_str/new_str — models mix the two edit schemas,
+					// so accept the aliases rather than failing a call over a key name.
+					const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
+					const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
+					const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
+					if (oldText.trim() === "")
+						throw new Error(
+							`${label}: old_text is empty or missing (received keys: ${Object.keys(edit).join(", ") || "none"}) — pass the exact text to replace as old_text and its replacement as new_text. To add text without replacing, use insert_lines or append_file.`,
+						);
+					const matches = findMatches(text, oldText);
+					if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText));
+					if (matches.length > 1 && !edit.replace_all) {
+						const lines = matches.map((m) => lineNumberAt(text, m.start)).join(", ");
+						throw new Error(
+							`${label}: old_text matches ${matches.length} places (lines ${lines}). Add surrounding lines to make it unique, or set replace_all.`,
+						);
+					}
+					const firstLine = lineNumberAt(text, matches[0].start);
+					for (const match of [...matches].reverse()) {
+						const replacement =
+							match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+						text = text.slice(0, match.start) + replacement + text.slice(match.end);
+					}
+					report.push(`${label}: replaced ${matches.length} match(es) at line ${firstLine} (${matches[0].strategy}).`);
+					editedLines.push(firstLine);
+				} catch (err) {
+					// Best-effort batching: one stale edit must not discard the
+					// siblings that did match. It is skipped with its full message
+					// (incl. the most-similar text) so the model can re-issue it.
+					skipped.push(`${label} NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 				}
-				const firstLine = lineNumberAt(text, matches[0].start);
-				for (const match of [...matches].reverse()) {
-					const replacement =
-						match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
-					text = text.slice(0, match.start) + replacement + text.slice(match.end);
-				}
-				report.push(`${label}: replaced ${matches.length} match(es) at line ${firstLine} (${matches[0].strategy}).`);
-			});
+			}
+			// All-or-nothing preserved for the total miss — including the single-edit
+			// case, whose failure surface is byte-identical to before.
+			if (report.length === 0) throw new Error(skipped.join("\n"));
 
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-			return `Edited ${guard.relative(abs)}.\n${report.join("\n")}`;
+			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+			return withCurrentContent(
+				`Edited ${guard.relative(abs)}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
+				guard.relative(abs),
+				text,
+				Math.min(...editedLines),
+				Math.max(...editedLines),
+			);
 		},
 	};
 
@@ -254,8 +300,18 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			assertWritable(abs);
 			const current = (await exists(abs)) ? await readText(abs) : "";
 			const separator = current.length > 0 && !current.endsWith("\n") ? "\n" : "";
-			await writeText(abs, current + separator + input.content);
-			return `Appended ${countLines(input.content)} line(s) to ${guard.relative(abs)}.`;
+			const combined = current + separator + input.content;
+			await writeText(abs, combined);
+			// Echo the updated file like edit_file does — the working-files pin
+			// is rebuilt from this copy, and a contentless result invalidates it
+			// (measured: the append that broke ExcelReaderTest.java:296 deleted the
+			// pin, so the model could never see the lines it had to fix).
+			return withCurrentContent(
+				`Appended ${countLines(input.content)} line(s) to ${guard.relative(abs)}.`,
+				guard.relative(abs),
+				combined,
+				countLines(current) + 1,
+			);
 		},
 	};
 
@@ -287,7 +343,13 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			lines.splice(input.line - 1, 0, ...inserted);
 			const text = lines.join("\n") + (trailingNewline ? "\n" : "");
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-			return `Inserted ${inserted.length} line(s) at line ${input.line} of ${guard.relative(abs)}.`;
+			return withCurrentContent(
+				`Inserted ${inserted.length} line(s) at line ${input.line} of ${guard.relative(abs)}.`,
+				guard.relative(abs),
+				text,
+				input.line,
+				input.line + inserted.length - 1,
+			);
 		},
 	};
 
@@ -630,23 +692,38 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const eol = original.includes("\r\n") ? "\r\n" : "\n";
 					let text = normalizeEol(original);
 					const report: string[] = [];
+					const skipped: string[] = [];
+					const editedLines: number[] = [];
 					await snapshot0();
-					edits.forEach((edit, index) => {
-						const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
-						const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
-						const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
-						if (!oldText.trim()) throw new Error(`Edit ${index + 1}: old_text is empty — pass the exact text to replace.`);
-						const matches = findMatches(text, oldText);
-						if (matches.length === 0) throw new Error(noMatchMessage(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
-						if (matches.length > 1) throw new Error(`Edit ${index + 1}: old_text matches ${matches.length} places — add surrounding lines to make it unique.`);
-						const m = matches[0]!;
-						const replacement = m.strategy === "exact" ? newText : adaptIndentation(text.slice(m.start, m.end), oldText, newText);
-						text = text.slice(0, m.start) + replacement + text.slice(m.end);
-						report.push(`Edit ${index + 1}: replaced at line ${lineNumberAt(text, m.start)} (${m.strategy}).`);
-					});
+					for (const [index, edit] of edits.entries()) {
+						try {
+							const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
+							const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
+							const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
+							if (!oldText.trim()) throw new Error(`Edit ${index + 1}: old_text is empty — pass the exact text to replace.`);
+							const matches = findMatches(text, oldText);
+							if (matches.length === 0) throw new Error(noMatchMessage(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
+							if (matches.length > 1) throw new Error(`Edit ${index + 1}: old_text matches ${matches.length} places — add surrounding lines to make it unique.`);
+							const m = matches[0]!;
+							const replacement = m.strategy === "exact" ? newText : adaptIndentation(text.slice(m.start, m.end), oldText, newText);
+							text = text.slice(0, m.start) + replacement + text.slice(m.end);
+							report.push(`Edit ${index + 1}: replaced at line ${lineNumberAt(text, m.start)} (${m.strategy}).`);
+							editedLines.push(lineNumberAt(text, m.start));
+						} catch (err) {
+							skipped.push(`Edit ${index + 1} NOT applied: ${err instanceof Error ? err.message : String(err)}`);
+						}
+					}
+					if (report.length === 0) throw new Error(skipped.join("\n"));
 					assertWritable(abs);
 					await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-					return `Edited ${guard.relative(abs)}.\n${report.join("\n")}`;
+					const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+					return withCurrentContent(
+						`Edited ${guard.relative(abs)}: applied ${report.length} of ${edits.length} edits.\n${report.join("\n")}${tail}`,
+						guard.relative(abs),
+						text,
+						Math.min(...editedLines),
+						Math.max(...editedLines),
+					);
 				}
 				const keys = Object.keys(input as object).filter((k) => (input as unknown as Record<string, unknown>)[k] != null).join(", ");
 				throw new Error(`file_editor needs a command (view/create/str_replace/insert/symbols/replace_function/undo_edit) — received keys: ${keys || "none"}. For multi-edit input pass edit_file instead.`);
@@ -701,26 +778,40 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const editsRaw = (input as unknown as { edits?: unknown }).edits;
 					if (!input.old_str && !input.old_text && Array.isArray(editsRaw) && editsRaw.length > 0) {
 						let text = normalizeEol(await readText(abs));
+						const report: string[] = [];
+						const skipped: string[] = [];
+						const editedLines: number[] = [];
 						for (let i = 0; i < editsRaw.length; i++) {
-							const entry = editsRaw[i] as Record<string, unknown>;
-							const oldE = normalizeEol((entry.old_str ?? entry.old_text ?? "") as string);
-							const newE = normalizeEol((entry.new_str ?? entry.new_text ?? "") as string);
-							if (!oldE) throw new Error(`edits[${i}] has no old_text/old_str — each entry needs the exact text to replace and its replacement.`);
-							const matches = findMatches(text, oldE);
-							if (matches.length === 0)
-								throw new Error(
-									`edits[${i}] matched nothing in ${guard.relative(abs)} — the file is unchanged (no edits written). ` +
-										noMatchMessage("str_replace", guard.relative(abs), text, oldE),
-								);
-							if (matches.length > 1 && matches[0].strategy === "exact") throw new Error(`edits[${i}] matched ${matches.length} locations — add more surrounding context. The file is unchanged.`);
-							const match = matches[0];
-							const replacement = match.strategy === "exact" ? newE : adaptIndentation(text.slice(match.start, match.end), oldE, newE);
-							text = text.slice(0, match.start) + replacement + text.slice(match.end);
+							try {
+								const entry = editsRaw[i] as Record<string, unknown>;
+								const oldE = normalizeEol((entry.old_str ?? entry.old_text ?? "") as string);
+								const newE = normalizeEol((entry.new_str ?? entry.new_text ?? "") as string);
+								if (!oldE) throw new Error(`edits[${i}] has no old_text/old_str — each entry needs the exact text to replace and its replacement.`);
+								const matches = findMatches(text, oldE);
+								if (matches.length === 0)
+									throw new Error(`edits[${i}] matched nothing in ${guard.relative(abs)}. ` + noMatchMessage("str_replace", guard.relative(abs), text, oldE));
+								if (matches.length > 1 && matches[0].strategy === "exact") throw new Error(`edits[${i}] matched ${matches.length} locations — add more surrounding context.`);
+								const match = matches[0];
+								const replacement = match.strategy === "exact" ? newE : adaptIndentation(text.slice(match.start, match.end), oldE, newE);
+								text = text.slice(0, match.start) + replacement + text.slice(match.end);
+								report.push(`edits[${i}]: replaced (${match.strategy}).`);
+								editedLines.push(lineNumberAt(text, match.start));
+							} catch (err) {
+								skipped.push(`edits[${i}] NOT applied: ${err instanceof Error ? err.message : String(err)}`);
+							}
 						}
+						if (report.length === 0) throw new Error(`the file is unchanged (no edits written). ${skipped.join("\n")}`);
 						assertWritable(abs);
 						await snapshot();
 						await writeText(abs, text);
-						return `Edited ${guard.relative(abs)} — ${editsRaw.length} replacement(s) applied in sequence.`;
+						const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+						return withCurrentContent(
+							`Edited ${guard.relative(abs)} — applied ${report.length} of ${editsRaw.length} replacement(s) in sequence.${tail}`,
+							guard.relative(abs),
+							text,
+							Math.min(...editedLines),
+							Math.max(...editedLines),
+						);
 					}
 					const text = normalizeEol(await readText(abs));
 					const oldText = normalizeEol(input.old_str ?? input.old_text ?? "");
@@ -743,8 +834,15 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const replacement = match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
 					assertWritable(abs);
 					await snapshot();
-					await writeText(abs, text.slice(0, match.start) + replacement + text.slice(match.end));
-					return `Edited ${guard.relative(abs)} (lines ${lineNumberAt(text, match.start)}+).`;
+					const next = text.slice(0, match.start) + replacement + text.slice(match.end);
+					await writeText(abs, next);
+					return withCurrentContent(
+						`Edited ${guard.relative(abs)} (lines ${lineNumberAt(text, match.start)}+).`,
+						guard.relative(abs),
+						next,
+						lineNumberAt(next, match.start),
+						lineNumberAt(next, match.start + replacement.length),
+					);
 				}
 				case "insert": {
 					const text = normalizeEol(await readText(abs));
@@ -752,9 +850,17 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const at = Math.max(0, Math.min(lines.length, input.insert_line ?? lines.length));
 					assertWritable(abs);
 					await snapshot();
+					const insertedCount = (input.new_str ?? "").split("\n").length;
 					lines.splice(at, 0, ...(input.new_str ?? "").split("\n"));
-					await writeText(abs, lines.join("\n"));
-					return `Inserted after line ${at} in ${guard.relative(abs)}`;
+					const next = lines.join("\n");
+					await writeText(abs, next);
+					return withCurrentContent(
+						`Inserted after line ${at} in ${guard.relative(abs)}`,
+						guard.relative(abs),
+						next,
+						at + 1,
+						at + insertedCount,
+					);
 				}
 				case "replace_function": {
 					const text = normalizeEol(await readText(abs));

@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { analyze, runLive, fixtureWorkspace, workspaceCopy, simulateCrash, evalToolSpecs, RESULTS_DIR, LIVE, MODELS, PROVIDER, type Analysis } from "./engine";
 import { runLiveIDE } from "./ide";
 import { measureWire, type WireMeasurements } from "../src/harness/report/wireMeasurements";
+import { buildTrace, renderTraceMarkdown, renderTraceSummary } from "../src/harness/report/trace";
 import { backfillFromArtifacts, ingestEvalRun, profilesTable, schemaTable } from "./profiles";
 import { SCENARIOS, sharedGates, type Gate } from "./scenarios";
 import { toolFidelityGates } from "../src/harness/report/fidelity";
@@ -165,6 +166,8 @@ const ideWiring = !process.argv.includes("--direct");
 	const customRepoPath = customRepo;
 	const customMode = (process.argv.find((x) => x.startsWith("--mode="))?.slice("--mode=".length) ?? "plan") as "plan" | "code";
 	const customTurns = Number(process.argv.find((x) => x.startsWith("--turns="))?.slice("--turns=".length) ?? "") || undefined;
+	const tokenCeiling = Number(process.argv.find((x) => x.startsWith("--token-ceiling="))?.slice("--token-ceiling=".length) ?? "") || undefined;
+	const noCompaction = process.argv.includes("--no-compaction");
 	if (customTask && !SCENARIOS.length) { /* unreachable — SCENARIOS is static */ }
 	const scenarios = customTask
 		? [{
@@ -195,6 +198,9 @@ const ideWiring = !process.argv.includes("--direct");
 			// before the model runs, and is restored (and re-verified) afterwards, even
 			// when the run fails.
 			const inPlaceRoot = sc.inPlace && sc.prepare ? sc.prepare() : undefined;
+			// A non-inPlace prepare() owns a disposable workspace outright (e.g. a temp
+			// copy of a real repo) — no backup/restore, since nothing real is touched.
+			const preparedRoot = !sc.inPlace && sc.prepare ? sc.prepare() : undefined;
 			const backup = inPlaceRoot ? backupLocation(envFile("KRONYX_EVAL_PROJECT_BACKUP")) : undefined;
 			if (inPlaceRoot && backup) {
 				assertPristine(inPlaceRoot, backup.manifest);
@@ -229,9 +235,11 @@ const ideWiring = !process.argv.includes("--direct");
 				const runner = ideWiring ? runLiveIDE : runLive;
 				const run = await runner(step.mode, step.task, stepId, {
 					model: evalModel, resultsDir: modelDir,
-					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : inPlaceRoot ? { root: inPlaceRoot } : { fixture: sc.fixture }),
+					...(customRoot ? { root: customRoot } : seqRoot ? { root: seqRoot } : inPlaceRoot ? { root: inPlaceRoot } : preparedRoot ? { root: preparedRoot } : { fixture: sc.fixture }),
 					...(history.length ? { history } : {}),
 					...(sc.maxTurns ? { maxTurns: sc.maxTurns } : {}),
+					...(tokenCeiling ? { inputTokenCeiling: tokenCeiling } : {}),
+					...(noCompaction ? { compaction: false } : {}),
 					...(step.abortWhen ? { abortWhen: step.abortWhen } : {}),
 					...continuation,
 				});
@@ -244,6 +252,10 @@ const ideWiring = !process.argv.includes("--direct");
 					break;
 				}
 				writeFileSync(path.join(modelDir, stepId, "analysis.json"), JSON.stringify(a, null, 2));
+				const trace = buildTrace(run.events);
+				writeFileSync(path.join(modelDir, stepId, "trace.md"), `${renderTraceMarkdown(trace)}\n`);
+				writeFileSync(path.join(modelDir, stepId, "trace.json"), `${JSON.stringify(trace, null, 2)}\n`);
+				console.log(renderTraceSummary(trace));
 				const isFinal = i === stepDefs.length - 1;
 				const stepGates = sc.gates(run, a);
 				stepGates.push(...toolFidelityGates(run.events));

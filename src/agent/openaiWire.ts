@@ -195,17 +195,39 @@ const withOutputCap = (body: unknown, cap: number): unknown => {
 	return "max_output_tokens" in b ? { ...b, max_output_tokens: cap } : { ...b, max_tokens: cap };
 };
 
-/** POST a streaming request; retries rate limits and transient 5xx before the stream starts, and a per-request budget refusal once with a cap the provider says it can afford. */
+/** A thrown fetch (undici socket failure) vs an HTTP response: transient
+ *  network errors are retried — the request never reached a provider commit,
+ *  so re-sending is safe. err.cause.code carries the socket errno on Node 18+. */
+export function isNetworkError(err: unknown): boolean {
+	if (!(err instanceof Error)) return false;
+	const msg = err.message.toLowerCase();
+	if (/fetch failed|network error|socket hang up|terminated|econnreset|etimedout|eai_again|epipe/.test(msg)) return true;
+	const code = (err.cause as { code?: unknown } | undefined)?.code;
+	return typeof code === "string" && /^(ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|UND_ERR_HEADERS_TIMEOUT|UND_ERR_BODY_TIMEOUT)$/.test(code);
+}
+
+/** POST a streaming request; retries rate limits, transient 5xx and dropped
+ *  connections before the stream starts, and a per-request budget refusal once
+ *  with a cap the provider says it can afford. */
 export async function postStream(url: string, apiKey: string, initial: unknown, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
 	let body = initial;
 	let fitted = false;
 	for (let attempt = 0; ; attempt++) {
-		const res = await fetch(url, {
-			method: "POST",
-			headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${apiKey}` },
-			body: JSON.stringify(body),
-			signal,
-		});
+		let res: Response;
+		try {
+			res = await fetch(url, {
+				method: "POST",
+				headers: { "content-type": "application/json", accept: "text/event-stream", authorization: `Bearer ${apiKey}` },
+				body: JSON.stringify(body),
+				signal,
+			});
+		} catch (err) {
+			if (signal?.aborted || !isNetworkError(err)) throw err;
+			const delay = RETRY_DELAYS_MS[attempt];
+			if (delay === undefined) throw err;
+			await sleep(delay, signal);
+			continue;
+		}
 		if (res.ok && res.body) return res.body;
 		const detail = (await res.text().catch(() => "")).slice(0, 500);
 		// In-flight exhaustion (402) clears when the key's in-flight requests settle;

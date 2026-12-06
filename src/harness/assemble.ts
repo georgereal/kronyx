@@ -107,14 +107,15 @@ export async function assembleHarnessRun(args: {
 		maxOutputTokens: clampedMaxTokens,
 		store: seams.store,
 		conversations: seams.conversations,
-		contextWindow: settings.contextWindow,
+		contextWindow: window,
 	});
 
 	const behavior = resolveBehaviorProfile({
 		providerId: settings.providerId,
 		modelId: settings.modelId,
 		profile: settings.profile,
-		contextWindow: settings.contextWindow,
+		contextWindow: window,
+		contextWindowSource: settings.contextWindow !== undefined ? "settings" : "catalog",
 		maxOutputTokens: clampedMaxTokens,
 		capabilities: model.capabilities,
 	});

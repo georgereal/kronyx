@@ -24,6 +24,7 @@ export class StatelessStrategy implements RequestStrategy {
 			lastInputTokens: measured.unreducedInputTokens ?? measured.estimatedInputTokens ?? 0,
 			taskDone: ctx.recap.taskDone,
 			forced: ctx.recap.forced,
+			...(ctx.behavior.recapEnabled === false ? { recapEnabled: false } : {}),
 			context: ctx.behavior.context,
 			onModelRequest: async (request) => {
 				await emitHarnessContextManifest(ctx, request.messages, "full", { purpose: "general", compactionApplied: true, compactionAuthority: "local" });

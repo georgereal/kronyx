@@ -96,3 +96,41 @@ export function shellWriteTargets(command: string): string[] {
 	}
 	return [...out];
 }
+
+/** Workspace-relative path normalization shared by every per-file rule state
+ *  map and the working-files projection: backslashes → "/", strip a leading
+ *  "./", and when the workspace root is known, absolute-inside-workspace →
+ *  relative. Run A refused a legal write because the same file arrived once
+ *  as an absolute /var/folders/… path and once relative — the maps disagreed. */
+export const normWorkspacePath = (p: string, workspaceRoot?: string): string => {
+	const s = p.replace(/\\/g, "/").replace(/^\.\//, "");
+	if (workspaceRoot) {
+		const root = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+		// macOS /var is a symlink to /private/var: javac prints /private/var/folders/…
+		// while the workspace root is /var/folders/…, and a plain prefix strip never
+		// matches (run 7a84ceaf — probe paths stayed absolute, dedupe keys disagreed).
+		const roots = [root];
+		if (root.startsWith("/private/")) roots.push(root.slice("/private".length));
+		else roots.push(`/private${root}`);
+		for (const r of roots) {
+			if (s === r) return "";
+			if (s.startsWith(`${r}/`)) return s.slice(r.length + 1);
+		}
+	}
+	return s;
+};
+
+/** Normalize the path fields a tool call can carry (`path`, `files[].path`)
+ *  to workspace-relative before the loop stores, steers, or executes it. */
+export const normalizeCallInputPaths = (input: unknown, workspaceRoot?: string): unknown => {
+	if (!workspaceRoot || !input || typeof input !== "object" || Array.isArray(input)) return input;
+	const o = { ...(input as Record<string, unknown>) };
+	if (typeof o.path === "string") o.path = normWorkspacePath(o.path, workspaceRoot);
+	if (Array.isArray(o.files))
+		o.files = o.files.map((f) =>
+			f && typeof f === "object" && typeof (f as { path?: unknown }).path === "string"
+				? { ...(f as Record<string, unknown>), path: normWorkspacePath((f as { path: string }).path, workspaceRoot) }
+				: f,
+		);
+	return o;
+};

@@ -662,7 +662,9 @@
 		"eval:live": "node scripts/eval-live.mjs",
 		"eval": "node scripts/eval-live.mjs",
 		"eval:repro": "node scripts/eval-repro.mjs",
-		"eval:ide": "node scripts/eval-live.mjs --ide"
+		"eval:ide": "node scripts/eval-live.mjs --ide",
+		"eval:ide-job": "node scripts/eval-ide-job.mjs",
+		"trace": "node scripts/eval-trace.mjs"
 	},
 	"devDependencies": {
 		"@types/jsdom": "^30.0.0",

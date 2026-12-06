@@ -96,6 +96,26 @@ describe("crash recovery (M7)", () => {
 		expect((await replay.read()).filter((e) => e.type === "run.status" && e.status === "running")).toHaveLength(2);
 	});
 
+	it("resumes a cleanly paused run through a fresh loop instance", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const first: string[] = [];
+		const loop = new HarnessLoop({ runId: "r", log, model: model(), tools: tools(first), limits: { maxTurns: 1 } });
+		expect(await loop.run("go")).toMatchObject({ status: "paused" });
+
+		// Production resume builds a NEW HarnessLoop over the same durable log —
+		// recover() must restore the Paused phase or resume() throws
+		// "cannot resume from Idle" (the eval-job auto-answer hit exactly this).
+		const events = await log.read();
+		const replay = new MemoryEventLog(() => 1);
+		for (const e of events) await replay.append({ ...stripMeta(e), runId: "r" } as never);
+
+		const second: string[] = [];
+		const resumed = new HarnessLoop({ runId: "r", log: replay, model: { complete: async () => ({ text: "wrapped up", toolCalls: [] }) }, tools: tools(second) });
+		await resumed.recover();
+		const outcome = await resumed.resume("continue");
+		expect(outcome.status).toBe("completed");
+	});
+
 	it("survives a restart with the file log: reopen, recover, and the log stays valid", async () => {
 		const dir = await mkdtemp(path.join(tmpdir(), "harness-recover-"));
 		const file = path.join(dir, "session.jsonl");

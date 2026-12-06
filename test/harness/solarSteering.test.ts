@@ -49,7 +49,7 @@ describe("solar steering rules", () => {
 		await reg.run("afterTool", afterTool("read_file", { path: "src/main/java/com/threadestimator/ExcelReader.java" }));
 		const write = { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "public class ExcelReader { /* rewritten */ }" };
 		const first = await reg.run("beforeTool", beforeTool("write_file", write));
-		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.full-rewrite-checkpoint" });
+		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
 		if (first.verdict.kind === "deny") expect(first.verdict.reason).toContain("edit_file");
 		const reissued = await reg.run("beforeTool", beforeTool("write_file", write));
 		expect(reissued.verdict.kind).toBe("allow");
@@ -67,7 +67,7 @@ describe("solar steering rules", () => {
 		const placeholder = "package com.threadestimator;\n\npublic class ExcelReader {\n    public void read() {\n    }\n}\n";
 		const write = { path: "src/main/java/com/threadestimator/ExcelReader.java", content: placeholder };
 		const res = await reg.run("beforeTool", beforeTool("write_file", write));
-		expect(res.verdict).toMatchObject({ kind: "deny", rule: "solar.shrinking-overwrite" });
+		expect(res.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.shrinking-overwrite" });
 		if (res.verdict.kind === "deny") expect(res.verdict.reason).toContain("edit_file");
 		// The refusal is hard: reissuing the same destructive payload stays denied.
 		const reissued = await reg.run("beforeTool", beforeTool("write_file", write));
@@ -89,7 +89,7 @@ describe("solar steering rules", () => {
 		const reg = registryOf(solarSteeringRules());
 		await reg.run("afterTool", afterTool("write_file", { path: "src/B.java", content: "x" }, true, "Created src/B.java (80 lines)."));
 		const tiny = { path: "src/B.java", content: "// empty shell\nclass B {}" };
-		expect((await reg.run("beforeTool", beforeTool("write_file", tiny))).verdict).toMatchObject({ kind: "deny", rule: "solar.shrinking-overwrite" });
+		expect((await reg.run("beforeTool", beforeTool("write_file", tiny))).verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.shrinking-overwrite" });
 	});
 
 	it("re-arms the rewrite checkpoint once a file reaches verified state — the endgame-catastrophe gate", async () => {
@@ -105,7 +105,7 @@ describe("solar steering rules", () => {
 		// path's one-time checkpoint was never consumed — verified state is its own arm.
 		const rewrite = { path, content: Array.from({ length: 140 }, (_, i) => `// rewritten line ${i}`).join("\n") };
 		const first = await reg.run("beforeTool", beforeTool("write_file", rewrite));
-		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.full-rewrite-checkpoint" });
+		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
 		if (first.verdict.kind === "deny") expect(first.verdict.reason).toContain("verified working state");
 		// A deliberate reissue passes.
 		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict.kind).toBe("allow");
@@ -114,7 +114,7 @@ describe("solar steering rules", () => {
 		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict.kind).toBe("allow");
 		// Verification passes again: the checkpoint re-arms for the new verified state.
 		await reg.run("afterTool", afterTool("run_command", { command: "mvn -q test" }, true, "exit 0"));
-		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict).toMatchObject({ kind: "deny", rule: "solar.full-rewrite-checkpoint" });
+		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
 	});
 
 	it("does not arm the verified-state checkpoint when verification failed or was refused", async () => {

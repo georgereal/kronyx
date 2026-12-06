@@ -20,6 +20,7 @@ import {
 	type Step,
 	type StepSignal,
 	type Task,
+	type Usage,
 } from "../core/contracts";
 import { emptyLedger } from "../core/taskLedger";
 import type { PlanningPolicy, PlanResult } from "../core/policies/planning";
@@ -77,7 +78,9 @@ const slug = (value: string, fallback: string): string => {
 function parseSignal(value: unknown): StepSignal | undefined {
 	if (value === undefined || value === null) return undefined;
 	const o = expectObject(value, "signal");
-	const raw = o.path === undefined ? undefined : expectString(o.path, "signal.path");
+	// Planners emit "path":"" for "any file" — treat blank as absent rather than
+	// dropping the whole step over a cosmetic empty string.
+	const raw = typeof o.path === "string" && !o.path.trim() ? undefined : o.path === undefined || o.path === null ? undefined : expectString(o.path, "signal.path");
 	// The planner never sees the repo, so small models invent placeholder paths
 	// ("<path_to_calculator_js>") — a string no real call can ever match, which
 	// stalls the step forever. Character-class globs ("**/*[Ee]xcel*") are likewise
@@ -231,20 +234,39 @@ export async function makePlan(model: ModelPort, taskText: string, opts: { signa
 				: `${PLANNER_SYSTEM}\n${INVESTIGATION_FIRST_RULES}`,
 			messages: [{ kind: "user" as const, text: `TASK:\n${taskText.slice(0, 4000)}${boardBlock}${plansBlock}${historyBlock}`, seq: 0 }],
 		};
-		await opts.onRequest?.(request);
-		const response = await model.complete({
-			turn: 0,
-			system: request.system,
-			messages: request.messages,
-			ledger: emptyLedger(),
-			tools: [],
-			signal: opts.signal,
-		});
-		const parsed = parsePlan(response.text);
-		if (parsed === null) return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true, error: `planner reply had no usable JSON plan (${response.text.length} chars)` };
-		// An empty answer with no board to continue still needs a plan.
-		if (parsed.tasks.length === 0 && parsed.continueIds.length === 0 && !parsed.reusePlan && !opts.board) return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true };
-		return { ...parsed, ...(response.usage ? { usage: response.usage } : {}) };
+		// Weak models sometimes answer the planner prompt with prose or an empty
+		// plan. One corrective retry is cheap insurance: a fallback board costs
+		// the whole run its scoring, so the second attempt pays for itself.
+		const RETRY_TEXT = "Your reply could not be used as the plan. Reply with ONLY the JSON object from the schema — no prose, no markdown fences.";
+		let usage: Usage | undefined;
+		let error: string | undefined;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const messages = attempt === 0 ? request.messages : [...request.messages, { kind: "user" as const, text: RETRY_TEXT, seq: 1 }];
+			await opts.onRequest?.({ system: request.system, messages });
+			const response = await model.complete({
+				turn: 0,
+				system: request.system,
+				messages,
+				ledger: emptyLedger(),
+				tools: [],
+				signal: opts.signal,
+			});
+			if (response.usage) {
+				usage = {
+					inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,
+					outputTokens: (usage?.outputTokens ?? 0) + response.usage.outputTokens,
+					cachedTokens: (usage?.cachedTokens ?? 0) + response.usage.cachedTokens,
+				};
+			}
+			const parsed = parsePlan(response.text);
+			// An empty answer with no board to continue still needs a plan.
+			const emptyAnswer = parsed !== null && parsed.tasks.length === 0 && parsed.continueIds.length === 0 && !parsed.reusePlan && !opts.board;
+			if (parsed !== null && !emptyAnswer) return { ...parsed, ...(usage ? { usage } : {}) };
+			error = parsed === null
+				? `planner reply had no usable JSON plan (${response.text.length} chars)`
+				: "planner reply had no tasks, continue ids, or reuse_plan";
+		}
+		return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true, error };
 	} catch (error) {
 		return { tasks: fallbackPlan(taskText), continueIds: [], fallback: true, error: error instanceof Error ? error.message : String(error) };
 	}

@@ -25,13 +25,15 @@ import { FileEventLog } from "../src/harness/core/eventLog";
 import { runHarness } from "../src/harness/core/runner";
 import type { RunViewEvent } from "../src/agent/types";
 import { shellExec } from "../src/harness/tools/exec";
+import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint";
+import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 import { createFileTools } from "../src/tools/fileTools";
 import { assembleToolSet } from "../src/agent/toolSet";
 import { assembleHarnessRun, composeHarnessUserContext } from "../src/harness/assemble";
 import { contextWindowIn } from "../src/context/knowledge/contextWindows";
 import { refreshUserConfig } from "../src/userConfig";
 import type { RunnerHost } from "../src/agent/types";
-import { analyze, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, PROVIDER, BASE_URL, ENV, evalTraits, type LiveRun } from "./engine";
+import { analyze, fixtureWorkspace, RESULTS_DIR, LIVE, MODEL, PROVIDER, BASE_URL, ENV, CHECKPOINT, evalTraits, type LiveRun } from "./engine";
 
 export interface IdeRunOpts {
 	model?: string;
@@ -45,6 +47,7 @@ export interface IdeRunOpts {
 	history?: { task: string; status: string; at: number }[];
 	resume?: boolean;
 	maxTurns?: number;
+	inputTokenCeiling?: number;
 }
 
 export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: string, opts: IdeRunOpts = {}): Promise<LiveRun> {
@@ -61,6 +64,7 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 	// (savePlan/writeMode guards — repeatGuard off, the kernel owns loop control).
 	const host: RunnerHost = {
 		workspaceRoot: root,
+		referenceProbe: createFsReferenceProbe(root),
 		isDirty: () => false,
 		relativePath: (abs) => path.relative(root, abs),
 		currentMode: () => mode,
@@ -135,7 +139,9 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 			...(opts.history?.length ? { history: async () => opts.history! } : {}),
 			log,
 			model: assembly.model,
-			behavior: assembly.behavior,
+			behavior: opts.inputTokenCeiling !== undefined ? { ...assembly.behavior, inputTokenCeiling: opts.inputTokenCeiling } : assembly.behavior,
+			...(CHECKPOINT ? { checkpoint: createGitCheckpointProvider(run) } : {}),
+			referenceProbe: createFsReferenceProbe(root),
 			tools: assembly.toolPort,
 			verifier: assembly.verifier,
 			emit: (view) => {
@@ -169,7 +175,7 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 			if (fs.statSync(src).isFile()) fs.cpSync(src, path.join(dest, f));
 		}
 		if (fs.existsSync(path.join(root, "plans"))) fs.cpSync(path.join(root, "plans"), path.join(dest, "plans"), { recursive: true });
-		writeFileSync(path.join(dest, "meta.json"), JSON.stringify({ providerId: PROVIDER, modelId: evalModel, scenario, mode, wiring: "ide" }));
+		writeFileSync(path.join(dest, "meta.json"), JSON.stringify({ providerId: PROVIDER, modelId: evalModel, scenario, mode, wiring: "ide", checkpoint: CHECKPOINT }));
 	}
 	return { outcome, events, totalEvents, logPath, log, root, wallMs: Date.now() - startedAt, approvals };
 }

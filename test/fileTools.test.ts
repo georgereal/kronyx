@@ -143,17 +143,46 @@ describe("edit_file", () => {
 		expect(read("a.ts")).toBe("export function add(a, b) {\n  const s = a + b;\n  return s;\n}\n");
 	});
 
-	it("is all-or-nothing", async () => {
+	it("applies what matches and reports the skipped edit", async () => {
+		const out = await run("edit_file", {
+			path: "a.ts",
+			edits: [
+				{ old_text: "return a + b;", new_text: "return 0;" },
+				{ old_text: "return a + c;", new_text: "x" },
+			],
+		});
+		expect(out).toContain("applied 1 of 2 edits");
+		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*most similar/);
+		expect(out).toContain("Re-issue only the edits that were not applied");
+		expect(read("a.ts")).toContain("return 0;");
+	});
+
+	it("still throws when no edit applies", async () => {
 		await expect(
 			run("edit_file", {
 				path: "a.ts",
 				edits: [
-					{ old_text: "return a + b;", new_text: "return 0;" },
-					{ old_text: "missing", new_text: "x" },
+					{ old_text: "missing one", new_text: "x" },
+					{ old_text: "missing two", new_text: "y" },
 				],
 			}),
-		).rejects.toThrow(/Edit 2/);
+		).rejects.toThrow(/Edit 1/);
 		expect(read("a.ts")).toContain("return a + b;");
+	});
+
+	it("skips an ambiguous middle edit but applies the rest", async () => {
+		writeFileSync(path.join(root, "c.txt"), "one\ntwo\ntwo\nthree\n");
+		const out = await run("edit_file", {
+			path: "c.txt",
+			edits: [
+				{ old_text: "one", new_text: "1" },
+				{ old_text: "two", new_text: "2" },
+				{ old_text: "three", new_text: "3" },
+			],
+		});
+		expect(out).toContain("applied 2 of 3 edits");
+		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*matches 2 places/);
+		expect(read("c.txt")).toBe("1\ntwo\ntwo\n3\n");
 	});
 
 	it("rejects ambiguous matches unless replace_all", async () => {
@@ -296,18 +325,49 @@ describe("batch-edits salvage (the inkling str_replace impasse)", () => {
 		expect(read("Config.java")).toContain("int B = 20;");
 	});
 
-	it("a non-matching entry fails atomically naming its index — file unchanged", async () => {
+	it("a non-matching entry is skipped and reported — the matching edit still lands", async () => {
+		writeFileSync(path.join(root, "Config.java"), "class Config {\n  int A = 1;\n}\n");
+		const out = await run("file_editor", {
+			command: "str_replace",
+			path: "Config.java",
+			edits: [
+				{ old_text: "int A = 1;", new_text: "int A = 10;" },
+				{ old_text: "NOT IN FILE", new_text: "x" },
+			],
+		});
+		expect(String(out)).toContain("applied 1 of 2");
+		expect(String(out)).toMatch(/edits\[1\] NOT applied/);
+		expect(read("Config.java")).toContain("int A = 10;");
+	});
+
+	it("still errors unchanged when no edit in the batch matches", async () => {
 		writeFileSync(path.join(root, "Config.java"), "class Config {\n  int A = 1;\n}\n");
 		await expect(
 			run("file_editor", {
 				command: "str_replace",
 				path: "Config.java",
-				edits: [
-					{ old_text: "int A = 1;", new_text: "int A = 10;" },
-					{ old_text: "NOT IN FILE", new_text: "x" },
-				],
+				edits: [{ old_text: "NOT IN FILE", new_text: "x" }],
 			}),
-		).rejects.toThrow(/edits\[1\]/);
+		).rejects.toThrow(/unchanged/);
 		expect(read("Config.java")).toContain("int A = 1;");
+	});
+});
+
+describe("edit output carries the updated content", () => {
+	it("small files echo the full file in read_file numbering", async () => {
+		const out = await run("edit_file", { path: "a.ts", edits: [{ old_text: "a + b", new_text: "a - b" }] });
+		expect(out).toContain("applied 1 of 1");
+		expect(out).toContain("Current content of a.ts (lines 1-3 of 3):");
+		expect(out).toContain("1| export function add(a, b) {");
+		expect(out).toContain("2|   return a - b;");
+	});
+
+	it("files over 400 lines echo only the edited region, headered like a range read", async () => {
+		const big = Array.from({ length: 600 }, (_, i) => `line ${i + 1}`).join("\n");
+		writeFileSync(path.join(root, "big.ts"), big + "\n");
+		const out = await run("edit_file", { path: "big.ts", edits: [{ old_text: "line 300", new_text: "LINE 300" }] });
+		expect(out).toContain("applied 1 of 1");
+		expect(out).toMatch(/Current content of big\.ts \(lines 28\d-\d+ of 600\):/);
+		expect(out).not.toContain("lines 1-600 of 600");
 	});
 });

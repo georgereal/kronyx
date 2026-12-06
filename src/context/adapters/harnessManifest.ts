@@ -110,6 +110,8 @@ export function buildHarnessContextManifest(request: ContextManifestRequest): Co
 				? [{ reference: `execution://invocation/inv-${request.runId}-${request.turn}-reduction`, reason: `priority reduction level ${request.reductionLevel} applied: older evidence collapsed to recovery pointers` }]
 				: []),
 		],
+		...(request.contextWindow ? { contextWindow: request.contextWindow } : {}),
+		...(request.recapEnabled === false ? { recapEnabled: false } : {}),
 		truncationApplied: counted.omissionRefs.length > 0 || request.overBudget === true,
 		createdAt: new Date().toISOString(),
 	};
@@ -135,6 +137,9 @@ export function captureWireMessages(messages: readonly Message[]): unknown[] {
 }
 
 /** Strategy glue: ask the injected context policy/manager for the manifest, then append it as a durable event. */
+/** Behaviors already flagged with a context.window-fallback note (once per run). */
+const fallbackNoted = new WeakSet<object>();
+
 export async function emitHarnessContextManifest(
 	ctx: StrategyCtx,
 	messages: readonly Message[],
@@ -170,6 +175,8 @@ export async function emitHarnessContextManifest(
 		effectiveInputTokens,
 		...(opts.reductionLevel ? { reductionLevel: opts.reductionLevel } : {}),
 		...(opts.overBudget ? { overBudget: opts.overBudget } : {}),
+		...(ctx.behavior.contextWindow ? { contextWindow: ctx.behavior.contextWindow } : {}),
+		...(ctx.behavior.recapEnabled === false ? { recapEnabled: false } : {}),
 		budgetPressure,
 		forcedCompaction: ctx.recap.forced,
 	};
@@ -182,8 +189,22 @@ export async function emitHarnessContextManifest(
 		payloadMode,
 		...(opts.purpose ? { purpose: opts.purpose } : {}),
 		messages: captureWireMessages(messages),
+		// ask_user is appended to the loop's executable set (turnTools) even when
+		// it isn't in the spec list — it is always callable, so it belongs in the
+		// trace of what the model could do.
+		tools: [...ctx.tools.map((t) => t.name), "ask_user"],
+		...(ctx.hiddenTools?.length ? { hiddenTools: [...ctx.hiddenTools] } : {}),
+		...(ctx.stripped ? { stripped: true } : {}),
+		...(ctx.implementationStartLocked ? { implementationStartLocked: true } : {}),
 	});
 	const manifest = ctx.behavior.context.manifest ? await ctx.behavior.context.manifest(request) : buildHarnessContextManifest(request);
 	await ctx.emit({ type: "context.manifest", manifest });
+	// A fallback window is never silent: one harness.error per behavior (≈per
+	// run) marks that the budget came from the 32k default because neither
+	// settings nor a catalog lookup knew this model's real window.
+	if (manifest.contextWindow?.source === "fallback" && !fallbackNoted.has(ctx.behavior)) {
+		fallbackNoted.add(ctx.behavior);
+		await ctx.emit({ type: "harness.error", site: "context.window-fallback", message: `context window unknown for this model — budgeting against the ${manifest.contextWindow.tokens} fallback` }).catch(() => undefined);
+	}
 	return manifest;
 }

@@ -5,3 +5,12 @@ node_modules/**
 .vscode/**
 *.mjs
 tsconfig.json
+.devhost/**
+backend/**
+eval/**
+web/**
+.kronyx/**
+plans/**
+scratch/**
+*.vsix
+eval/results/**

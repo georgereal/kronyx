@@ -76,6 +76,14 @@ export interface ContextManifest {
 	omittedContent: { reference: string; reason: string }[];
 	truncationApplied: boolean;
 	createdAt: string;
+	/** The window the input budget was derived from and its provenance —
+	 *  "fallback" means the 32k default applied because neither settings nor a
+	 *  catalog lookup knew the model. Optional: logs from before the field. */
+	contextWindow?: { tokens: number; source: "settings" | "catalog" | "fallback" };
+	/** False when the run's behavior disabled model-generated recaps —
+	 *  observability so a recap-free run is distinguishable from a run that
+	 *  simply never hit pressure. */
+	recapEnabled?: boolean;
 }
 
 export interface ContextSideEffect {

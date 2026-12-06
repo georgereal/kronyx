@@ -196,8 +196,8 @@ export default function IdePage() {
 				)}
 				{filtered.length === 0 && !loading && (
 					<Empty>
-						No IDE tool events yet — get_diagnostics, search_symbols, get_symbol_context, get_call_hierarchy and
-						rename_symbol calls from the extension appear here once <span className="mono">kronyx.sync.enabled</span> is on.
+						No IDE tool events yet — get_diagnostics, search_symbols, get_symbol_context, get_call_hierarchy,
+						get_completions, get_signature_help, get_repair_context and rename_symbol calls from the extension appear here once <span className="mono">kronyx.sync.enabled</span> is on.
 					</Empty>
 				)}
 			</div>

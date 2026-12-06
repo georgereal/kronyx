@@ -17,6 +17,12 @@ export interface StrategyCtx {
 	offered: readonly ToolSpec[];
 	/** Specs sent with this request ([] while stripped at the loop ladder's top). */
 	tools: readonly ToolSpec[];
+	/** Read-only specs removed this turn by hideRefusedTools (observability on model.request). */
+	hiddenTools?: readonly string[];
+	/** This turn's offer was loop-stripped (strike ladder / beforeModel denial). */
+	stripped?: boolean;
+	/** This turn's offer was narrowed to the implementation-start set. */
+	implementationStartLocked?: boolean;
 	system: string;
 	turn: number;
 	runId: string;

@@ -16,6 +16,7 @@ import type { EngineKind } from "./agent/engine";
 import { providerShapes } from "./harness/adapters/apiShapes";
 import { appendEvent, clearEvents, insertApiCall, insertRun, insertTranscript, insertUsage, kvSet, listEvents, listRuns, listSessions, listTranscripts, openStore, refreshStore, migrateLegacyStore, setStorageDir, setWasmDir, storeError } from "./store";
 import { RunLock, type SessionDeps } from "./ui/sessionController";
+import { maybeRunEvalJob } from "./ui/evalJob";
 import { RunComments } from "./ui/comments";
 import { DiffReview, ORIGINAL_SCHEME } from "./ui/diffReview";
 import { openCloudSessionPanel, openSessionPanel, registerSessionSerializer } from "./ui/sessionPanel";
@@ -323,11 +324,21 @@ export function activate(context: vscode.ExtensionContext): void {
 		pushViewState();
 	};
 
+	// PLAN-024 Phase 4: a workspace carrying .kronyx/eval-job.json runs that job
+	// through the real session path once (the file is claimed by rename), then
+	// reports to its resultsDir. Re-checked when workspace folders change.
+	const evalJobTick = () =>
+		void maybeRunEvalJob(() => sessionSurface(context, deps), output).catch((err) =>
+			log("eval-job", `failed: ${err instanceof Error ? err.message : String(err)}`),
+		);
+	evalJobTick();
+
 	context.subscriptions.push(
 		output,
 		status,
 		diffReview,
 		comments,
+		vscode.workspace.onDidChangeWorkspaceFolders(() => evalJobTick()),
 		vscode.commands.registerCommand("kronyx.dismissComments", () => comments.clear()),
 		vscode.commands.registerCommand("kronyx.indexWorkspace", async () => {
 			const folder = vscode.workspace.workspaceFolders?.[0];

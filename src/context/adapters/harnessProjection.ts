@@ -52,11 +52,22 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 	// them from the ledger for friction analytics.
 	const ids = (runId === undefined ? ledger.order : tasksOfRun(ledger, runId)).filter((id) => ledger.tasks[id]?.origin !== "divergence");
 	if (ids.length === 0) return undefined;
-	const lines = ids.map((id) => {
+	// Stale tasks belong to superseded plan versions — task_replace mints new
+	// ids rather than updating them, so they can never be worked or closed.
+	// Rendering them as live work fed a measured replan loop (solar read the
+	// stale board as "full of stale claims" and replanned again and again).
+	const live = ids.filter((id) => ledger.tasks[id]?.status !== "stale");
+	const superseded = ids.filter((id) => ledger.tasks[id]?.status === "stale");
+	const lines = live.map((id) => {
 		const task = ledger.tasks[id]!;
 		const steps = task.steps.map((s) => `    - ${s.id} [${s.status}] ${s.text}`).join("\n");
 		return `- ${task.id} [${task.status}] ${task.title}${steps ? `\n${steps}` : ""}`;
 	});
+	if (superseded.length) {
+		const planIds = [...new Set(superseded.map((id) => ledger.tasks[id]!.planId).filter((p): p is string => !!p))];
+		const of = planIds.length ? ` from earlier plan versions (${planIds.join(", ")})` : " from earlier plan versions";
+		lines.push(`Superseded: ${superseded.length} task(s)${of} — history only, not work; do not try to reconcile or clean them up.`);
+	}
 	// Pin the last written plan so a post-recap model knows where it lives without re-hunting files.
 	// Covers save_plan ("Plan saved to X") and a write_file landing a .md under a plans-ish dir.
 	let planPath: string | undefined;
@@ -155,7 +166,7 @@ function pathsOfInput(input: unknown): string[] {
 }
 
 /** callId → tool input, recovered from the assistant turns that issued the calls. */
-function toolInputsByCallId(state: HarnessState): Map<string, unknown> {
+export function toolInputsByCallId(state: HarnessState): Map<string, unknown> {
 	const map = new Map<string, unknown>();
 	for (const m of state.messages) {
 		if (m.kind !== "assistant") continue;
@@ -195,6 +206,178 @@ const readRange = (m: { output: string }): { start: number; end: number } | unde
 	const h = /\(lines (\d+)-(\d+) of \d+\)/.exec(m.output.slice(0, 200));
 	return h ? { start: Number(h[1]), end: Number(h[2]) } : undefined;
 };
+
+/* ------------------------------------------------------------------ */
+/* Working files — pinned current content (opt-in per behavior).        */
+/* ------------------------------------------------------------------ */
+
+export interface WorkingFilesBudget {
+	maxFiles: number;
+	maxChars: number;
+	maxFileChars: number;
+}
+
+export interface WorkingFile {
+	path: string;
+	lines: string[];
+	touched: number;
+}
+
+export const WORKING_FILES_HEADER =
+	"Working files (current content, kept up to date by the harness after every edit — do not re-read these; line numbers are current):";
+
+const normPath = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "");
+
+/** Headered file block — `<path> (lines A-B of N)` in a read result, or the
+ *  post-edit `Current content of <path> (lines A-B of N):` echo. */
+const FILE_BLOCK_HEADER = /(\S+\.\w+) \(lines (\d+)-(\d+) of (\d+)\)[.:]?/;
+
+/** Whole-file copies inside a tool result: a block qualifies only when its
+ *  header covers the entire file (lines 1-N of N). */
+export function fullFileBlocks(output: string): Map<string, string[]> {
+	const out = new Map<string, string[]>();
+	let cur: { path: string; a: number; b: number; n: number; body: string[] } | undefined;
+	const flush = () => {
+		// Pin only provably-complete copies: the header claims the whole file,
+		// the numbered body actually carries N lines, and no truncation marker
+		// sits inside it (a combined-cap cut once left a "1-N of N" header on a
+		// fragment — the pinned "current" file was wrong from then on).
+		if (cur && cur.a === 1 && cur.b === cur.n && cur.body.length === cur.n && !cur.body.some((l) => /truncated|elided/i.test(l))) out.set(cur.path, cur.body);
+		cur = undefined;
+	};
+	for (const line of output.split("\n")) {
+		const h = FILE_BLOCK_HEADER.exec(line);
+		if (h) {
+			flush();
+			cur = { path: normPath(h[1]!), a: Number(h[2]), b: Number(h[3]), n: Number(h[4]), body: [] };
+			continue;
+		}
+		if (cur) {
+			const numbered = /^\s*\d+\| ?(.*)$/.exec(line);
+			if (numbered) cur.body.push(numbered[1]!);
+			else flush();
+		}
+	}
+	flush();
+	return out;
+}
+
+/** The freshest full copy of every file the run has produced — from a full
+ *  read, a write_file's content, or an edit result carrying the updated text.
+ *  Any later successful write to the path whose result carries no new full
+ *  copy (contentless edits, appends, shell writes) invalidates the entry. */
+export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unknown>, budget: WorkingFilesBudget): WorkingFile[] {
+	const known = new Map<string, { lines: string[]; touched: number }>();
+	/** Selection priority (Run A measured the need: two 30-line config reads
+	 *  evicted the 304-line test file the model kept needing): files written
+	 *  this run first (most recent write), then files the live plan names —
+	 *  step signal paths and acceptance-command file mentions — then other
+	 *  reads by recency. */
+	const written = new Map<string, number>();
+	const touch = (p: string, seq: number) => {
+		const e = known.get(p);
+		if (e) e.touched = Math.max(e.touched, seq);
+		else known.set(p, { lines: [], touched: seq });
+	};
+	const invalidate = (p: string, seq: number) => {
+		known.delete(p);
+		touch(p, seq);
+	};
+	for (const m of state.messages) {
+		if (m.kind !== "tool" || !m.ok) continue;
+		const input = inputs.get(m.callId);
+		const o = asRecord(input);
+		const paths = pathsOfInput(input).map(normPath);
+		if ((m.name === "run_command" || m.name === "start_process") && typeof o?.command === "string") {
+			for (const t of shellWriteTargets(o.command as string)) {
+				invalidate(normPath(t), m.seq);
+				written.set(normPath(t), m.seq);
+			}
+			continue;
+		}
+		const isRead = READ_TOOLS.test(m.name) || (m.name === "file_editor" && !isWriteToolCall(m.name, input));
+		if (isRead) {
+			for (const p of paths) touch(p, m.seq);
+			for (const [p, body] of fullFileBlocks(m.output)) {
+				touch(p, m.seq);
+				known.set(p, { lines: body, touched: m.seq });
+			}
+			continue;
+		}
+		if (!isWriteToolCall(m.name, input)) continue;
+		for (const p of paths) {
+			touch(p, m.seq);
+			written.set(p, m.seq);
+			if (m.name === "write_file" && typeof o?.content === "string") {
+				const lines = o.content.split("\n");
+				if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+				known.set(p, { lines, touched: m.seq });
+				continue;
+			}
+			if (m.name === "file_editor" && o?.command === "create" && typeof o?.file_text === "string") {
+				const lines = o.file_text.split("\n");
+				if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+				known.set(p, { lines, touched: m.seq });
+				continue;
+			}
+			const block = fullFileBlocks(m.output).get(p);
+			if (block) known.set(p, { lines: block, touched: m.seq });
+			else known.delete(p);
+		}
+	}
+	// Plan-named paths: open live tasks' unsettled step signals and acceptance
+	// commands, matched to file stems/paths among the known files. A step asking
+	// for `mvn -Dtest=ExcelReaderTest test` makes the test file worth pinning
+	// even though nothing wrote it this run.
+	const planNamed = new Set<string>();
+	const stems = new Map<string, string>();
+	for (const p of known.keys()) {
+		const base = p.split("/").pop() ?? p;
+		stems.set(base.replace(/\.[^.]+$/, ""), p);
+		if (!stems.has(base)) stems.set(base, p);
+	}
+	for (const id of state.ledger.order) {
+		const task = state.ledger.tasks[id];
+		if (!task || (task.status !== "pending" && task.status !== "in_progress")) continue;
+		if (task.origin === "divergence") continue;
+		const text = [task.acceptance?.kind === "command" ? task.acceptance.command : "", ...task.steps.filter((st) => st.status !== "done" && st.status !== "failed").map((st) => `${st.text} ${st.signal?.path ?? ""}`)].join(" ");
+		for (const token of text.match(/[A-Za-z_][\w./\\-]*[\w-]/g) ?? []) {
+			const t = normPath(token);
+			if (known.has(t)) planNamed.add(t);
+			else if (stems.has(t)) planNamed.add(stems.get(t)!);
+		}
+	}
+	const ordered = [...known.entries()]
+		.filter(([, e]) => e.lines.length > 0)
+		.sort((a, b) => {
+			const tier = ([p]: [string, { touched: number }]) => (written.has(p) ? 0 : planNamed.has(p) ? 1 : 2);
+			const ta = tier(a), tb = tier(b);
+			if (ta !== tb) return ta - tb;
+			return b[1].touched - a[1].touched;
+		});
+	const out: WorkingFile[] = [];
+	let total = 0;
+	for (const [path, e] of ordered) {
+		const chars = e.lines.join("\n").length;
+		if (chars > budget.maxFileChars) continue;
+		if (out.length >= budget.maxFiles) break;
+		if (total + chars > budget.maxChars) continue;
+		out.push({ path, lines: e.lines, touched: e.touched });
+		total += chars;
+	}
+	return out;
+}
+
+/** Model-facing render: a trailing system component right before the board. */
+export function workingFilesNote(files: readonly WorkingFile[]): string | undefined {
+	if (!files.length) return undefined;
+	const blocks = files.map((f) => {
+		const width = String(f.lines.length).length;
+		const body = f.lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n");
+		return `### ${f.path} (${f.lines.length} lines)\n${body}`;
+	});
+	return `${WORKING_FILES_HEADER}\n${blocks.join("\n\n")}`;
+}
 
 export function supersededResultSeqs(state: HarnessState): Set<number> {
 	const inputs = toolInputsByCallId(state);
@@ -477,7 +660,7 @@ const REDUCTION_LEVELS: ReductionLevel[] = [
 	{ digestHead: 0, protectEmphasized: false, keepRecentResults: 2, recentCapChars: 1200 },
 ];
 
-export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET): ProjectedContext {
+export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFilesBudget?: WorkingFilesBudget): ProjectedContext {
 	const fixedTokens = countTokens(system) + countJsonTokens(tools);
 	const messageBudget = Math.max(0, budget.inputTokens - fixedTokens);
 	const purpose = inferHarnessPurpose(state);
@@ -498,6 +681,12 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	}
 
 	const inputs = toolInputsByCallId(state);
+	// Working files: pinned current content, computed once per projection —
+	// level-independent, so the digested map below can collapse every result a
+	// pinned path produced without re-walking the log per reduction level.
+	const working = workingFilesBudget ? collectWorkingFiles(state, inputs, workingFilesBudget) : [];
+	const pinnedPaths = new Set(working.map((f) => f.path));
+	const workingNote = workingFilesNote(working);
 	const assembleAt = (level: ReductionLevel): Message[] => {
 		// Position-graded detail tiers: the answering turn is privileged. The
 		// newest result keeps the full cap — the model is acting on it right now —
@@ -541,6 +730,14 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		);
 		const digested = state.messages.map((m) => {
 			if (m.kind !== "tool") return m;
+			// Pinned paths: the Working-files section carries the current content,
+			// so every result that produced or re-read it (full or range, any age,
+			// most recent included) is redundant — a pointer, not a replay.
+			if (pinnedPaths.size && m.ok) {
+				const pin = pathsOfInput(inputs.get(m.callId)).map(normPath).find((p) => pinnedPaths.has(p));
+				if (pin && (READ_TOOLS.test(m.name) || (m.name === "file_editor" && !isWriteToolCall(m.name, inputs.get(m.callId))) || m.output.includes("Current content of ")))
+					return { ...m, output: `[content of ${pin} is current in Working files below]` };
+			}
 			// A resolved or diagnostically stale failure collapses the moment the
 			// verdict lands — even inside the recent window, its error log is dead.
 			const resolution = resolutions.get(m.seq);
@@ -627,6 +824,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		// Structured execution state, then the board — trailing system components in canonical order.
 		const note = executionStateNote(state);
 		if (note) messages.push({ kind: "system", text: note });
+		if (workingNote) messages.push({ kind: "system", text: workingNote });
 		const board = taskBoard(state, runId);
 		if (board) messages.push({ kind: "system", text: board });
 		return messages;

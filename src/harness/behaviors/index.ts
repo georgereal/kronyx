@@ -10,6 +10,7 @@
 import { defaultBehavior, type HarnessBehavior } from "../core/behavior";
 import { makeContextPolicy } from "../defaults/context";
 import { inputBudgetForWindow } from "../../context/adapters/harnessProjection";
+import { effectiveWindow } from "../../context/budget/allocate";
 import type { AdapterCapabilities } from "../core/contracts";
 
 /** Normalized descriptor for profile selection. */
@@ -18,6 +19,12 @@ export interface ModelDescriptor {
 	modelId: string;
 	profile?: string;
 	contextWindow?: number;
+	/** Where contextWindow came from — "settings" when the caller's settings
+	 *  carried it, "catalog" when a model-catalog lookup resolved it. Absent
+	 *  alongside contextWindow means the run budgets on FALLBACK_WINDOW_TOKENS
+	 *  and the manifest says so (a silent fallback compacted eval runs at 32k
+	 *  while the catalog knew 131k). */
+	contextWindowSource?: "settings" | "catalog";
 	maxOutputTokens?: number;
 	capabilities?: AdapterCapabilities;
 }
@@ -53,7 +60,13 @@ export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBeha
 	const profile = registeredProfiles().find((p) => p.matches(descriptor));
 	const budget = inputBudgetForWindow(descriptor.contextWindow, descriptor.maxOutputTokens ?? profile?.outputReserveTokens);
 	if (budget.inputTokens !== base.context.budgetTokens) base.context = makeContextPolicy(budget);
-	return profile ? { ...base, ...profile.overrides } : base;
+	const resolved = profile ? { ...base, ...profile.overrides } : base;
+	if (resolved.workingFiles) resolved.context = makeContextPolicy(budget, resolved.workingFiles);
+	resolved.contextWindow = {
+		tokens: effectiveWindow(descriptor.contextWindow),
+		source: descriptor.contextWindow !== undefined ? (descriptor.contextWindowSource ?? "settings") : "fallback",
+	};
+	return resolved;
 }
 
 // Profile registrations are side effects — importing them here means every

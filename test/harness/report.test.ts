@@ -220,6 +220,24 @@ describe("buildHarnessReport", () => {
 		expect(report.interventions[0]?.detail?.length).toBeLessThanOrEqual(301);
 	});
 
+	it("rolls up drift signals into summary and scoped frames", () => {
+		const bodies: EventBody[] = [
+			{ type: "tool.requested", callId: "c1", name: "run_command", input: { command: "mvn test" } },
+			{ type: "tool.finished", callId: "c1", name: "run_command", ok: false, output: "exit 1\n[ERROR] cannot find symbol" },
+			{ type: "tool.requested", callId: "c2", name: "run_command", input: { command: "ls -la" } },
+			{ type: "tool.finished", callId: "c2", name: "run_command", ok: false, output: "exit 1\nnope" },
+			{ type: "steer.note", rule: "implementation.error-trend", text: "same failure recurring" },
+			{ type: "steer.note", rule: "implementation.verify-failure-repair", text: "repair the first error" },
+			{ type: "steer.note", rule: "checkpoint.offer-rollback", text: "consider rollback" },
+			{ type: "steer.note", rule: "steering.circuit-breaker", text: "change category" },
+			{ type: "steer.note", rule: "reads.batch", text: "unrelated note" },
+		];
+		const report = buildHarnessReport(log(bodies));
+		expect(report.summary.drift).toEqual({ failedVerifications: 1, repairNotes: 2, checkpointNotes: 1, ignoredSteering: 1 });
+		const scoped = buildHarnessReport(log(bodies), { runId: "run-1" });
+		expect(scoped.scoped?.drift).toEqual(report.summary.drift);
+	});
+
 	it("returns an empty report for an empty log", () => {
 		const report = buildHarnessReport([]);
 		expect(report.runs).toEqual([]);

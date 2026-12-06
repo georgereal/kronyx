@@ -16,7 +16,7 @@ function recapModel(opts: { failRecap?: boolean } = {}) {
 			if (req.tools.length === 0 && req.system.startsWith("You write a brief")) {
 				recapCalls.push(1);
 				if (opts.failRecap) throw new Error("recap call failed");
-				return { text: "RECAP TEXT", toolCalls: [], usage: { inputTokens: 10, outputTokens: 2, cachedTokens: 0 } };
+				return { text: `RECAP TEXT ${"the agent continued the implementation, edited files, and ran the verification which still fails on the first error cluster; open work remains in the live plan steps. ".repeat(2)}`, toolCalls: [], usage: { inputTokens: 10, outputTokens: 2, cachedTokens: 0 } };
 			}
 			return { text: "step", toolCalls: [] };
 		},
@@ -129,5 +129,68 @@ describe("recap compaction (step 6, manual only)", () => {
 		// The finished task's objective stays compacted; the uncovered tail begins with the new objective.
 		expect(ctx.messages.some((m) => m.kind === "user" && m.text === "finished task objective")).toBe(false);
 		expect(ctx.messages[1]).toMatchObject({ kind: "user", text: "new objective" });
+	});
+});
+
+describe("factual recap (transient refusals, third person)", () => {
+	it("rewrites a refused tool line as a transient rule refusal with no body", async () => {
+		const { transcriptOf } = await import("../../src/context/adapters/harnessRecap");
+		const text = transcriptOf(undefined, [
+			{ kind: "tool", name: "read_file", ok: false, output: "Refused by implementation.verify-before-reconstruction: read after evidence", seq: 42, callId: "c1" },
+			{ kind: "tool", name: "run_command", ok: false, output: "exit 1\nsome real error", seq: 43, callId: "c2" },
+		]);
+		expect(text).toContain("tool read_file refused by harness rule implementation.verify-before-reconstruction (seq 42) — transient, not a capability limit");
+		expect(text).not.toContain("read after evidence");
+		expect(text).toContain("tool run_command failed (seq 43): exit 1");
+	});
+
+	it("RECAP_SYSTEM instructs third-person facts and transient-refusal handling", async () => {
+		const { RECAP_SYSTEM } = await import("../../src/context/adapters/harnessRecap");
+		expect(RECAP_SYSTEM).toContain("third person");
+		expect(RECAP_SYSTEM).toContain("transient");
+		expect(RECAP_SYSTEM).toContain("pass/fail");
+		expect(RECAP_SYSTEM).toContain("300 words");
+	});
+});
+
+describe("recap sanitation", () => {
+	const toolCallReply = (text: string) => ({
+		complete: async () => ({ text, toolCalls: [], usage: { inputTokens: 10, outputTokens: 2, cachedTokens: 0 } }),
+	}) as ModelPort;
+	const stateWith = (messages: import("../../src/harness/core/projections").Message[]) => ({ ...initialState(), messages });
+
+	it("a reply that is only leaked tool-call syntax falls back to the deterministic recap", async () => {
+		const model = toolCallReply("Let me read the file.<|tool_call:start|>name: read_file<|tool_arg:start|>name: path: x.ts<|tool_arg:end|><|tool_call:end|>");
+		const state = stateWith([
+			{ kind: "user", text: "stream the xlsx reader", seq: 1 },
+			{ kind: "assistant", text: "writing", toolCalls: [{ callId: "w", name: "write_file", input: { path: "a.java" } }], seq: 2 },
+			{ kind: "tool", callId: "w", name: "write_file", ok: true, output: "Created", seq: 3 },
+			{ kind: "assistant", text: "verifying", toolCalls: [{ callId: "v", name: "run_command", input: { command: "mvn test" } }], seq: 4 },
+			{ kind: "tool", callId: "v", name: "run_command", ok: false, output: "exit 1\nFoo.java:12 error: cannot find symbol", seq: 5 },
+		]);
+		const recap = await makeRecap(model, undefined, [], undefined, undefined, state);
+		expect(recap?.modelGenerated).toBe(false);
+		expect(recap?.text).toContain("Objective: stream the xlsx reader");
+		expect(recap?.text).toContain("a.java ×1");
+		expect(recap?.text).toContain("`mvn test` → fail");
+		expect(recap?.text).toContain("cannot find symbol");
+		expect(recap?.text).not.toContain("<|tool_");
+	});
+
+	it("a clean long brief is kept", async () => {
+		const model = toolCallReply(`The agent replaced the xlsx read path with a streaming XSSF reader in src/main/java/com/threadestimator/ExcelReader.java. ` +
+			`mvn test last failed with "constructor ExcelReader cannot be applied to given types" at ThreadEstimator.java:25. ` +
+			`Open work: wire the streaming reader into the public read API and add multi-row and formula tests, then re-verify.`);
+		const recap = await makeRecap(model, undefined, [], undefined, undefined, stateWith([]));
+		expect(recap?.modelGenerated).toBe(true);
+		expect(recap?.text).toContain("streaming XSSF reader");
+	});
+
+	it("a mixed reply is stripped and kept when enough real text remains", async () => {
+		const model = toolCallReply(`The agent is mid-implementation of the streaming xlsx reader in ExcelReader.java; the last mvn compile failed on the event API signatures.<|tool_call:start|>name: read_file<|tool_call:end|> Next it must fix the imports, then recompile and extend the formula tests.`);
+		const recap = await makeRecap(model, undefined, [], undefined, undefined, stateWith([]));
+		expect(recap?.modelGenerated).toBe(true);
+		expect(recap?.text).not.toContain("<|tool_");
+		expect(recap?.text).toContain("streaming xlsx reader");
 	});
 });

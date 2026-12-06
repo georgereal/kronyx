@@ -12,6 +12,7 @@ export type RunErrorKind =
 	| "provider_refusal"
 	| "provider_quota"
 	| "auth"
+	| "network"
 	| "no_such_tool"
 	| "stopped"
 	| "unknown";
@@ -36,6 +37,11 @@ export function classifyRunError(message: string): { errorKind: RunErrorKind; re
 	if (/\b402\b|exceed your available credits|insufficient (credits|balance)|payment required|weight_exceeds_budget/.test(m)) return { errorKind: "provider_quota", retryable: false };
 	if (/unauthorized|\b401\b|\b403\b|invalid api key|authentication|permission denied/.test(m))
 		return { errorKind: "auth", retryable: false };
+	// Transport died before/while a response arrived — the request never
+	// committed server-side, so re-sending is safe (undici TypeError "fetch
+	// failed" wraps the socket error on err.cause.code).
+	if (/fetch failed|econnreset|etimedout|eai_again|enotfound|epipe|und_err_socket|socket hang up|terminated|network error|networkerror/.test(m))
+		return { errorKind: "network", retryable: true };
 	if (/stopped by user|aborted/.test(m)) return { errorKind: "stopped", retryable: false };
 	return { errorKind: "unknown", retryable: false };
 }

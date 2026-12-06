@@ -21,6 +21,8 @@ import { listModelProfiles } from "../src/context/knowledge/modelProfiles";
 import { CommandVerifier } from "../src/harness/defaults/verifier";
 import { createHarnessToolPort } from "../src/harness/tools/toolPort";
 import { shellExec } from "../src/harness/tools/exec";
+import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint";
+import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 import { createFileTools } from "../src/tools/fileTools";
 import { READ_ONLY_HIDDEN } from "../src/agent/toolSet";
 import { buildSystemPrompt } from "../src/agent/systemPrompt";
@@ -60,6 +62,11 @@ export function loadEvalModels(): string[] {
 
 export const ENV = loadEvalEnv();
 export const LIVE = !!ENV.KRONYX_EVAL_API_KEY;
+/** PLAN-024 6.1 A/B switch: git-checkpoint loop recovery (snapshot on green
+ *  verification, rollback on consecutively-worsening failures). Off by default
+ *  so baseline runs stay comparable; eval workspaces are throwaway copies, so
+ *  the provider's commits/hard-resets are safe here. */
+export const CHECKPOINT = ENV.KRONYX_EVAL_CHECKPOINT === "1" || ENV.KRONYX_EVAL_CHECKPOINT === "true";
 // Normalize common aliases — the matrix keys are exact ("openrouter", not
 // "open-router"), and a miss silently degrades to default shapes (no responses,
 // no reasoning extras), which is exactly the confusing failure to avoid.
@@ -71,6 +78,56 @@ export const MODELS = evalModels.length ? evalModels : [ENV.KRONYX_EVAL_MODEL ??
 export const MODEL = MODELS[0]!;
 
 export const RESULTS_DIR = path.join(process.cwd(), "eval", "results", new Date().toISOString().replace(/[:.]/g, "-"));
+
+// ---------- model catalog ----------
+
+const catalogCache = new Map<string, Promise<Map<string, { contextWindow?: number; maxTokens?: number }>>>();
+
+/** One catalog entry: mirror of the ModelOption fields config.ts's
+ *  toModelOption extracts (context_window/context_length/top_provider fallbacks),
+ *  kept local because config.ts is vscode-coupled. */
+const catalogWindow = (m: Record<string, unknown>): number | undefined => {
+	const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v !== "" ? Number(v) : undefined);
+	const top = m.top_provider as Record<string, unknown> | undefined;
+	return num(m.context_window) ?? num(m.context_length) ?? num(top?.context_length);
+};
+
+/** Fetch {baseUrl}/models once per process and resolve a model's context
+ *  window — eval job windows carry no user profile, so the settings/catalog
+ *  seam inside the extension sees nothing; the driver must look it up itself.
+ *  Failure logs loudly and returns undefined (the 32k fallback stays, and the
+ *  run's context.window-fallback event will say so). */
+export async function catalogContextWindow(baseUrl: string, apiKey: string | undefined, modelId: string): Promise<number | undefined> {
+	try {
+		let catalog = catalogCache.get(baseUrl);
+		if (!catalog) {
+			catalog = (async () => {
+				const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, {
+					headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+				});
+				if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+				const body = (await res.json()) as { data?: Record<string, unknown>[] };
+				const map = new Map<string, { contextWindow?: number; maxTokens?: number }>();
+				for (const m of body.data ?? []) {
+					if (typeof m.id !== "string") continue;
+					const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+					const top = m.top_provider as Record<string, unknown> | undefined;
+					map.set(m.id, { contextWindow: catalogWindow(m), maxTokens: num(m.max_tokens) ?? num(m.max_completion_tokens) ?? num(top?.max_completion_tokens) });
+				}
+				return map;
+			})();
+			catalogCache.set(baseUrl, catalog);
+		}
+		const entry = (await catalog).get(modelId);
+		if (entry?.contextWindow === undefined)
+			console.error(`[eval] WARNING: catalog has no context window for ${modelId} — the run budgets on the 32k fallback`);
+		return entry?.contextWindow;
+	} catch (err) {
+		catalogCache.delete(baseUrl);
+		console.error(`[eval] WARNING: model catalog fetch failed (${err instanceof Error ? err.message : String(err)}) — the run budgets on the 32k fallback`);
+		return undefined;
+	}
+}
 if (LIVE) mkdirSync(RESULTS_DIR, { recursive: true });
 
 // ---------- fixture workspace ----------
@@ -190,7 +247,7 @@ export function evalTraits(providerId: string, modelId: string): string[] {
 	}
 }
 
-export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string; fixture?: (root: string) => void; history?: { task: string; status: string; at: number }[]; log?: FileEventLog; logPath?: string; abortWhen?: (view: RunViewEvent) => boolean; eventsFromSeq?: number } = {}): Promise<LiveRun> {
+export async function runLive(mode: "plan" | "code", task: string, scenario: string, opts: { model?: string; resultsDir?: string; root?: string; fixture?: (root: string) => void; history?: { task: string; status: string; at: number }[]; log?: FileEventLog; logPath?: string; abortWhen?: (view: RunViewEvent) => boolean; eventsFromSeq?: number; inputTokenCeiling?: number; compaction?: boolean } = {}): Promise<LiveRun> {
 	const evalModel = opts.model ?? MODEL;
 	const resultsDir = opts.resultsDir ?? RESULTS_DIR;
 	const root = opts.root ?? fixtureWorkspace(opts.fixture);
@@ -218,15 +275,21 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		modelId: evalModel,
 		store: false,
 		conversations: false,
+		contextWindow: undefined,
 	});
-	const behavior = resolveBehaviorProfile({
+	const window = await catalogContextWindow(BASE_URL, ENV.KRONYX_EVAL_API_KEY, evalModel);
+	const resolvedBehavior = resolveBehaviorProfile({
 		providerId: PROVIDER,
 		modelId: evalModel,
 		profile: "eval",
-		contextWindow: undefined,
+		contextWindow: window,
+		contextWindowSource: window !== undefined ? "catalog" : undefined,
 		maxOutputTokens: undefined,
 		capabilities: model.capabilities,
 	});
+	const behavior = { ...resolvedBehavior,
+		...(opts.inputTokenCeiling !== undefined ? { inputTokenCeiling: opts.inputTokenCeiling } : {}),
+		...(opts.compaction === false ? { recapEnabled: false } : {}) };
 
 	const hidden = new Set(mode === "plan" ? [...READ_ONLY_HIDDEN] : []);
 	const tools = createFileTools({ root, onFileChanged: () => {} });
@@ -255,6 +318,8 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			log,
 			model,
 			behavior,
+			...(CHECKPOINT ? { checkpoint: createGitCheckpointProvider(run) } : {}),
+			referenceProbe: createFsReferenceProbe(root),
 			tools: toolPort,
 			verifier,
 			system,
@@ -298,7 +363,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			if (fs.statSync(src).isFile()) fs.cpSync(src, path.join(dest, f));
 		}
 		if (fs.existsSync(path.join(root, "plans"))) fs.cpSync(path.join(root, "plans"), path.join(dest, "plans"), { recursive: true });
-		writeFileSync(path.join(dest, "meta.json"), JSON.stringify({ providerId: PROVIDER, modelId: evalModel, scenario, mode }));
+		writeFileSync(path.join(dest, "meta.json"), JSON.stringify({ providerId: PROVIDER, modelId: evalModel, scenario, mode, checkpoint: CHECKPOINT }));
 	}
 	return { outcome, events, totalEvents, logPath, log, root, wallMs: Date.now() - startedAt, approvals };
 }

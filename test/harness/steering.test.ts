@@ -265,6 +265,25 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(shell.kind === "deny" && shell.reason).toContain("bypass");
 	});
 
+	it("names the board's acceptance command in the post-write verification refusal", async () => {
+		const { before, after } = rules();
+		const ledger = {
+			order: ["t1"],
+			tasks: {
+				t1: {
+					id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn -q package && mvn -q test" }, dependsOn: [], status: "in_progress" as const,
+					steps: [{ id: "s1", text: "write the reader", status: "pending" as const, callIds: [], signal: { tool: "write_file", path: "src/A.java" } }],
+					evidence: [],
+				},
+			},
+			verified: [],
+		};
+		await after.decide({ ...afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1), ledger });
+		const denied = await before.decide({ ...beforeCtx("read_file", { path: "src/A.java" }, 2), ledger });
+		expect(denied).toMatchObject({ kind: "deny" });
+		expect(denied.kind === "deny" && denied.reason).toContain("mvn -q package && mvn -q test");
+	});
+
 	it("rejects empty implementation source files as placeholder progress", async () => {
 		const { before } = rules();
 		const empty = await before.decide(beforeCtx("write_file", { path: "src/Placeholder.java", content: "" }, 1));
@@ -350,4 +369,128 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(decision.kind === "note" && decision.text).toContain("smallest integrating edit");
 	});
 
+});
+
+describe("implementation.error-trend (PLAN-024 6.2)", () => {
+	const rule = () => builtinRules({ writable: true }).find((r) => r.rule.id === "implementation.error-trend")!.rule as HookRule<SteerContext["afterTool"]>;
+	const afterCtx = (name: string, input: unknown, ok: boolean, output = ""): SteerContext["afterTool"] => ({
+		call: { callId: `${name}-x`, name, input },
+		ok,
+		output,
+		ledger: emptyLedger(),
+	});
+	const fail = (lines: number) => Array.from({ length: lines }, (_, i) => `[ERROR] src/A.java:[${i + 1},1] cannot find symbol`).join("\n");
+
+	it("stays silent on a single failure and on a passing verification", async () => {
+		const r = rule();
+		expect(await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(1)))).toEqual({ kind: "allow" });
+		expect(await r.decide(afterCtx("run_command", { command: "mvn test" }, true, ""))).toEqual({ kind: "allow" });
+	});
+
+	it("notes a recurring identical failure", async () => {
+		const r = rule();
+		await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)));
+		const second = await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)));
+		expect(second.kind).toBe("note");
+		expect(second.kind === "note" && second.text).toContain("recurred");
+	});
+
+	it("notes a growing failure (the repair made it worse)", async () => {
+		const r = rule();
+		await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)));
+		const worse = await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(5)));
+		expect(worse.kind).toBe("note");
+		expect(worse.kind === "note" && worse.text).toContain("made things worse");
+	});
+
+	it("resets the trend once verification passes", async () => {
+		const r = rule();
+		await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)));
+		await r.decide(afterCtx("run_command", { command: "mvn test" }, true, ""));
+		// A fresh single failure after a pass is not yet a trend.
+		expect(await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)))).toEqual({ kind: "allow" });
+	});
+
+	it("ignores masked or refused verification output", async () => {
+		const r = rule();
+		expect(await r.decide(afterCtx("run_command", { command: "mvn test; echo done" }, false, fail(2)))).toEqual({ kind: "allow" });
+		expect(await r.decide(afterCtx("run_command", { command: "mvn test" }, false, "Refused by implementation.verify-before-reconstruction: ..."))).toEqual({ kind: "allow" });
+	});
+});
+
+describe("implementation.verify-starvation (PLAN-024 6.4)", () => {
+	const starvingLedger = (verified: string[] = []) => ({
+		order: ["t1"],
+		tasks: {
+			t1: {
+				id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status: "in_progress" as const,
+				steps: [{ id: "s1", text: "wire it", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/A.java" } }],
+				evidence: [],
+			},
+		},
+		verified,
+	});
+	// The before/after pair share closure state only within one builtinRules()
+	// call — build them together.
+	const pair = () => {
+		const rules = builtinRules({ writable: true });
+		return {
+			before: rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const write = { callId: "w", name: "write_file", input: { path: "src/A.java", content: "class A {}" } };
+	const bctx = (ledger: ReturnType<typeof starvingLedger>): SteerContext["beforeTool"] => ({ call: write, ledger: ledger as never, outcomes: {} });
+	const actx = (name: string, input: unknown, ok: boolean, output = "", ledger?: ReturnType<typeof starvingLedger>): SteerContext["afterTool"] => ({
+		call: { callId: `${name}-x`, name, input },
+		ok,
+		output,
+		ledger: (ledger ?? starvingLedger()) as never,
+	});
+
+	it("stays silent below the threshold and with no starving task", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		for (let i = 0; i < 10; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
+		expect(await b.decide(bctx(ledger))).toEqual({ kind: "allow" });
+		// acceptance-none tasks never starve — they self-verify on close.
+		const noneLedger = starvingLedger();
+		(noneLedger.tasks.t1 as { acceptance: { kind: string } }).acceptance = { kind: "none" };
+		for (let i = 0; i < 40; i++) await a.decide(actx("write_file", write.input, true, "", noneLedger));
+		expect(await b.decide(bctx(noneLedger))).toEqual({ kind: "allow" });
+	});
+
+	it("denies mutation past the threshold and names the closure path", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
+		const denied = await b.decide(bctx(ledger));
+		expect(denied.kind).toBe("deny");
+		expect(denied.kind === "deny" && denied.reason).toContain("task_update");
+		// Verification commands and task tools stay open — closure must remain reachable.
+		expect(await b.decide({ call: { callId: "v", name: "run_command", input: { command: "mvn test" } }, ledger: ledger as never, outcomes: {} })).toEqual({ kind: "allow" });
+	});
+
+	it("resets when the task lands in ledger.verified", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
+		expect((await b.decide(bctx(ledger))).kind).toBe("deny");
+		// The acceptance check ran and passed — t1 is verified now.
+		const verifiedLedger = starvingLedger(["t1"]);
+		await a.decide(actx("task_update", { id: "t1", status: "done" }, true, "", verifiedLedger));
+		for (let i = 0; i < 5; i++) await a.decide(actx("write_file", write.input, true, "", verifiedLedger));
+		expect(await b.decide(bctx(verifiedLedger))).toEqual({ kind: "allow" });
+	});
+
+	it("resets when a task_update→done attempt reaches the acceptance check", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
+		expect((await b.decide(bctx(ledger))).kind).toBe("deny");
+		// Failed acceptance still counts as engagement — the verifier ran.
+		await a.decide(actx("task_update", { id: "t1", status: "done" }, false, "Acceptance check failed for t1: mvn test exited 1", ledger));
+		for (let i = 0; i < 10; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
+		expect(await b.decide(bctx(ledger))).toEqual({ kind: "allow" });
+	});
 });

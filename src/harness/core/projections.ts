@@ -304,6 +304,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		case "execution.state_snapshotted":
 		case "model.request":
+		case "symbol.probe":
 			// Observability-only capture — never projected into model-facing state.
 			break;
 		case "context.cleared":

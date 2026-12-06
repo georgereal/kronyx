@@ -14,6 +14,14 @@
 import { registerBehaviorProfile } from "./index";
 import { solarSteeringPolicy } from "./solarSteering";
 import { solarTextToolCalls } from "./solarToolSyntax";
+import { tightSteeringPolicy } from "./tightSteering";
+
+// Hard input-token budget for models that spin without converging: claude-haiku
+// finishes this scenario class in ~400k input tokens and gemini in ~262k, while
+// solar spent 3.69M on 2026-12-06 without converging. At the ceiling the run
+// pauses (budget: Nk input tokens) — a resume grants another window rather
+// than letting a non-converging run burn unbounded spend.
+const NON_CONVERGING_MODEL_TOKEN_CEILING = 1_000_000;
 
 // nemotron-3-nano-30b: 80% reread ratio across measured runs — the extreme
 // outlier in the matrix. Its loop shape is re-reading the same files hoping
@@ -21,7 +29,7 @@ import { solarTextToolCalls } from "./solarToolSyntax";
 // warnings and re-reads anyway). enforce cuts the loop physically.
 registerBehaviorProfile({
 	matches: (d) => /nemotron-3-nano/i.test(d.modelId),
-	overrides: { negativeEvidenceLevel: "enforce" },
+	overrides: { negativeEvidenceLevel: "enforce", inputTokenCeiling: NON_CONVERGING_MODEL_TOKEN_CEILING },
 });
 
 // thinkingmachines/inkling-2-mini: 71% reread ratio in its first measured
@@ -33,7 +41,7 @@ registerBehaviorProfile({
 // re-read loops. Revisit if later runs show notes-level sufficing.
 registerBehaviorProfile({
 	matches: (d) => /inkling|thinkingmachines/i.test(d.modelId) || /thinkingmachines/i.test(d.providerId),
-	overrides: { negativeEvidenceLevel: "enforce" },
+	overrides: { negativeEvidenceLevel: "enforce", inputTokenCeiling: NON_CONVERGING_MODEL_TOKEN_CEILING },
 });
 
 // solar-mini-4-5: 26% reread ratio + 44% manual close rate over 50 eval
@@ -45,7 +53,16 @@ registerBehaviorProfile({
 // one-shot hard checkpoint before overwriting a file it has already read. See solarSteering.ts.
 registerBehaviorProfile({
 	matches: (d) => /solar-mini/i.test(d.modelId),
-	overrides: { negativeEvidenceLevel: "enforce", steering: { rules: solarSteeringPolicy }, textToolCalls: solarTextToolCalls },
+	overrides: {
+		negativeEvidenceLevel: "enforce",
+		hideRefusedTools: true,
+		steering: { rules: solarSteeringPolicy },
+		textToolCalls: solarTextToolCalls,
+		inputTokenCeiling: NON_CONVERGING_MODEL_TOKEN_CEILING,
+		// Re-read loop (a1f1ab3d: 26 full+range re-reads of the same two files —
+		// capped reads lost the middle, collapsed results lost the rest).
+		workingFiles: { maxFiles: 4, maxChars: 40_000, maxFileChars: 25_000 },
+	},
 	// Output reservation: controlled probes (Dec 5, funded account) show 16k tokens accepted
 	// even at 18k chars of prompt — the earlier 402 weight_exceeds_budget refusals were
 	// OpenRouter's worst-case-cost-vs-credit-balance check firing during an account credit
@@ -54,11 +71,25 @@ registerBehaviorProfile({
 	outputReserveTokens: 16384,
 });
 
-// gpt-5-nano: 23% reread but ghost-hunt honest (marked the board blocked
-// rather than looping or inventing) — notes suffice for now. No entry:
-// the default IS notes, and an absent profile means the default. Recorded
-// here as a comment so the next person knows it was measured, not forgotten.
-// Re-measure if its read-loop shape resurfaces in production.
+// gpt-5-nano: earlier measurement — 23% reread but ghost-hunt honest (marked
+// the board blocked rather than looping or inventing), so it stayed on
+// defaults. The 2026-12-06 ThreadEstimator IDE run overturned that: ~15 read
+// calls refused by implementation.verify-before-reconstruction and ignored,
+// 17 steering notes, 12 orphan production files (StreamingPilot*.java), no
+// existing production file edited — refusal text changed nothing. Tight mode:
+// enforce + circuit breaker + refused tools hidden + the integration-first
+// write gate.
+registerBehaviorProfile({
+	matches: (d) => /gpt-5-nano/i.test(d.modelId),
+	overrides: {
+		negativeEvidenceLevel: "enforce",
+		steeringCircuitBreaker: "enforce",
+		hideRefusedTools: true,
+		steering: { rules: tightSteeringPolicy },
+		inputTokenCeiling: NON_CONVERGING_MODEL_TOKEN_CEILING,
+		workingFiles: { maxFiles: 4, maxChars: 40_000, maxFileChars: 25_000 },
+	},
+});
 
 // gemini-3.5-flash-lite: 11% reread, 79% convergence, ghost-hunt converged
 // on the honest negative WITH the notes-level steering firing mid-run —

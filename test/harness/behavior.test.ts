@@ -16,7 +16,7 @@ const model = (texts: string[]): ModelPort => {
 describe("resolveBehaviorProfile", () => {
 	it("returns the default composition when no profile matches", () => {
 		const behavior = resolveBehaviorProfile({ providerId: "openai", modelId: "m" });
-		expect(Object.keys(behavior).sort()).toEqual(["context", "evidence", "loopControl", "negativeEvidenceLevel", "planner", "recap", "steering"]);
+		expect(Object.keys(behavior).sort()).toEqual(["context", "contextWindow", "evidence", "loopControl", "negativeEvidenceLevel", "planner", "recap", "steering"]);
 	});
 
 	it("applies a registered profile's overrides on provider/model match, keeping the rest default", () => {
@@ -85,8 +85,9 @@ describe("context-window-derived budget", () => {
 		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "nvidia/nemotron-3-nano-30b-a3b" }).negativeEvidenceLevel).toBe("enforce");
 		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" }).negativeEvidenceLevel).toBe("enforce");
 		expect(resolveBehaviorProfile({ providerId: "vercel-ai-gateway", modelId: "thinkingmachines/inkling-2-mini" }).negativeEvidenceLevel).toBe("enforce");
+		// nano earned tight mode on the 2026-12-06 ThreadEstimator run (refusals ignored, orphan pile)
+		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "openai/gpt-5-nano" }).negativeEvidenceLevel).toBe("enforce");
 		// measured-honest models keep the notes default
-		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "openai/gpt-5-nano" }).negativeEvidenceLevel).toBe("notes");
 		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "google/gemini-3.5-flash-lite" }).negativeEvidenceLevel).toBe("notes");
 		expect(resolveBehaviorProfile({ providerId: "openrouter", modelId: "anthropic/claude-haiku-5.5" }).negativeEvidenceLevel).toBe("notes");
 	});

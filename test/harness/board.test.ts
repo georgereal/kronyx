@@ -103,6 +103,31 @@ describe("planner", () => {
 		expect(writableRun.requests[0]?.system).not.toContain("READ-ONLY");
 	});
 
+	it("retries once with corrective feedback when the planner reply doesn't parse", async () => {
+		const m = scripted([
+			{ text: "I think the plan is to read some files and then decide", toolCalls: [] },
+			{ text: PLAN_JSON, toolCalls: [] },
+		]);
+		const plan = await makePlan(m.model, "fix the bug");
+		expect(plan.tasks).toHaveLength(1);
+		expect(plan.fallback).toBeUndefined();
+		expect(m.requests).toHaveLength(2);
+		const retryMsg = m.requests[1]?.messages.at(-1);
+		expect(retryMsg?.kind === "user" && retryMsg.text).toContain("ONLY the JSON");
+	});
+
+	it("falls back after the retry also fails, reporting the last error", async () => {
+		const m = scripted([
+			{ text: "prose, no json", toolCalls: [] },
+			{ text: "still prose", toolCalls: [] },
+		]);
+		const plan = await makePlan(m.model, "do a thing");
+		expect(plan.fallback).toBe(true);
+		expect(plan.tasks).toHaveLength(1);
+		expect(plan.error).toContain("no usable JSON plan");
+		expect(m.requests).toHaveLength(2);
+	});
+
 	it("passes the existing board to the planner and honors a reuse answer", async () => {
 		const m = scripted([{ text: '{"tasks":[]}', toolCalls: [] }]);
 		const plan = await makePlan(m.model, "redo the same task", { board: "Task board:\n- inv1 [in_progress] Survey" });
@@ -710,6 +735,51 @@ describe("harness-owned board", () => {
 		expect(loop.projection.ledger.tasks.inv2?.status).not.toBe("blocked");
 	});
 
+	it("task_replace strips dead dependency edges into step-less container tasks and warns on backward edges", async () => {
+		const planJson = JSON.stringify({ tasks: [{ id: "t0", title: "seed", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "read the seed", signal: { tool: "read_file", path: "seed.txt" } }] }] });
+		const replacement = [
+			{ id: "prep", title: "Prepare", acceptance: { kind: "none" }, dependsOn: ["check"], steps: [{ id: "s1", text: "Edit the setup file", signal: { tool: "edit_file", path: "setup.java" } }] },
+			{ id: "work", title: "Implement", acceptance: { kind: "none" }, dependsOn: ["reqs"], steps: [{ id: "s1", text: "Edit the reader", signal: { tool: "edit_file", path: "reader.java" } }] },
+			{ id: "reqs", title: "Requirements", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Rows stream without materializing the workbook" },
+				{ id: "s2", text: "Formula cells resolve from cached values" },
+			] },
+			{ id: "check", title: "Verify", acceptance: { kind: "none" }, dependsOn: ["work"], steps: [{ id: "s1", text: "Run mvn test" }] },
+		];
+		const m = scripted([
+			{ text: planJson, toolCalls: [] },
+			acting(call("seed-read", "read_file", { path: "seed.txt" })),
+			acting(call("extra-read", "read_file", { path: "notes.md" })),
+			acting(call("replace", "task_replace", { tasks: replacement })),
+			acting(call("edit-work", "edit_file", { path: "reader.java", edits: [{ old_text: "a", new_text: "b" }] })),
+			acting(call("verify", "run_command", { command: "mvn test" })),
+			acting(call("edit-prep", "edit_file", { path: "setup.java", edits: [{ old_text: "a", new_text: "b" }] })),
+			// The step-less container's prose steps cascade-close on distinct
+			// post-replace investigation evidence.
+			acting(call("req-read-1", "read_file", { path: "a.txt" })),
+			acting(call("req-read-2", "read_file", { path: "b.txt" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["read_file", "edit_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("stream the reader", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace") as { ok?: boolean; output?: string };
+		expect(replaceFinished.ok).toBe(true);
+		expect(replaceFinished.output).toContain("Normalized 1 dependency edge");
+		expect(replaceFinished.output).toContain("listed later");
+		const ledger = loop.projection.ledger;
+		expect(ledger.tasks.work?.dependsOn ?? []).not.toContain("reqs");
+		// prep→check pointed forward in submission order — topo sort kept the
+		// edge but the result warns the model its listing contradicted its deps.
+		expect(ledger.tasks.prep?.dependsOn).toEqual(["check"]);
+		expect(ledger.tasks.check?.dependsOn).toEqual(["work"]);
+		expect(m.left()).toBe(0);
+	});
+
 	it("a read_files batch satisfies a read_file signal", async () => {
 		const m = scripted([
 			{ text: PLAN_JSON, toolCalls: [] },
@@ -887,4 +957,251 @@ describe("boardOf attribution", () => {
 		expect(loop.projection.ledger.tasks.inv1?.status).toBe("done");
 	});
 
+});
+
+describe("step-signal normalization (reads never close implementation)", () => {
+	const sketchJson = JSON.stringify({
+		tasks: [{ id: "inv1", title: "Survey", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Read the reader implementation", signal: { tool: "read_file" } }] }],
+	});
+	// The inv2 shape from the solar streaming eval: implementation steps planned
+	// with read_file signals auto-closed the board at zero writes.
+	const implSteps = [
+		{ id: "s1", text: "Implement streaming/event-based (XSSF SAX) read path", signal: { tool: "read_file" } },
+		{ id: "s2", text: "Read cached formula results preserving numeric and string behavior", signal: { tool: "read_file" } },
+		{ id: "s3", text: "Preserve existing output format and public read API", signal: { tool: "read_file" } },
+		{ id: "s4", text: "Add/update tests covering multi-row input", signal: { tool: "read_file" } },
+		{ id: "s5", text: "Run mvn compile and mvn test" },
+	];
+	const specs: ToolSpec[] = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+
+	it("task_replace normalizes read-shaped implementation signals; only writes + the verify command close steps", async () => {
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("survey", "read_file", { path: "ExcelReader.java" })),
+			acting(call("replace", "task_replace", { tasks: [{ id: "t1", title: "Rework read path for streaming xlsx", acceptance: { kind: "none" }, steps: implSteps }] })),
+			// A read after the replace must NOT close the implementation steps.
+			acting(call("probe-read", "read_file", { path: "ExcelReader.java" })),
+			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
+			acting(call("w2", "write_file", { path: "b.java", content: "x" })),
+			acting(call("w3", "write_file", { path: "c.java", content: "x" })),
+			acting(call("w4", "write_file", { path: "d.java", content: "x" })),
+			acting(call("verify", "run_command", { command: "mvn -q test" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("stream the xlsx read path", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace") as { ok?: boolean; output?: string };
+		expect(replaceFinished.ok).toBe(true);
+		expect(replaceFinished.output).toContain("Normalized 5 step signal(s)");
+		const steps = loop.projection.ledger.tasks.t1?.steps ?? [];
+		expect(steps.slice(0, 4).map((s) => s.signal?.tool)).toEqual(["write_file", "write_file", "write_file", "write_file"]);
+		expect(steps[4]?.signal).toEqual({ tool: "run_command", path: "mvn test" });
+		expect(steps.every((s) => s.status === "done")).toBe(true);
+		// Evidence allocation: writes closed s1–s4, the command closed s5; the
+		// probe read closed nothing.
+		expect(steps.map((s) => s.callIds[0])).toEqual(["w1", "w2", "w3", "w4", "verify"]);
+		expect(m.left()).toBe(0);
+	});
+
+	it("planner-emitted read signals on implementation steps are normalized before the board exists", async () => {
+		const implPlan = JSON.stringify({
+			tasks: [{ id: "inv1", title: "Rework read path for streaming xlsx", acceptance: { kind: "none" }, steps: implSteps }],
+		});
+		const m = scripted([
+			{ text: implPlan, toolCalls: [] },
+			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
+			acting(call("w2", "write_file", { path: "b.java", content: "x" })),
+			acting(call("w3", "write_file", { path: "c.java", content: "x" })),
+			acting(call("w4", "write_file", { path: "d.java", content: "x" })),
+			acting(call("verify", "run_command", { command: "mvn test" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("stream the xlsx read path", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.signal-normalized")).toHaveLength(1);
+		const steps = loop.projection.ledger.tasks.inv1?.steps ?? [];
+		expect(steps.slice(0, 4).every((s) => s.signal?.tool === "write_file")).toBe(true);
+		expect(steps[4]?.signal?.tool).toBe("run_command");
+		expect(m.left()).toBe(0);
+	});
+
+	it("read-only runs keep the planner's signals untouched", async () => {
+		const implPlan = JSON.stringify({
+			tasks: [{ id: "inv1", title: "Investigate", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Read the reader implementation", signal: { tool: "read_file" } }] }],
+		});
+		const m = scripted([{ text: implPlan, toolCalls: [] }, acting(call("r", "read_file", { path: "a.java" })), finish("done")]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools([readSpec]);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
+		const outcome = await loop.run("survey the reader", undefined, undefined, { plan: true });
+		expect(outcome.status).toBe("completed");
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.signal-normalized")).toHaveLength(0);
+		expect(loop.projection.ledger.tasks.inv1?.steps[0]?.signal?.tool).toBe("read_file");
+	});
+});
+
+describe("step reopen after verification failure", () => {
+	const sketchJson = JSON.stringify({
+		tasks: [{ id: "inv1", title: "Survey", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Read the reader implementation", signal: { tool: "read_file" } }] }],
+	});
+	const implTask = [{ id: "t1", title: "Implement streaming", acceptance: { kind: "none" }, steps: [
+		{ id: "s1", text: "Implement the streaming reader", signal: { tool: "write_file", path: "a.java" } },
+		{ id: "s2", text: "Run mvn test" },
+	] }];
+	const specs: ToolSpec[] = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+
+	it("done → in_progress is legal when a later verification failed, and a legal reopen does not churn", async () => {
+		const failTools: ToolPort = {
+			specs: () => specs,
+			execute: async (name, _input) =>
+				name === "run_command" ? { ok: false, output: "exit 1\nerror: cannot find symbol" } : { ok: true, output: "ok" },
+		};
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("survey", "read_file", { path: "x.java" })),
+			acting(call("replace", "task_replace", { tasks: implTask })),
+			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
+			// Verification fails after s1 closed — reopen must be legal.
+			acting(call("v1", "run_command", { command: "mvn test" })),
+			acting(call("reopen", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			// More board-only turns after the reopen — a legal reopen reset the streak,
+			// so three still-succeeding churn turns only reach the note threshold.
+			acting(call("u1", "task_step_update", { taskId: "t1", stepId: "s1", status: "pending" })),
+			acting(call("u2", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			acting(call("w2", "write_file", { path: "a.java", content: "y" })),
+			acting(call("v2", "run_command", { command: "mvn test" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools: failTools, verifier: pass, writable: true });
+		const outcome = await loop.run("stream it", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const reopenFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "reopen") as { ok?: boolean; output?: string };
+		expect(reopenFinished.ok).toBe(true);
+		expect(reopenFinished.output).toContain("reopened");
+		const reopenEvent = events.find((e) => e.type === "step.updated" && (e as { reason?: string }).reason?.startsWith("reopened:"));
+		expect(reopenEvent).toBeTruthy();
+		expect(outcome.status).not.toBe("paused");
+	});
+
+	it("reopen without a later failing verification is refused", async () => {
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("survey", "read_file", { path: "x.java" })),
+			acting(call("replace", "task_replace", { tasks: implTask })),
+			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
+			acting(call("reopen", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			acting(call("v1", "run_command", { command: "mvn test" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("stream it", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const reopenFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "reopen") as { ok?: boolean; output?: string };
+		expect(reopenFinished.ok).toBe(false);
+		expect(reopenFinished.output).toContain("no verification has failed since it closed");
+	});
+
+	it("three refused board-only calls do not trigger board.churn", async () => {
+		// task_step_update to an impossible transition is refused — the board never
+		// changes, so the streak must not grow.
+		const m = scripted([
+			{ text: sketchJson, toolCalls: [] },
+			acting(call("survey", "read_file", { path: "x.java" })),
+			acting(call("replace", "task_replace", { tasks: implTask })),
+			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
+			acting(call("bad1", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			acting(call("bad2", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			acting(call("bad3", "task_step_update", { taskId: "t1", stepId: "s1", status: "in_progress" })),
+			acting(call("w2", "write_file", { path: "a.java", content: "y" })),
+			acting(call("v1", "run_command", { command: "mvn test" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		const outcome = await loop.run("stream it", undefined, undefined, { plan: true });
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "board.churn")).toHaveLength(0);
+		expect(outcome.status).not.toBe("paused");
+	});
+});
+
+describe("step-less replacement boards (run 7a84ceaf regression)", () => {
+	const specs: ToolSpec[] = ["search_files", "write_file", "read_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
+	const signaledPlan = [{
+		id: "t1", title: "Investigate the reader", acceptance: { kind: "none" },
+		steps: [{ id: "s1", text: "Search for the reader", signal: { tool: "search_files" } }],
+	}];
+	const steplessPlan = [
+		{ id: "s1", title: "Rewrite ExcelReader with streaming API", acceptance: { kind: "command", command: "mvn test" }, steps: [] },
+		{ id: "s2", title: "Add formula tests", acceptance: { kind: "command", command: "mvn test" }, steps: [] },
+	];
+
+	it("task_replace synthesizes a step from the title for step-less tasks in a writable run", async () => {
+		const m = scripted([
+			acting(call("r1", "task_replace", { tasks: steplessPlan })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("stream the reader");
+		const events = await log.read();
+		const created = events.filter((e) => e.type === "task.created") as Array<{ task: { id: string; steps: Array<{ text: string }> } }>;
+		const impl = created.find((e) => e.task.id !== "x1" && e.task.steps.length > 0);
+		expect(impl).toBeDefined();
+		// Every created plan task carries exactly the synthesized title step.
+		const planTasks = created.filter((e) => !e.task.id.startsWith("x"));
+		for (const t of planTasks) expect(t.task.steps).toHaveLength(1);
+	});
+
+	it("no divergence episodes open when the active plan is signal-less, even with a done signaled plan in history", async () => {
+		const m = scripted([
+			acting(call("r1", "task_replace", { tasks: signaledPlan })),
+			acting(call("search", "search_files", { pattern: "excel" })),
+			acting(call("r2", "task_replace", { tasks: steplessPlan })),
+			// Off-plan write to a file no step names: under pre-fix activation the
+			// done p1 signals kept tracking armed and every write diverged.
+			acting(call("w1", "write_file", { path: "src/main/java/com/threadestimator/StreamingXlsxReader.java", content: "x" })),
+			acting(call("w2", "write_file", { path: "src/main/java/com/threadestimator/StreamingXlsxReader.java", content: "y" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("stream the reader");
+		const events = await log.read();
+		const episodes = events.filter((e) => e.type === "task.created" && (e as { task?: { origin?: string } }).task?.origin === "divergence");
+		expect(episodes).toHaveLength(0);
+	});
+
+	it("divergence episodes still open when the ACTIVE plan carries signals and the write serves none", async () => {
+		const activeSignaled = [
+			{ id: "t1", title: "Implement streaming", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Edit the reader", signal: { tool: "edit_file", path: "src/main/java/com/threadestimator/ExcelReader.java" } }] },
+		];
+		const m = scripted([
+			acting(call("r1", "task_replace", { tasks: activeSignaled })),
+			acting(call("w1", "write_file", { path: "totally/unrelated/Orphan.java", content: "x" })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("stream the reader");
+		const events = await log.read();
+		const episodes = events.filter((e) => e.type === "task.created" && (e as { task?: { origin?: string } }).task?.origin === "divergence");
+		expect(episodes.length).toBeGreaterThan(0);
+	});
 });

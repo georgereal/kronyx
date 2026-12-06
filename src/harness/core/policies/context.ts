@@ -52,6 +52,10 @@ export interface ContextManifestRequest {
 	reductionLevel?: number;
 	/** True when the input could not fit the budget even at maximum reduction — a critical budget violation the manifest must record, never hide. */
 	overBudget?: boolean;
+	/** Window the input budget was derived from + provenance (settings / catalog / 32k fallback) — observability only. */
+	contextWindow?: { tokens: number; source: "settings" | "catalog" | "fallback" };
+	/** Mirrors HarnessBehavior.recapEnabled into the manifest (observability). */
+	recapEnabled?: boolean;
 }
 
 

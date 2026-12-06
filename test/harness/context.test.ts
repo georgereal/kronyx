@@ -201,6 +201,36 @@ describe("context projection (M6)", () => {
 		expect(taskBoard(initialState())).toBeUndefined();
 	});
 
+	it("hides stale (superseded-plan) tasks behind a single history line", () => {
+		const state = initialState();
+		const steps = [{ id: "s1", text: "x", status: "in_progress" as const, callIds: [] }];
+		const acceptance = { kind: "none" as const };
+		state.ledger.tasks = {
+			t1: { id: "t1", title: "Old plan task", status: "stale", planId: "p1", acceptance, dependsOn: [], steps, evidence: [] },
+			t2: { id: "t2", title: "Live task", status: "in_progress", planId: "p2", acceptance, dependsOn: [], steps, evidence: [] },
+			t3: { id: "t3", title: "Older plan task", status: "stale", planId: "p1", acceptance, dependsOn: [], steps, evidence: [] },
+		};
+		state.ledger.order = ["t1", "t2", "t3"];
+		const board = taskBoard(state)!;
+		expect(board).not.toContain("Old plan task");
+		expect(board).not.toContain("Older plan task");
+		expect(board).toContain("- t2 [in_progress] Live task");
+		expect(board).toContain("Superseded: 2 task(s) from earlier plan versions (p1) — history only, not work");
+	});
+
+	it("renders header + superseded line when every task is stale", () => {
+		const state = initialState();
+		const acceptance = { kind: "none" as const };
+		state.ledger.tasks = {
+			t1: { id: "t1", title: "Old", status: "stale", acceptance, dependsOn: [], steps: [], evidence: [] },
+		};
+		state.ledger.order = ["t1"];
+		const board = taskBoard(state)!;
+		expect(board).toContain("Task board:");
+		expect(board).toContain("Superseded: 1 task(s)");
+		expect(board).not.toContain("- t1");
+	});
+
 	describe("message compaction", () => {
 		async function longRun(longText: string, extra: number) {
 			const log = new MemoryEventLog(() => 1);

@@ -25,6 +25,7 @@ import {
 	prefixHash,
 	taskBoard,
 	type ProjectionBudget,
+	type WorkingFilesBudget,
 } from "../../context/adapters/harnessProjection";
 import { createHarnessContextManager } from "../../context/adapters/harnessContextManager";
 
@@ -64,8 +65,8 @@ export const SYSTEM_INSTRUCTIONS = [
 	"Tool results open with their answer when the full output is large — outcome first, detail below. Older results compress to their answer line plus a seq pointer. Nothing is ever lost: the full detail of any tool call stays recoverable with log_slice or recall_context whenever you need it — ask for it instead of re-running the tool.",
 ].join("\n");
 
-export function buildContext(state: HarnessState, tools: readonly ToolSpec[], system = SYSTEM_INSTRUCTIONS, runId?: string, budget?: ProjectionBudget) {
-	return buildHarnessContextProjection(state, tools, system, runId, budget);
+export function buildContext(state: HarnessState, tools: readonly ToolSpec[], system = SYSTEM_INSTRUCTIONS, runId?: string, budget?: ProjectionBudget, workingFiles?: WorkingFilesBudget) {
+	return buildHarnessContextProjection(state, tools, system, runId, budget, workingFiles);
 }
 
 /**
@@ -75,8 +76,8 @@ export function buildContext(state: HarnessState, tools: readonly ToolSpec[], sy
  * is a loop generator). resolveBehaviorProfile passes the token-measured
  * budget derived from the model's window and output reserve.
  */
-export function makeContextPolicy(budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET): ContextPolicy {
-	const manager = createHarnessContextManager(budget);
+export function makeContextPolicy(budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFiles?: WorkingFilesBudget): ContextPolicy {
+	const manager = createHarnessContextManager(budget, workingFiles);
 	return {
 		build: (state, tools, system, runId) => manager.build(state, tools, system, runId),
 		capResult: (message) => manager.capResult(message),

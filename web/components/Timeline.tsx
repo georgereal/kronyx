@@ -712,6 +712,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 			rate_limit: { title: "Provider rate limit", hint: "The model provider throttled the request." },
 			context_overflow: { title: "Context overflow", hint: "The conversation grew past the model's context window." },
 			auth: { title: "Authentication failed", hint: "Check the provider credentials in Settings." },
+			network: { title: "Network failure", hint: "The connection to the provider dropped before the response arrived." },
 			no_such_tool: { title: "Tool unavailable", hint: "The model tried to call a tool this mode doesn't provide." },
 			stopped: { title: "Stopped", hint: "" },
 			unknown: { title: "Run failed", hint: "" },

@@ -371,6 +371,10 @@ export class HarnessAgentEngine implements AgentEngine {
 				log: this.opts.log,
 				model,
 				behavior,
+				...(this.opts.host.checkpoint ? { checkpoint: this.opts.host.checkpoint } : {}),
+				...(this.opts.host.referenceProbe ? { referenceProbe: this.opts.host.referenceProbe } : {}),
+				...(this.opts.host.symbolProbe ? { symbolProbe: this.opts.host.symbolProbe } : {}),
+				workspaceRoot: this.opts.host.workspaceRoot,
 				tools: assembly.toolPort,
 				verifier: this.opts.verifier ?? assembly.verifier,
 				emit: (e) => {

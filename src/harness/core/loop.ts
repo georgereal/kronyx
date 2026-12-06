@@ -24,12 +24,11 @@ import {
 	type Usage,
 	type VerifierPort,
 } from "./contracts";
-import { callFingerprint, hashText } from "./canonical";
+import { callFingerprint, hashText, normalizeCallInputPaths, normWorkspacePath } from "./canonical";
 import { classifyRunError } from "../../agent/errorKind";
 import { LOG_SLICE, LOG_SLICE_SPEC, SYSTEM_INSTRUCTIONS } from "../defaults/context";
 import { prescriptionFor } from "../defaults/loopControl";
 import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
-import { isVerificationCommand } from "../tools/verification";
 import { settledCalls } from "../defaults/evidence";
 import { statelessStrategy } from "../defaults/strategy";
 import { READ_FILES } from "../tools/batchReads";
@@ -42,10 +41,20 @@ import { normalizeToolResult } from "../../context/ingest/normalizeToolResult";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
+import { collectWorkingFiles, toolInputsByCallId } from "../../context/adapters/harnessProjection";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
+import type { CheckpointProvider } from "./policies/checkpoint";
+import type { ReferenceProbe } from "./policies/references";
+import type { SymbolProbe } from "./policies/symbols";
+import { broadenTestCommand, isProductionPath, pathStem, sourceExtFamily, wordAppearsIn } from "../tools/finishGates";
+import { callServesPlan, softMatchStep } from "./divergence";
 import { initialState, project, reduce, type HarnessState } from "./projections";
 import { callIsReadOnly, READ_ONLY_TOOL_NAMES, SteeringRegistry } from "../defaults/steering";
-import { inferStepSignal } from "../planning/stepSignals";
+import { CircuitBreakerRegistry, isEscapeCall, type CircuitBreakerMode } from "../defaults/circuitBreaker";
+import { inferStepSignal, IMPLEMENTATION_ACTION, normalizeStepSignals, OPERATION_ACTION } from "../planning/stepSignals";
+import { isVerificationCommand } from "../tools/verification";
+import { extractUnresolvedSymbols } from "../tools/symbolFacts";
+import { LANGUAGE_INTEL_TOOLS, SHELL_TOOL_NAMES } from "../tools/readOnly";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
 import { acceptanceProblem,
 	applyLedgerEvent,
@@ -200,6 +209,9 @@ const IMPLEMENTATION_START_MAX_REFUSAL_TURNS = 4;
  *  task_replace/task_step_update churn, no external work, artifact stalled. */
 const BOARD_ONLY_NOTE_TURNS = 3;
 const BOARD_ONLY_STOP_TURNS = 6;
+/** Marker reason on a legal done → in_progress step reopen — replay admits
+ *  the transition only on this prefix (taskLedger.ts). */
+const REOPEN_REASON = "reopened: verification failed after this step closed";
 const LOG_SLICE_CAP = 8000;
 
 /** Structured user questions: the model asks through the tool instead of ending
@@ -248,6 +260,10 @@ function sanitizeQuestions(input: unknown): Array<{ question: string; options?: 
 
 export const DEFAULT_LIMITS: HarnessLimits = { maxTurns: 50, maxInputTokens: 2_000_000, maxRefusals: 3 };
 
+/** ModelCall retry cadence for a dropped connection (postStream's own short
+ *  retries already failed — this backstop waits out longer outages). */
+const NETWORK_RETRY_DELAYS_MS = [5_000, 15_000, 30_000];
+
 export interface HarnessDeps {
 	runId: string;
 	/** Owning harness session; used in context manifests/state snapshots. */
@@ -267,6 +283,32 @@ export interface HarnessDeps {
 	loop?: Partial<LoopDetectorConfig>;
 	/** Resolved provider/model behavior; defaults to the shared implementations. */
 	behavior?: HarnessBehavior;
+	/** The run's workspace root — when known, model call paths are normalized
+	 *  to workspace-relative at intake so every per-file state map (steering,
+	 *  ledger signals, working files) keys the same file identically whether
+	 *  the model named it relative or absolute. */
+	workspaceRoot?: string;
+	/** Opt-in workspace snapshot/restore seam (PLAN-024 6.1). Hosts that can
+	 *  checkpoint the workspace (eval copies, throwaway checkouts) supply one;
+	 *  the behavior's steering policy may then add checkpoint-recovery rules.
+	 *  Absent = recovery rules stay off. */
+	checkpoint?: CheckpointProvider;
+	/** Opt-in workspace symbol-reference seam. Hosts that can answer "which files
+	 *  reference this stem" supply one; the finish-time integration gate then
+	 *  refuses a stop that created production code nothing existing references
+	 *  while touching no existing production file. Absent = the gate stays off. */
+	referenceProbe?: ReferenceProbe;
+	/** Opt-in language-server fact seam (IDE): after a failed unmasked
+	 *  verification, unresolved-symbol errors are probed against the project's
+	 *  real classpath and surfaced as implementation.symbol-facts notes.
+	 *  Absent = the notes stay off (cloud/CLI evals). */
+	symbolProbe?: SymbolProbe;
+	/** Opt-in unattended question answering: when a run would pause on a user
+	 *  question (ask_user or a question-ending turn), this dep answers it in-loop
+	 *  — the answer is injected as a user.input event and the run continues.
+	 *  Returning undefined or exhausting the cap falls back to pause("question").
+	 *  Absent = pauses as today. */
+	answerQuestion?: (question: string) => Promise<string | undefined>;
 	/** Defaults to the behavior's steering rules. Pass a registry to add or replace rules. */
 	steering?: SteeringRegistry;
 	/** Aborting this (the user's Stop) stops the run at the next step, cancelling any in-flight model request. */
@@ -355,13 +397,11 @@ function isImplementationMutationCall(call: ToolCall): boolean {
 /** Natural-language action shapes. Signals are the machine-close optimization;
  *  these verbs are the semantic evidence that a replacement board is actionable
  *  rather than a restatement of requirements. */
-const IMPLEMENTATION_ACTION = /\b(implement|write|edit|modify|replace|rewrite|fix|create|add|update|change|refactor|wire|scaffold|introduce|extend|rework|port|migrate)\b(?!\s+(?:must|should|shall|is|are|was|were|be|been|being|remains?|stays?|needed|required))/i;
-const OPERATION_ACTION = /\b(run|execute|test|compile|build|verify|benchmark|reproduce|start|launch|deploy)\b/i;
 const stepHasImplementationAction = (step: { text: string; signal?: { tool: string } }): boolean => !!step.signal && WRITE_ISH.has(step.signal.tool) || IMPLEMENTATION_ACTION.test(step.text);
 const stepHasOperationAction = (step: { text: string; signal?: { tool: string } }): boolean => !!step.signal && (step.signal.tool === "run_command" || step.signal.tool === "start_process") || OPERATION_ACTION.test(step.text);
 
-const registryFor = (rules: ReturnType<HarnessBehavior["steering"]["rules"]>): SteeringRegistry => {
-	const registry = new SteeringRegistry();
+const registryFor = (rules: ReturnType<HarnessBehavior["steering"]["rules"]>, circuitBreaker: CircuitBreakerMode): SteeringRegistry => {
+	const registry = new CircuitBreakerRegistry(circuitBreaker);
 	for (const { point, rule } of rules) registry.add(point, rule);
 	return registry;
 };
@@ -391,6 +431,8 @@ export class HarnessLoop {
 	private progressNoted = false;
 	/** Session input counter when this run began — the run's own spend is measured from here. */
 	private runSpendStart = 0;
+	/** ModelCall network retries used this loop instance (delays 5s/15s/30s). */
+	private networkRetries = 0;
 	/** Log seq when this run began — a passing acceptance check counts as proof anywhere in the run, not only after a task started. */
 	private runStartSeq = 0;
 	/** Last request's input usage — the real context size, unlike the cumulative counter. */
@@ -401,6 +443,9 @@ export class HarnessLoop {
 	 *  them as what the model actually did outside the plan, not noise. */
 	private divergenceId: string | undefined;
 	private divergenceScanned = false;
+	/** Episode+step pairs already given a divergence-reconcile note — the hint
+	 *  fires once per pairing, not on every off-plan call. */
+	private readonly divergenceNoted = new Set<string>();
 	private running = false;
 	private readonly limits: HarnessLimits;
 	/** Per-extension quantum when the user continues past a turn limit. */
@@ -441,7 +486,7 @@ export class HarnessLoop {
 		this.behavior = deps.behavior ?? defaultBehavior();
 		this.loopCfg = this.behavior.loopControl.config(deps.loop);
 		this.strategy = deps.model.strategy ?? statelessStrategy;
-		this.steering = deps.steering ?? registryFor(this.behavior.steering.rules({ writable: typeof deps.writable === "function" ? deps.writable() : deps.writable !== false, runId: deps.runId }));
+		this.steering = deps.steering ?? registryFor(this.behavior.steering.rules({ writable: typeof deps.writable === "function" ? deps.writable() : deps.writable !== false, runId: deps.runId, ...(deps.checkpoint ? { checkpoint: deps.checkpoint } : {}), ...(deps.referenceProbe ? { referenceProbe: deps.referenceProbe } : {}), ...(this.behavior.workingFiles ? { workingFiles: true } : {}) }), this.behavior.steeringCircuitBreaker ?? "notes");
 		this.system = deps.system ?? SYSTEM_INSTRUCTIONS;
 		const external = deps.tools.specs();
 		const clash = external.find((t) => TASK_TOOL_SET.has(t.name) || t.name === LOG_SLICE || t.name === ASK_USER);
@@ -574,6 +619,7 @@ export class HarnessLoop {
 			purpose,
 			...(this.deps.model.identity?.providerId ? { providerId: this.deps.model.identity.providerId } : {}),
 			...(this.deps.model.identity?.modelId ? { modelId: this.deps.model.identity.modelId } : {}),
+			...(this.behavior.contextWindow ? { contextWindow: this.behavior.contextWindow } : {}),
 		};
 		// Auxiliary calls carry their own system prompt, so the capture includes
 		// it — a regular turn's system is the run's own (logged once on run.system).
@@ -584,6 +630,7 @@ export class HarnessLoop {
 			purpose,
 			system: request.system,
 			messages: captureWireMessages(request.messages),
+			tools: [],
 		});
 		const manifest = this.behavior.context.manifest ? await this.behavior.context.manifest(manifestRequest) : buildHarnessContextManifest(manifestRequest);
 		await this.emit({ type: "context.manifest", manifest });
@@ -677,15 +724,24 @@ export class HarnessLoop {
 		// keep them collision-free when the model replans with natural t1/t2 ids.
 		const idMap = new Map(plan.tasks.map((t, i) => [t.id, `inv${base + i + 1}`]));
 		const known = new Set([...this.state.ledger.order, ...idMap.values()]);
-		const sanitized = plan.tasks.map((t) => ({
-			...t,
-			id: idMap.get(t.id)!,
-			dependsOn: t.dependsOn.map((d) => idMap.get(d) ?? d).filter((d) => known.has(d)),
-			// A command acceptance in a read-only run can check a file the run can
-			// never create — coerce to none so the board can't wedge at close-out.
-			acceptance: !writable && t.acceptance.kind === "command" ? ({ kind: "none" } as const) : t.acceptance,
-			steps: t.steps.map((s) => (s.signal && !signalable(s.signal.tool) ? { ...s, signal: undefined } : s)),
-		}));
+		let normalizedSignals = 0;
+		const sanitized = plan.tasks.map((t) => {
+			const callable = t.steps.map((s) => (s.signal && !signalable(s.signal.tool) ? { ...s, signal: undefined } : s));
+			// Reads must never close implementation steps: planner-emitted
+			// read-shaped signals on work steps are rewritten here, before the
+			// board exists — never in a read-only run, where no write can land.
+			const norm = normalizeStepSignals(callable, { writable });
+			normalizedSignals += norm.normalized;
+			return {
+				...t,
+				id: idMap.get(t.id)!,
+				dependsOn: t.dependsOn.map((d) => idMap.get(d) ?? d).filter((d) => known.has(d)),
+				// A command acceptance in a read-only run can check a file the run can
+				// never create — coerce to none so the board can't wedge at close-out.
+				acceptance: !writable && t.acceptance.kind === "command" ? ({ kind: "none" } as const) : t.acceptance,
+				steps: norm.steps,
+			};
+		});
 		const boardPlan = nextPlanId(this.state.ledger);
 		// Dependencies first; cycles fall back to declaration order and checkCreate skips whatever is invalid.
 		const emitted = new Set(this.state.ledger.order);
@@ -710,6 +766,13 @@ export class HarnessLoop {
 			sim = applyLedgerEvent(sim, { type: "task.created", task: planned });
 			first = false;
 		}
+		if (normalizedSignals) {
+			await this.emit({
+				type: "steer.note",
+				rule: "plan.signal-normalized",
+				text: `Normalized ${normalizedSignals} step signal(s): implementation steps close on a write, verification steps on the command — reads never close implementation.`,
+			});
+		}
 		await this.advanceBoard();
 	}
 
@@ -729,6 +792,11 @@ export class HarnessLoop {
 		if (this.state.run.status === "running") {
 			this.phases = [];
 			await this.pause("recovered");
+		} else if (this.state.run.status === "paused") {
+			// A cleanly paused run (ask_user, turn limit) resumes through a fresh
+			// loop instance — restore the phase or resume() refuses with
+			// "cannot resume from Idle". begin() resets it before driving anyway.
+			this.phase = "Paused";
 		}
 		return { interrupted };
 	}
@@ -773,6 +841,7 @@ export class HarnessLoop {
 		this.phases = [];
 		this.reason = undefined;
 		this.userAsked = false;
+		this.askedQuestion = undefined;
 	}
 
 	private async guarded(step: () => Promise<RunOutcome>): Promise<RunOutcome> {
@@ -838,11 +907,11 @@ export class HarnessLoop {
 	}
 
 	private async drive(): Promise<RunOutcome> {
-		try {
-			for (;;) {
-				if (this.abort.signal.aborted && !["Paused", "Done", "Failed"].includes(this.phase)) {
-					await this.pause("stopped");
-				}
+		for (;;) {
+			if (this.abort.signal.aborted && !["Paused", "Done", "Failed"].includes(this.phase)) {
+				await this.pause("stopped");
+			}
+			try {
 				switch (this.phase) {
 					case "ModelCall":
 						await this.modelCall();
@@ -871,18 +940,37 @@ export class HarnessLoop {
 					default:
 						throw new Error(`no transition from ${this.phase}`);
 				}
+			} catch (err) {
+				if (this.abort.signal.aborted) {
+					await this.pause("stopped").catch(() => undefined);
+					return this.outcome("paused");
+				}
+				const message = err instanceof Error ? err.message : String(err);
+				// A dropped connection killed the request before any response
+				// could be logged — ModelCall is idempotent, so retry it in place
+				// (bounded) instead of failing the run. postStream already
+				// burned its own retries; this is the longer backstop.
+				const delay = NETWORK_RETRY_DELAYS_MS[this.networkRetries];
+				if (this.phase === "ModelCall" && delay !== undefined && classifyRunError(message).errorKind === "network") {
+					this.networkRetries++;
+					await this.emit({ type: "harness.error", site: "model.network-retry", message }).catch(() => undefined);
+					await this.sleep(delay).catch(() => undefined);
+					continue;
+				}
+				await this.noteProviderRefusal(message);
+				await this.onError(message);
+				await this.fail(message).catch(() => undefined);
+				return this.outcome("failed");
 			}
-		} catch (err) {
-			if (this.abort.signal.aborted) {
-				await this.pause("stopped").catch(() => undefined);
-				return this.outcome("paused");
-			}
-			const message = err instanceof Error ? err.message : String(err);
-			await this.noteProviderRefusal(message);
-			await this.onError(message);
-			await this.fail(message).catch(() => undefined);
-			return this.outcome("failed");
 		}
+	}
+
+	/** Abort-aware delay for the network backstop. */
+	private sleep(ms: number): Promise<void> {
+		return new Promise((resolve, reject) => {
+			const t = setTimeout(resolve, ms);
+			this.abort.signal.addEventListener("abort", () => (clearTimeout(t), reject(new Error("Stopped by user"))), { once: true });
+		});
 	}
 
 	/** A provider moderation refusal names its request by fingerprint: the same prompt will be refused again, and the fingerprint lets the operator see which prompt tripped it. */
@@ -985,6 +1073,19 @@ export class HarnessLoop {
 			if (!proceed) return this.pause("max_turns");
 			this.limits.maxTurns += this.turnWindow;
 		}
+		const ceiling = this.behavior.inputTokenCeiling;
+		if (ceiling !== undefined && this.runSpend() >= ceiling) {
+			// Hard budget for this model — the run is paused, not failed: a user
+			// resume starts a fresh loop instance with a fresh allowance (begin()
+			// re-baselines runSpendStart).
+			const k = Math.round(this.runSpend() / 1000);
+			await this.emit({
+				type: "steer.note",
+				rule: "budget.ceiling",
+				text: `This run has used ${k}k input tokens, the budget for this model. It is paused, not complete: resume to grant another ${Math.round(ceiling / 1000)}k.`,
+			});
+			return this.pause(`budget: ${k}k input tokens`);
+		}
 		if (this.runSpend() >= this.limits.maxInputTokens) {
 			// This run's own spend reached its allowance: extend it and say so.
 			// Spend is a meter, not context — nothing is compacted and nothing is asked.
@@ -999,11 +1100,28 @@ export class HarnessLoop {
 		const stripped = this.state.strikes === STRIP_STRIKES || this.stripOnce;
 		const implementationStartLocked = !stripped && this.implementationStartLockActive();
 		const nonEditorWriteOffered = this.offered.some((t) => WRITE_ISH.has(t.name) && t.name !== "file_editor");
-		const tools = stripped
+		const selected = stripped
 			? this.offered.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name))
 			: implementationStartLocked
 				? this.offered.filter((t) => TASK_TOOL_SET.has(t.name) || t.name === ASK_USER || (WRITE_ISH.has(t.name) && (t.name !== "file_editor" || !nonEditorWriteOffered)))
 				: this.offered;
+		// hideRefusedTools: a read tool refused twice that the model kept calling
+		// anyway leaves the offer set until a successful escape call restores it —
+		// the refusal text changed nothing, so the tool itself goes away. Only
+		// read tools can ever be hidden; writes, shell, board and ask_user can't.
+		const hidden = this.behavior.hideRefusedTools ? this.hiddenAfterRefusal() : new Set<string>();
+		const hiddenKey = [...hidden].sort().join(",");
+		if (hiddenKey !== this.hiddenToolsNoteKey) {
+			this.hiddenToolsNoteKey = hiddenKey;
+			if (hiddenKey) {
+				await this.emit({
+					type: "steer.note",
+					rule: "tools.hidden-after-refusal",
+					text: `These tools were refused repeatedly and are removed until you make progress: ${[...hidden].sort().join(", ")}. Your next call must be a write/edit, the verification command, or a board update.`,
+				});
+			}
+		}
+		const tools = hidden.size ? selected.filter((t) => !hidden.has(t.name)) : selected;
 		this.stripOnce = false;
 		// ask_user is always available, even on stripped turns — a model ordered
 		// to write up may instead need the user, and that is a legitimate escape.
@@ -1019,6 +1137,9 @@ export class HarnessLoop {
 			},
 			offered: this.offered,
 			tools,
+			...(hidden.size ? { hiddenTools: [...hidden] } : {}),
+			...(stripped ? { stripped: true } : {}),
+			...(implementationStartLocked ? { implementationStartLocked: true } : {}),
 			system: this.system,
 			turn,
 			runId: this.deps.runId,
@@ -1122,23 +1243,10 @@ export class HarnessLoop {
 		// model. Consecutive board-only turns while write work is open are never
 		// execution: the work is external by definition. Note early, then stop
 		// honestly rather than burning the remaining turn budget on plan rearrangement.
-		const boardOnly = this.pendingCalls.length > 0 && this.pendingCalls.every((c) => TASK_TOOL_SET.has(c.name));
-		if (boardOnly && this.hasOpenImplementationAction()) {
-			this.boardOnlyTurns += 1;
-		} else if (this.pendingCalls.some((c) => !TASK_TOOL_SET.has(c.name) && c.name !== LOG_SLICE)) {
-			this.boardOnlyTurns = 0;
-			this.boardChurnNoted = false;
-		}
-		if (boardOnly && this.boardOnlyTurns >= BOARD_ONLY_NOTE_TURNS && !this.boardChurnNoted) {
-			this.boardChurnNoted = true;
-			await this.noteAll([{ rule: "board.churn", text: `Board administration is not implementation progress — ${this.boardOnlyTurns} turns in a row have only rearranged the plan while write work stays open. The board already reflects the plan. Execute it now: write or edit the next step's target file, or run the verification command. If the plan itself is wrong, one corrected task_replace is legitimate — then the very next action must be external work.` }]);
-		}
-		if (boardOnly && this.boardOnlyTurns >= BOARD_ONLY_STOP_TURNS && this.behavior.negativeEvidenceLevel === "enforce") {
-			for (const pending of this.pendingCalls) await this.refused(pending, "Not run: board-only churn — the plan has been rearranged repeatedly without any external work.");
-			this.pendingCalls = [];
-			this.stopReason = "board.churn: repeated board-only turns without external work while implementation write steps are open";
-			return this.pause("board.churn");
-		}
+		// Streak accounting happens after the batch runs (below): only calls that
+		// actually changed the board count — refused task calls rearrange nothing,
+		// and a legal reopen is a real state correction that resets the streak.
+		const batchCalls = [...this.pendingCalls];
 		this.window.calls += this.pendingCalls.length;
 		// Investigation calls only: board administration (task_create/replace/…) is
 		// bookkeeping, not evidence the model engaged with the actual work — the
@@ -1154,7 +1262,8 @@ export class HarnessLoop {
 		};
 		for (const pending of this.pendingCalls) {
 			// Server-conversation transports manage ids end-to-end; anything the model puts in callIds is noise.
-			const call = this.behavior.evidence.attach(pending, this.state, { ignoreCited: this.deps.model.capabilities?.wire === "conversations" });
+			const attached = this.behavior.evidence.attach(pending, this.state, { ignoreCited: this.deps.model.capabilities?.wire === "conversations" });
+			const call = this.deps.workspaceRoot ? { ...attached, input: normalizeCallInputPaths(attached.input, this.deps.workspaceRoot) } : attached;
 			if (this.abort.signal.aborted) stopped ??= "stopped";
 			if (stopped) {
 				await flush();
@@ -1187,6 +1296,7 @@ export class HarnessLoop {
 				}
 				await this.emit({ type: "user.question", questions });
 				this.userAsked = true;
+				this.askedQuestion = questions.map((q) => q.question).join(" ");
 				await this.finish(call, true, "Questions delivered. The run is paused until the user answers — do not call more tools this turn.");
 				continue;
 			}
@@ -1223,9 +1333,40 @@ export class HarnessLoop {
 			await this.finish(call, result.ok, result.output, result.usage);
 		}
 		await flush();
+		// Board-churn accounting, post-execution: consecutive board-only turns
+		// while write work is open are never execution, but only a turn whose
+		// board calls actually landed counts — refused task calls rearranged
+		// nothing. A legal reopen is a real correction and resets the streak.
+		const allBoard = batchCalls.length > 0 && batchCalls.every((c) => TASK_TOOL_SET.has(c.name));
+		const external = batchCalls.some((c) => !TASK_TOOL_SET.has(c.name) && c.name !== LOG_SLICE);
+		if (this.reopenedThisBatch) {
+			this.boardOnlyTurns = 0;
+			this.boardChurnNoted = false;
+			this.reopenedThisBatch = false;
+		} else if (allBoard && this.hasOpenImplementationAction()) {
+			if (batchCalls.some((c) => this.state.outcomes[c.callId] === true)) this.boardOnlyTurns += 1;
+		} else if (external) {
+			this.boardOnlyTurns = 0;
+			this.boardChurnNoted = false;
+		}
+		if (!stopped && allBoard && this.boardOnlyTurns >= BOARD_ONLY_NOTE_TURNS && !this.boardChurnNoted) {
+			this.boardChurnNoted = true;
+			await this.noteAll([{ rule: "board.churn", text: `Board administration is not implementation progress — ${this.boardOnlyTurns} turns in a row have only rearranged the plan while write work stays open. The board already reflects the plan. Execute it now: write or edit the next step's target file, or run the verification command. If the plan itself is wrong, one corrected task_replace is legitimate — then the very next action must be external work.` }]);
+		}
+		if (!stopped && allBoard && this.boardOnlyTurns >= BOARD_ONLY_STOP_TURNS && this.behavior.negativeEvidenceLevel === "enforce") {
+			this.pendingCalls = [];
+			this.stopReason = "board.churn: repeated board-only turns without external work while implementation write steps are open";
+			return this.pause("board.churn");
+		}
 		this.pendingCalls = [];
 		if (stopped) return this.pause(stopped);
-		if (this.userAsked) return this.pause("question");
+		if (this.userAsked) {
+			const question = this.askedQuestion ?? "";
+			this.userAsked = false;
+			this.askedQuestion = undefined;
+			if (!(await this.tryAnswerQuestion(question))) await this.pause("question");
+			return;
+		}
 		this.enter("ModelCall");
 	}
 
@@ -1236,6 +1377,23 @@ export class HarnessLoop {
 	private turnTools: ReadonlySet<string> = new Set();
 	/** Set when the model asked the user through ask_user — the batch completes, then the run pauses. */
 	private userAsked = false;
+	/** The verbatim question text ask_user carried — passed to deps.answerQuestion. */
+	private askedQuestion: string | undefined;
+	/** In-loop answers injected this loop instance (capped). */
+	private autoAnswers = 0;
+
+	/** Unattended question answering: an injected dep answers the question and
+	 *  the run continues on the same user.input event resume uses; absent or
+	 *  exhausted falls back to the normal pause. Returns true when answered. */
+	private async tryAnswerQuestion(question: string): Promise<boolean> {
+		if (!this.deps.answerQuestion || this.autoAnswers >= 3) return false;
+		const answer = await this.deps.answerQuestion(question).catch(() => undefined);
+		if (typeof answer !== "string" || !answer.trim()) return false;
+		this.autoAnswers++;
+		await this.emit({ type: "user.input", text: answer, prompt: answer });
+		this.enter("ModelCall");
+		return true;
+	}
 
 	/** Per-call gates: loop control, then steering. Returns what the batch should do with the call. */
 
@@ -1287,7 +1445,43 @@ export class HarnessLoop {
 		return candidates[0]?.callId;
 	}
 
+	/** Pinned Working-files content, memoized per state version. */
+	private workingPinSeq = -1;
+	private workingPinned = new Map<string, string[]>();
+	/** When the run carries a Working-files pin, a read of a pinned-and-current
+	 *  path is answered from the pin: the lines the model would fetch are already
+	 *  resident, so re-executing buys nothing and the reconstruction gates would
+	 *  only flag it. Every requested path must be pinned; a mixed read_files
+	 *  batch executes normally so the unpinned members still arrive. */
+	private pinnedReadAnswer(call: ToolCall): string | undefined {
+		const budget = this.behavior.workingFiles;
+		if (!budget) return undefined;
+		const input = (call.input ?? {}) as { path?: unknown; files?: unknown; command?: unknown };
+		const isRead = /^(read_file|read_files|open_file)$/.test(call.name) || (call.name === "file_editor" && String(input.command ?? "") === "view");
+		if (!isRead) return undefined;
+		if (this.workingPinSeq !== this.state.lastSeq) {
+			this.workingPinSeq = this.state.lastSeq;
+			this.workingPinned = new Map(collectWorkingFiles(this.state, toolInputsByCallId(this.state), budget).map((f) => [f.path, f.lines]));
+		}
+		const entries = Array.isArray(input.files) ? (input.files as { path?: unknown }[]) : [input];
+		const paths = entries
+			.map((f) => normWorkspacePath(String(f?.path ?? ""), this.deps.workspaceRoot))
+			.filter((p) => p.length > 0);
+		if (!paths.length || paths.some((p) => !this.workingPinned.has(p))) return undefined;
+		return `The current content of ${paths.join(", ")} is in the Working files section (lines are current). Run the build next.`;
+	}
+
 	private async gate(call: ToolCall): Promise<"done" | "stop" | "parallel" | "execute"> {
+		// Working-files short-circuit (active only when the behavior pins): a read
+		// of a file whose content is pinned and current is answered by the pin —
+		// no execution, no refusal accounting, no repeat bookkeeping; steering
+		// sees a satisfied read, not a reconstruction attempt.
+		const pinnedRead = this.pinnedReadAnswer(call);
+		if (pinnedRead) {
+			await this.emit({ type: "tool.requested", callId: call.callId, name: call.name, input: call.input });
+			await this.finish(call, true, pinnedRead);
+			return "done";
+		}
 		// The reminder is emitted while executing the batch that made the board
 		// green. Calls in that same batch were chosen before the model could see
 		// the reminder, so enforcement starts on the next model turn.
@@ -1545,8 +1739,9 @@ export class HarnessLoop {
 			this.refreshImplementationStartWatch();
 		}
 		this.planDocFromCall(call, ok, output);
-		const after = await this.steering.run("afterTool", { call, ok, output, ledger: this.state.ledger, turn: this.state.counters.turns });
+		const after = await this.steering.run("afterTool", { call, ok, output, ledger: this.state.ledger, turn: this.state.counters.turns, firstUserInput: this.state.messages.find((m): m is Extract<import("./projections").Message, { kind: "user" }> => m.kind === "user" && m.seq > this.runStartSeq)?.text });
 		await this.noteAll(after.notes);
+		await this.noteSymbolFacts(call, ok, output);
 		await this.negativeEvidenceCheck(envelope.outcome);
 		// A saved/updated plan replaces what the run's board was built from —
 		// nudge the model to realign open tasks before drift scores the new plan
@@ -1628,52 +1823,70 @@ export class HarnessLoop {
 			const t = this.state.ledger.tasks[id];
 			return t && t.origin !== "divergence" && t.status !== "stale";
 		});
-		const open = planTasks
-			.filter((id) => this.state.ledger.tasks[id]?.status !== "done")
-			.flatMap((id) => (this.state.ledger.tasks[id]?.steps ?? []).filter((s) => s.status !== "done" && s.status !== "failed" && s.status !== "blocked" && s.signal).map((s) => ({ taskId: id, step: s })))
-			.slice(0, 4);
 		// Tracking is active once the board carries any signaled step, settled or
 		// not — a fully-worked plan doesn't license unchecked writing: post-plan
 		// writes are the purest divergence. A board that never had signals (a
 		// signal-less board) predicts nothing, so nothing can diverge from it.
-		const anySignals = planTasks.some((id) => (this.state.ledger.tasks[id]?.steps ?? []).some((s) => s.signal));
-		if (!anySignals) return;
-		const shellCommand = String(((call.input ?? {}) as { command?: unknown }).command ?? "");
-		const verificationServesPlan = (call.name === "run_command" || call.name === "start_process") && isVerificationCommand(shellCommand) && planTasks.some((id) => {
-			const task = this.state.ledger.tasks[id];
-			return task?.acceptance.kind === "command" || (task?.steps ?? []).some((step) => step.signal?.tool === "run_command");
+		// Signals are scoped to the ACTIVE plan epoch: a replaced plan's done
+		// tasks keep their signals on the board as history, but they predict the
+		// old plan's work, not the current one's — run 7a84ceaf had tracking
+		// armed by the finished investigation plan while the active step-less
+		// replacement predicted nothing, so every write diverged by construction.
+		const activePlan = activePlanId(this.state.ledger, this.deps.runId);
+		const anySignals = planTasks.some((id) => {
+			const t = this.state.ledger.tasks[id];
+			if (!t) return false;
+			if (activePlan && t.planId && t.planId !== activePlan) return false;
+			return (t.steps ?? []).some((s) => s.signal);
 		});
-		const onPlan =
-			open.some((o) => plausibleSignalHits(o.step.signal!, o.step.text, call)) ||
-			// Compile/test invocations serving a command acceptance or verify step are
-			// the implementation repair loop, not divergence — exact signal matching is
-			// intentionally narrower than that semantic fact (`mvn compile` repairs the
-			// workspace even when the final acceptance is `mvn test`).
-			verificationServesPlan ||
-			// Writes serving a verify step are its fixup loop, not divergence.
-			(HarnessLoop.DIVERGENCE_WRITES.has(call.name) && call.name !== "run_command" && call.name !== "start_process" && open.some((o) => o.step.signal!.tool === "run_command"));
-		if (onPlan) {
+		if (!anySignals) {
 			if (this.divergenceId) await this.closeDivergence();
 			return;
 		}
-		if (this.divergenceId) return; // episode continues — the report reads the window
-		// First off-plan call: open the episode. Ids use the x-prefix so they
-		// never collide with plan tasks (t-prefix) — still scanned for safety.
-		let n = 0;
-		for (const id of Object.keys(this.state.ledger.tasks)) {
-			const m = /^x(\d+)$/.exec(id);
-			if (m) n = Math.max(n, Number(m[1]));
+		// The strict on-plan test lives in core/divergence.ts — the
+		// board.divergence-cap steering rule applies the identical definition.
+		if (callServesPlan(this.state.ledger, this.deps.runId, call)) {
+			if (this.divergenceId) await this.closeDivergence();
+			return;
 		}
-		let id = `x${n + 1}`;
-		while (this.state.ledger.tasks[id]) id = `x${++n + 1}`;
-		this.divergenceId = id;
-		const target = typeof (call.input as { path?: unknown })?.path === "string" ? ` ${(call.input as { path: string }).path.split("/").pop()}` : "";
-		await this.emit({
-			type: "task.created",
-			task: { id, title: `Unplanned work — starting with ${call.name}${target}`, acceptance: { kind: "none" }, dependsOn: [], status: "pending", steps: [], evidence: [], runId: this.deps.runId, origin: "divergence" },
-		});
-		if (checkTransition(this.state.ledger, id, "in_progress").ok) {
-			await this.emit({ type: "task.updated", id, to: "in_progress" });
+		if (!this.divergenceId) {
+			// First off-plan call: open the episode. Ids use the x-prefix so they
+			// never collide with plan tasks (t-prefix) — still scanned for safety.
+			// planId records which plan epoch the work diverged FROM — the
+			// divergence-cap steering rule counts episodes per epoch, so an
+			// honest task_replace re-licenses tracking.
+			let n = 0;
+			for (const id of Object.keys(this.state.ledger.tasks)) {
+				const m = /^x(\d+)$/.exec(id);
+				if (m) n = Math.max(n, Number(m[1]));
+			}
+			let id = `x${n + 1}`;
+			while (this.state.ledger.tasks[id]) id = `x${++n + 1}`;
+			this.divergenceId = id;
+			const planId = activePlanId(this.state.ledger, this.deps.runId);
+			const target = typeof (call.input as { path?: unknown })?.path === "string" ? ` ${(call.input as { path: string }).path.split("/").pop()}` : "";
+			await this.emit({
+				type: "task.created",
+				task: { id, title: `Unplanned work — starting with ${call.name}${target}`, acceptance: { kind: "none" }, dependsOn: [], status: "pending", steps: [], evidence: [], runId: this.deps.runId, origin: "divergence", ...(planId ? { planId } : {}) },
+			});
+			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
+				await this.emit({ type: "task.updated", id, to: "in_progress" });
+			}
+		}
+		// Divergence-to-plan reconciliation (PLAN-024 6.5a): an off-plan call can
+		// still be an open step's real work whose signal didn't predict this exact
+		// invocation. Once per episode+step, say so — the model either closes the
+		// step with this call's evidence or confirms the divergence stands.
+		const soft = softMatchStep(this.state.ledger, this.deps.runId, call);
+		if (soft) {
+			const key = `${this.divergenceId}:${soft.taskId}/${soft.step.id}`;
+			if (!this.divergenceNoted.has(key)) {
+				this.divergenceNoted.add(key);
+				await this.noteAll([{
+					rule: "board.divergence-reconcile",
+					text: `Recorded as divergence ${this.divergenceId}, but this call touches the same artifact as open step ${soft.taskId}/${soft.step.id} ("${soft.step.text.slice(0, 100)}"). If it is that step's evidence, close the step with task_step_update citing this call — or correct the step's signal if it names the wrong target. Otherwise the divergence record stands.`,
+				}]);
+			}
 		}
 	}
 
@@ -1974,6 +2187,157 @@ export class HarnessLoop {
 	/** Consecutive decision turns whose calls were ALL board tools while implementation write work is open. Empty/truncated turns are neutral; any external call resets. */
 	private boardOnlyTurns = 0;
 	private boardChurnNoted = false;
+	/** Set when a step was legitimately reopened (done → in_progress after a
+	 *  later verification failure) in the current batch — resets churn counting. */
+	private reopenedThisBatch = false;
+
+	/** True when a verification command — a model-run build/test or a harness
+	 *  verifier result — failed at a seq after this step closed. Lazy over the
+	 *  durable log so resumed runs answer identically. */
+	private async verificationFailedAfterStepDone(taskId: string, stepId: string): Promise<boolean> {
+		const events = await this.deps.log.read().catch(() => [] as SessionEvent[]);
+		const commands = new Map<string, string>();
+		let doneSeq = -1;
+		let failedVerificationSeq = -1;
+		for (const e of events) {
+			if (e.runId !== this.deps.runId) continue;
+			if (e.type === "tool.requested" && SHELL_TOOL_NAMES.has(e.name)) {
+				const cmd = (e.input as { command?: unknown } | undefined)?.command;
+				if (typeof cmd === "string") commands.set(e.callId, cmd);
+			} else if (e.type === "step.updated" && e.taskId === taskId && e.stepId === stepId && e.to === "done") {
+				doneSeq = e.seq;
+			} else if (e.type === "verifier.result" && !e.ok) {
+				if (e.seq > failedVerificationSeq) failedVerificationSeq = e.seq;
+			} else if (e.type === "tool.finished" && !e.ok) {
+				const cmd = commands.get(e.callId);
+				if (cmd && isVerificationCommand(cmd) && e.seq > failedVerificationSeq) failedVerificationSeq = e.seq;
+			}
+		}
+		return doneSeq >= 0 && failedVerificationSeq > doneSeq;
+	}
+	/** Stops refused by the integration-gap gate; the third stop pauses instead. */
+	private integrationGapRefusals = 0;
+	/** Serialized names of the currently-hidden tool set — one note per hide episode. */
+	private hiddenToolsNoteKey = "";
+
+	/**
+	 * Read tools the model kept calling after repeated harness refusals
+	 * (hideRefusedTools). Derived from the projection like strikes — the
+	 * tool.finished stream already records every "Refused by" denial and every
+	 * escape-category success, so rebuilt state reproduces the same set after
+	 * recovery. A successful escape call (write, task tool, verification
+	 * command) clears every counter.
+	 */
+	private hiddenAfterRefusal(): Set<string> {
+		const counts = new Map<string, number>();
+		const calls = new Map<string, ToolCall>();
+		for (const m of this.state.messages) {
+			if (m.kind === "assistant") for (const c of m.toolCalls) calls.set(c.callId, c);
+			if (m.kind !== "tool") continue;
+			if (m.ok) {
+				const call = calls.get(m.callId);
+				if (call && isEscapeCall(call)) counts.clear();
+				continue;
+			}
+			if (READ_ONLY_TOOL_NAMES.has(m.name) && !LANGUAGE_INTEL_TOOLS.has(m.name) && m.output.startsWith("Refused by ")) {
+				counts.set(m.name, (counts.get(m.name) ?? 0) + 1);
+			}
+		}
+		const hidden = new Set<string>();
+		for (const [name, count] of counts) if (count >= 2) hidden.add(name);
+		return hidden;
+	}
+	private symbolFactsNotes = 0;
+	/** Symbols already probed this run — a repeated compile failure on the same
+	 *  invented name must not re-probe (each is a language-server round-trip). */
+	private readonly symbolProbed = new Set<string>();
+	private readonly symbolProbeAttempts = new Map<string, number>();
+
+	/**
+	 * implementation.symbol-facts: after a FAILED, non-masked model-run
+	 * verification, probe the unresolved-symbol sites against the language
+	 * server and emit one note with the real package members/type matches —
+	 * the measured failure shape is a model inventing plausible API names
+	 * (XSSFWorkbookEventReader, RowEventOnlyFilter) when the error only says
+	 * "cannot find symbol". Probe-absent or parse-empty stays silent.
+	 */
+	private async noteSymbolFacts(call: ToolCall, ok: boolean, output: string): Promise<void> {
+		const probe = this.deps.symbolProbe;
+		if (!probe || ok || this.symbolFactsNotes >= 6) return;
+		if (!SHELL_TOOL_NAMES.has(call.name)) return;
+		const command = String((call.input as { command?: unknown } | undefined)?.command ?? "");
+		// Masking only makes a PASS untrusted — a masked command that failed
+		// still provably failed, and solar pipes every compile through
+		// tail/grep/head (run ee9051a5: 9/9 masked → zero probes fired).
+		if (!command || !isVerificationCommand(command)) return;
+		const sites = extractUnresolvedSymbols(output);
+		if (!sites.length) return;
+		const items: string[] = [];
+		let probeMs = 0;
+		for (const site of sites.slice(0, 3)) {
+			const rel = normWorkspacePath(site.path, this.deps.workspaceRoot);
+			const keys = [site.symbol ? `sym:${site.symbol}` : undefined, `loc:${rel}:${site.line}`].filter((k): k is string => k !== undefined);
+			// `symbolProbed` is the definitive-answer cache (facts found — the classpath
+			// cannot change mid-run). `symbolProbeAttempts` separately caps retries at 2:
+			// a cold-language-server timeout or error must not permanently blacklist the
+			// symbol, which consuming the key before probing did (run 7a84ceaf).
+			if (keys.some((k) => this.symbolProbed.has(k))) continue;
+			if (keys.every((k) => (this.symbolProbeAttempts.get(k) ?? 0) >= 2)) continue;
+			for (const k of keys) this.symbolProbeAttempts.set(k, (this.symbolProbeAttempts.get(k) ?? 0) + 1);
+			const t0 = Date.now();
+			let facts;
+			let errored = false;
+			try {
+				facts = await probe.resolve({
+					path: rel,
+					line: site.line,
+					...(site.symbol ? { symbol: site.symbol } : {}),
+					...(site.locationClass ? { locationClass: site.locationClass } : {}),
+				});
+			} catch {
+				errored = true;
+			}
+			const latency = Date.now() - t0;
+			probeMs += latency;
+			await this.emit({
+				type: "symbol.probe",
+				path: rel,
+				line: site.line,
+				...(site.symbol ? { symbol: site.symbol } : {}),
+				outcome: errored ? "error" : facts ? "facts" : "empty",
+				latencyMs: latency,
+				...(facts?.packageMembers ? { members: facts.packageMembers.members.length } : {}),
+				...(facts?.receiverMembers ? { receiverMembers: facts.receiverMembers.members.length } : {}),
+				...(facts?.matches ? { matches: facts.matches.length } : {}),
+			});
+			if (!facts) continue;
+			for (const k of keys) this.symbolProbed.add(k);
+			const sym = site.symbol ?? "?";
+			let item = `${rel}:${site.line} ${sym}:`;
+			if (facts.receiverMembers) {
+				const { receiver, members } = facts.receiverMembers;
+				item += ` ${receiver} members: ${members.slice(0, 60).join(", ")}`;
+				if (sym !== "?" && !members.includes(sym)) item += ` — ${sym} does not exist there`;
+			}
+			if (facts.packageMembers) {
+				const { pkg, members } = facts.packageMembers;
+				item += ` package ${pkg} contains ${members.slice(0, 60).join(", ")}`;
+				if (sym !== "?" && !members.includes(sym)) item += ` — ${sym} does not exist there`;
+			}
+			if (facts.matches?.length)
+				item += `; types named like ${sym}: ${facts.matches.map((m) => (m.container ? `${m.container}.${m.name}` : m.name)).slice(0, 10).join(", ")}`;
+			items.push(item);
+		}
+		if (!items.length) return;
+		this.symbolFactsNotes++;
+		await this.emit({
+			type: "steer.note",
+			rule: "implementation.symbol-facts",
+			text: `Language-server facts (from the project's real classpath) for the failing symbols: ${items.join(" ")} Use only these names; do not guess another class.`,
+			latencyMs: probeMs,
+		});
+	}
+
 	private async noteCompletionMomentum(): Promise<void> {
 		const ids = tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.origin !== "divergence");
 		const withSteps = ids.filter((id) => (this.state.ledger.tasks[id]?.steps.length ?? 0) > 0);
@@ -2015,7 +2379,7 @@ export class HarnessLoop {
 					const operation = this.runIntent === "operation";
 					const text = operation
 						? `${reminder ? "Reminder: " : ""}The investigation is complete, but the requested execution has not been planned yet — this board was the reconnaissance sketch only. Now replan with evidence, in one task_replace call: concrete operation/verification steps naming the commands to run, informed by what you found. Then execute that plan and report the results. If the needed command or prerequisite does not exist, ask_user or finish with a clear mismatch report.${reminder ? " Continuing broad reconnaissance is not one of the exits." : ""}`
-						: `${reminder ? "Reminder: " : ""}The investigation is complete, but no implementation action exists yet — this board was the reconnaissance sketch only. Now replan with evidence, in one task_replace call. First, restate the ask as deliverables: a task titled \"Deliverables\" whose steps are each checkable requirement of the ask (what must exist, what must compile or pass). Then the implementation tasks, each one tied to the deliverable it produces, with concrete write/edit/create/refactor actions and verification commands informed by what you actually found in the workspace. A board that only restates deliverables is not sufficient — it will be rejected because nothing in it executes the work. Shape implementation as small compiling increments — a skeleton or localized edit first, then one concern at a time — not one giant rewrite. Acceptance commands must exercise the changed behavior: running tests that cover the new code, never compile-only or test-skipping invocations — and when the ask states structural done-criteria (a construct that must not appear, an API that must be used), encode them as failure-closed checks joined with && (e.g. ! grep -q forbidden path && mvn test). Include the test-writing step before the final verification step. Use fresh task ids (t1, t2…), not the sketch's inv- ids. Then execute that plan. If the evidence instead shows the asked-for code or workspace does not exist, do not invent it: ask_user which workspace/version they meant, or finish with a clear mismatch report naming what is absent.${reminder ? " Continuing broad reconnaissance is not one of the exits." : ""}`;
+						: `${reminder ? "Reminder: " : ""}The investigation is complete, but no implementation action exists yet — this board was the reconnaissance sketch only. Now replan with evidence, in one task_replace call: a flat set of tasks that actually do the work — modify the production target(s) the ask names, add or update the tests that prove it, run compile/tests, and repair failures — each with concrete write/edit/create/refactor steps and verification commands informed by what you actually found in the workspace. Encode the ask's requirements as acceptance checks and step text on the tasks that do the work, never as a separate task whose only job is restating requirements — a task with no signaled implementation step can never close, and anything depending on it deadlocks instead of executing. Shape implementation as small compiling increments — a skeleton or localized edit first, then one concern at a time — not one giant rewrite. Acceptance commands must exercise the changed behavior: running tests that cover the new code, never compile-only or test-skipping invocations — and when the ask states structural done-criteria (a construct that must not appear, an API that must be used), encode them as failure-closed checks joined with && (e.g. ! grep -q forbidden path && mvn test). Include the test-writing step before the final verification step. Use fresh task ids (t1, t2…), not the sketch's inv- ids. Then execute that plan. If the evidence instead shows the asked-for code or workspace does not exist, do not invent it: ask_user which workspace/version they meant, or finish with a clear mismatch report naming what is absent.${reminder ? " Continuing broad reconnaissance is not one of the exits." : ""}`;
 					await this.emit({
 						type: "steer.note",
 						rule: "informed.replan",
@@ -2141,11 +2505,130 @@ export class HarnessLoop {
 		return reopened;
 	}
 
+	/**
+	 * This run's production-source writes, split into files it created
+	 * (write output `Created …`) and pre-existing files it modified. The
+	 * integration gate reads the event log rather than tool internals so any
+	 * write tool producing the same output shape counts.
+	 */
+	private productionWrites(): { created: Set<string>; modified: Set<string> } {
+		const paths = new Map<string, string>();
+		for (const m of this.state.messages) {
+			if (m.kind !== "assistant") continue;
+			for (const c of m.toolCalls) {
+				const p = (c.input as { path?: unknown } | undefined)?.path;
+				if (typeof p === "string" && p) paths.set(c.callId, p.replace(/\\/g, "/").replace(/^\.\//, ""));
+			}
+		}
+		const created = new Set<string>();
+		const modified = new Set<string>();
+		for (const m of this.state.messages) {
+			if (m.kind !== "tool" || !m.ok || m.seq <= this.runStartSeq || !WRITE_ISH.has(m.name)) continue;
+			const p = paths.get(m.callId);
+			if (!p || !isProductionPath(p)) continue;
+			if (m.output.startsWith("Created ")) created.add(p);
+		}
+		for (const m of this.state.messages) {
+			if (m.kind !== "tool" || !m.ok || m.seq <= this.runStartSeq || !WRITE_ISH.has(m.name)) continue;
+			const p = paths.get(m.callId);
+			if (!p || !isProductionPath(p) || created.has(p)) continue;
+			modified.add(p);
+		}
+		return { created, modified };
+	}
+
+	/**
+	 * Integration-gap finish gate: a run that created production files whose
+	 * stems nothing in the existing codebase references — while editing no
+	 * pre-existing production file — built a parallel-universe artifact, not an
+	 * implementation. Refuse the stop twice, then pause honestly; recomputed on
+	 * every stop so fixing it (or deleting the files) passes. Probe-absent or
+	 * probe-unavailable keeps the gate off. Orphans referencing only each other
+	 * still orphan: created files are excluded, and test-only references don't
+	 * count — a file referenced solely by its own test is still unused.
+	 */
+	private async integrationGapStop(): Promise<boolean> {
+		const probe = this.deps.referenceProbe;
+		if (!probe || !this.isWritable() || this.runIntent !== "implementation") return false;
+		const { created, modified } = this.productionWrites();
+		if (created.size === 0 || modified.size > 0) return false;
+		const taskText = this.state.messages
+			.filter((m): m is Extract<typeof m, { kind: "user" }> => m.kind === "user" && m.seq > this.runStartSeq)
+			.map((m) => m.text)
+			.join("\n");
+		const orphans: string[] = [];
+		for (const file of created) {
+			const stem = pathStem(file);
+			if (!stem || wordAppearsIn(stem, taskText)) continue;
+			let refs: string[] | undefined;
+			try {
+				refs = await probe.referencedBy(stem, { exclude: [...created], extensions: sourceExtFamily(file) });
+			} catch (error) {
+				await this.emit({ type: "harness.error", site: "finish.integration-gap", message: error instanceof Error ? error.message : String(error) });
+				continue;
+			}
+			// Probe unavailable — an unprovable orphan is not evidence of a gap.
+			if (refs === undefined) continue;
+			if (!refs.some((r) => isProductionPath(r) && !created.has(r.replace(/\\/g, "/").replace(/^\.\//, "")))) orphans.push(file);
+		}
+		if (!orphans.length) return false;
+		const text = `Finish is not allowed yet: this run created new production code that nothing in the existing codebase uses — ${orphans.join(", ")} — and modified no existing production file. Work the request into the existing code path it targets (edit the file(s) that currently implement the behavior so they use the new code), or delete the unused files. If the request genuinely asks for a new standalone component, name it explicitly in your reply.`;
+		if (this.integrationGapRefusals >= 2) {
+			await this.emit({ type: "steer.note", rule: "finish.integration-gap", text: `The run is paused, not complete: ${text}` });
+			await this.pause(`integration gap: new production code unreachable from existing code: ${orphans.join(", ")}`);
+			return true;
+		}
+		this.integrationGapRefusals++;
+		await this.emit({ type: "steer.note", rule: "finish.integration-gap", text });
+		await this.emit({ type: "stop.refused", openTaskIds: [] });
+		this.enter("ModelCall");
+		return true;
+	}
+
+	/**
+	 * Full-suite finish gate: a done task whose acceptance carried a
+	 * test-selection filter (-Dtest=…, --tests …, -k …) only proved a slice. At
+	 * finish the broadened command must also be green after the last mutating
+	 * call — otherwise the suite the task skipped is exactly where the breakage
+	 * hides. Each broadened command runs at most once per stop.
+	 */
+	private async fullSuiteGate(): Promise<boolean> {
+		if (!this.deps.verifier || !this.isWritable()) return false;
+		const checks = new Map<string, string>();
+		for (const id of tasksOfRun(this.state.ledger, this.deps.runId)) {
+			const task = this.state.ledger.tasks[id];
+			if (!task || task.status !== "done" || task.origin === "divergence" || task.acceptance.kind !== "command") continue;
+			const broadened = broadenTestCommand(task.acceptance.command);
+			if (broadened && !checks.has(broadened)) checks.set(broadened, id);
+		}
+		for (const [broadened, id] of checks) {
+			const mine = this.state.verdicts.filter((v) => v.command === broadened && v.seq > this.runStartSeq);
+			const last = mine[mine.length - 1];
+			if (last?.ok && !settledCalls(this.state, last.seq).some((s) => !callIsReadOnly(s.call.name, s.call.input))) continue;
+			const task = this.state.ledger.tasks[id]!;
+			const verdict = await this.deps.verifier.check({ ...task, acceptance: { kind: "command", command: broadened } });
+			await this.emit({ type: "verifier.result", taskId: id, ok: verdict.ok, detail: verdict.detail, command: broadened });
+			if (verdict.ok) continue;
+			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
+				await this.emit({ type: "task.updated", id, to: "in_progress", reason: "full suite fails though the test-filtered acceptance passed" });
+			}
+			await this.emit({
+				type: "steer.note",
+				rule: "finish.full-suite",
+				text: `${id} "${task.title}" passed its filtered acceptance, but the project's full suite \`${broadened}\` FAILS: ${verdict.detail.slice(0, 1500)} — repair it; finishing requires the full suite green.`,
+			});
+			return true;
+		}
+		return false;
+	}
+
 	private async closeBoard(): Promise<void> {
 		// Only this run's tasks close — prior runs' plans are their own record.
 		for (const id of [...tasksOfRun(this.state.ledger, this.deps.runId)]) {
 			const task = this.state.ledger.tasks[id];
-			if (!task || task.status === "done" || task.status === "blocked") continue;
+			// Stale (superseded by task_replace) tasks are history, not work — they
+			// must never produce finish evidence-unmatched noise.
+			if (!task || task.status === "done" || task.status === "blocked" || task.status === "stale") continue;
 			// Divergence records are harness-managed — they close on the return to
 			// plan work or stay honestly in_progress, never force-closed here.
 			if (task.origin === "divergence") continue;
@@ -2414,6 +2897,8 @@ export class HarnessLoop {
 						return `${stem}${n}`;
 					};
 					const replacementContext = this.stepInferenceContext(ordered.flatMap((t) => t.steps.map((s) => s.text)).join("\n"));
+					const replaceWritable = this.isWritable();
+					let normalizedSignals = 0;
 					for (const input of ordered) {
 						if (input.acceptance.kind === "reviewer") return rejected("Reviewer acceptance is not enabled yet; use kind command.");
 						let realId = input.id;
@@ -2429,10 +2914,25 @@ export class HarnessLoop {
 							acceptance: input.acceptance,
 							dependsOn: input.dependsOn.map((d) => aliasToReal.get(d) ?? d).filter((d) => known.has(d) || builtIds.has(d)),
 							status: "pending",
-							steps: input.steps.map((s) => {
-								const signal = s.signal ?? inferStepSignal(s.text, replacementContext);
-								return { id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(signal ? { signal } : {}) };
-							}),
+							steps: (() => {
+								// A step-less task is a board the harness cannot work: no
+								// signals means no on-plan test (every write diverges by
+								// construction), no auto-close, no drift measurement — run
+								// 7a84ceaf deadlocked exactly here when solar's "clean" replan
+								// arrived as bare titles. Synthesize one step from the task's
+								// own title so inference/normalization get input; the step
+								// restates the task's intent, it never invents new work.
+								const sourceSteps = input.steps.length || !replaceWritable
+									? input.steps
+									: [{ id: "s1", text: input.title, status: "pending" as const, callIds: [] as string[] }];
+								const inferred = sourceSteps.map((s) => {
+									const signal = s.signal ?? inferStepSignal(s.text, replacementContext);
+									return { id: s.id, text: s.text, status: "pending" as const, callIds: [], ...(signal ? { signal } : {}) };
+								});
+								const norm = normalizeStepSignals(inferred, { writable: replaceWritable });
+								normalizedSignals += norm.normalized;
+								return norm.steps;
+							})(),
 							evidence: [],
 							planId,
 						};
@@ -2459,10 +2959,56 @@ export class HarnessLoop {
 							);
 						}
 					}
+					// Board normalization (PLAN-024 5.2): a task with no executable
+					// step and no acceptance can never produce evidence — edges into
+					// it deadlock every dependent (the Deliverables-container failure).
+					// Strip those bookkeeping edges instead of rejecting the board; the
+					// container stays as a leaf the model can close itself. Edges that
+					// point against the listed order are reported, not rejected —
+					// submission order alone is not proof of intent.
+					const containerIds = new Set(
+						built
+							.filter((t) => t.acceptance.kind === "none" && !t.steps.some((s) => s.signal || stepHasImplementationAction(s) || stepHasOperationAction(s)))
+							.map((t) => t.id),
+					);
+					const strippedDeps: string[] = [];
+					const invertedDeps: string[] = [];
+					// `ordered` is topo-sorted, so a dependency listed after its
+					// dependent in the model's own submission silently reorders —
+					// compare against submission order (`tasks`) to catch boards
+					// whose declared order contradicts their edges.
+					const submissionPos = new Map(tasks.map((t, i) => [t.id, i] as const));
+					for (const t of tasks) {
+						for (const d of t.dependsOn) {
+							const depPos = submissionPos.get(d);
+							const ownPos = submissionPos.get(t.id);
+							if (depPos !== undefined && ownPos !== undefined && depPos > ownPos) invertedDeps.push(`${aliasToReal.get(t.id) ?? t.id}→${aliasToReal.get(d) ?? d}`);
+						}
+					}
+					for (const t of built) {
+						t.dependsOn = t.dependsOn.filter((d) => {
+							if (containerIds.has(d)) {
+								strippedDeps.push(`${t.id}→${d}`);
+								return false;
+							}
+							return true;
+						});
+					}
+					const normNotes = [
+						normalizedSignals
+							? `Normalized ${normalizedSignals} step signal(s): implementation steps close on a write, verification steps on the command — reads never close implementation.`
+							: "",
+						strippedDeps.length
+							? `Normalized ${strippedDeps.length} dependency edge(s) into step-less container task(s) — ${[...new Set(strippedDeps.map((e) => e.split("→")[1]))].join(", ")} can never produce evidence, so dependents no longer wait on it.`
+							: "",
+							invertedDeps.length
+							? `Note: ${invertedDeps.length} dependency edge(s) point at tasks listed later (${invertedDeps.slice(0, 4).join(", ")}${invertedDeps.length > 4 ? ", …" : ""}) — the board was reordered to match; list each task before its dependents next time.`
+							: "",
+					].filter(Boolean).join(" ");
 					for (const id of drop) await this.emit({ type: "task.updated", id, to: "stale" });
 					for (const task of built) await this.emit({ type: "task.created", task });
 					const mintedNote = minted.length ? ` Colliding ids were remapped to fresh ones — use the new ids from now on: ${minted.join(", ")}.` : "";
-					return { ok: true, output: `Plan ${planId} replaces ${prevPlan ?? "the old board"}: ${drop.length} task(s) marked stale, ${built.length} created. The stale plan is history on the board — leave it alone and work ${planId}'s steps.${mintedNote}` };
+					return { ok: true, output: `Plan ${planId} replaces ${prevPlan ?? "the old board"}: ${drop.length} task(s) marked stale, ${built.length} created. The stale plan is history on the board — leave it alone and work ${planId}'s steps.${mintedNote}${normNotes ? ` ${normNotes}` : ""}` };
 				}
 				case TASK_TOOL_NAMES.stepAdd: {
 					const { taskId: rawTaskId, step } = parseTaskStepAddInput(call.input);
@@ -2481,6 +3027,17 @@ export class HarnessLoop {
 					// A dep-blocked task can't run, so its steps can't move — finish the dependency first.
 					const depBlock = stepTask?.status === "pending" ? stepTask.dependsOn.find((d) => this.state.ledger.tasks[d]?.status !== "done") : undefined;
 					if (depBlock && input.status !== "pending") return rejected(`task ${input.taskId} is waiting on ${depBlock} — its steps can't move until the dependency is done.${this.depRedirect(depBlock)}`);
+					// Reopen: a verification that failed AFTER this step closed
+					// contradicts "done" — the transition back is a real state
+					// correction, not board churn.
+					if (step0 && step0.status === "done" && input.status === "in_progress") {
+						if (!(await this.verificationFailedAfterStepDone(input.taskId, input.stepId)))
+							return rejected(`step ${input.stepId} is done and no verification has failed since it closed — reopen is only for steps a later failing build/test contradicts`);
+						if (stepTask?.status === "done") await this.emit({ type: "task.updated", id: input.taskId, to: "in_progress" });
+						await this.emit({ type: "step.updated", taskId: input.taskId, stepId: input.stepId, to: "in_progress", callIds: [], reason: REOPEN_REASON });
+						this.reopenedThisBatch = true;
+						return { ok: true, output: `Step ${input.stepId} reopened — a verification failure after it closed contradicts done.` };
+					}
 					const check = checkStepUpdate(this.state.ledger, input.taskId, input.stepId, input.status, input.callIds, this.state.outcomes, input.reason);
 					if (!check.ok) return rejected(check.message);
 					if (input.replacement && input.status !== "failed") return rejected("A replacement step only goes with status failed.");
@@ -2599,7 +3156,12 @@ export class HarnessLoop {
 		const openEarly = openTasks(ledgerEarly, this.deps.runId).filter((id) => ledgerEarly.tasks[id]?.origin !== "divergence");
 		if (asksUser) {
 			const evasive = !this.isWritable() && this.window.externalCalls === 0 && this.partitionOpenWork(ledgerEarly, openEarly).readOnlyShaped.length > 0;
-			if (!evasive) return this.pause("question");
+			if (!evasive) {
+				const last = [...this.state.messages].reverse().find((m) => m.kind === "assistant");
+				const question = last?.kind === "assistant" ? last.text : "";
+				if (!(await this.tryAnswerQuestion(question))) return this.pause("question");
+				return;
+			}
 		}
 		await this.closeBoard();
 		const ledger: Ledger = this.state.ledger;
@@ -2654,11 +3216,18 @@ export class HarnessLoop {
 			return this.pause("no write evidence: no successful write or command, and no answer");
 		}
 		if (open.length === 0) {
+			// Integration gap: created production code nothing existing references,
+			// with zero pre-existing-file edits, is a parallel-universe artifact —
+			// refuse twice, then pause. Never completed. Probe-absent = off.
+			if (await this.integrationGapStop()) return;
 			// Verified-once is not verified-forever: re-run any acceptance that
 			// predates later writes before completion is allowed. A regression
 			// reopens the task and the model repairs it; only genuinely green
 			// boards reach Verify.
 			if (await this.reverifyStaleAcceptance()) return this.enter("ModelCall");
+			// Test-filtered acceptances prove a slice; the broadened full suite
+			// must also be green after the last mutating call before finishing.
+			if (await this.fullSuiteGate()) return this.enter("ModelCall");
 			const verdict = await this.steering.run("onStop", { ledger });
 			await this.noteAll(verdict.notes);
 			if (verdict.verdict.kind === "allow") {

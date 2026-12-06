@@ -829,6 +829,11 @@ export default function HarnessDashboardPage() {
 				{tile(s?.steps?.total ?? 0, "Steps", `${s?.steps?.completed ?? 0} completed · ${s?.steps?.skipped ?? 0} skipped · ${s?.steps?.replaced ?? 0} replaced`, "purple")}
 				{tile(s?.toolRuns?.total ?? 0, "Tool runs", `${s?.toolRuns?.succeeded ?? 0} succeeded · ${s?.toolRuns?.retried ?? 0} retried`, "blue")}
 				{tile(s?.divergences?.total ?? 0, "Divergences", `${s?.divergences?.taskAdded ?? 0} new · ${s?.divergences?.stepReplaced ?? 0} replaced · ${s?.divergences?.unplanned ?? 0} unplanned`, "amber")}
+				{(() => {
+					const d = s?.drift;
+					const total = (d?.failedVerifications ?? 0) + (d?.repairNotes ?? 0) + (d?.checkpointNotes ?? 0) + (d?.ignoredSteering ?? 0);
+					return tile(total, "Drift", d ? `${d.failedVerifications ?? 0} failed verifications · ${d.repairNotes ?? 0} repair notes · ${d.checkpointNotes ?? 0} checkpoints · ${d.ignoredSteering ?? 0} ignored steering` : undefined, total > 0 ? "amber" : "slate");
+				})()}
 				{tile(fmtDur(s?.durationMs), "Total duration", undefined, "slate")}
 			</div>
 			<div style={{ display: "flex", gap: 2, borderBottom: "1px solid #333", marginBottom: 12, flexWrap: "wrap" }}>

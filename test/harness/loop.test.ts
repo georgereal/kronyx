@@ -585,8 +585,8 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		// model's replan; momentum fires only once the informed (write-shaped) board greens.
 		expect(replans.length).toBe(1);
 		expect((replans[0] as { text?: string }).text).toMatch(/reconnaissance sketch/);
-		// The replan asks for the ask restated as checkable deliverables before the implementation tasks.
-		expect((replans[0] as { text?: string }).text).toMatch(/restate the ask as deliverables/i);
+		// The replan asks for a flat executable board, never a separate non-executable requirements task.
+		expect((replans[0] as { text?: string }).text).toMatch(/never as a separate task whose only job is restating requirements/i);
 		const readFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r1")!;
 		const replaceFinished = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "tr1")!;
 		expect(replans[0]!.seq).toBeGreaterThan(readFinished.seq);
@@ -1054,6 +1054,38 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		if (created?.type === "task.created") expect(created.task.origin).toBe("divergence");
 		const updates = events.filter((e) => e.type === "task.updated" && e.id === "x1").map((e) => (e.type === "task.updated" ? e.to : ""));
 		expect(updates).toEqual(["in_progress", "done"]);
+	});
+
+	it("notes divergence-to-plan reconciliation when an off-plan call soft-matches an open step", async () => {
+		const writeSpec: ToolSpec = { name: "write_file", description: "", inputSchema: {} };
+		const runSpec: ToolSpec = { name: "run_command", description: "", inputSchema: {} };
+		// Step signaled on write_file pom.xml; a mutating shell edit on the SAME
+		// artifact is off-plan by strict signal matching (run_command can't serve a
+		// write signal) but soft-matches the path — the reconcile note should fire
+		// once, telling the model to close the step or fix the signal.
+		const createSignaled = call("c-t1", "task_create", {
+			id: "t1",
+			title: "t1",
+			acceptance: { kind: "command", command: "npm test" },
+			dependsOn: [],
+			steps: [{ id: "s1", text: "write pom", signal: { tool: "write_file", path: "pom.xml" } }],
+		});
+		const { loop, log } = harness({
+			verifier: passingVerifier,
+			tools: fakeTools([writeSpec, runSpec, noopSpec]),
+			limits: { maxTurns: 4 },
+			script: [
+				acting(createSignaled),
+				acting(call("w1", "run_command", { command: "sed -i 's/old/new/' pom.xml" })),
+				acting(call("w2", "run_command", { command: "sed -i 's/x/y/' pom.xml" })),
+				finish(),
+			],
+		});
+		await loop.run("x");
+		const events = await log.read();
+		const notes = events.filter((e) => e.type === "steer.note" && e.rule === "board.divergence-reconcile");
+		expect(notes.length).toBe(1);
+		if (notes[0]?.type === "steer.note") expect(notes[0].text).toContain("t1/s1");
 	});
 
 	it("leaves a divergence episode honestly in_progress when the run pauses mid-episode", async () => {
@@ -1960,17 +1992,22 @@ describe("HarnessLoop: implementation-start control", () => {
 				{ id: "s2", text: "Implement other.js", signal: { tool: "edit_file", path: "other.js" } },
 			],
 		});
-		const stepUp = (id: string) => call(id, "task_step_update", { taskId: "impl", stepId: "s2", status: "in_progress" });
+		// Churn counts only turns where a board call actually changed the board —
+		// repeat the same successful s2 update with a distinct reason each time
+		// so every call lands, stays fingerprint-unique (the repeat detector would
+		// stop identical calls first), and the model keeps churning with no work.
+		const stepUp = (id: string, n: number) =>
+			call(id, "task_step_update", { taskId: "impl", stepId: "s2", status: "in_progress", reason: `recheck pass ${n}` });
 		const script = [
 			acting(createTwoStep),
 			acting(call("w1", "write_file", { path: "target.js", content: "implementation" })),
-			acting(stepUp("b1")),
-			acting(stepUp("b2")),
-			acting(stepUp("b3")),
-			acting(stepUp("b4")),
-			acting(stepUp("b5")),
-			acting(stepUp("b6")),
-			acting(stepUp("b7")),
+			acting(stepUp("b1", 1)),
+			acting(stepUp("b2", 2)),
+			acting(stepUp("b3", 3)),
+			acting(stepUp("b4", 4)),
+			acting(stepUp("b5", 5)),
+			acting(stepUp("b6", 6)),
+			acting(stepUp("b7", 7)),
 			finish("done"),
 		];
 		const model = scriptedModel(script);
@@ -1987,10 +2024,8 @@ describe("HarnessLoop: implementation-start control", () => {
 		const events = await log.read();
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "board.churn")).toBe(true);
 		expect(outcome.status).toBe("paused");
-		// The churn stop must not execute the late board calls.
-		const late = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "b6") as { ok?: boolean; output?: string } | undefined;
-		expect(late?.ok).toBe(false);
-		expect(late?.output).toContain("board-only churn");
+		// The churn stop drops the calls past the stop turn — b7 never ran.
+		expect(events.some((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "b7")).toBe(false);
 	});
 
 	it("does not count board administration interleaved with external work as churn", async () => {

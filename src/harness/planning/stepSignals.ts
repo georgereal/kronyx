@@ -8,6 +8,12 @@
  * workspace paths. The signal flows model→harness: work the model does advances
  * the board without manual bookkeeping. Steps with no concrete target stay manual.
  */
+import { READ_ONLY_TOOL_NAMES } from "../tools/readOnly";
+
+/** Step-text verb shapes — shared by board partitioning (loop.ts) and signal
+ *  normalization below so they can never disagree about what "work" means. */
+export const IMPLEMENTATION_ACTION = /\b(implement|write|edit|modify|replace|rewrite|fix|create|add|update|change|refactor|wire|scaffold|introduce|extend|rework|port|migrate)\b(?!\s+(?:must|should|shall|is|are|was|were|be|been|being|remains?|stays?|needed|required))/i;
+export const OPERATION_ACTION = /\b(run|execute|test|compile|build|verify|benchmark|reproduce|start|launch|deploy)\b/i;
 
 const COMMAND_BIN = "(?:npm|pnpm|yarn|npx|bun|deno|pytest|python\\s+-m|cargo|go\\s+test|go\\s+build|make|vitest|jest|tsc|dotnet|mvn|gradle|composer|bundle|rake)";
 const COMMAND = new RegExp(`^${COMMAND_BIN}\\b`);
@@ -18,7 +24,7 @@ const MAX_COMMAND_CHARS = 200;
 const SOURCE_EXT = /\.(java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md)$/i;
 const SOURCE_EXT_PATTERN = "java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md";
 
-const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|that|to|in|for|full)$/i;
+const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|until|both|all|once|that|to|in|for|full)$/i;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -29,7 +35,10 @@ function cleanCommand(raw: string): string | undefined {
 	const tokens = raw.trim().split(/\s+/).filter(Boolean);
 	const out: string[] = [];
 	for (const token of tokens) {
-		if (/[|&;<>]/.test(token)) return undefined;
+		if (/[|&<>]/.test(token)) return undefined;
+		// Punctuation and prose connectors terminate the command — "mvn test
+		// until both pass" is `mvn test`, never the trailing goal clause.
+		if (/[;(),]/.test(token)) break;
 		const prose = token.replace(/[.,;:)"']+$/, "");
 		if (out.length > 1 && COMMAND_TRAILING_PROSE.test(prose)) break;
 		out.push(token);
@@ -106,4 +115,93 @@ export function inferStepSignal(text: string, planContext = text): { tool: strin
 	// distinction barely matters — both are the same evidence.
 	const createish = /\b(create|add|write|generate|scaffold|introduce)\b/i.test(text);
 	return { tool: createish ? "write_file" : "edit_file", path };
+}
+
+/** Signals that predict gathering, not change — a read-shaped signal on an
+ *  implementation step lets reads auto-close work that never produced a write
+ *  (the "rework xlsx streaming" planner failure: s1–s3 auto-closed at zero
+ *  writes). Covers READ_ONLY plus aliases some planners emit anyway. */
+const READ_SHAPED_SIGNALS: ReadonlySet<string> = new Set([...READ_ONLY_TOOL_NAMES, "open_file", "glob", "find_files"]);
+
+/** Constraint steps ("Preserve the public read API") are implementation work
+ *  too — a read can't prove them. IMPLEMENTATION_ACTION stays strict for board
+ *  partitioning, so the extra verbs live only here — and only as the step's
+ *  own imperative. A constraint mentioned in a subordinate clause ("read the
+ *  tests to capture contracts that must be preserved") is investigation: the
+ *  passive/deontic use sits at the clause end, so only a verb opening the step
+ *  (optionally behind a connective) classifies as constraint work. Run
+ *  b19dce9a deadlocked on exactly this inversion — a read-only investigation
+ *  step rewritten to write_file could never close on the reads that were its
+ *  honest evidence. */
+const CONSTRAINT_IMPERATIVE = /^\s*(?:then\s+|and\s+|also\s+)?(?:preserve|preserves|preserving|maintain|maintains|maintaining|keep|keeps|keeping)\b/i;
+/** Active participial use anywhere in the step ("read cached formula results
+ *  preserving numeric behavior") is constraint-as-work too — the gerund cannot
+ *  be passive, so it always names behavior the implementation itself must
+ *  exhibit. Past participles (preserved/maintained/kept) are excluded entirely:
+ *  they only appear in passive/perfect constructions, never as the step's own
+ *  imperative. */
+const CONSTRAINT_GERUND = /\b(?:preserving|maintaining|keeping)\b/i;
+const normalizeImplementationStep = (text: string): boolean => IMPLEMENTATION_ACTION.test(text) || CONSTRAINT_IMPERATIVE.test(text) || CONSTRAINT_GERUND.test(text);
+
+/** signal.path survives only when it names an actual file (an extension), not
+ *  a glob, a class name, or a directory the model invented. */
+const FILE_PATH_LIKE = /\.[A-Za-z0-9]{1,6}$/;
+
+/** The last command-looking token run in the text — in "Run mvn compile and
+ *  mvn test" the trailing `mvn test` is the stronger check, so it wins. */
+function lastCommandInText(text: string): string | undefined {
+	const bare = text.replace(/`/g, "");
+	const bin = new RegExp(`\\b${COMMAND_BIN}\\b`, "gi");
+	let lastIndex = -1;
+	for (let m = bin.exec(bare); m; m = bin.exec(bare)) lastIndex = m.index;
+	if (lastIndex < 0) return undefined;
+	return cleanCommand(bare.slice(lastIndex));
+}
+
+/**
+ * Deterministic step-signal normalization, applied wherever a board is built
+ * (planner output, task_replace): reads must never close implementation, so a
+ * read/search-shaped signal on an implementation step becomes a write signal,
+ * and a verification step with no usable signal gets its command back. Steps
+ * keep their own shape otherwise — investigation keeps reads, signal-free
+ * implementation stays manual. Returns the normalized steps + a count.
+ * Read-only runs are skipped: a write signal there could never be satisfied.
+ */
+export function normalizeStepSignals<S extends { text: string; signal?: { tool: string; path?: string } }>(
+	steps: readonly S[],
+	opts: { writable?: boolean } = {},
+): { steps: S[]; normalized: number } {
+	if (opts.writable === false) return { steps: [...steps], normalized: 0 };
+	let normalized = 0;
+	const out = steps.map((step) => {
+		const sig = step.signal;
+		const readShaped = !!sig && READ_SHAPED_SIGNALS.has(sig.tool);
+		if (readShaped && normalizeImplementationStep(step.text)) {
+			// Write signals are interchangeable across write tools — write_file
+			// satisfies an edit the step will actually need.
+			normalized++;
+			const keep = sig!.path && FILE_PATH_LIKE.test(sig!.path) ? { path: sig!.path } : {};
+			return { ...step, signal: { tool: "write_file", ...keep } };
+		}
+		const command = lastCommandInText(step.text);
+		// Model/planner-supplied run_command paths get the same treatment: trimmed
+		// of trailing goal clauses and upgraded to the last-named command ("mvn
+		// compile then mvn test" verifies on `mvn test`, not the weaker first run).
+		if (sig?.tool === "run_command" && sig.path && OPERATION_ACTION.test(step.text)) {
+			const desired = command ?? cleanCommand(sig.path);
+			if (desired && desired !== sig.path) {
+				normalized++;
+				return { ...step, signal: { tool: "run_command", path: desired } };
+			}
+		}
+		const weakRun = !!sig && sig.tool === "run_command" && command !== undefined && sig.path !== command;
+		if ((!sig || readShaped || weakRun) && command !== undefined && OPERATION_ACTION.test(step.text)) {
+			// run_command signals match by ordered token subsequence, so a bare
+			// "mvn test" still hits real invocations like `mvn -q test`.
+			normalized++;
+			return { ...step, signal: { tool: "run_command", path: command } };
+		}
+		return step;
+	});
+	return { steps: out, normalized };
 }

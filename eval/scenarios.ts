@@ -11,6 +11,7 @@ import { workspaceCopy } from "./engine";
 
 import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
 import { unmetRequirements } from "../src/harness/report/deliverables";
+import { excelStreamingOracle } from "../src/harness/report/excelStreamingOracle";
 import { modelShapeErrors, shapeRefusals } from "../src/harness/report/fidelity";
 import { longestNegativeStreak } from "../src/harness/report/steering";
 
@@ -41,7 +42,11 @@ export interface Scenario {
 	task: string;
 	/** Extra fixture files written into the throwaway workspace before the run. */
 	fixture?: (root: string) => void;
-	/** Build the run's workspace from a real project instead of a fixture (fresh per model). */
+	/** Build the run's workspace from a real project instead of a fixture (fresh per model).
+	 *  With `inPlace`, this returns the user's own repository (backed up/restored around the
+	 *  run). Without it, this returns a disposable workspace the scenario owns outright (e.g.
+	 *  a temp copy of a real repo via `workspaceCopy`) — no backup/restore, safe to run on
+	 *  every `npm run eval` invocation like any other scenario. */
 	prepare?: () => string;
 	/** prepare() returns the user's own repository: verified against its backup before and restored after. */
 	inPlace?: boolean;
@@ -96,9 +101,11 @@ export function warnCycles(levels: readonly string[]): number {
 	return cycles;
 }
 
-/** Java sources of a project copy, repository-relative. */
-const sourceFiles = (root: string): Record<string, string> => {
+/** Java sources under a given src/&lt;kind&gt;/java subtree, repository-relative. */
+const javaFilesUnder = (root: string, kind: "main" | "test"): Record<string, string> => {
 	const out: Record<string, string> = {};
+	const base = path.join(root, "src", kind, "java");
+	if (!fs.existsSync(base)) return out;
 	const walk = (dir: string) => {
 		for (const name of fs.readdirSync(dir)) {
 			const abs = path.join(dir, name);
@@ -106,9 +113,14 @@ const sourceFiles = (root: string): Record<string, string> => {
 			else if (name.endsWith(".java")) out[path.relative(root, abs)] = fs.readFileSync(abs, "utf8");
 		}
 	};
-	walk(path.join(root, "src", "main", "java"));
+	walk(base);
 	return out;
 };
+
+/** Java sources of a project copy, repository-relative. */
+const sourceFiles = (root: string): Record<string, string> => javaFilesUnder(root, "main");
+/** Java test sources of a project copy, repository-relative. */
+const testFiles = (root: string): Record<string, string> => javaFilesUnder(root, "test");
 
 /** The task as the IDE run received it (verbatim). */
 const THREADESTIMATOR_TASK = "Move `MIN_TIME_PER_THREAD_MS`, `BYTES_PER_SECOND_SEQ`, `SCALE` and the cores/4 factor out of `static final` into `Config` fields, then expose them as CLI flags and JSON request fields. Keeps the existing class structure, satisfies the `Config later` comment. Done means: Config has a non-static field for each tunable; the CLI accepts a flag for each (e.g. --min-time, --bytes-per-sec, --scale, --cores-div); the JSON request accepts a field for each; the project compiles; the existing tests pass.";
@@ -125,6 +137,10 @@ const compileErrorsOf = (root: string): Set<string> => {
 
 /** The run-start state, measured before the model runs. */
 let projectBaseline: { compileErrors: Set<string> } | undefined;
+
+/** The excel-streaming scenario's pre-run test file snapshot, for the oracle's
+ *  "original tests were not gutted" check. */
+let excelStreamingBaseline: { testFiles: Record<string, string> } | undefined;
 
 /** Failing tests after the run, by Class.method. */
 const failingTests = (root: string): Set<string> => {
@@ -542,6 +558,40 @@ export const SCENARIOS: Scenario[] = [
 				} else {
 					gates.push(modelGate("tests runnable after the run", false, "project does not compile"));
 				}
+				return gates;
+			},
+		}]
+		: []),
+	// The Excel-streaming task from the 2026-12-05 model matrix, as a named,
+	// repeatable scenario: a disposable temp copy of the real repo (never the
+	// repo itself, no manual --task/--root flags needed) plus an independent
+	// artifact oracle (excelStreamingOracle) so every run gets the same checks
+	// the original matrix needed a manual grep/mvn postmortem to establish —
+	// including the Gemini gap (a test named for both formulas that only
+	// covered the numeric one) and the Nemotron gap (a non-compiling artifact).
+	...(loadProjectRepo()
+		? [{
+			id: "threadestimator-excel-streaming",
+			mode: "code" as const,
+			maxTurns: 150,
+			task: "Improve the Excel reader capability in this project. Rework xlsx reading so rows are streamed or processed iteratively for large sheets instead of loading the whole workbook into memory. Formula cells must be read as cached/evaluated values rather than formula text or blanks, preserving numeric and string behavior. Preserve the existing output format, the public read API, and position-independent githuburl, reponame, and filesize header handling. Use Apache POI streaming/XSSF event reader APIs or an equivalent row-event implementation. Add or update tests covering multi-row input and numeric/string formula results. Done means the production read path no longer constructs a full XSSFWorkbook, formula handling is correct, mvn compile succeeds, and mvn test passes.",
+			prepare: () => {
+				const copy = workspaceCopy(loadProjectRepo()!);
+				excelStreamingBaseline = { testFiles: testFiles(copy) };
+				return copy;
+			},
+			gates(run: LiveRun, a: Analysis): Gate[] {
+				const gates = sharedGates(a);
+				const compiles = mavenRun(run.root, ["-DskipTests", "compile"]).status === 0;
+				const testsPass = compiles && mavenRun(run.root, ["test"]).status === 0;
+				const checks = excelStreamingOracle({
+					productionFiles: sourceFiles(run.root),
+					testFiles: testFiles(run.root),
+					baselineTestFiles: excelStreamingBaseline?.testFiles ?? {},
+					compiles,
+					testsPass,
+				});
+				for (const c of checks) gates.push(modelGate(c.name, c.pass, c.detail));
 				return gates;
 			},
 		}]

@@ -7,6 +7,8 @@
 import type { FileChangeKind } from "../tools/fileTools";
 import type { RunErrorKind } from "./errorKind";
 import type { ApprovalsProvider, EventsProvider, FilesProvider, MemoryProvider, RecallProvider, ResumeProvider, ToolsProvider, TranscriptsProvider } from "./seams";
+import type { CheckpointProvider } from "../harness/core/policies/checkpoint";
+import type { ReferenceProbe } from "../harness/core/policies/references";
 
 export interface ProviderSettings {
 	providerId: string;
@@ -130,6 +132,19 @@ export interface RunnerHost {
 	events?: EventsProvider;
 	/** Resume seam: seed messages from a prior run's durable log. */
 	resume?: ResumeProvider;
+	/** Checkpoint seam (PLAN-024 6.1): workspace snapshot/restore for bounded
+	 *  loop recovery. Opt-in — only hosts whose workspace is safe to commit and
+	 *  hard-reset (eval copies, throwaway checkouts) should supply one; the IDE
+	 *  leaves it unset until the capability is measured. */
+	checkpoint?: CheckpointProvider;
+	/** Reference-probe seam: workspace symbol-reference lookup enabling the
+	 *  harness's finish-time integration gate. Opt-in — absent leaves the gate
+	 *  off for hosts that cannot scan the workspace. */
+	referenceProbe?: ReferenceProbe;
+	/** Opt-in language-server symbol-facts seam (IDE eval/IDE runs only —
+	 *  the loop emits implementation.symbol-facts notes after failed
+	 *  verification when present). */
+	symbolProbe?: import("../harness/core/policies/symbols").SymbolProbe;
 }
 
 /** Modes where a run that ends with zero tool calls gets one "proceed" nudge. */

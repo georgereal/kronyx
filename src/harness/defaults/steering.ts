@@ -8,12 +8,20 @@
  */
 
 import type { HookPoint, HookRule, ToolCall } from "../core/contracts";
+import type { HookDecision } from "../core/contracts/ports";
 import type { SteeringPolicy } from "../core/policies/steering";
-import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 import { VERIFICATION_RULES } from "../tools/verificationRules";
 import { classifyCallShape } from "../core/projections";
-import { openTasks, TASK_TOOL_NAMES, TASK_TOOL_SET, WRITE_ISH, type Ledger } from "../core/taskLedger";
+import { callIsReadOnly, LANGUAGE_INTEL_TOOLS, READ_ONLY_TOOL_NAMES, SHELL_TOOL_NAMES } from "../tools/readOnly";
+import { activePlanId, openTasks, TASK_TOOL_NAMES, TASK_TOOL_SET, WRITE_ISH, type Ledger } from "../core/taskLedger";
+import { callServesPlan, divergenceCount, isDivergenceCandidate } from "../core/divergence";
+import { rewriteCheckpointRules } from "./rewriteCheckpoint";
+import { checkpointRecoveryRules } from "./checkpointRecovery";
+import { callerBrokenRules } from "./callerBroken";
+import { doneCriteriaRules } from "./doneCriteria";
+import type { ReferenceProbe } from "../core/policies/references";
+import { symbolGroundingRules } from "./symbolGrounding";
 
 export interface SteerContext {
 	/** `readOnly[i]` marks call i as provably read-only — a read tool, or a shell
@@ -21,7 +29,7 @@ export interface SteerContext {
 	 *  Shell reads can't hide behind run_command this way. */
 	beforeModel: { turn: number; ledger: Ledger; recentTurns: ReadonlyArray<{ calls: readonly string[]; readOnly?: readonly boolean[]; text?: string }> };
 	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">>; turn?: number };
-	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; turn?: number };
+	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; turn?: number; firstUserInput?: string };
 	onStop: { ledger: Ledger };
 	onError: { message: string; ledger: Ledger };
 }
@@ -84,40 +92,23 @@ export class SteeringRegistry {
 	}
 }
 
-/** Read-only tools whose calls can be batched into one turn (mirrors the parallel-read set; kept local so this module stays dependency-free). */
-const READ_TOOL_NAMES = new Set([
-	"read_file",
-	"read_files",
-	"list_files",
-	"search_files",
-	"recall_context",
-	"get_diagnostics",
-	"search_symbols",
-	"get_file_structure",
-	"get_symbol_context",
-	"get_call_hierarchy",
-	"get_selection_context",
-	"list_plans",
-	"read_plan",
-]);
+/** Read-only call classification lives in tools/readOnly.ts (shared with the
+ *  kernel's divergence tracking without a defaults↔core import cycle); these
+ *  re-exports keep existing importers (loop.ts, report.ts) working. */
+export { callIsReadOnly, READ_ONLY_TOOL_NAMES } from "../tools/readOnly";
+const SHELL_TOOLS = SHELL_TOOL_NAMES;
 
-/** Tools that gather context without changing anything — a turn made only of
- *  these is "exploration" for the wandering detector. */
-export const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([...READ_TOOL_NAMES, "explore_codebase", "log_slice"]);
-
-/** Shell tools whose `command` input is classified read-only by isReadOnlyCommand. */
-const SHELL_TOOLS = new Set(["run_command", "start_process"]);
-
-/** True when a tool call is provably read-only: a read tool, or a shell call whose command classifies read-only. */
-export const callIsReadOnly = (name: string, input: unknown): boolean =>
-	READ_ONLY_TOOL_NAMES.has(name) ||
-	(name === "file_editor" && READ_EDITOR_COMMANDS.has(String((input as { command?: unknown })?.command ?? ""))) ||
-	(SHELL_TOOLS.has(name) && isReadOnlyCommand(String((input as { command?: unknown })?.command ?? "")));
-
-/** file_editor commands that only look at a file. Viewing is a read; a repeated view must escalate like a repeated read, not as a write. */
-const READ_EDITOR_COMMANDS: ReadonlySet<string> = new Set(["view", "symbols"]);
-
-
+/** The failure output being repaired, distilled to its error lines — shared
+ *  with replanEvidence (the "last build failed" detail in the denial reason). */
+export const failureSpecFrom = (output: string | undefined): string => {
+	const lines = (output ?? "")
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line.length > 8 && /error|fail|cannot find symbol|expected|ERR!|Tests run/i.test(line))
+		.slice(0, 8);
+	const joined = lines.join(" | ");
+	return joined.length > 700 ? `${joined.slice(0, 700)}…` : joined;
+};
 
 /**
  * list_files is positional: a call with the same path and recursive flag always
@@ -163,7 +154,7 @@ const listRepeat = (): HookRule<SteerContext["beforeTool"]> => {
 /** Built-in rules, registered by the loop unless the caller supplies its own registry. `writable=false` (ask/plan) relaxes read-streak rules — reads are the whole job there. `runId` scopes board checks to this run's plan. */
 
 
-export function builtinRules(opts: { writable?: boolean; runId?: string } = {}): RegisteredRule[] {
+export function builtinRules(opts: { writable?: boolean; runId?: string; referenceProbe?: ReferenceProbe; workingFiles?: boolean } = {}): RegisteredRule[] {
 	const finishOpenWork: HookRule<SteerContext["onStop"]> = {
 		id: "finish.open-work",
 		point: "onStop",
@@ -307,6 +298,108 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 	};
 
 	/**
+	 * Verification-starvation gate (PLAN-024 6.4): nano's measured failure —
+	 * dozens of writes and shell runs, zero verifier.result events in the entire
+	 * run. Every "pass" in its narrative was its own ad-hoc mvn call; the harness
+	 * verifier never ran because the model never attempted task closure.
+	 * Model-run commands don't count as proof — only a task_update→done attempt
+	 * that reaches the acceptance check, or a task landing in ledger.verified,
+	 * resets the count. Past K mutating ops while a command-acceptance task sits
+	 * open and unverified, further mutation is refused until the model engages
+	 * closure — the only path that runs the real verifier.
+	 */
+	const verificationStarvation = (): RegisteredRule[] => {
+		const STARVE_AT = 30;
+		let ops = 0;
+		let seenVerified = 0;
+		const isShell = (call: ToolCall): boolean => SHELL_TOOLS.has(call.name);
+		const shellCommand = (call: ToolCall): string => String(((call.input ?? {}) as { command?: unknown }).command ?? "");
+		const mutating = (call: ToolCall): boolean =>
+			classifyCallShape(call.name, call.input) === "write" || (isShell(call) && !callIsReadOnly(call.name, call.input));
+		const starvingTasks = (ledger: Ledger): string[] =>
+			openTasks(ledger).filter((id) => {
+				const task = ledger.tasks[id];
+				return !!task && task.origin !== "divergence" && task.acceptance.kind === "command" && !ledger.verified.includes(id);
+			});
+		const before: HookRule<SteerContext["beforeTool"]> = {
+			id: "implementation.verify-starvation",
+			point: "beforeTool",
+			order: 13,
+			decide: ({ call, ledger }) => {
+				if (TASK_TOOL_SET.has(call.name) || !mutating(call)) return { kind: "allow" };
+				const starving = starvingTasks(ledger);
+				if (!starving.length || ops < STARVE_AT) return { kind: "allow" };
+				// Verification commands stay open — they feed the repair loop; the
+				// gate targets mutation, not measurement.
+				if (isShell(call) && isVerificationCommand(shellCommand(call)) && !verificationExitCanBeMasked(shellCommand(call))) return { kind: "allow" };
+				return {
+					kind: "deny",
+					reason: `${ops} changes have run while ${starving.join(", ")} still has no harness acceptance check — commands you run yourself do not count; only closing the task runs the real verifier. Close the task's open steps with their proving calls, then task_update it to done: the harness runs the acceptance command and reports the verdict. If it fails, repair from that output — do not keep mutating unverified.`,
+				};
+			},
+		};
+		const after: HookRule<SteerContext["afterTool"]> = {
+			id: "implementation.verify-starvation.state",
+			point: "afterTool",
+			order: 13,
+			decide: ({ call, ok, output, ledger }) => {
+				const starving = starvingTasks(ledger);
+				// Ops only accumulate while a command-acceptance task starves —
+				// work under self-verifying (acceptance-none) tasks isn't starving.
+				if (!starving.length) {
+					ops = 0;
+				} else {
+					// A task landing in ledger.verified is real proof — reset.
+					if (ledger.verified.length > seenVerified) ops = 0;
+					seenVerified = ledger.verified.length;
+					// task_update→done that reached the acceptance check is engagement,
+					// pass or fail: "Acceptance check failed" means the verifier ran.
+					if (call.name === "task_update" && ok === false && /Acceptance check failed/.test(output ?? "")) ops = 0;
+					if (ok && !TASK_TOOL_SET.has(call.name) && mutating(call)) ops++;
+				}
+				return { kind: "allow" };
+			},
+		};
+		return [
+			{ point: "beforeTool", rule: before as HookRule<unknown> },
+			{ point: "afterTool", rule: after as HookRule<unknown> },
+		];
+	};
+
+	/**
+	 * Divergence cap (PLAN-024 6.5b): nano opened 7 divergence episodes that did
+	 * literally all the real work while the plan's steps starved and
+	 * cascade-blocked — the board stopped describing reality. Episodes are
+	 * tagged with the planId active when they opened, so the cap counts per
+	 * plan epoch: an honest task_replace re-licenses tracking. Past the cap,
+	 * further off-plan write/run calls are refused until the model replans;
+	 * on-plan calls (the same strict test the kernel's trackDivergence uses)
+	 * always pass.
+	 */
+	const DIVERGENCE_CAP = 4;
+	const divergenceCap: RegisteredRule | undefined = opts.runId
+		? {
+				point: "beforeTool",
+				rule: {
+					id: "board.divergence-cap",
+					point: "beforeTool",
+					order: 14,
+					decide: ({ call, ledger }: SteerContext["beforeTool"]): HookDecision => {
+						if (!isDivergenceCandidate(call)) return { kind: "allow" };
+						const runId = opts.runId!;
+						const episodes = divergenceCount(ledger, runId, activePlanId(ledger, runId));
+						if (episodes < DIVERGENCE_CAP) return { kind: "allow" };
+						if (callServesPlan(ledger, runId, call)) return { kind: "allow" };
+						return {
+							kind: "deny",
+							reason: `This plan already has ${episodes} divergence episodes — the board has stopped describing the work being done. Replan with task_replace so the board covers what the run actually did (including the off-plan work), then continue. Calls that serve the current plan still run.`,
+						};
+					},
+				},
+			}
+		: undefined;
+
+	/**
 	 * Implementation writes create a verification obligation. The first response
 	 * batch may already contain both the write and its verification, so reads in
 	 * that same turn are tolerated; from the next model turn onward, further
@@ -333,15 +426,6 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 		 *  v8 endgame: 3 reads spent, edit refused blind, verification rerun refused
 		 *  without an edit — a perfect standoff while the failure detail sat elided). */
 		let lastFailureSpec = "";
-		const failureSpecFrom = (output: string | undefined): string => {
-			const lines = (output ?? "")
-				.split(/\r?\n/)
-				.map((line) => line.trim())
-				.filter((line) => line.length > 8 && /error|fail|cannot find symbol|expected|ERR!|Tests run/i.test(line))
-				.slice(0, 8);
-			const joined = lines.join(" | ");
-			return joined.length > 700 ? `${joined.slice(0, 700)}…` : joined;
-		};
 		const shellCommand = (call: ToolCall): string => String(((call.input ?? {}) as { command?: unknown }).command ?? "");
 		const isShell = (call: ToolCall): boolean => SHELL_TOOLS.has(call.name);
 		const sourcePath = (call: ToolCall): string => String(((call.input ?? {}) as { path?: unknown }).path ?? "");
@@ -366,6 +450,16 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 			return targets;
 		};
 		const nextWriteTarget = (ledger: Ledger): { taskId: string; stepId: string; text: string; path?: string } | undefined => openWriteTargets(ledger)[0];
+		// The board's own acceptance command IS the verification spec — naming it
+		// in refusals lets a weak model run the exact check the board demands
+		// instead of guessing a build command (or stalling on reads).
+		const verifyHint = (ledger: Ledger): string => {
+			for (const taskId of openTasks(ledger)) {
+				const acc = ledger.tasks[taskId]?.acceptance;
+				if (acc?.kind === "command" && acc.command.trim()) return ` The board's acceptance command is \`${acc.command.trim()}\` — run it now.`;
+			}
+			return " Run one failure-closed compile/test command now (for example `mvn test` or `npm test`).";
+		};
 		// Integration-progress enforcement (eval-driven): a helper file is a legitimate
 		// implementation start, but once implementation writes exist AND verification
 		// passes, the helper compiles — further writes must land on the board's write
@@ -387,6 +481,11 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 				if (verification && verificationExitCanBeMasked(command)) {
 					return { kind: "deny", reason: `This verification command can hide failure behind later shell control flow. Run compile/test as one failure-closed command (for example \`mvn test\` or \`npm test\`); use \`&&\` if a follow-up truly must run, or inspect output in a separate call.` };
 				}
+				// Language-intel tools are exempt from both vbr gates — their
+				// output carries language-server facts the failure spec cannot
+				// provide (Run 24b13b52: get_symbol_context was refused while
+				// symbol-grounding notes told the model to call exactly that).
+				if (LANGUAGE_INTEL_TOOLS.has(call.name)) return { kind: "allow" };
 				const input = (call.input ?? {}) as Record<string, unknown>;
 				const emptyWholeFile = call.name === "write_file" && typeof input.content === "string" && input.content.trim().length === 0;
 				if (emptyWholeFile && implementationFile(sourcePath(call))) {
@@ -402,7 +501,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 					}
 				}
 				if (owedSinceTurn !== undefined && isShell(call) && !verification && (turn ?? 0) !== owedSinceTurn) {
-					return { kind: "deny", reason: "Source code has changed but has not been compiled or tested yet. Do not use shell mutation/inspection commands to bypass that feedback loop: run one failure-closed compile/test command now, then use its output as the next edit specification." };
+					return { kind: "deny", reason: `Source code has changed but has not been compiled or tested yet. Do not use shell mutation/inspection commands to bypass that feedback loop: run a failure-closed compile/test command now, then use its output as the next edit specification.${verifyHint(ledger)}` };
 				}
 				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
 				if (verification && repairSinceTurn !== undefined && (turn ?? 0) !== repairSinceTurn) {
@@ -419,7 +518,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 				// Calls in the same response batch as the write were planned before
 				// the harness could steer; enforcement starts on the next model turn.
 				if ((turn ?? 0) === owedSinceTurn) return { kind: "allow" };
-				return { kind: "deny", reason: `Source code has changed but has not been compiled or tested yet. Stop reconstructing context and run one failure-closed verification command for this project now (for example \`mvn test\` or \`npm test\`). Treat its errors as the next edit specification; then reads are legitimate again.` };
+				return { kind: "deny", reason: `Source code has changed but has not been compiled or tested yet. Stop reconstructing context and run a failure-closed verification command for this project now.${verifyHint(ledger)} Treat its errors as the next edit specification; then reads are legitimate again.` };
 			},
 		};
 		const after: HookRule<SteerContext["afterTool"]> = {
@@ -454,7 +553,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 					return { kind: "allow" };
 				}
 				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
-				if (ok && repairSinceTurn !== undefined && reconstruction && (turn ?? 0) !== repairSinceTurn) repairReads++;
+				if (ok && repairSinceTurn !== undefined && reconstruction && !LANGUAGE_INTEL_TOOLS.has(call.name) && (turn ?? 0) !== repairSinceTurn) repairReads++;
 				return { kind: "allow" };
 			},
 		};
@@ -476,6 +575,59 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 					kind: "note",
 					text: `Verification failed. Do not redesign or rewrite the whole implementation. Treat the compiler/test output as the edit specification: repair only the first named error with the smallest edit — often deleting or fixing the exact lines it names — then rerun the same verification. One error at a time.${detail}`,
 				};
+			},
+		};
+		// Error-trend-aware escalation (PLAN-024 6.2): failureSpecFrom already distills
+		// a failure to its error lines, but neither `after` nor `failureRepair` compare
+		// consecutive failures to each other — a recurring identical failure (the repair
+		// isn't engaging the cause) and a growing one (the repair made it worse) both
+		// read as "just another failed verification." Nemotron's measured catastrophe
+		// was exactly this: the same `cannot find symbol` errors recurred across dozens
+		// of attempts while the model kept rewriting instead of narrowing in. This rule
+		// is independent of `after`'s repair-read bookkeeping — it only compares the
+		// failure spec/line-count across consecutive failed verifications.
+		let trendPrevSpec = "";
+		let trendPrevLineCount = 0;
+		let trendStreak = 0;
+		let trendNotes = 0;
+		const MAX_TREND_NOTES = 4;
+		const errorTrend: HookRule<SteerContext["afterTool"]> = {
+			id: "implementation.error-trend",
+			point: "afterTool",
+			order: 12,
+			decide: ({ call, ok, output }) => {
+				const command = shellCommand(call);
+				if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command) || harnessRefusal(output)) return { kind: "allow" };
+				if (ok) {
+					trendPrevSpec = "";
+					trendPrevLineCount = 0;
+					trendStreak = 0;
+					return { kind: "allow" };
+				}
+				const spec = failureSpecFrom(output);
+				const lineCount = spec ? spec.split(" | ").length : 0;
+				const unchanged = !!spec && spec === trendPrevSpec;
+				const priorLineCount = trendPrevLineCount;
+				const growing = priorLineCount > 0 && lineCount > priorLineCount;
+				trendStreak = unchanged ? trendStreak + 1 : 1;
+				trendPrevSpec = spec;
+				trendPrevLineCount = lineCount;
+				if (trendNotes >= MAX_TREND_NOTES) return { kind: "allow" };
+				if (unchanged && trendStreak >= 2) {
+					trendNotes++;
+					return {
+						kind: "note",
+						text: `This exact failure has now recurred ${trendStreak} times with no change — the last edit did not engage the actual cause. Stop re-running this command unchanged: make the smallest possible edit against only the first named error, touching nothing else, then rerun.`,
+					};
+				}
+				if (growing) {
+					trendNotes++;
+					return {
+						kind: "note",
+						text: `This verification failure is larger than the previous one (${priorLineCount} → ${lineCount} distinct error lines) — the last edit made things worse, not better. Consider reverting the last change and reapplying a smaller, more targeted edit instead of continuing to build on a worsening state.`,
+					};
+				}
+				return { kind: "allow" };
 			},
 		};
 		const verifySuccessNextStep: HookRule<SteerContext["afterTool"]> = {
@@ -500,20 +652,57 @@ export function builtinRules(opts: { writable?: boolean; runId?: string } = {}):
 			{ point: "beforeTool", rule: before as HookRule<unknown> },
 			{ point: "afterTool", rule: after as HookRule<unknown> },
 			{ point: "afterTool", rule: failureRepair as HookRule<unknown> },
+			{ point: "afterTool", rule: errorTrend as HookRule<unknown> },
 			{ point: "afterTool", rule: verifySuccessNextStep as HookRule<unknown> },
 		];
+	};
+
+	const binaryPlaceholder: HookRule<SteerContext["beforeTool"]> = {
+		id: "write.binary-placeholder",
+		point: "beforeTool",
+		order: 98,
+		decide: ({ call }) => {
+			if (call.name !== "write_file" && call.name !== "append_file") return { kind: "allow" };
+			const path = String(((call.input ?? {}) as { path?: unknown }).path ?? "");
+			if (!/\.(xlsx|xlsm|xlsb|xls|docx|doc|pptx|pdf|png|jpe?g|gif|bmp|zip|jar|class|war|gz)$/i.test(path)) return { kind: "allow" };
+			return {
+				kind: "deny",
+				reason: `${path} is a binary format and cannot be written as text — a text placeholder is not a valid fixture. Build it in the test itself (e.g. create the workbook programmatically in test setup and write it to a temp file), or use an existing fixture.`,
+			};
+		},
 	};
 
 	return [
 		{ point: "onStop", rule: finishOpenWork as HookRule<unknown> },
 		{ point: "beforeTool", rule: stepGrounding as HookRule<unknown> },
+		{ point: "beforeTool", rule: binaryPlaceholder as HookRule<unknown> },
 		...implementationVerification(),
+		...symbolGroundingRules(),
+		...verificationStarvation(),
+		...(divergenceCap ? [divergenceCap] : []),
 		{ point: "beforeTool", rule: listRepeat() as HookRule<unknown> },
 		{ point: "beforeTool", rule: planDiscipline() as HookRule<unknown> },
+		// Shared, notes-level by default (PLAN-024 6.3) — originally solar-only
+		// enforcement; profiles that measurably need the hard wall (solar) swap
+		// in the enforce:true variant instead (see solarSteering.ts).
+		...rewriteCheckpointRules({ enforce: false, workingFiles: opts.workingFiles }),
+		// Edits that break untouched callers: signature-mismatch errors in files
+		// the run never wrote get the callers-define-the-API note with the
+		// original declarations. Default for every model.
+		...callerBrokenRules(),
+		// Green build + a forbidden identifier still in the production path:
+		// the request's subtractive done-criterion, probed only when the host
+		// can answer it. Default for every model.
+		...doneCriteriaRules(opts),
 	];
 }
 
-/** Today's built-in rules as the default SteeringPolicy. */
+/** Today's built-in rules as the default SteeringPolicy. When the host supplies
+ *  a CheckpointProvider (eval copies, throwaway checkouts), checkpoint-recovery
+ *  rules join the set — opt-in, so production runs without the seam pay nothing. */
 export const defaultSteeringPolicy: SteeringPolicy = {
-	rules: (opts) => builtinRules(opts),
+	rules: (opts) => [
+		...builtinRules(opts),
+		...(opts.checkpoint ? checkpointRecoveryRules(opts.checkpoint) : []),
+	],
 };

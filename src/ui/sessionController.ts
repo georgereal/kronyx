@@ -22,6 +22,8 @@ import { createFileTools } from "../tools/fileTools";
 import { FileEventLog } from "../harness/core/eventLog";
 import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";
+import { createFsReferenceProbe } from "../harness/tools/referenceProbe";
+import { createIdeSymbolProbe } from "./symbolProbe";
 import { runHarness } from "../harness/core/runner";
 import { buildHarnessReport } from "../harness/report/report";
 import type { HarnessLoop } from "../harness/core/loop";
@@ -46,6 +48,11 @@ import type { DiffReview } from "./diffReview";
 import type { AttachmentPreview, ModelOption, RunViewProvider, WebviewMessage } from "./runViewProvider";
 
 const MENTION_TOTAL_CAP = 50 * 1024;
+
+/** The eval-job's answer to a question pause — unattended windows have nobody
+ *  to ask, so the loop proceeds on best judgment (in-loop answerQuestion dep). */
+const EVAL_JOB_ANSWER =
+	"No user is available — this is an automated eval run. Proceed with your best judgment using the workspace evidence; do not ask again unless genuinely blocked.";
 
 export interface GitSettings {
 	autoBranch: boolean;
@@ -158,8 +165,11 @@ function devContext(root: string): string {
 	if (dirty.length) lines.push(`- Unsaved files: ${dirty.slice(0, 10).join(", ")}`);
 	lines.push(
 		"- IDE tools available: get_diagnostics, get_file_structure, search_symbols, get_symbol_context, " +
-			"get_call_hierarchy, rename_symbol — prefer them over search_files/grep for symbol lookups, " +
-			"finding callers, renames, and checking errors.",
+			"get_call_hierarchy, get_completions, get_signature_help, get_type_hierarchy, get_repair_context, " +
+			"list_code_actions/apply_code_action, rename_symbol, format_document, post_edit_diagnostics — prefer them " +
+			"over search_files/grep for symbol lookups, API signatures, callers, renames, quick fixes, and checking errors. " +
+			"get_repair_context gives hover+signature+completions+diagnostics+quick fixes at one position in a single call — " +
+			"use it first when fixing a compiler error. Check get_completions/get_signature_help before inventing an external API shape.",
 	);
 	return lines.join("\n");
 }
@@ -193,6 +203,14 @@ export class SessionController {
 	}
 	/** Aborts the harness run in flight (Stop). Set only while a harness run is active. */
 	private harnessAbort: AbortController | undefined;
+	/** True for the duration of runEvalJob: the window is unattended, so
+	 *  question pauses are answered in-loop (answerQuestion), the turn limit is
+	 *  a hard cap, and steering asks never wait on a human. */
+	private evalJobActive = false;
+	/** Per-run recapEnabled override while an eval job is active. */
+	private evalRecapEnabled: boolean | undefined;
+	/** Per-run inputTokenCeiling override while an eval job is active. */
+	private evalInputTokenCeiling: number | undefined;
 	/** True when the last harness run paused (Continue resumes it from its log). */
 	private harnessPaused = false;
 	/** The harness loop of the run in flight, for compact-now. */
@@ -241,6 +259,13 @@ export class SessionController {
 	private lastUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalCost: 0 };
 	private lastUsageAt = 0;
 	private runProvider: { providerId: string; baseUrl: string; modelId: string; profile?: string } | undefined;
+	/** Durable status of the last completed runOnHarness (undefined until one finishes). */
+	private lastRunStatus: string | undefined;
+	private lastRunReason: string | undefined;
+	/** Settings of the in-flight/last harness run — lets eval resumes continue
+	 *  on the same provider without re-reading SecretStorage (eval jobs carry
+	 *  their own credentials). */
+	private lastProviderSettings: ProviderSettings | undefined;
 	private transcripts: PriorTranscript[] = [];
 	private permLayers: PermissionLayers = {
 		global: { allow: [], ask: [], deny: [] },
@@ -378,6 +403,11 @@ export class SessionController {
 
 	private stopEngines(): void {
 		this.harnessAbort?.abort();
+	}
+
+	/** Abort the in-flight run — the eval-job watchdog's escape hatch. */
+	public stopRun(): void {
+		this.stopEngines();
 	}
 
 	private resetEngines(): void {
@@ -583,6 +613,7 @@ export class SessionController {
 				webSearch: userConfig().webSearch,
 				secretValues: () => this.knownSecrets,
 				workspaceRoot: root,
+				referenceProbe: createFsReferenceProbe(root),
 				relativePath: (abs) => path.relative(root, abs).split(path.sep).join("/"),
 				isDirty: (abs) =>
 					vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.uri.fsPath === abs),
@@ -849,7 +880,7 @@ export class SessionController {
 		return path.isAbsolute(rel) ? rel : path.join(this.runnerRoot ?? "", rel);
 	}
 
-	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind): Promise<void> {
+	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind, settingsOverride?: ProviderSettings): Promise<void> {
 		const freshRunner = false;
 		const active = await this.getRunner(engine);
 		if (!active) return;
@@ -866,7 +897,7 @@ export class SessionController {
 				this.surface.post({ type: "run-failed", error: "No model selected — pick a provider and model in the composer." });
 				return;
 			}
-			const { settings, error } = await resolveProvider(this.deps.context.secrets, pick ?? currentSelection());
+			const { settings, error } = settingsOverride ? { settings: settingsOverride, error: undefined } : await resolveProvider(this.deps.context.secrets, pick ?? currentSelection());
 			if (!settings) {
 				this.surface.post({ type: "run-failed", error: providerErrorMessage(error!) });
 				return;
@@ -947,6 +978,68 @@ export class SessionController {
 		} finally {
 			this.deps.runLock.release(this.name);
 		}
+	}
+
+	/**
+	 * Eval-job entry point (PLAN-024 Phase 4): runs a task through the normal
+	 * startRun → runOnHarness path — same tool assembly, steering, approvals
+	 * pipeline and durable log a real session uses — with writes auto-approved
+	 * (the job-file window is unattended). Resolves when the run finishes and
+	 * returns the run's durable status plus its session log path. The model
+	 * pick is applied for the run but the user's persisted selection is
+	 * restored afterwards — it is global config, not per-window state.
+	 */
+	async runEvalJob(job: {
+		task: string;
+		mode?: AgentMode;
+		modelId?: string;
+		profile?: string;
+		engine?: EngineKind;
+		maxTurns?: number;
+		/** Eval-credential override (PLAN-024 Phase 4): when present, skips
+		 *  secret-storage resolution entirely — eval drivers supply the same
+		 *  .env.eval credentials eval/ide.ts already uses, so a job can run in
+		 *  any editor profile regardless of which secrets it holds. */
+		provider?: { providerId?: string; baseUrl: string; apiKey: string; modelId: string; profile?: string; contextWindow?: number };
+		/** Per-run behavior override — replaces the profile's inputTokenCeiling
+		 *  for this job's run only (matrix sweeps). */
+		inputTokenCeiling?: number;
+		/** False disables model-generated recaps for this run (whole-run
+		 *  no-compaction eval). */
+		compaction?: boolean;
+	}): Promise<{ runId: string; status?: string; reason?: string; sessionLog?: string }> {
+		const prev = currentSelection();
+		const prevApproveAll = this.approveAll;
+		const pick = !job.provider && job.modelId && job.profile ? { modelId: job.modelId, profile: job.profile } : undefined;
+		const settingsOverride: ProviderSettings | undefined = job.provider
+			? {
+					providerId: job.provider.providerId ?? job.provider.profile ?? "eval",
+					baseUrl: job.provider.baseUrl,
+					apiKey: job.provider.apiKey,
+					modelId: job.provider.modelId,
+					...(job.provider.contextWindow ? { contextWindow: job.provider.contextWindow } : {}),
+					maxIterations: job.maxTurns ?? vscode.workspace.getConfiguration("kronyx").get<number>("agent.maxIterations", 300),
+					...(job.provider.profile ? { profile: job.provider.profile } : {}),
+				}
+			: undefined;
+		this.approveAll = true;
+		this.evalJobActive = true;
+		this.evalInputTokenCeiling = job.inputTokenCeiling;
+		this.evalRecapEnabled = job.compaction === false ? false : undefined;
+		this.lastRunStatus = undefined;
+		this.lastRunReason = undefined;
+		try {
+			await this.startRun(job.task, job.mode ?? "code", pick, job.engine ?? "auto", settingsOverride);
+		} finally {
+			this.evalJobActive = false;
+			this.evalInputTokenCeiling = undefined;
+			this.evalRecapEnabled = undefined;
+			this.approveAll = prevApproveAll;
+			if (pick && prev && (prev.modelId !== pick.modelId || prev.profile !== pick.profile)) {
+				await pickModel(prev.modelId, prev.profile).catch(() => undefined);
+			}
+		}
+		return { runId: this.runId, status: this.lastRunStatus, reason: this.lastRunReason, sessionLog: this.runnerRoot ? this.harnessFile() : undefined };
 	}
 
 	private async beforeRun(task: string): Promise<void> {
@@ -1131,18 +1224,39 @@ export class SessionController {
 	}
 
 	/** One task on the harness loop (the composer's Harness engine). Local only. Acceptance commands need approval before they run. */
-	private async runOnHarness(task: string, settings: ProviderSettings, displayTask: string, transport: TransportKind, resume = false, attachments: RunnerAttachment[] = []): Promise<void> {
+	private async runOnHarness(task: string, settings: ProviderSettings, displayTask: string, transport: TransportKind, resume = false, attachments: RunnerAttachment[] = [], resumeInput?: string): Promise<void> {
 		const root = this.runnerRoot ?? "";
 		const mode = this.deps.modeRef.current;
+		// Stage markers: a pre-loop hang (local ONNX embed, tool assembly) left no
+		// trace before — each pre-loop stage logs start/end+ms so the output log
+		// names the wedge.
+		const mark = async <T>(stage: string, fn: () => Promise<T> | T): Promise<T> => {
+			const t = Date.now();
+			this.deps.output.appendLine(`[${this.name}] ${stage}…`);
+			const result = await fn();
+			this.deps.output.appendLine(`[${this.name}] ${stage} done in ${Date.now() - t}ms`);
+			return result;
+		};
 		// Tool set and policy pipeline as assembled by the host — hidden-tool and
 		// behavior decisions now live in the shared assembly (src/harness/assemble.ts).
-		const assembled = this.engineHost ? await assembleToolSet(this.engineHost, settings, task, () => this.harnessAbort?.abort(), { repeatGuard: false }) : undefined;
+		const assembled = await mark("assembleToolSet", () =>
+			this.engineHost ? assembleToolSet(this.engineHost, settings, task, () => this.harnessAbort?.abort(), { repeatGuard: false }) : Promise.resolve(undefined),
+		);
 		const log = await FileEventLog.open(this.harnessFile());
 		// Index earlier runs' digests into run memory BEFORE the loop starts — the
 		// model's recall_context scope 'runs' must not race a fire-and-forget index.
+		// Best-effort AND time-boxed: the local embedder has no internal timeout and
+		// an unbounded wait here is indistinguishable from a hung run.
 		const priorEvents = await log.read();
 		try {
-			await indexRunDigests(root, this.name, "", priorEvents, settings.baseUrl, settings.apiKey);
+			await mark(
+				"indexRunDigests",
+				() =>
+					Promise.race([
+						indexRunDigests(root, this.name, "", priorEvents, settings.baseUrl, settings.apiKey),
+						new Promise<void>((resolve) => setTimeout(resolve, 30_000)),
+					]),
+			);
 		} catch {
 			/* indexing is best-effort */
 		}
@@ -1157,7 +1271,7 @@ export class SessionController {
 			if (!assembled) throw new Error("tool assembly unavailable — engine host missing");
 			const neSetting = vscode.workspace.getConfiguration("kronyx").get<string>("harness.negativeEvidence", "");
 			const settingsWithFlags = neSetting ? { ...settings, negativeEvidence: neSetting } : settings;
-			assembly = await assembleHarnessRun({
+			assembly = await mark("assembleHarnessRun", () => assembleHarnessRun({
 				settings: settingsWithFlags,
 				transport,
 				root,
@@ -1191,15 +1305,19 @@ export class SessionController {
 						return st ? listModelProfiles(st).find((p) => p.providerId === settings.providerId && p.modelId === settings.modelId)?.traits ?? [] : [];
 					},
 				},
-			});
+			}));
 		} catch (err) {
 			this.surface.post({ type: "run-failed", error: err instanceof Error ? err.message : String(err) });
 			return;
 		}
-		const { model, behavior, toolPort, verifier, system } = assembly;
+		const { model, behavior: resolvedBehavior, toolPort, verifier, system } = assembly;
+		const behavior = { ...resolvedBehavior,
+			...(this.evalInputTokenCeiling !== undefined ? { inputTokenCeiling: this.evalInputTokenCeiling } : {}),
+			...(this.evalRecapEnabled === false ? { recapEnabled: false } : {}) };
 		this.runWire = model.capabilities?.wire;
 		this.runEngine = "harness";
 		this.runTransport = transport;
+		this.lastProviderSettings = settings;
 		const abort = new AbortController();
 		this.harnessAbort = abort;
 		// Memory injection on resumes too — but keep it small: rules + facts +
@@ -1242,7 +1360,7 @@ export class SessionController {
 			});
 			this.stallWatch = stall;
 			stall.start();
-			const outcome = await runHarness(
+			const outcome = await mark("runHarness", () => runHarness(
 				{
 					runId: this.runId,
 					sessionId: this.name,
@@ -1253,6 +1371,7 @@ export class SessionController {
 					log,
 					model,
 					behavior,
+					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root) } : {}),
 					tools: toolPort,
 					verifier,
 					emit: (e) => this.onEvent(e),
@@ -1268,19 +1387,28 @@ export class SessionController {
 					// Hit the turn cap → ask in chat instead of silently pausing.
 					// "Always" answers auto-continue future windows for this run.
 					onTurnLimit: (used, limit) =>
-						this.confirmWrite(root, "continue_run", {
-							command: `Run reached ${used} turns (limit ${limit}). Continue for another ${limit}?`,
-						}),
+						this.evalJobActive
+							? Promise.resolve(false)
+							: this.confirmWrite(root, "continue_run", {
+									command: `Run reached ${used} turns (limit ${limit}). Continue for another ${limit}?`,
+								}),
 					// Steering "ask" verdicts (e.g. plan fallback) go through the same in-chat card.
-					onSteerAsk: (question) => this.confirmWrite(root, "steer_ask", { command: question }),
+					// An eval job has nobody to answer — decline so the run pauses normally.
+					onSteerAsk: (question) => (this.evalJobActive ? Promise.resolve(false) : this.confirmWrite(root, "steer_ask", { command: question })),
+					// Unattended window: the loop answers its own question pauses
+					// (ask_user + question-ending turns) with a proceed-with-best-
+					// judgment nudge instead of pausing forever.
+					...(this.evalJobActive ? { answerQuestion: async () => EVAL_JOB_ANSWER } : {}),
 					debug: vscode.workspace.getConfiguration("kronyx").get<boolean>("harness.debug", false),
 					onLoop: (l) => (this.activeHarnessLoop = l),
 				},
 				task,
 				displayTask,
-				{ resume, context, images, plan, notes: harnessNotes },
-			);
+				{ resume, resumeInput, context, images, plan, notes: harnessNotes },
+			));
 			this.harnessPaused = outcome.status === "paused";
+			this.lastRunStatus = outcome.status;
+			this.lastRunReason = outcome.reason;
 			void this.queueHarnessReport();
 			// Fold the run's behavioral signals into the persistent model profile
 			// (PLAN-020). Zero-turn runs — never reached the model — carry no

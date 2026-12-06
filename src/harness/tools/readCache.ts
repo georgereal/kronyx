@@ -24,6 +24,11 @@ export const CACHEABLE_READS: ReadonlySet<string> = new Set([
 	"get_symbol_context",
 	"get_call_hierarchy",
 	"get_selection_context",
+	"get_completions",
+	"get_signature_help",
+	"get_type_hierarchy",
+	"get_repair_context",
+	"list_code_actions",
 	"list_plans",
 	"read_plan",
 ]);

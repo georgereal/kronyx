@@ -32,7 +32,55 @@ async function withTimeout<T>(p: Promise<T> | Thenable<T>, _what: string): Promi
 
 const SEVERITY = ["error", "warning", "info", "hint"] as const;
 const MAX_CODE_ACTIONS = 50;
-const MAX_FORMAT_RESULTS = 30;
+/** How long diagnostics must stay unchanged before they become the "before"
+ *  baseline post_edit_diagnostics diffs against — covers the republish burst
+ *  a save triggers without waiting for the model to ask. */
+const DIAG_SETTLE_MS = 1_500;
+
+interface DiagSnap {
+	/** Lines as of the last settled publish — the pre-edit baseline. */
+	settled: string[];
+	/** Lines from the newest publish, promoted to settled once quiet. */
+	pending?: string[];
+	timer?: ReturnType<typeof setTimeout>;
+}
+
+const diagSnaps = new Map<string, DiagSnap>();
+let diagWatchStarted = false;
+
+const fmtDiagLines = (uri: vscode.Uri, diags: readonly vscode.Diagnostic[]): string[] =>
+	diags
+		.filter((d) => d.severity <= vscode.DiagnosticSeverity.Warning)
+		.map((d) => `${d.range.start.line + 1}:${d.range.start.character + 1} [${SEVERITY[d.severity]}] ${d.message.split("\n")[0]}`)
+		.slice(0, MAX_DIAG_PER_FILE);
+
+/** Keeps a settled per-file diagnostic baseline so post_edit_diagnostics does
+ *  not depend on the model carrying a before-snapshot through its own context.
+ *  Registered once per extension host; snaps are keyed by absolute path. */
+const ensureDiagWatch = (rel: (uri: vscode.Uri) => string): void => {
+	if (diagWatchStarted) return;
+	diagWatchStarted = true;
+	const promote = (fsPath: string) => {
+		const snap = diagSnaps.get(fsPath);
+		if (!snap?.pending) return;
+		snap.settled = snap.pending;
+		snap.pending = undefined;
+	};
+	for (const [uri, diags] of vscode.languages.getDiagnostics()) {
+		if (uri.scheme !== "file") continue;
+		diagSnaps.set(uri.fsPath, { settled: fmtDiagLines(uri, diags).map((l) => `${rel(uri)}:${l}`) });
+	}
+	vscode.languages.onDidChangeDiagnostics((e) => {
+		for (const uri of e.uris) {
+			if (uri.scheme !== "file") continue;
+			const snap = diagSnaps.get(uri.fsPath) ?? { settled: [] };
+			if (snap.timer) clearTimeout(snap.timer);
+			snap.pending = fmtDiagLines(uri, vscode.languages.getDiagnostics(uri)).map((l) => `${rel(uri)}:${l}`);
+			snap.timer = setTimeout(() => promote(uri.fsPath), DIAG_SETTLE_MS);
+			diagSnaps.set(uri.fsPath, snap);
+		}
+	});
+};
 
 interface IdeToolOptions {
 	root: string;
@@ -85,6 +133,8 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 
 	const exec = async <T>(cmd: string, ...args: unknown[]): Promise<T | undefined> =>
 		withTimeout<T>(vscode.commands.executeCommand<T>(cmd, ...args), cmd);
+
+	ensureDiagWatch(rel);
 
 	return [
 		{
@@ -333,30 +383,32 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 			},
 		},
 		{
-			name: "code_action",
+			name: "list_code_actions",
 			executionMode: "parallel",
 			description:
-				"Apply a code action suggested by the language server (refactor, quick-fix, or similar). " +
-				"Uses vscode.executeCodeActionProvider. The input selects a starting position so the server can propose context-appropriate actions.",
+				"List the code actions (quick-fixes, refactors) the language server suggests at a position — " +
+				"titles, kinds, and edit previews only; nothing is applied. Use apply_code_action to perform one.",
 			inputSchema: {
 				type: "object",
 				properties: {
-					path: { type: "string", description: "Optional workspace-relative file." },
-					position: { type: "object", description: "Position in the file (line, character)." },
+					path: { type: "string", description: "Workspace-relative file." },
+					line: { type: "integer", description: "1-based line of the position." },
+					character: { type: "integer", description: "1-based column of the position." },
 				},
-				required: ["position"],
+				required: ["path", "line", "character"],
 			},
-			async execute(input: { path?: string; position: { line: number; character: number } }) {
+			async execute(input: { path?: string; line?: number; character?: number }) {
 				const t0 = Date.now();
 				const uri = uriFor(String(input.path ?? ""));
-				const pos = new vscode.Position(input.position.line, input.position.character);
+				const pos = new vscode.Position(Math.max(0, (input.line ?? 1) - 1), Math.max(0, (input.character ?? 1) - 1));
 				const prep = await exec<vscode.CodeAction[]>("vscode.executeCodeActionProvider", uri, new vscode.Range(pos, pos));
-				if (!prep) return "No code action provider or no actions returned.";
+				options.report?.({ op: "ide_context", tool: "list_code_actions", providerDown: prep === undefined, results: prep?.length ?? 0, tookMs: Date.now() - t0 });
+				if (prep === undefined) return "No code action provider for this language (or it timed out).";
 				const actions = prep.slice(0, MAX_CODE_ACTIONS);
 				const out: string[] = [];
-				for (const a of actions) {
+				for (const [i, a] of actions.entries()) {
 					const kind = a.kind?.value ?? "";
-					out.push(`-${a.title}${kind ? ` [${kind}]` : ""}`);
+					out.push(`${i}: -${a.title}${kind ? ` [${kind}]` : ""}`);
 					if (a.edit) {
 						for (const [u, edits] of a.edit.entries()) {
 							for (const e of edits) {
@@ -366,36 +418,93 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 					}
 				}
 				if (prep.length > MAX_CODE_ACTIONS) out.push(`${TRUNC_MARKER} ${prep.length - MAX_CODE_ACTIONS} more actions`);
-				options.report?.({ op: "ide_context", tool: "code_action", files: actions.length, tookMs: Date.now() - t0 });
 				return out.length ? out.join("\n") : "No code actions.";
 			},
 		},
 		{
-			name: "format_document",
-			executionMode: "parallel",
+			name: "apply_code_action",
 			description:
-				"Reformat the entire document using the language server. " +
-				"Equivalent to VS Code's 'format document' command but scoped to the current editor or a given path.",
+				"Apply one code action listed by list_code_action — performs its workspace edit and saves the touched files. " +
+				"Pass the action's index from the list result. Refusals and diagnostics after the edit are yours to check with get_diagnostics.",
 			inputSchema: {
 				type: "object",
 				properties: {
-					path: { type: "string", description: "Optional workspace-relative file." },
+					path: { type: "string", description: "Workspace-relative file." },
+					line: { type: "integer", description: "1-based line of the position." },
+					character: { type: "integer", description: "1-based column of the position." },
+					index: { type: "integer", description: "Index of the action in the list_code_actions result." },
 				},
+				required: ["path", "line", "character", "index"],
+			},
+			async execute(input: { path?: string; line?: number; character?: number; index?: number }) {
+				const t0 = Date.now();
+				const uri = uriFor(String(input.path ?? ""));
+				const pos = new vscode.Position(Math.max(0, (input.line ?? 1) - 1), Math.max(0, (input.character ?? 1) - 1));
+				const actions = await exec<vscode.CodeAction[]>("vscode.executeCodeActionProvider", uri, new vscode.Range(pos, pos));
+				options.report?.({ op: "ide_context", tool: "apply_code_action", providerDown: actions === undefined, tookMs: Date.now() - t0 });
+				if (actions === undefined) return "No code action provider for this language (or it timed out).";
+				const action = actions[input.index ?? -1];
+				if (!action) return `No action at index ${input.index ?? -1} — ${actions.length} action(s) available; re-run list_code_actions.`;
+				if (!action.edit) {
+					// Command-only actions (e.g. organize imports variants) can't be applied as edits here.
+					return `Action "${action.title}" has no workspace edit — it is a command action and cannot be applied through this tool.`;
+				}
+				const files = new Map<string, vscode.Uri>();
+				for (const [u] of action.edit.entries()) {
+					if (inWorkspace(u)) files.set(u.fsPath, u);
+				}
+				if (!files.size) return "Action produced no in-workspace edits.";
+				for (const abs of files.keys()) {
+					const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === abs);
+					const before = doc ? doc.getText() : await fs.readFile(abs, "utf8").catch(() => "");
+					options.onBeforeWrite?.(abs, before);
+				}
+				const applied = await vscode.workspace.applyEdit(action.edit);
+				if (!applied) return "Action failed — the workspace edit was rejected.";
+				await Promise.all(
+					[...files.values()].map(async (u) => {
+						const doc = await vscode.workspace.openTextDocument(u);
+						await doc.save();
+						options.onFileChanged?.(u.fsPath);
+					}),
+				);
+				options.report?.({ op: "ide_context", tool: "apply_code_action", applied: action.title, files: files.size, tookMs: Date.now() - t0 });
+				return `Applied "${action.title}" — ${[...files.keys()].map((f) => rel(vscode.Uri.file(f))).join(", ")}. Check get_diagnostics for new issues.`;
+			},
+		},
+		{
+			name: "format_document",
+			description:
+				"Reformat a whole document with the language server's formatter and save it — the real " +
+				"'format document' command. For a preview of the edits without applying, there is none; " +
+				"this tool always applies.",
+			inputSchema: {
+				type: "object",
+				properties: {
+					path: { type: "string", description: "Workspace-relative file to format." },
+				},
+				required: ["path"],
 			},
 			async execute(input: { path?: string }) {
 				const t0 = Date.now();
 				const uri = input.path ? uriFor(input.path) : vscode.window.activeTextEditor?.document.uri;
 				if (!uri) return "No active editor and no path provided.";
 				const result = await exec<vscode.TextEdit[]>("vscode.executeDocumentFormatProvider", uri);
-				if (!result) return "Format provider returned no edits.";
-				const edits = result.slice(0, MAX_FORMAT_RESULTS);
-				const out: string[] = [];
-				for (const e of edits) {
-					out.push(`${rel(uri)}:${e.range.start.line + 1}:${e.range.start.character + 1} -> ${e.newText?.slice(0, 80) ?? ""}`);
-				}
-				if (result.length > MAX_FORMAT_RESULTS) out.push(`${TRUNC_MARKER} ${result.length - MAX_FORMAT_RESULTS} more edits`);
-				options.report?.({ op: "ide_context", tool: "format_document", tookMs: Date.now() - t0 });
-				return out.length ? out.join("\n") : "No formatting edits.";
+				options.report?.({ op: "ide_context", tool: "format_document", providerDown: result === undefined, edits: result?.length ?? 0, tookMs: Date.now() - t0 });
+				if (result === undefined) return "No format provider for this language (or it timed out).";
+				if (!result.length) return "No formatting edits.";
+				const abs = uri.fsPath;
+				const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === abs);
+				const before = doc ? doc.getText() : await fs.readFile(abs, "utf8").catch(() => "");
+				options.onBeforeWrite?.(abs, before);
+				const edit = new vscode.WorkspaceEdit();
+				edit.set(uri, result);
+				const applied = await vscode.workspace.applyEdit(edit);
+				if (!applied) return "Format failed — the workspace edit was rejected.";
+				const saved = await vscode.workspace.openTextDocument(uri);
+				await saved.save();
+				options.onFileChanged?.(abs);
+				return `Formatted ${rel(uri)} — ${result.length} edit(s) applied and saved.`;
 			},
 		},
 		{
@@ -428,16 +537,17 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 			name: "post_edit_diagnostics",
 			executionMode: "parallel",
 			description:
-				"Compare diagnostics before and after an edit. The controller calls this with a before-snapshot; the tool computes after-diagnostics and returns a diff report.",
+				"Report which diagnostics an edit introduced or resolved. beforeSnapshot is optional — when omitted, " +
+				"the host's own settled diagnostic baseline (kept automatically around every write) is used.",
 			inputSchema: {
 				type: "object",
 				properties: {
 					path: { type: "string", description: "File that was edited." },
-					beforeSnapshot: { type: "string", description: "Diagnostics string from before the edit (as returned by get_diagnostics)." },
+					beforeSnapshot: { type: "string", description: "Optional diagnostics string from before the edit (as returned by get_diagnostics); omit to use the host baseline." },
 				},
-				required: ["path", "beforeSnapshot"],
+				required: ["path"],
 			},
-			async execute(input: { path: string; beforeSnapshot: string }) {
+			async execute(input: { path: string; beforeSnapshot?: string }) {
 				const t0 = Date.now();
 				const target = uriFor(input.path);
 				const after = vscode.languages.getDiagnostics(target);
@@ -445,13 +555,18 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 					.filter((d) => d.severity <= vscode.DiagnosticSeverity.Warning)
 					.map((d) => `${rel(uriFor(input.path))}:${d.range.start.line + 1}:${d.range.start.character + 1} [${SEVERITY[d.severity]}] ${d.message.split("\n")[0]}`)
 					.slice(0, MAX_DIAG_PER_FILE);
-				const before = input.beforeSnapshot.split("\n");
+				const hostBaseline = diagSnaps.get(target.fsPath)?.settled;
+				const before = input.beforeSnapshot ?? (hostBaseline ? hostBaseline.join("\n") : "");
+				if (!input.beforeSnapshot && hostBaseline === undefined) {
+					options.report?.({ op: "ide_context", tool: "post_edit_diagnostics", path: input.path, baseline: "none", tookMs: Date.now() - t0 });
+					return `No baseline diagnostics for ${input.path} yet — the language server has not published a settled snapshot. Call get_diagnostics first if you need the pre-edit state.`;
+				}
 				// Compare by file + severity + message so shifted line numbers don't count as new.
 				const key = (l: string) => l.replace(/:\d+:\d+ /, " ");
-				const beforeKeys = new Set(before.map(key));
+				const beforeKeys = new Set(before.split("\n").filter(Boolean).map(key));
 				const afterKeys = new Set(afterLines.map(key));
 				const newDiagnostics = afterLines.filter((l) => !beforeKeys.has(key(l)));
-				const resolved = before.filter((b) => b.startsWith(`${rel(target)}:`) && !afterKeys.has(key(b)));
+				const resolved = before.split("\n").filter((b) => b.startsWith(`${rel(target)}:`) && !afterKeys.has(key(b)));
 				const report: string[] = [];
 				if (newDiagnostics.length) report.push(`New ${newDiagnostics.length} diagnostics:`);
 				report.push(...newDiagnostics.slice(0, 10));
@@ -459,6 +574,167 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 				report.push(...resolved.slice(0, 10));
 				options.report?.({ op: "ide_context", tool: "post_edit_diagnostics", path: input.path, newCount: newDiagnostics.length, resolvedCount: resolved.length, tookMs: Date.now() - t0 });
 				return report.join("\n") || "No diagnostic changes.";
+			},
+		},
+		{
+			name: "get_completions",
+			executionMode: "parallel",
+			description:
+				"Code completions the language server suggests at a position — real API signatures, " +
+				"not guesses. Use before writing a call to an unfamiliar class/method/package.",
+			inputSchema: {
+				type: "object",
+				properties: {
+					path: { type: "string", description: "Workspace-relative file." },
+					line: { type: "integer", description: "1-based line of the cursor position." },
+					character: { type: "integer", description: "1-based column of the cursor position." },
+				},
+				required: ["path", "line", "character"],
+			},
+			async execute(input: { path?: string; line?: number; character?: number }) {
+				const t0 = Date.now();
+				const uri = uriFor(String(input.path ?? ""));
+				const pos = new vscode.Position(Math.max(0, (input.line ?? 1) - 1), Math.max(0, (input.character ?? 1) - 1));
+				const result = await exec<vscode.CompletionList | vscode.CompletionItem[]>("vscode.executeCompletionItemProvider", uri, pos);
+				const items = Array.isArray(result) ? result : (result?.items ?? []);
+				options.report?.({ op: "ide_context", tool: "get_completions", providerDown: result === undefined, results: items.length, tookMs: Date.now() - t0 });
+				if (result === undefined) return "No completion provider for this language (or it timed out).";
+				if (!items.length) return "No completions at this position.";
+				return items
+					.slice(0, MAX_SYMBOLS)
+					.map((i) => `${i.label}${i.detail ? `  ${i.detail}` : ""}${i.kind !== undefined ? `  [${vscode.CompletionItemKind[i.kind].toLowerCase()}]` : ""}`)
+					.join("\n");
+			},
+		},
+		{
+			name: "get_signature_help",
+			executionMode: "parallel",
+			description:
+				"Signature help at a call position — the overloads, parameter names/types, and which " +
+				"parameter is active. Use when writing or fixing a call to confirm arity and argument order.",
+			inputSchema: {
+				type: "object",
+				properties: {
+					path: { type: "string", description: "Workspace-relative file." },
+					line: { type: "integer", description: "1-based line inside the call's parentheses." },
+					character: { type: "integer", description: "1-based column inside the call's parentheses." },
+				},
+				required: ["path", "line", "character"],
+			},
+			async execute(input: { path?: string; line?: number; character?: number }) {
+				const t0 = Date.now();
+				const uri = uriFor(String(input.path ?? ""));
+				const pos = new vscode.Position(Math.max(0, (input.line ?? 1) - 1), Math.max(0, (input.character ?? 1) - 1));
+				const help = await exec<vscode.SignatureHelp>("vscode.executeSignatureHelpProvider", uri, pos);
+				options.report?.({ op: "ide_context", tool: "get_signature_help", providerDown: help === undefined, results: help?.signatures.length ?? 0, tookMs: Date.now() - t0 });
+				if (help === undefined) return "No signature-help provider for this language (or it timed out).";
+				if (!help.signatures.length) return "No signature help at this position (not inside a call, or no provider).";
+				const active = help.activeSignature;
+				return help.signatures
+					.map((s, i) => {
+						const marker = i === active ? "> " : "  ";
+						const params = s.parameters?.map((p) => p.label).join(", ") ?? "";
+						return `${marker}${s.label}${params ? ` — params: ${params}` : ""}`;
+					})
+					.join("\n");
+			},
+		},
+		{
+			name: "get_type_hierarchy",
+			executionMode: "parallel",
+			description:
+				"Type hierarchy around the symbol at a position — supertypes (what it extends/implements) " +
+				"and subtypes (what extends/implements it), one level deep, with locations.",
+			inputSchema: {
+				type: "object",
+				properties: {
+					path: { type: "string", description: "Workspace-relative file." },
+					line: { type: "integer", description: "1-based line of the type symbol." },
+					character: { type: "integer", description: "1-based column of the type symbol." },
+					direction: { type: "string", enum: ["supertypes", "subtypes", "both"], description: "Which side to show (default: both)." },
+				},
+				required: ["path", "line", "character"],
+			},
+			async execute(input: { path?: string; line?: number; character?: number; direction?: string }) {
+				const t0 = Date.now();
+				const uri = uriFor(String(input.path ?? ""));
+				const pos = new vscode.Position(Math.max(0, (input.line ?? 1) - 1), Math.max(0, (input.character ?? 1) - 1));
+				const roots = await exec<vscode.TypeHierarchyItem[]>("vscode.prepareTypeHierarchy", uri, pos);
+				options.report?.({ op: "ide_context", tool: "get_type_hierarchy", providerDown: roots === undefined, results: roots?.length ?? 0, tookMs: Date.now() - t0 });
+				if (roots === undefined) return "No type-hierarchy provider for this language (or it timed out).";
+				const root = roots[0];
+				if (!root) return "No type hierarchy here (symbol is not a type, or no provider).";
+				const direction = input.direction === "supertypes" || input.direction === "subtypes" ? input.direction : "both";
+				const [supers, subs] = await Promise.all([
+					direction !== "subtypes" ? exec<vscode.TypeHierarchyItem[]>("vscode.provideSupertypes", root) : undefined,
+					direction !== "supertypes" ? exec<vscode.TypeHierarchyItem[]>("vscode.provideSubtypes", root) : undefined,
+				]);
+				const fmt = (items: vscode.TypeHierarchyItem[] | undefined, label: string) =>
+					items?.length
+						? [`${label}:`, ...items.slice(0, MAX_SYMBOLS).map((i) => `  ${i.name}  ${vscode.SymbolKind[i.kind].toLowerCase()}  ${rel(i.uri)}:${i.selectionRange.start.line + 1}`)]
+						: [];
+				const lines = [`${root.name}  ${vscode.SymbolKind[root.kind].toLowerCase()}  ${rel(root.uri)}:${root.selectionRange.start.line + 1}`, ...fmt(supers, "Extends/implements"), ...fmt(subs, "Extended/implemented by")];
+				return lines.join("\n");
+			},
+		},
+		{
+			name: "get_repair_context",
+			executionMode: "parallel",
+			description:
+				"One bounded repair briefing at a position: hover type/signature, signature help, top completions, " +
+				"diagnostics on nearby lines, and suggested quick fixes — everything needed to fix a compiler " +
+				"error without orchestrating five separate language queries.",
+			inputSchema: {
+				type: "object",
+				properties: {
+					path: { type: "string", description: "Workspace-relative file containing the error." },
+					line: { type: "integer", description: "1-based line of the error or symbol." },
+					character: { type: "integer", description: "1-based column of the error or symbol." },
+				},
+				required: ["path", "line", "character"],
+			},
+			async execute(input: { path?: string; line?: number; character?: number }) {
+				const t0 = Date.now();
+				const uri = uriFor(String(input.path ?? ""));
+				const line0 = Math.max(0, (input.line ?? 1) - 1);
+				const pos = new vscode.Position(line0, Math.max(0, (input.character ?? 1) - 1));
+				const range = new vscode.Range(pos, pos);
+				const [hovers, help, completions, actions] = await Promise.all([
+					exec<vscode.Hover[]>("vscode.executeHoverProvider", uri, pos),
+					exec<vscode.SignatureHelp>("vscode.executeSignatureHelpProvider", uri, pos),
+					exec<vscode.CompletionList | vscode.CompletionItem[]>("vscode.executeCompletionItemProvider", uri, pos),
+					exec<vscode.CodeAction[]>("vscode.executeCodeActionProvider", uri, range),
+				]);
+				const nearDiags = vscode.languages
+					.getDiagnostics(uri)
+					.filter((d) => Math.abs(d.range.start.line - line0) <= 3 && d.severity <= vscode.DiagnosticSeverity.Warning)
+					.slice(0, MAX_DIAG_PER_FILE);
+				const sections: string[] = [];
+				const hover = hovers?.map(hoverText).filter(Boolean).join("\n");
+				if (hover) sections.push(`Hover:\n${hover}`);
+				if (help?.signatures.length) {
+					sections.push(`Signature:\n${help.signatures.map((s) => `  ${s.label}`).join("\n")}`);
+				}
+				const items = Array.isArray(completions) ? completions : (completions?.items ?? []);
+				if (items.length) sections.push(`Completions:\n${items.slice(0, 10).map((i) => `  ${i.label}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}`);
+				if (nearDiags.length) {
+					sections.push(`Nearby diagnostics:\n${nearDiags.map((d) => `  ${rel(uri)}:${d.range.start.line + 1}:${d.range.start.character + 1} [${SEVERITY[d.severity]}] ${d.message.split("\n")[0]}`).join("\n")}`);
+				}
+				if (actions?.length) {
+					sections.push(`Quick fixes:\n${actions.slice(0, 10).map((a, i) => `  ${i}: ${a.title}${a.kind ? ` [${a.kind.value}]` : ""}`).join("\n")}`);
+				}
+				options.report?.({
+					op: "ide_context",
+					tool: "get_repair_context",
+					file: input.path,
+					hover: !!hover,
+					signature: !!help?.signatures.length,
+					completions: items.length,
+					diagnostics: nearDiags.length,
+					actions: actions?.length ?? 0,
+					tookMs: Date.now() - t0,
+				});
+				return sections.length ? sections.join("\n\n") : "No language intelligence at this position (no provider, or nothing to report).";
 			},
 		},
 		];

@@ -21,6 +21,27 @@ interface EditInput {
 	replace_all?: boolean;
 }
 
+// Post-edit content echo (parity with src/tools/fileTools.ts): small files come
+// back whole so the Working-files projection can pin them; larger ones get the
+// edited region ±15 lines, headered like a read result.
+const ECHO_MAX_LINES = 400;
+const ECHO_MAX_CHARS = 20_000;
+const ECHO_REGION_CONTEXT = 15;
+const numberedRegion = (rel: string, lines: readonly string[], start: number, end: number): string => {
+	const width = String(end).length;
+	const body = lines.slice(start - 1, end).map((l, i) => `${String(start + i).padStart(width)}| ${l}`).join("\n");
+	return `Current content of ${rel} (lines ${start}-${end} of ${lines.length}):\n${body}`;
+};
+const withCurrentContent = (output: string, rel: string, text: string, from?: number, to?: number): string => {
+	const lines = text.split("\n");
+	if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+	if (lines.length <= ECHO_MAX_LINES && text.length <= ECHO_MAX_CHARS)
+		return `${output}\n\n${numberedRegion(rel, lines, 1, lines.length)}`;
+	const start = Math.max(1, (from ?? 1) - ECHO_REGION_CONTEXT);
+	const end = Math.min(lines.length, (to ?? from ?? lines.length) + ECHO_REGION_CONTEXT);
+	return `${output}\n\n${numberedRegion(rel, lines, start, end)}`;
+};
+
 export interface RemoteToolOptions {
 	/** Absolute directory for save_plan output; defaults to "<workdir>/.kronyx/plans". */
 	planDir?: string;
@@ -179,7 +200,7 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 		description:
 			"Edit an existing file by replacing text. Each edit's old_text must match the file (copy it from read_file without the line-number prefix) " +
 			"and should include enough surrounding lines to be unique. Indentation and whitespace differences are tolerated. " +
-			"Edits are applied in order and all-or-nothing.",
+			"Edits are applied in order; an edit that does not match is skipped and reported, the rest still apply.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -206,31 +227,49 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 			const eol = original.includes("\r\n") ? "\r\n" : "\n";
 			let text = original.replace(/\r\n/g, "\n");
 			const report: string[] = [];
-			input.edits.forEach((edit, index) => {
+			const skipped: string[] = [];
+			const editedLines: number[] = [];
+			for (const [index, edit] of input.edits.entries()) {
 				const label = `Edit ${index + 1}`;
-				const oldText = (edit.old_text ?? "").replace(/\r\n/g, "\n");
-				const newText = (edit.new_text ?? "").replace(/\r\n/g, "\n");
-				if (oldText.trim() === "") throw new Error(`${label}: old_text is empty.`);
-				const matches = findMatches(text, oldText);
-				if (matches.length === 0) {
-					const region = mostSimilarRegion(text, oldText);
-					throw new Error(
-						`${label}: old_text was not found in ${input.path}.` +
-							(region && region.score > 0.5 ? ` Most similar text (${Math.round(region.score * 100)}%) is at line ${region.startLine}. Re-read the file.` : " Re-read the file with read_file."),
-					);
+				try {
+					const oldText = (edit.old_text ?? "").replace(/\r\n/g, "\n");
+					const newText = (edit.new_text ?? "").replace(/\r\n/g, "\n");
+					if (oldText.trim() === "") throw new Error(`${label}: old_text is empty.`);
+					const matches = findMatches(text, oldText);
+					if (matches.length === 0) {
+						const region = mostSimilarRegion(text, oldText);
+						throw new Error(
+							`${label}: old_text was not found in ${input.path}.` +
+								(region && region.score > 0.5 ? ` Most similar text (${Math.round(region.score * 100)}%) is at line ${region.startLine}. Re-read the file.` : " Re-read the file with read_file."),
+						);
+					}
+					if (matches.length > 1 && !edit.replace_all) {
+						throw new Error(`${label}: old_text matches ${matches.length} places. Add surrounding lines to make it unique, or set replace_all.`);
+					}
+					const firstLine = text.slice(0, matches[0].start).split("\n").length;
+					for (const match of [...matches].reverse()) {
+						const replacement =
+							match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+						text = text.slice(0, match.start) + replacement + text.slice(match.end);
+					}
+					report.push(`${label}: replaced ${matches.length} match(es).`);
+					editedLines.push(firstLine);
+				} catch (err) {
+					// Best-effort batching (parity with src/tools/fileTools.ts): one
+					// stale edit must not discard the siblings that did match.
+					skipped.push(`${label} NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 				}
-				if (matches.length > 1 && !edit.replace_all) {
-					throw new Error(`${label}: old_text matches ${matches.length} places. Add surrounding lines to make it unique, or set replace_all.`);
-				}
-				for (const match of [...matches].reverse()) {
-					const replacement =
-						match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
-					text = text.slice(0, match.start) + replacement + text.slice(match.end);
-				}
-				report.push(`${label}: replaced ${matches.length} match(es).`);
-			});
+			}
+			if (report.length === 0) throw new Error(skipped.join("\n"));
 			await writeText(input.path, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-			return `Edited ${input.path}.\n${report.join("\n")}`;
+			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+			return withCurrentContent(
+				`Edited ${input.path}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
+				input.path,
+				text,
+				Math.min(...editedLines),
+				Math.max(...editedLines),
+			);
 		},
 	};
 
@@ -276,7 +315,13 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 			const inserted = input.content.replace(/\n$/, "").split("\n");
 			lines.splice(input.line - 1, 0, ...inserted);
 			await writeText(input.path, lines.join("\n") + (trailing ? "\n" : ""));
-			return `Inserted ${inserted.length} line(s) at line ${input.line} of ${input.path}.`;
+			return withCurrentContent(
+				`Inserted ${inserted.length} line(s) at line ${input.line} of ${input.path}.`,
+				input.path,
+				lines.join("\n"),
+				input.line,
+				input.line + inserted.length - 1,
+			);
 		},
 	};
 

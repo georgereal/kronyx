@@ -297,8 +297,10 @@ const STEP_NEXT: Record<StepStatus, readonly StepStatus[]> = {
 	pending: ["in_progress", "blocked", "failed"],
 	in_progress: ["done", "blocked", "pending", "failed"],
 	blocked: ["in_progress", "pending", "failed"],
-	// A done step can be reopened only as failed: the record stays, and a replacement step carries the work.
-	done: ["failed"],
+	// A done step can be reopened only as failed (record stays; a replacement
+	// step carries the work) or back to in_progress when a verification that
+	// ran after it closed failed — the failure contradicts "done".
+	done: ["failed", "in_progress"],
 	failed: [],
 };
 
@@ -353,6 +355,11 @@ export function checkStepUpdate(ledger: Ledger, taskId: string, stepId: string, 
 	if (!step) return invalid(`unknown step "${stepId}" in ${taskId} — its steps are: ${task.steps.map((s) => `${s.id}:${s.status}`).join(", ") || "none"}`);
 	if (step.status === to) return invalid(`step ${stepId} is already ${to}`);
 	if (!STEP_NEXT[step.status].includes(to)) return invalid(`step ${stepId} cannot move from ${step.status} to ${to}`);
+	// done → in_progress is legal only as a reopen the loop proved against the
+	// event log and marked with the reopened reason — replay accepts exactly
+	// that marker, so the durable event is what makes the transition valid.
+	if (step.status === "done" && to === "in_progress" && !reason?.startsWith("reopened:"))
+		return invalid(`step ${stepId} is done and no verification has failed since it closed — reopen is only for steps a later failing build/test contradicts`);
 	if (to === "failed" && !reason?.trim()) return invalid(`step ${stepId} needs a reason before it can be failed`);
 	if (to === "done") {
 		// Once the task's acceptance has passed, remaining open steps are covered by it

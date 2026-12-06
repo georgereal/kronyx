@@ -9,6 +9,7 @@ import type { Acceptance, RunStatus, SessionEvent, StepSignal, StepStatus, TaskS
 import type { Task, Step, Usage } from "../core/contracts";
 import { project, reduce, type HarnessState } from "../core/projections";
 import { callIsReadOnly, READ_ONLY_TOOL_NAMES } from "../defaults/steering";
+import { isVerificationCommand } from "../tools/verification";
 import type { Ledger } from "../core/taskLedger";
 
 export const REPORT_INTERVENTION_CAP = 200;
@@ -222,6 +223,16 @@ export interface ReportRun {
 
 export type InterventionKind = "steer" | "loop" | "budget" | "refused" | "verifier" | "recap" | "clear" | "status";
 
+/** Drift signals (PLAN-024 6.7): the run-health counters a viewer needs to see
+ *  a spiral forming without reading every intervention — failed verification
+ *  runs, repair-loop steering, checkpoint activity, ignored-steering escalations. */
+export interface DriftRollup {
+	failedVerifications: number;
+	repairNotes: number;
+	checkpointNotes: number;
+	ignoredSteering: number;
+}
+
 export interface Intervention {
 	seq: number;
 	at: number;
@@ -268,6 +279,7 @@ export interface HarnessReport {
 		steps: { total: number; completed: number; skipped: number; replaced: number };
 		toolRuns: { total: number; succeeded: number; retried: number };
 		divergences: { total: number; unplanned: number; stepReplaced: number; taskAdded: number };
+		drift: DriftRollup;
 		startedAt: number;
 		endedAt: number;
 		durationMs: number;
@@ -283,6 +295,7 @@ export interface HarnessReport {
 		steps: { total: number; completed: number; skipped: number; replaced: number };
 		toolRuns: { total: number; succeeded: number; retried: number };
 		divergences: { total: number; unplanned: number; stepReplaced: number; taskAdded: number };
+		drift: DriftRollup;
 		tokensIn: number;
 		tokensOut: number;
 		startedAt: number;
@@ -416,6 +429,18 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	const runs = new Map<string, ReportRun>();
 	const interventions: Intervention[] = [];
 	let interventionsSeen = 0;
+	// Drift counters accumulate for every event (not just in-scope) so the
+	// session summary stays whole when the report is scoped to one run.
+	const driftByRun = new Map<string, DriftRollup>();
+	const driftFor = (runId: string): DriftRollup => {
+		let d = driftByRun.get(runId);
+		if (!d) {
+			d = { failedVerifications: 0, repairNotes: 0, checkpointNotes: 0, ignoredSteering: 0 };
+			driftByRun.set(runId, d);
+		}
+		return d;
+	};
+	const EMPTY_DRIFT: DriftRollup = { failedVerifications: 0, repairNotes: 0, checkpointNotes: 0, ignoredSteering: 0 };
 	const context = {
 		turns: 0,
 		toolCalls: 0,
@@ -578,6 +603,10 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 						output: clip(e.output ?? "", 3000),
 						...(e.ok ? {} : { error: clip(e.output ?? "") }),
 					});
+					if (!e.ok && (e.name === "run_command" || e.name === "start_process")) {
+						const command = typeof (row.input as { command?: unknown }).command === "string" ? (row.input as { command: string }).command : "";
+						if (command && isVerificationCommand(command)) driftFor(row.runId ?? e.runId).failedVerifications++;
+					}
 				}
 				const durationMs = row.at === undefined ? undefined : Math.max(0, e.at - row.at);
 				if (!TASK_TOOL_SET_LOCAL.has(e.name)) {
@@ -618,6 +647,13 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 			run.objective = clip(stripped || e.text, 160);
 		}
 		runs.set(e.runId, run);
+
+		if (e.type === "steer.note") {
+			const d = driftFor(e.runId);
+			if (e.rule === "implementation.verify-failure-repair" || e.rule === "implementation.error-trend") d.repairNotes++;
+			else if (e.rule.startsWith("checkpoint.")) d.checkpointNotes++;
+			else if (e.rule === "steering.circuit-breaker") d.ignoredSteering++;
+		}
 
 		if (inScope(e)) {
 			const hit = interventionOf(e);
@@ -1215,6 +1251,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 		started: number,
 		ended: number,
 		replCount: number,
+		drift: DriftRollup,
 	) => {
 		const steps = taskList.flatMap((t) => t.steps);
 		const retried = execs.filter((x) => x.retried).length;
@@ -1245,6 +1282,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 			startedAt: started,
 			endedAt: ended,
 			durationMs: ended - started,
+			drift,
 		};
 	};
 	const startedAt = runs.size ? Math.min(...[...runs.values()].map((r) => r.startedAt)) : 0;
@@ -1254,13 +1292,24 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	const sessionPlanCount = new Set([...createdTasks.values()].filter((r) => r.task.origin !== "divergence").map((r) => r.planId)).size;
 	const scopedPlanCount = scoped ? plans.length : sessionPlanCount;
 	const sessionReplCount = stepReplacements.length;
-	const summary = rollupOf(sessionTasks, executions, divergence, sessionPlanCount, startedAt, endedAt, sessionReplCount);
+	const driftOf = (runId: string | undefined): DriftRollup => {
+		if (runId !== undefined) return driftByRun.get(runId) ?? EMPTY_DRIFT;
+		const total = { ...EMPTY_DRIFT };
+		for (const d of driftByRun.values()) {
+			total.failedVerifications += d.failedVerifications;
+			total.repairNotes += d.repairNotes;
+			total.checkpointNotes += d.checkpointNotes;
+			total.ignoredSteering += d.ignoredSteering;
+		}
+		return total;
+	};
+	const summary = rollupOf(sessionTasks, executions, divergence, sessionPlanCount, startedAt, endedAt, sessionReplCount, driftOf(undefined));
 	const scopedRun = scoped ? runs.get(scoped) : undefined;
 	const scopedSummary = scoped
 		? {
 				runId: scoped,
 				...(scopedRun?.objective ? { objective: scopedRun.objective } : {}),
-				...rollupOf(board.tasks.filter((t) => t.origin !== "divergence"), scopedExecs, scopedDivs, scopedPlanCount, scopedRun?.startedAt ?? 0, scopedRun?.endedAt ?? 0, scoped ? stepReplacements.filter((r) => createdTasks.get(r.newTaskId)?.runId === scoped).length : sessionReplCount),
+				...rollupOf(board.tasks.filter((t) => t.origin !== "divergence"), scopedExecs, scopedDivs, scopedPlanCount, scopedRun?.startedAt ?? 0, scopedRun?.endedAt ?? 0, scoped ? stepReplacements.filter((r) => createdTasks.get(r.newTaskId)?.runId === scoped).length : sessionReplCount, driftOf(scoped)),
 				tokensIn: scopedRun?.tokensIn ?? 0,
 				tokensOut: scopedRun?.tokensOut ?? 0,
 			}

@@ -42,6 +42,35 @@ const SPEC: ToolSpec = {
 
 const cap = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n...[truncated]` : text);
 
+/** Truncating a read result must not leave a `(lines 1-N of N)` header on
+ *  partial content — the Working-files projection pinned exactly that lie as
+ *  a "full copy" (Run A seq 290: a 138-line fragment pinned as a 304-line
+ *  file). When the cut lands inside a numbered block, the header is rewritten
+ *  to the lines actually present and names the continuation call. */
+const capReadSection = (text: string, max: number): string => {
+	if (text.length <= max) return text;
+	const cut = text.slice(0, max);
+	let head = 0;
+	let fixed = cut;
+	for (;;) {
+		const m = /\(lines (\d+)-(\d+) of (\d+)\)/.exec(cut.slice(head));
+		if (!m) break;
+		const idx = head + m.index;
+		head = idx + m[0].length;
+		const a = Number(m[1]), n = Number(m[3]);
+		let last = a - 1;
+		for (const line of cut.slice(head).split("\n")) {
+			const nm = /^\s*(\d+)\| ?/.exec(line);
+			if (!nm) break;
+			last = Number(nm[1]);
+		}
+		if (last > a - 1 && last < n)
+			fixed = fixed.replace(`lines ${a}-${m[2]} of ${n}`, `lines ${a}-${last} of ${n}, truncated — read_file the rest with start_line=${last + 1}`);
+		break; // only the last (cut) section can be dishonest; earlier ones ended before the cut
+	}
+	return `${fixed}\n...[truncated]`;
+};
+
 interface FileRequest {
 	path: string;
 	start_line?: number;
@@ -89,12 +118,12 @@ export function withBatchReads(base: ToolPort): ToolPort {
 			);
 			const sections = requests.map((req, i) => {
 				const r = results[i]!;
-				const body = cap(r.output, PER_FILE_CAP);
+				const body = r.ok ? capReadSection(r.output, PER_FILE_CAP) : cap(r.output, PER_FILE_CAP);
 				return `### ${req.path}${r.ok ? "" : " (failed)"}\n${body}`;
 			});
 			const joined = sections.join("\n\n");
 			const ok = results.every((r) => r.ok);
-			return { ok, output: cap(joined, TOTAL_CAP) };
+			return { ok, output: capReadSection(joined, TOTAL_CAP) };
 		},
 	};
 }

@@ -22,6 +22,9 @@ export interface RecapCtx {
 	taskDone: boolean;
 	/** Host asked for compaction now. */
 	forced: boolean;
+	/** False disables automatic recaps (behavior.recapEnabled === false);
+	 *  a forced (manual) request still compacts. */
+	recapEnabled?: boolean;
 	/** Resolved context policy (boundary + budget). */
 	context: ContextPolicy;
 	/** Observability hook invoked immediately before an auxiliary recap model call. */

@@ -72,7 +72,7 @@ describe("harness panel smoke", () => {
 		const win = bootPanel(syntheticReport());
 		const doc = win.document;
 		expect(doc.querySelectorAll(".tab").length).toBe(9);
-		expect(doc.querySelectorAll(".tile").length).toBe(6);
+		expect(doc.querySelectorAll(".tile").length).toBe(7);
 		expect(doc.querySelectorAll(".plan-layout").length).toBe(1);
 		expect(doc.querySelectorAll(".plan-side .evo-card").length).toBe(1);
 		expect(doc.querySelectorAll(".step-clickable").length).toBe(1);
