@@ -26,3 +26,11 @@ eval/profiles.sqlite
 
 # eval matrix output (raw session logs and reports, not source)
 results/
+
+# generated: test runs, typecheck cache, esbuild source maps, run logs
+*.tsbuildinfo
+*.log
+*.sqlite-journal
+.vitest/
+test-results/
+media/*.map
