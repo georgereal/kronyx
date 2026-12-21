@@ -5,6 +5,7 @@
  *   node scripts/eval-ide-job.mjs --scenario=<id> [--model=<id> --profile=<name>]
  *                                 [--engine=<kind>] [--mode=<mode>] [--timeout=<ms>]
  *                                 [--root=<workspace>] [--probe=<file>] [--ls-wait=<ms>]
+ *                                 [--execution-mode=scaffolded|continuous|full-continuous] [--keep-open]
  *
  * The driver prepares the scenario's disposable workspace (same prepare() /
  * fixtureWorkspace() the CLI eval uses — in-place scenarios are refused: an
@@ -29,6 +30,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fixtureWorkspace, RESULTS_DIR, loadEvalEnv, loadEvalModels, PROVIDER, BASE_URL, analyze, catalogContextWindow, type LiveRun } from "./engine";
@@ -36,6 +38,8 @@ import { SCENARIOS, type Scenario, type Gate } from "./scenarios";
 import { FileEventLog } from "../src/harness/core/eventLog";
 import type { SessionEvent } from "../src/harness/core/contracts";
 import { buildTrace, renderTraceMarkdown, renderTraceSummary } from "../src/harness/report/trace";
+import { artifactSecretFindings, redactArtifact } from "../src/tools/redact";
+import { AUTONOMY_TIERS, type AutonomyTier } from "../src/harness/control";
 
 interface Args {
 	scenario?: string;
@@ -52,6 +56,12 @@ interface Args {
 	noCompaction?: boolean;
 	results?: string;
 	extensions: string[];
+	executionMode?: "scaffolded" | "continuous" | "full-continuous";
+	autonomy?: AutonomyTier;
+	/** Behavior profile id from the active rule set (explicit; wins over the model match). */
+	behavior?: string;
+	keepOpen?: boolean;
+	noBuild?: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -73,6 +83,26 @@ function parseArgs(argv: string[]): Args {
 		else if (k === "stall-ms") args.stallMs = Number(val);
 		else if (k === "token-ceiling") args.tokenCeiling = Number(val);
 		else if (k === "no-compaction") args.noCompaction = true;
+		else if (k === "keep-open") args.keepOpen = true;
+		else if (k === "execution-mode") {
+			if (val !== "scaffolded" && val !== "continuous" && val !== "full-continuous") {
+				console.error(`--execution-mode must be "scaffolded", "continuous", or "full-continuous", got: ${val}`);
+				process.exit(2);
+			}
+			args.executionMode = val;
+		} else if (k === "autonomy") {
+			if (!(AUTONOMY_TIERS as readonly string[]).includes(val)) {
+				console.error(`--autonomy must be one of ${AUTONOMY_TIERS.join(", ")}, got: ${val}`);
+				process.exit(2);
+			}
+			args.autonomy = val as AutonomyTier;
+		} else if (k === "behavior") {
+			if (!val) {
+				console.error("--behavior needs a profile id from the active rule set");
+				process.exit(2);
+			}
+			args.behavior = val;
+		} else if (k === "no-build") args.noBuild = true;
 		else if (k === "results") args.results = val;
 		else if (k === "ext") args.extensions.push(...val.split(",").map((s) => s.trim()).filter(Boolean));
 		else {
@@ -99,6 +129,33 @@ function editorCli(): string {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function gitOutput(args: string[]): string | undefined {
+	const r = spawnSync("git", args, { encoding: "utf8", timeout: 3000 });
+	return !r.error && r.status === 0 ? r.stdout.trim() : undefined;
+}
+
+/** Driver-side build facts, copied into job.json so even a zero-turn artifact
+ *  proves what the driver believed it launched. The authoritative buildId is
+ *  still the extension's durable harness.control event. */
+function driverBuildProvenance(): Record<string, unknown> {
+	let version: string | undefined;
+	let bundleHash: string | undefined;
+	try {
+		version = (JSON.parse(readFileSync("package.json", "utf8")) as { version?: string }).version;
+		bundleHash = createHash("sha256").update(readFileSync(path.join("dist", "extension.js"))).digest("hex");
+	} catch {
+		/* provenance is best-effort here; harness.control is authoritative */
+	}
+	const gitSha = gitOutput(["rev-parse", "HEAD"]);
+	const dirty = gitOutput(["status", "--porcelain"]);
+	return {
+		...(version ? { extensionVersion: version } : {}),
+		...(bundleHash ? { bundleHash } : {}),
+		...(gitSha ? { gitSha } : {}),
+		...(dirty !== undefined ? { gitDirty: dirty.length > 0 } : {}),
+	};
+}
+
 /**
  * Runs the scenario's gates against the finished workspace + exported session
  * log — the same inputs eval/cli.ts's runLive produces, reconstructed post-hoc.
@@ -114,8 +171,16 @@ async function evalGates(sc: Scenario, root: string, done: Record<string, unknow
 	const finishedAt = typeof done.finishedAt === "string" ? Date.parse(done.finishedAt) : Date.now();
 	const wallMs = Math.max(0, finishedAt - launchedAt);
 	const log = await FileEventLog.open(sessionCopy);
-	const run: LiveRun = { outcome, events, totalEvents: events.length, logPath: sessionCopy, log, root, wallMs, approvals: [] };
-	const a = analyze({ outcome, events, wallMs });
+	// IDE-job approvals are auto-allowed inside the extension's pipeline, not
+	// recorded as durable events — the gate asking "did write/run tools pass
+	// through approval" can only be answered from the calls the pipeline
+	// actually executed. Synthesize those as auto-approvals: a tool that never
+	// ran can never satisfy the gate either way.
+	const approvals = events
+		.filter((e): e is Extract<SessionEvent, { type: "tool.requested" }> => e.type === "tool.requested")
+		.map((e) => ({ name: e.name, input: e.input, decision: "auto-allow" }));
+	const run: LiveRun = { outcome, events, totalEvents: events.length, logPath: sessionCopy, log, root, wallMs, approvals };
+	const a = analyze({ outcome, events, wallMs, approvals });
 	const gates = sc.gates(run, a);
 	writeFileSync(path.join(path.dirname(sessionCopy), "gates.json"), `${JSON.stringify(gates, null, 2)}\n`);
 	const trace = buildTrace(events);
@@ -125,10 +190,39 @@ async function evalGates(sc: Scenario, root: string, done: Record<string, unknow
 	return gates;
 }
 
+/** Regression scan for the artifact-credential leak class. Scans every JSON/JSONL
+ *  artifact in the results directory for the exact eval key, credential-shaped
+ *  strings, and unredacted secret-bearing object fields. */
+function scanResultArtifacts(resultsDir: string, knownSecrets: string[]): string[] {
+	const findings: string[] = [];
+	for (const file of readdirSync(resultsDir).filter((f) => /\.(?:json|jsonl|md)$/.test(f))) {
+		const filePath = path.join(resultsDir, file);
+		const text = readFileSync(filePath, "utf8");
+		if (file.endsWith(".jsonl")) {
+			for (const [index, line] of text.split("\n").filter(Boolean).entries()) {
+				try {
+					findings.push(...artifactSecretFindings(JSON.parse(line), knownSecrets, `${file}:${index + 1}`));
+				} catch {
+					findings.push(...artifactSecretFindings(line, knownSecrets, `${file}:${index + 1}`));
+				}
+			}
+		} else if (file.endsWith(".json")) {
+			try {
+				findings.push(...artifactSecretFindings(JSON.parse(text), knownSecrets, file));
+			} catch {
+				findings.push(...artifactSecretFindings(text, knownSecrets, file));
+			}
+		} else {
+			findings.push(...artifactSecretFindings(text, knownSecrets, file));
+		}
+	}
+	return [...new Set(findings)];
+}
+
 async function main(): Promise<void> {
 	const args = parseArgs(process.argv.slice(2));
 	if (!args.scenario) {
-		console.error("usage: eval-ide-job --scenario=<id> [--model --profile --engine --mode --timeout --root --probe --ls-wait --results]");
+		console.error("usage: eval-ide-job --scenario=<id> [--model --profile --engine --mode --timeout --root --probe --ls-wait --results --autonomy=<tier> --behavior=<profile-id> --execution-mode --no-build --keep-open]");
 		process.exit(2);
 	}
 	const sc = SCENARIOS.find((s) => s.id === args.scenario);
@@ -145,11 +239,26 @@ async function main(): Promise<void> {
 		process.exit(2);
 	}
 
+	// A real-editor measurement must prove it ran the current extension bundle.
+	// Build by default: --no-build is only for matrix drivers that already built
+	// and verified one bundle for the whole batch.
+	if (!args.noBuild) {
+		console.log("[eval-job] building extension before launch (use --no-build only after a verified matrix build)");
+		const build = spawnSync("npm", ["run", "build"], { stdio: "inherit" });
+		if (build.status !== 0) {
+			console.error(`[eval-job] extension build failed (status ${build.status}) — refusing to produce an untrusted measurement`);
+			process.exit(2);
+		}
+	}
+
 	// Same workspace preparation as eval/cli.ts: prepare() owns a disposable
 	// root; otherwise a fresh fixture workspace.
 	const root = args.root ?? sc.prepare?.() ?? fixtureWorkspace(sc.fixture);
 	const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-	const resultsDir = args.results ?? path.join(RESULTS_DIR, "ide-job", stamp, sc.id);
+	// --results must be absolute: the extension host's cwd is neither the repo
+	// nor the workspace, so a relative path strands eval-done.json in the void
+	// (the 2026-12-15 nano cell completed honestly and exported nothing).
+	const resultsDir = args.results ? path.resolve(args.results) : path.join(RESULTS_DIR, "ide-job", stamp, sc.id);
 	mkdirSync(resultsDir, { recursive: true });
 	mkdirSync(path.join(root, ".kronyx"), { recursive: true });
 
@@ -171,6 +280,9 @@ async function main(): Promise<void> {
 					modelId,
 					profile: "eval",
 					contextWindow: await catalogContextWindow(BASE_URL, env.KRONYX_EVAL_API_KEY, modelId),
+					...(args.executionMode ? { executionMode: args.executionMode } : {}),
+					...(args.autonomy ? { autonomy: args.autonomy } : {}),
+					...(args.behavior ? { behaviorProfile: args.behavior } : {}),
 				}
 			: undefined;
 
@@ -187,12 +299,14 @@ async function main(): Promise<void> {
 		...(args.stallMs ? { stallMs: args.stallMs } : {}),
 		...(args.tokenCeiling ? { inputTokenCeiling: args.tokenCeiling } : {}),
 		...(args.noCompaction ? { compaction: false } : {}),
+		wireCapture: true,
 		scenarioId: sc.id,
+		build: driverBuildProvenance(),
 		resultsDir,
-		closeWhenDone: true,
+		closeWhenDone: !args.keepOpen,
 	};
 	writeFileSync(path.join(root, ".kronyx", "eval-job.json"), JSON.stringify(job, null, 2));
-	writeFileSync(path.join(resultsDir, "job.json"), JSON.stringify({ ...job, root }, null, 2));
+	writeFileSync(path.join(resultsDir, "job.json"), JSON.stringify(redactArtifact({ ...job, root }, env.KRONYX_EVAL_API_KEY ? [env.KRONYX_EVAL_API_KEY] : []), null, 2));
 
 	const cli = editorCli();
 	// Extra CLI args for nonstandard launches — e.g.
@@ -220,15 +334,53 @@ async function main(): Promise<void> {
 		console.error("[eval-job] --ext/KRONYX_EVAL_EXTENSIONS set but no --extensions-dir in KRONYX_IDE_CLI_ARGS — skipping install");
 	}
 	console.log(`[eval-job] scenario=${sc.id} root=${root}`);
-	console.log(`[eval-job] launching: ${cli} --new-window ${extraArgs.join(" ")} ${root}`);
+	// Every eval workspace is a fresh tmpdir, so without this flag each window
+	// opens in Restricted Mode with a trust dialog — and Kronyx (which declares no
+	// untrusted-workspace capability, correctly for an agent that writes files)
+	// never activates, the job file is never claimed, and the cell burns its whole
+	// timeout producing zero events. The eval instance is dedicated to throwaway
+	// fixture workspaces, so instance-wide trustless mode is correct here. NOTE:
+	// the flag applies at instance start — windows delegating to an already-running
+	// eval instance inherit whatever that instance was launched with.
+	const udiIdx = extraArgs.findIndex((a) => a === "--user-data-dir" || a.startsWith("--user-data-dir="));
+	if (udiIdx >= 0) {
+		const rawUdi = extraArgs[udiIdx].includes("=") ? extraArgs[udiIdx].split("=").slice(1).join("=") : extraArgs[udiIdx + 1];
+		const udi = (rawUdi ?? "").replace(/^~(?=\/|$)/, process.env.HOME ?? "~");
+		if (udi) {
+			const ps = spawnSync("pgrep", ["-fl", udi], { encoding: "utf8" });
+			const victims = (ps.stdout ?? "")
+				.split("\n")
+				.filter((line) => line.trim() && !line.includes("pgrep") && !line.includes("--type="))
+				.map((line) => Number(line.trim().split(/\s+/)[0]))
+				.filter((pid) => pid && pid !== process.pid);
+			for (const pid of victims) {
+				console.log(`[eval-job] killing stale eval instance pid ${pid} (windows on a long-lived instance silently fail to initialize — measured twice 2026-12-16)`);
+				try { process.kill(pid); } catch { /* already gone */ }
+			}
+			if (victims.length) await sleep(2000);
+		}
+	}
+	console.log(`[eval-job] launching: ${cli} --new-window --disable-workspace-trust ${extraArgs.join(" ")} ${root}`);
 	const launchedAt = Date.now();
-	const child = spawn(cli, ["--new-window", ...extraArgs, root], { detached: true, stdio: "ignore" });
+	const child = spawn(cli, ["--new-window", "--disable-workspace-trust", ...extraArgs, root], { detached: true, stdio: "ignore" });
 	child.unref();
 
 	const donePath = path.join(resultsDir, "eval-done.json");
 	const deadline = Date.now() + args.timeout;
+	// Claim watchdog: a healthy window claims the job (the file vanishes) within
+	// a minute or two of launch. If it never does, the window wedged before
+	// activation — a stale delegated instance ate the open request (measured
+	// 2026-12-16: cells burning their whole 45min timeout with zero events).
+	// Fail fast instead; the matrix's sequential design makes a retry cheap.
+	const claimDeadline = Date.now() + 6 * 60_000;
+	const jobFile = path.join(root, ".kronyx", "eval-job.json");
 	process.stdout.write("[eval-job] waiting for eval-done.json");
 	while (Date.now() < deadline) {
+		if (Date.now() >= claimDeadline && existsSync(jobFile)) {
+			console.log("");
+			console.error("[eval-job] job file never claimed within 6min — the editor window wedged before activation (check for a stale devhost instance). Failing fast.");
+			process.exit(2);
+		}
 		if (existsSync(donePath)) {
 			console.log("");
 			const done = JSON.parse(readFileSync(donePath, "utf8")) as Record<string, unknown>;
@@ -250,6 +402,12 @@ async function main(): Promise<void> {
 				}
 			} catch (err) {
 				console.error(`[eval-job] gate evaluation failed: ${err instanceof Error ? err.message : err}`);
+			}
+			const secretFindings = scanResultArtifacts(resultsDir, env.KRONYX_EVAL_API_KEY ? [env.KRONYX_EVAL_API_KEY] : []);
+			if (secretFindings.length) {
+				harnessFail = true;
+				for (const finding of secretFindings.slice(0, 20)) console.error(`[eval-job] FAIL: artifact secret redaction — ${finding}`);
+				if (secretFindings.length > 20) console.error(`[eval-job] FAIL: artifact secret redaction — ${secretFindings.length - 20} more finding(s)`);
 			}
 			process.exit(done.ok && !harnessFail ? 0 : 1);
 		}

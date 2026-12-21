@@ -7,7 +7,9 @@
 import type { SessionEvent } from "../core/contracts/events";
 import { WRITE_ISH } from "../core/taskLedger";
 import { SHELL_TOOL_NAMES } from "../tools/readOnly";
+import { shellWriteTargets } from "../core/canonical";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
+import { isNoMatchExit } from "../../context/ingest/normalizeToolResult";
 
 type ModelRequest = Extract<SessionEvent, { type: "model.request" }>;
 
@@ -67,7 +69,7 @@ export interface TraceTurn {
 		textChars: number;
 		head: string;
 		reasoningChars: number;
-		calls: { name: string; summary: string }[];
+		calls: { name: string; summary: string; idIssue?: string }[];
 		usage?: { inputTokens: number; outputTokens: number; cachedTokens?: number };
 		truncated: boolean;
 	};
@@ -86,6 +88,7 @@ export interface TraceTurn {
 
 export interface TraceSummary {
 	model: string;
+	autonomy?: { tier: string; source: string; buildId?: string; gitSha?: string; gitDirty?: boolean };
 	status: string;
 	reason?: string;
 	turns: number;
@@ -102,7 +105,7 @@ export interface TraceSummary {
 	contextWindow?: { tokens: number; source: string };
 	turnsPerWrite: number | null;
 	inputTokensPerWrite: number | null;
-	calls: { total: number; ok: number; refused: number; errored: number };
+	calls: { total: number; ok: number; refused: number; errored: number; notOffered: number; noMatch: number };
 	refusalsByRule: Record<string, number>;
 	errorsByTool: Record<string, number>;
 	replaces: { count: number; perWrite: number | null };
@@ -158,6 +161,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 	const scoped = runId ? events.filter((e) => e.runId === runId) : events.slice();
 
 	const turns: TraceTurn[] = [];
+	const controlEvent = scoped.find((e): e is Extract<SessionEvent, { type: "harness.control" }> => e.type === "harness.control");
 	let current: TraceTurn | undefined;
 	const inputByCall = new Map<string, unknown>();
 	let model = "";
@@ -333,7 +337,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 					textChars: e.text.length,
 					head: e.text.slice(0, 300),
 					reasoningChars: e.reasoning?.length ?? 0,
-					calls: e.toolCalls.map((c) => ({ name: c.name, summary: callSummary(c.name, c.input) })),
+					calls: e.toolCalls.map((c) => ({ name: c.name, summary: callSummary(c.name, c.input), ...(c.idObservation ? { idIssue: c.idObservation.kind } : {}) })),
 					...(e.usage ? { usage: e.usage } : {}),
 					truncated: false,
 				};
@@ -354,6 +358,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 					status = `refused(${rule})`;
 				} else if (e.output.startsWith("Blocked")) status = "blocked(loop)";
 				else if (current.tools.offered && req && !current.tools.offered.includes(name)) status = "not-offered";
+				else if (name === "run_command" && isNoMatchExit(((req as { input?: unknown } | undefined)?.input as { command?: string } | undefined)?.command, e.output)) status = "no-match";
 				else status = `error(${e.output.split("\n")[0]!.slice(0, 200)})`;
 				if (current.tools.offered && req && !current.tools.offered.includes(name) && status === "ok") status = "not-offered";
 				current.outcomes.push({ name, status });
@@ -362,6 +367,9 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 			case "steer.note":
 				current.notes.push(e.rule);
 				if (e.rule === "provider.output-truncated" && current.response) current.response.truncated = true;
+				break;
+			case "test.rechecked":
+				current.notes.push(`test.rechecked: ${e.ok ? "passed" : "failed"} (${e.command})`);
 				break;
 			case "loop.verdict":
 				current.loopVerdicts.push({ level: e.level, ...(e.reason ? { reason: e.reason } : {}) });
@@ -407,10 +415,22 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 
 	// ---- summary ----
 	const finished = [...finishedOk.entries()].map(([callId, f]) => ({ callId, ...f }));
-	const writes = finished.filter((f) => f.ok && WRITE_ISH.has(f.name));
+	// A write is a file-changing call: a write tool, or a shell command whose target paths the
+	// canonical detector finds (sed -i, perl -pi, python open(..., 'w'), redirects, cp/mv, tee).
+	const shellTargetsOf = (name: string, input: unknown): string[] => {
+		if (!SHELL_TOOL_NAMES.has(name)) return [];
+		const cmd = (input as Record<string, unknown> | undefined)?.command;
+		return typeof cmd === "string" ? shellWriteTargets(cmd) : [];
+	};
+	const writes = finished.filter((f) => f.ok && (WRITE_ISH.has(f.name) || shellTargetsOf(f.name, (inputByCall.get(f.callId) as { input?: unknown } | undefined)?.input).length > 0));
 	const filesWritten: Record<string, number> = {};
 	for (const w of writes) {
 		const input = inputByCall.get(w.callId) as { input?: unknown } | undefined;
+		const shellPaths = shellTargetsOf(w.name, input?.input);
+		if (shellPaths.length) {
+			for (const p of shellPaths) filesWritten[p] = (filesWritten[p] ?? 0) + 1;
+			continue;
+		}
 		const path = input && typeof input.input === "object" && input.input
 			? String((input.input as Record<string, unknown>).path ?? (input.input as Record<string, unknown>).file_path ?? "?")
 			: "?";
@@ -423,7 +443,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 			const cmd = String((req.input as Record<string, unknown>).command ?? "");
 			// Only unmasked verification invocations count — a masked exit code
 			// (cmd | tail, cmd && next) can't be trusted as the build verdict.
-			if (isVerificationCommand(cmd) && !verificationExitCanBeMasked(cmd)) {
+			if (isVerificationCommand(cmd) && !verificationExitCanBeMasked(cmd, f.output)) {
 				if (f.ok) modelRunPass++;
 				else modelRunFail++;
 			} else if (!f.ok) shellFailed++;
@@ -436,7 +456,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 
 	const inputToks = turns.map((t) => t.inputTokens).filter((x): x is number => x !== undefined);
 	const outputToks = turns.reduce((n, t) => n + (t.response?.usage?.outputTokens ?? 0), 0);
-	let okCalls = 0, refused = 0, errored = 0;
+	let okCalls = 0, refused = 0, errored = 0, notOffered = 0, noMatch = 0;
 	const refusalsByRule: Record<string, number> = {};
 	const errorsByTool: Record<string, number> = {};
 	for (const t of turns) for (const o of t.outcomes) {
@@ -446,8 +466,11 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 			const rule = o.status.slice(8, -1);
 			refusalsByRule[rule] = (refusalsByRule[rule] ?? 0) + 1;
 		} else if (o.status === "blocked(loop)") refused++;
+		else if (o.status === "not-offered") notOffered++;
+		else if (o.status === "no-match") noMatch++;
 		else if (o.status.startsWith("error(")) { errored++; errorsByTool[o.name] = (errorsByTool[o.name] ?? 0) + 1; }
 	}
+	// Every finished call lands in exactly one bucket, so the buckets always sum to the total.
 	const totalCalls = turns.reduce((n, t) => n + t.outcomes.length, 0);
 	let replaceCount = 0;
 	const seen = new Map<string, number>();
@@ -467,7 +490,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 	const readCall = (name: string, input: unknown) =>
 		READ_CALL.test(name) || (name === "file_editor" && ["view", "symbols"].includes(String((input as Record<string, unknown> | undefined)?.command ?? "")));
 	const writeCall = (name: string, input: unknown) =>
-		WRITE_ISH.has(name) && !(name === "file_editor" && ["view", "symbols"].includes(String((input as Record<string, unknown> | undefined)?.command ?? "")));
+		(WRITE_ISH.has(name) || (SHELL_TOOL_NAMES.has(name) && shellWriteTargets(String((input as Record<string, unknown> | undefined)?.command ?? "")).length > 0)) && !(name === "file_editor" && ["view", "symbols"].includes(String((input as Record<string, unknown> | undefined)?.command ?? "")));
 	const callPaths = (input: unknown): string[] => {
 		const o = input as Record<string, unknown> | undefined;
 		if (!o || typeof o !== "object") return [];
@@ -492,7 +515,10 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 			}
 		} else if (e.type === "tool.finished" && e.ok) {
 			const req = inputByCall.get(e.callId) as { name?: string; input?: unknown } | undefined;
-			if (req && writeCall(e.name, req.input)) for (const p of callPaths(req.input)) writtenSinceRead.add(p);
+			if (req && writeCall(e.name, req.input)) {
+				const shellPaths = SHELL_TOOL_NAMES.has(e.name) ? shellWriteTargets(String((req.input as Record<string, unknown> | undefined)?.command ?? "")) : [];
+				for (const p of shellPaths.length ? shellPaths : callPaths(req.input)) writtenSinceRead.add(p);
+			}
 		}
 	}
 	const reReadPaths = [...reReadTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([path, count]) => ({ path, count }));
@@ -511,6 +537,13 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 	const totalInput = inputToks.reduce((a, b) => a + b, 0);
 	const summary: TraceSummary = {
 		model,
+		...(controlEvent ? { autonomy: {
+			tier: controlEvent.control.autonomy,
+			source: controlEvent.control.autonomySource,
+			...(controlEvent.control.provenance.buildId ? { buildId: controlEvent.control.provenance.buildId } : {}),
+			...(controlEvent.control.provenance.gitSha ? { gitSha: controlEvent.control.provenance.gitSha } : {}),
+			...(controlEvent.control.provenance.gitDirty !== undefined ? { gitDirty: controlEvent.control.provenance.gitDirty } : {}),
+		} } : {}),
 		status: lastStatus?.status ?? "unknown",
 		...(lastStatus?.reason ? { reason: lastStatus.reason } : {}),
 		turns: turns.length,
@@ -524,7 +557,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 		...(lastManifest?.manifest.contextWindow ? { contextWindow: lastManifest.manifest.contextWindow } : {}),
 		turnsPerWrite: writes.length ? +(turns.length / writes.length).toFixed(2) : null,
 		inputTokensPerWrite: writes.length ? Math.round(totalInput / writes.length) : null,
-		calls: { total: totalCalls, ok: okCalls, refused, errored },
+		calls: { total: totalCalls, ok: okCalls, refused, errored, notOffered, noMatch },
 		refusalsByRule,
 		errorsByTool,
 		replaces: { count: replaceCount, perWrite: writes.length ? +(replaceCount / writes.length).toFixed(2) : null },
@@ -563,6 +596,7 @@ export function renderTraceSummary(t: Trace): string {
 	const out: string[] = [];
 	out.push("| metric | value |", "|---|---|");
 	out.push(`| model | ${s.model || "?"} |`);
+	if (s.autonomy) out.push(`| autonomy | ${s.autonomy.tier} (source: ${s.autonomy.source})${s.autonomy.buildId ? `, build ${s.autonomy.buildId}` : ""}${s.autonomy.gitSha ? `, git ${s.autonomy.gitSha.slice(0, 12)}${s.autonomy.gitDirty ? "+dirty" : ""}` : ""} |`);
 	out.push(`| status | ${s.status}${s.reason ? ` — ${s.reason}` : ""} |`);
 	out.push(`| turns | ${s.turns} |`);
 	out.push(`| input tokens (provider) | ${fmtK(s.providerUsage.input.total)} = main ${fmtK(s.providerUsage.input.main)} + aux ${fmtK(s.providerUsage.input.aux)}; manifest estimate ${fmtK(s.inputTokens.total)} (${fmtK(s.inputTokens.mean)} mean / ${fmtK(s.inputTokens.max)} max per request) |`);
@@ -571,7 +605,7 @@ export function renderTraceSummary(t: Trace): string {
 	const files = Object.entries(s.filesWritten).sort((a, b) => b[1] - a[1]);
 	out.push(`| files written | ${files.length ? files.map(([p, n]) => `${p} ×${n}`).join(", ") : "—"} |`);
 	out.push(`| verification | model-run ${s.verification.modelRun.pass}✓/${s.verification.modelRun.fail}✗, harness verifier ${s.verification.harnessVerifier.pass}✓/${s.verification.harnessVerifier.fail}✗ |`);
-	out.push(`| calls | ${s.calls.total} total: ${s.calls.ok} ok / ${s.calls.refused} refused / ${s.calls.errored} errored |`);
+	out.push(`| calls | ${s.calls.total} total: ${s.calls.ok} ok / ${s.calls.refused} refused / ${s.calls.errored} errored / ${s.calls.noMatch} no-match searches / ${s.calls.notOffered} not offered |`);
 	const refRules = Object.entries(s.refusalsByRule).sort((a, b) => b[1] - a[1]);
 	out.push(`| refusals by rule | ${refRules.length ? refRules.map(([r, n]) => `${r} ×${n}`).join(", ") : "—"} |`);
 	const errs = Object.entries(s.errorsByTool).sort((a, b) => b[1] - a[1]);
@@ -633,6 +667,7 @@ export function renderTraceMarkdown(t: Trace): string {
 		if (turn.response) {
 			out.push(`- response: ${fmtK(turn.response.textChars)} chars text${turn.response.reasoningChars ? `, ${fmtK(turn.response.reasoningChars)} reasoning` : ""}${turn.response.usage ? `, usage in ${fmtK(turn.response.usage.inputTokens)}/out ${fmtK(turn.response.usage.outputTokens)}${turn.response.usage.cachedTokens ? `/cached ${fmtK(turn.response.usage.cachedTokens)}` : ""}` : ""}${turn.response.truncated ? ", TRUNCATED" : ""}`);
 			if (turn.response.head.trim()) out.push(`  > ${turn.response.head.replace(/\n/g, "\n  > ").slice(0, 400)}`);
+			for (const c of turn.response.calls) if (c.idIssue) out.push(`- tool ID (${c.name}): ${c.idIssue}; assigned a local ID`);
 		}
 		for (const o of turn.outcomes) out.push(`- ${o.name} → ${o.status}`);
 		for (const v of turn.loopVerdicts) out.push(`- loop verdict: ${v.level}${v.reason ? ` — ${v.reason}` : ""}`);

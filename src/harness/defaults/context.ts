@@ -26,6 +26,7 @@ import {
 	taskBoard,
 	type ProjectionBudget,
 	type WorkingFilesBudget,
+	type ContextScope,
 } from "../../context/adapters/harnessProjection";
 import { createHarnessContextManager } from "../../context/adapters/harnessContextManager";
 
@@ -76,8 +77,8 @@ export function buildContext(state: HarnessState, tools: readonly ToolSpec[], sy
  * is a loop generator). resolveBehaviorProfile passes the token-measured
  * budget derived from the model's window and output reserve.
  */
-export function makeContextPolicy(budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFiles?: WorkingFilesBudget): ContextPolicy {
-	const manager = createHarnessContextManager(budget, workingFiles);
+export function makeContextPolicy(budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFiles?: WorkingFilesBudget, scope?: ContextScope): ContextPolicy {
+	const manager = createHarnessContextManager(budget, workingFiles, scope);
 	return {
 		build: (state, tools, system, runId) => manager.build(state, tools, system, runId),
 		capResult: (message) => manager.capResult(message),

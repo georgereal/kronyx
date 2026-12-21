@@ -4,6 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { AgentMode, ProviderSettings, RunnerAttachment, RunnerHost } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
+import type { AutonomyTier } from "../harness/control/types";
 import { chooseTransport, type TransportKind } from "../harness/adapters";
 import { assembleHarnessRun, composeHarnessUserContext } from "../harness/assemble";
 import { assembleToolSet } from "../agent/toolSet";
@@ -24,7 +25,11 @@ import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";
 import { createFsReferenceProbe } from "../harness/tools/referenceProbe";
 import { createIdeSymbolProbe } from "./symbolProbe";
+import { createIdeWorkspaceObserver } from "./ideWorkspaceObserver";
+import { createWebResearchProvider } from "../harness/core/policies/research";
+import { findSpecTestFiles } from "../harness/tools/specFiles";
 import { runHarness } from "../harness/core/runner";
+import { ideBuildProvenance } from "./buildProvenance";
 import { buildHarnessReport } from "../harness/report/report";
 import type { HarnessLoop } from "../harness/core/loop";
 import { createFetchTools } from "../tools/fetchTools";
@@ -37,8 +42,11 @@ import { ingestRunFeedback, ingestRunProfile, listModelProfiles } from "../conte
 import { computeBehaviorSignals } from "../harness/report/behaviorSignals";
 import { schemaFingerprints, schemaVariations } from "../harness/report/schemaVariation";
 import { SqliteKnowledgeStore } from "../context/knowledge/sqliteKnowledgeStore";
+import { ideRuleSetSource } from "./ruleSync";
+import { apiKey, webAppUrl } from "../auth";
 import { SqliteExecutionStateStore } from "../context/state/sqliteExecutionStateStore";
 import { createIdeTools } from "./ideTools";
+import { createTypeApiTool } from "../tools/typeApiTool";
 import { autoApproveWrites, currentSelection, estimateCostUsd, implementPrompt, modelContextWindow, modelPricing, networkAllowHosts, pickModel, planDir, type ProfileCatalog, profiles, promptForApiKey, providerErrorMessage, readProviderSettings, resolveProvider } from "../config";
 import { log } from "../log";
 import type { ApiCallRow } from "../store";
@@ -53,6 +61,14 @@ const MENTION_TOTAL_CAP = 50 * 1024;
  *  to ask, so the loop proceeds on best judgment (in-loop answerQuestion dep). */
 const EVAL_JOB_ANSWER =
 	"No user is available — this is an automated eval run. Proceed with your best judgment using the workspace evidence; do not ask again unless genuinely blocked.";
+
+/** Writes a run that failed during assembly to the session log: a harness.error and a failed run.status. */
+async function recordAssemblyFailure(file: string, runId: string, reason: string): Promise<void> {
+	await fs.mkdir(path.dirname(file), { recursive: true });
+	const log = await FileEventLog.open(file);
+	await log.append({ type: "harness.error", runId, site: "assembly", message: reason });
+	await log.append({ type: "run.status", runId, status: "failed", reason });
+}
 
 export interface GitSettings {
 	autoBranch: boolean;
@@ -101,11 +117,12 @@ export interface RunRecord {
 	runId?: string;
 }
 
-/** Per-workspace tab strip state; `engines` remembers each session's execution engine. */
+/** Per-workspace tab strip state; `engines`/`autonomies` remember each session's execution engine and autonomy override. */
 interface TabState {
 	last?: string;
 	tabs?: string[];
 	engines?: Record<string, EngineKind>;
+	autonomies?: Record<string, AutonomyTier | "auto">;
 }
 
 export interface SessionDeps {
@@ -188,10 +205,17 @@ function diagCounts(): { errors: number; warnings: number } {
 }
 
 /** Owns one session surface (sidebar view or editor tab): runner, messages, git hooks. */
+/** kronyx.harness.pauseBetweenTurnsMs: a pause before each model turn so the chat can paint each step. 0 = off. */
+function pauseBetweenTurnsMs(): number {
+	const v = vscode.workspace.getConfiguration("kronyx").get<number>("harness.pauseBetweenTurnsMs", 0);
+	return Number.isFinite(v) && v > 0 ? Math.min(v, 30_000) : 0;
+}
+
 export class SessionController {
 	/** OpenAI-compatible engine for this session; recreated when the session changes (it owns a per-session transcript). */
 	private engineHost: RunnerHost | undefined;
 	private engineKind: EngineKind = "auto";
+	private autonomyKind: AutonomyTier | "auto" = "auto";
 	/** Engine of the run in flight (or last run); stamped on api_calls rows for comparison. */
 	private runEngine: EngineKind = "auto";
 	private runTransport: TransportKind = "auto";
@@ -211,12 +235,15 @@ export class SessionController {
 	private evalRecapEnabled: boolean | undefined;
 	/** Per-run inputTokenCeiling override while an eval job is active. */
 	private evalInputTokenCeiling: number | undefined;
+	/** Per-run provider wire capture override while an eval job is active. */
+	private evalWireCapture = false;
 	/** True when the last harness run paused (Continue resumes it from its log). */
 	private harnessPaused = false;
 	/** The harness loop of the run in flight, for compact-now. */
 	private activeHarnessLoop: HarnessLoop | undefined;
 	/** Silent-hang watchdog of the run in flight (PLAN-022 1.2). */
 	private stallWatch: StallWatch | undefined;
+	private workspaceObserver: (import("../harness/core/policies/workspace").WorkspaceObserver & { dispose(): void }) | undefined;
 	private lastTransport: TransportKind = "auto";
 	/** MCP connections are per-session: config change rebuilds on next runner. */
 	private mcp: { key: string; tools: import("@cline/shared").AgentTool<any, string>[] } | undefined;
@@ -288,6 +315,7 @@ export class SessionController {
 	) {
 		this.openTabs = [...new Set(deps.tabState?.get().tabs ?? [])];
 		this.engineKind = deps.tabState?.get().engines?.[name] ?? "auto";
+		this.autonomyKind = deps.tabState?.get().autonomies?.[name] ?? "auto";
 		if (!this.openTabs.includes(this.name)) this.openTabs.push(this.name);
 	}
 
@@ -335,7 +363,8 @@ export class SessionController {
 		this.permittedTools.clear();
 		this.name = name;
 		this.engineKind = this.deps.tabState?.get().engines?.[name] ?? "auto";
-		this.surface.setState({ engine: this.engineKind });
+		this.autonomyKind = this.deps.tabState?.get().autonomies?.[name] ?? "auto";
+		this.surface.setState({ engine: this.engineKind, autonomy: this.autonomyKind });
 		if (!this.openTabs.includes(name)) this.openTabs.push(name);
 		this.replayed = true;
 		this.surface.post({ type: "reset" });
@@ -423,10 +452,18 @@ export class SessionController {
 		this.surface.setState({ engine: kind });
 	}
 
+	private setAutonomyKind(tier: AutonomyTier | "auto"): void {
+		if (this.autonomyKind === tier) return;
+		this.autonomyKind = tier;
+		const tabs = this.deps.tabState;
+		tabs?.set({ ...tabs.get(), autonomies: { ...tabs.get().autonomies, [this.name]: tier } });
+		this.surface.setState({ autonomy: tier });
+	}
+
 	async handle(message: WebviewMessage): Promise<void> {
 		switch (message.type) {
 			case "run":
-				await this.startRun(message.task, message.mode, message.pick, message.engine);
+				await this.startRun(message.task, message.mode, message.pick, message.engine, undefined, message.autonomy);
 				break;
 			case "resumeRun":
 				await this.resumeRun();
@@ -467,7 +504,7 @@ export class SessionController {
 				await this.deps.refreshModels();
 				break;
 			case "requestState":
-				this.surface.setState({ engine: this.engineKind });
+				this.surface.setState({ engine: this.engineKind, autonomy: this.autonomyKind });
 				if (!this.replayed) {
 					this.replayed = true;
 					const count = await this.replayStoredEvents();
@@ -478,6 +515,9 @@ export class SessionController {
 				break;
 			case "setEngine":
 				this.setEngineKind(message.engine);
+				break;
+			case "setAutonomy":
+				this.setAutonomyKind(message.autonomy);
 				break;
 			case "setMode":
 				this.deps.modeRef.current = message.mode;
@@ -644,6 +684,7 @@ export class SessionController {
 								insertMemoryEvent(st, { op: String(d.op ?? "ide_context"), detail: d, session: this.name }, root),
 							),
 					}),
+					createTypeApiTool(root),
 					...createFetchTools(userConfig().webSearch, { allowHosts: networkAllowHosts() }),
 					...(this.procs?.tools ?? []),
 					...(this.browserTools?.tools ?? []),
@@ -880,7 +921,7 @@ export class SessionController {
 		return path.isAbsolute(rel) ? rel : path.join(this.runnerRoot ?? "", rel);
 	}
 
-	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind, settingsOverride?: ProviderSettings): Promise<void> {
+	private async startRun(task: string, mode?: AgentMode, pick?: { modelId: string; profile: string }, engine: EngineKind = this.engineKind, settingsOverride?: ProviderSettings, autonomy?: AutonomyTier | "auto"): Promise<void> {
 		const freshRunner = false;
 		const active = await this.getRunner(engine);
 		if (!active) return;
@@ -901,6 +942,13 @@ export class SessionController {
 			if (!settings) {
 				this.surface.post({ type: "run-failed", error: providerErrorMessage(error!) });
 				return;
+			}
+			// Per-run composer autonomy (PLAN-025) is the highest-precedence override.
+			// Eval-job overrides already carry their explicit tier — never clobber those.
+			const runAutonomy = autonomy ?? this.autonomyKind;
+			if (runAutonomy && runAutonomy !== "auto" && !settings.autonomy) {
+				settings.autonomy = runAutonomy;
+				settings.autonomySource = "run";
 			}
 			// Wire-shape resolution, strict: the session's gear pick wins; "auto" defers to
 			// the profile's API-type override, then the matrix default. No fallbacks — an
@@ -1000,13 +1048,15 @@ export class SessionController {
 		 *  secret-storage resolution entirely — eval drivers supply the same
 		 *  .env.eval credentials eval/ide.ts already uses, so a job can run in
 		 *  any editor profile regardless of which secrets it holds. */
-		provider?: { providerId?: string; baseUrl: string; apiKey: string; modelId: string; profile?: string; contextWindow?: number };
+		provider?: { providerId?: string; baseUrl: string; apiKey: string; modelId: string; profile?: string; behaviorProfile?: string; contextWindow?: number; executionMode?: "scaffolded" | "continuous" | "full-continuous"; autonomy?: ProviderSettings["autonomy"] };
 		/** Per-run behavior override — replaces the profile's inputTokenCeiling
 		 *  for this job's run only (matrix sweeps). */
 		inputTokenCeiling?: number;
 		/** False disables model-generated recaps for this run (whole-run
 		 *  no-compaction eval). */
 		compaction?: boolean;
+		/** Capture exact provider request/response bodies in the durable log. */
+		wireCapture?: boolean;
 	}): Promise<{ runId: string; status?: string; reason?: string; sessionLog?: string }> {
 		const prev = currentSelection();
 		const prevApproveAll = this.approveAll;
@@ -1020,12 +1070,16 @@ export class SessionController {
 					...(job.provider.contextWindow ? { contextWindow: job.provider.contextWindow } : {}),
 					maxIterations: job.maxTurns ?? vscode.workspace.getConfiguration("kronyx").get<number>("agent.maxIterations", 300),
 					...(job.provider.profile ? { profile: job.provider.profile } : {}),
+					...(job.provider.executionMode ? { executionMode: job.provider.executionMode } : {}),
+					...(job.provider.autonomy ? { autonomy: job.provider.autonomy, autonomySource: "job" as const } : {}),
+					...(job.provider.behaviorProfile ? { behaviorProfile: job.provider.behaviorProfile } : {}),
 				}
 			: undefined;
 		this.approveAll = true;
 		this.evalJobActive = true;
 		this.evalInputTokenCeiling = job.inputTokenCeiling;
 		this.evalRecapEnabled = job.compaction === false ? false : undefined;
+		this.evalWireCapture = job.wireCapture === true;
 		this.lastRunStatus = undefined;
 		this.lastRunReason = undefined;
 		try {
@@ -1034,6 +1088,7 @@ export class SessionController {
 			this.evalJobActive = false;
 			this.evalInputTokenCeiling = undefined;
 			this.evalRecapEnabled = undefined;
+			this.evalWireCapture = false;
 			this.approveAll = prevApproveAll;
 			if (pick && prev && (prev.modelId !== pick.modelId || prev.profile !== pick.profile)) {
 				await pickModel(prev.modelId, prev.profile).catch(() => undefined);
@@ -1266,11 +1321,22 @@ export class SessionController {
 		const openaiConfig = vscode.workspace.getConfiguration("kronyx");
 		const pipeline = assembled?.pipeline;
 		const run = shellExec(root);
+		// Steering rule set: the shared SQLite cache, pulled through the web app endpoint the way UsageSync uploads.
+		const ruleSets = ideRuleSetSource(await openStore(root).catch(() => undefined), async () => {
+			const baseUrl = webAppUrl();
+			const token = await apiKey(this.deps.context);
+			return baseUrl && token ? { baseUrl, token } : undefined;
+		});
 		let assembly;
 		try {
 			if (!assembled) throw new Error("tool assembly unavailable — engine host missing");
 			const neSetting = vscode.workspace.getConfiguration("kronyx").get<string>("harness.negativeEvidence", "");
-			const settingsWithFlags = neSetting ? { ...settings, negativeEvidence: neSetting } : settings;
+			const settingsWithFlags = {
+				...settings,
+				...(neSetting ? { negativeEvidence: neSetting } : {}),
+				...(this.evalWireCapture ? { wireCapture: true } : {}),
+			};
+			const buildProvenance = await ideBuildProvenance(this.deps.context);
 			assembly = await mark("assembleHarnessRun", () => assembleHarnessRun({
 				settings: settingsWithFlags,
 				transport,
@@ -1280,6 +1346,7 @@ export class SessionController {
 				log,
 				assembled,
 				resume,
+				provenance: buildProvenance,
 				seams: {
 					confirm: (name, input, callId) => this.confirmWrite(root, name, input, callId),
 					check: async (name, input, callId) => {
@@ -1300,6 +1367,7 @@ export class SessionController {
 						return s ? searchRunDigests(root, s.baseUrl, s.apiKey, query, filter) : undefined;
 					},
 					environment: this.engineHost?.environment,
+					ruleSets,
 					traits: async () => {
 						const st = await openStore(root).catch(() => undefined);
 						return st ? listModelProfiles(st).find((p) => p.providerId === settings.providerId && p.modelId === settings.modelId)?.traits ?? [] : [];
@@ -1307,7 +1375,11 @@ export class SessionController {
 				},
 			}));
 		} catch (err) {
-			this.surface.post({ type: "run-failed", error: err instanceof Error ? err.message : String(err) });
+			const reason = err instanceof Error ? err.message : String(err);
+			// Durable record: an assembly failure (e.g. an unknown behavior profile) must show in the session log,
+			// not only in the chat — otherwise the run leaves an empty log and the cause is lost.
+			await recordAssemblyFailure(this.harnessFile(), this.runId, reason).catch(() => undefined);
+			this.surface.post({ type: "run-failed", error: reason });
 			return;
 		}
 		const { model, behavior: resolvedBehavior, toolPort, verifier, system } = assembly;
@@ -1360,6 +1432,10 @@ export class SessionController {
 			});
 			this.stallWatch = stall;
 			stall.start();
+			const specFiles = root ? await findSpecTestFiles(root) : undefined;
+			// One watcher per run, disposed in finally: unsaved buffers and watcher-seen files become facts.
+			const workspaceObserver = root ? createIdeWorkspaceObserver(root) : undefined;
+			this.workspaceObserver = workspaceObserver;
 			const outcome = await mark("runHarness", () => runHarness(
 				{
 					runId: this.runId,
@@ -1371,7 +1447,10 @@ export class SessionController {
 					log,
 					model,
 					behavior,
-					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root) } : {}),
+					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root), ...(workspaceObserver ? { workspaceObserver } : {}), research: createWebResearchProvider({ allowHosts: networkAllowHosts() }) } : {}),
+					...(specFiles?.length ? { specFiles } : {}),
+					// Opt-in pause between turns so each step can be read in the chat (off by default, eval jobs included when set).
+					...(pauseBetweenTurnsMs() > 0 ? { pace: () => new Promise<void>((resolve) => setTimeout(resolve, pauseBetweenTurnsMs())) } : {}),
 					tools: toolPort,
 					verifier,
 					emit: (e) => this.onEvent(e),
@@ -1393,8 +1472,10 @@ export class SessionController {
 									command: `Run reached ${used} turns (limit ${limit}). Continue for another ${limit}?`,
 								}),
 					// Steering "ask" verdicts (e.g. plan fallback) go through the same in-chat card.
-					// An eval job has nobody to answer — decline so the run pauses normally.
-					onSteerAsk: (question) => (this.evalJobActive ? Promise.resolve(false) : this.confirmWrite(root, "steer_ask", { command: question })),
+					// An eval job has nobody to answer — proceed with best judgment, the same
+					// philosophy as the answerQuestion nudge: a paused cell measures nothing,
+					// while the gates honestly score what a fallback/degraded run did.
+					onSteerAsk: (question) => (this.evalJobActive ? Promise.resolve(true) : this.confirmWrite(root, "steer_ask", { command: question })),
 					// Unattended window: the loop answers its own question pauses
 					// (ask_user + question-ending turns) with a proceed-with-best-
 					// judgment nudge instead of pausing forever.
@@ -1429,6 +1510,8 @@ export class SessionController {
 				/* profile ingestion is observability — never fail the run over it */
 			}
 		} finally {
+			this.workspaceObserver?.dispose();
+			this.workspaceObserver = undefined;
 			this.stallWatch?.stop();
 			this.stallWatch = undefined;
 			this.harnessAbort = undefined;

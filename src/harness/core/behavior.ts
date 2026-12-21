@@ -19,8 +19,13 @@ import { defaultPlanningPolicy } from "../defaults/planning";
 import { defaultLoopControlPolicy } from "../defaults/loopControl";
 import { defaultSteeringPolicy } from "../defaults/steering";
 import { defaultEvidencePolicy } from "../defaults/evidence";
+import type { RunControl } from "../control/types";
+
+import type { RuleMode } from "../rules/ruleSet";
 
 export interface HarnessBehavior {
+	/** The externally managed rule set this run uses (rules/ruleSet.ts), resolved at assembly. Absent = every rule as coded. */
+	ruleSet?: { id: string; version: number; hash: string; modes: ReadonlyMap<string, RuleMode> };
 	context: ContextPolicy;
 	recap: RecapPolicy;
 	planner: PlanningPolicy;
@@ -40,6 +45,11 @@ export interface HarnessBehavior {
 	 *    not just phrasing. Profiles tune per model: strong models rarely need
 	 *    the hard gate; small models loop semantically and do. */
 	negativeEvidenceLevel: "off" | "notes" | "enforce";
+	/** The informed-replan gate: after the investigation sketch has gone green and the replan reminder
+	 *  was ignored twice, investigation calls are refused and the run pauses after four refused turns.
+	 *  "off" lets investigation continue on the sketch (nemotron-3.5-lightning, csv-r2: the model read
+	 *  and searched for 31 turns, never replanned, and the gate paused the run). Default "enforce". */
+	replanGate?: "enforce" | "off";
 	/** Ignored-steering circuit breaker (PLAN-024 6.6): counts notes per rule
 	 *  and escalates when a rule intervenes repeatedly with no change of
 	 *  approach —
@@ -61,6 +71,15 @@ export interface HarnessBehavior {
 	 *  meter, granting another ceiling. For models that spin without converging
 	 *  — absent = the maxInputTokens auto-extension behavior stays. */
 	inputTokenCeiling?: number;
+	/** Post-failure lookup budget (decision turns): after a failed verification,
+	 *  how many turns of read/language-intel/recon-shell lookups the repair may
+	 *  spend before the next action must be an edit (or a board/user exit). The
+	 *  failed output is the edit spec; lookups exist only as a short bridge.
+	 *  Absent = 5. Profiles tighten it for models measured re-researching facts
+	 *  the failure output or injected classpath facts already carried. */
+	repairLookupTurns?: number;
+	/** Masked-exit verification (`cmd; …`, `cmd || …`): "enforce" refuses the call; "notes" runs it and says why it can hide failure. Default enforce. */
+	maskedVerifyExit?: "enforce" | "notes";
 	/** Working files (opt-in): pin the freshest full copy of the run's hottest
 	 *  files as a trailing system section, kept current after every edit (edit
 	 *  results echo the new content for small files), and collapse every result
@@ -68,7 +87,11 @@ export interface HarnessBehavior {
 	 *  already holds. For models whose measured loop is re-reading the same
 	 *  file (solar range-reads a capped full read; nano re-reads to feel safe).
 	 *  Absent = off, no projection change. */
-	workingFiles?: { maxFiles: number; maxChars: number; maxFileChars: number };
+	workingFiles?: { maxFiles: number; maxChars: number; maxFileChars: number; smallReads?: boolean };
+	/** Task-scoped context (solar, qwen): each request carries the active task's own turns behind a
+	 *  handoff of facts, older in-task turns as ledger lines, and one "Next step" line last —
+	 *  not the run's whole history. Absent = the full projection (frontier models). */
+	contextScope?: "task";
 	/** Set false to disable model-generated interaction recaps entirely —
 	 *  neither pressure-triggered nor task-closeout-triggered recaps fire;
 	 *  manual Compact (forced) still works. Tool-result digesting, superseded
@@ -81,6 +104,16 @@ export interface HarnessBehavior {
 	contextWindow?: { tokens: number; source: "settings" | "catalog" | "fallback" };
 	/** Recovers tool calls a model wrote in its text channel in its own syntax. Absent by default: a call is only a call when the provider parsed it. */
 	textToolCalls?: TextToolCallRecovery;
+	/** Frozen run-control object this behavior was derived from. Observability +
+	 *  enforcement-mode metadata only — the kernel must not branch on tier names. */
+	control?: RunControl;
+	/** Board-control level: how much the harness manages the task board.
+	 *  - "managed" (default): step auto-close on signals, step.grounding refusals,
+	 *    done→pending reopen blocks, finish-open-work gates, divergence tracking.
+	 *  - "none": the harness has NO board control — the model owns the board
+	 *    entirely. No auto-close, no grounding refusals, no reopen blocks, no
+	 *    finish gates, no divergence tracking. Tools and safety gates remain. */
+	boardControl?: "managed" | "none";
 }
 
 /** Every stage defaults to today's behavior. */
@@ -93,5 +126,11 @@ export function defaultBehavior(): HarnessBehavior {
 		steering: defaultSteeringPolicy,
 		evidence: defaultEvidencePolicy,
 		negativeEvidenceLevel: "notes",
+		// Universal backstop, not a per-model judgment (measured 2026-12-16: qwen's
+		// unceilinged L2 spiral burned 6.85M input tokens and delivered nothing; the
+		// best completion on record cost 143k). Generous by design — gpt-6.2's only-
+		// perfect-score run used 776k — and a pause, not a kill: resume grants another
+		// window. Profiles may raise or lower the number; every model gets one.
+		inputTokenCeiling: 1_000_000,
 	};
 }

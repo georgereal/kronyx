@@ -1,0 +1,154 @@
+{
+  "id": "default",
+  "version": 7,
+  "overrides": [],
+  "behaviorProfiles": [
+    {
+      "id": "nemotron-3-nano",
+      "reason": "80% reread ratio across measured runs; enforce cuts the re-read loop physically.",
+      "match": {
+        "modelPattern": "nemotron-3-nano"
+      },
+      "autonomy": "l0-supervised",
+      "traits": {
+        "negativeEvidenceLevel": "enforce",
+        "inputTokenCeiling": 1000000
+      }
+    },
+    {
+      "id": "inkling",
+      "reason": "71% reread ratio in the first measured run; enforcement costs a strong model less than re-read loops cost this one.",
+      "match": {
+        "modelPattern": "inkling|thinkingmachines",
+        "providerPattern": "thinkingmachines"
+      },
+      "autonomy": "l1-scaffolded",
+      "traits": {
+        "negativeEvidenceLevel": "enforce",
+        "inputTokenCeiling": 1000000
+      }
+    },
+    {
+      "id": "solar-mini",
+      "reason": "Built from the nemotron-3.5 profile (replanGate off), plus only the fixes from the v4 and v5 runs: masked-exit verification runs as a note. All other solar-profile traits removed by decision. v7: input ceiling raised to 2M (v7 paused at the 1M default at 1004k with the board still open, after the large-window pin fix cut re-reads from 30 to 1).",
+      "match": {
+        "modelPattern": "solar-mini"
+      },
+      "traits": {
+        "replanGate": "off",
+        "maskedVerifyExit": "notes",
+        "inputTokenCeiling": 2000000
+      }
+    },
+    {
+      "id": "gpt-5-nano",
+      "reason": "Tight mode for a small model: enforcement plus circuit breaker, refused tools hidden, integration-first gate.",
+      "match": {
+        "modelPattern": "gpt-5-nano"
+      },
+      "autonomy": "l1-scaffolded",
+      "traits": {
+        "negativeEvidenceLevel": "enforce",
+        "steeringCircuitBreaker": "enforce",
+        "hideRefusedTools": true,
+        "inputTokenCeiling": 1000000,
+        "workingFiles": {
+          "maxFiles": 4,
+          "maxChars": 40000,
+          "maxFileChars": 25000
+        }
+      },
+      "strategies": {
+        "steering": "tight"
+      }
+    },
+    {
+      "id": "claude",
+      "match": {
+        "modelPattern": "claude",
+        "providerPattern": "^anthropic$"
+      },
+      "autonomy": "l2-guided",
+      "strategies": {
+        "planner": "continuous",
+        "steering": "continuous"
+      }
+    },
+    {
+      "id": "gpt-6.2",
+      "match": {
+        "modelPattern": "gpt-6\\.2"
+      },
+      "autonomy": "l2-guided",
+      "strategies": {
+        "planner": "continuous",
+        "steering": "continuous"
+      }
+    },
+    {
+      "id": "qwen3-coder",
+      "match": {
+        "modelPattern": "qwen3-coder"
+      },
+      "autonomy": "l2-guided",
+      "traits": {
+        "contextScope": "task"
+      },
+      "strategies": {
+        "planner": "continuous",
+        "steering": "continuous"
+      }
+    },
+    {
+      "id": "nemotron-3.5",
+      "reason": "Investigation continues on the sketch instead of being refused by the informed-replan gate.",
+      "match": {
+        "modelPattern": "nemotron-3\\.5"
+      },
+      "traits": {
+        "replanGate": "off"
+      }
+    },
+    {
+      "id": "nemotron-3-super",
+      "match": {
+        "modelPattern": "nemotron-3-super"
+      },
+      "autonomy": "l1-scaffolded",
+      "traits": {
+        "inputTokenCeiling": 1000000
+      }
+    },
+    {
+      "id": "kimi",
+      "match": {
+        "modelPattern": "kimi|moonshot"
+      },
+      "autonomy": "l2-guided",
+      "strategies": {
+        "planner": "continuous",
+        "steering": "continuous"
+      }
+    }
+  ],
+  "shellPatterns": [
+    {
+      "id": "redirect.file",
+      "kind": "redirect-token",
+      "pattern": "^(?:[12]|&)?(>>?)(&?)(.*)$",
+      "reason": "Output redirection to a file, including &> and 2>. Read-back of the target makes build output visible (csv-solar-v6 read-backs)."
+    },
+    {
+      "id": "tee.file",
+      "kind": "tee-command",
+      "pattern": "^tee$",
+      "reason": "tee writes its file arguments; -a appends."
+    },
+    {
+      "id": "exit.echo-status",
+      "kind": "exit-report",
+      "pattern": "^echo\\s+([\"']?)(.*?)\\$(\\?|\\{PIPESTATUS\\[\\d+\\]\\})",
+      "reason": "echo \"LABEL: $?\" prints the status of the command before it (csv-solar-v5b false failures)."
+    }
+  ]
+}

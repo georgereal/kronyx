@@ -13,6 +13,7 @@
 import type { ToolCall } from "./contracts";
 import { isVerificationCommand } from "../tools/verification";
 import { callIsReadOnly } from "../tools/readOnly";
+import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
 import { TASK_TOOL_SET, plausibleSignalHits, tasksOfRun, type Ledger } from "./taskLedger";
 
 /** Write/run tools that count as work for divergence purposes — reads never do. */
@@ -54,7 +55,7 @@ export const openSignaledSteps = (ledger: Ledger, runId: string): OpenSignaledSt
  * recording an episode. True means the call plausibly serves an open signaled
  * step, a command acceptance, or a verify step's fixup loop.
  */
-export function callServesPlan(ledger: Ledger, runId: string, call: ToolCall): boolean {
+export function callServesPlan(ledger: Ledger, runId: string, call: ToolCall, observedWrites: readonly string[] = []): boolean {
 	const open = openSignaledSteps(ledger, runId);
 	const shellCommand = String(((call.input ?? {}) as { command?: unknown }).command ?? "");
 	const planTasks = tasksOfRun(ledger, runId).filter((id) => {
@@ -67,6 +68,8 @@ export function callServesPlan(ledger: Ledger, runId: string, call: ToolCall): b
 	});
 	return (
 		open.some((o) => plausibleSignalHits(o.step.signal!, o.step.text, call)) ||
+		// Files the call was observed to write serve the plan like a write tool on them would.
+		observedWrites.some((path) => open.some((o) => plausibleSignalHits(o.step.signal!, o.step.text, { name: "write_file", input: { path } }))) ||
 		verificationServesPlan ||
 		(DIVERGENCE_WRITE_TOOLS.has(call.name) && call.name !== "run_command" && call.name !== "start_process" && open.some((o) => o.step.signal!.tool === "run_command"))
 	);
@@ -119,5 +122,13 @@ export function softMatchStep(ledger: Ledger, runId: string, call: ToolCall): Op
 
 /** True when the call is divergence-prone: a write/run tool that isn't a read
  *  and isn't board bookkeeping — the same gate trackDivergence applies first. */
-export const isDivergenceCandidate = (call: ToolCall): boolean =>
-	!TASK_TOOL_SET.has(call.name) && call.name !== "log_slice" && !callIsReadOnly(call.name, call.input) && DIVERGENCE_WRITE_TOOLS.has(call.name);
+export const isDivergenceCandidate = (call: ToolCall): boolean => {
+	if (TASK_TOOL_SET.has(call.name) || call.name === "log_slice" || callIsReadOnly(call.name, call.input) || !DIVERGENCE_WRITE_TOOLS.has(call.name)) return false;
+	// Shell reconnaissance is investigation, not work — the shell equivalent of
+	// read_file, which never diverges. The strict read-only test rejects command
+	// substitution, but `CP=$(find …) && javap -cp $CP …` is how a model inspects
+	// the real classpath API (measured: both divergence episodes of run 03-55
+	// were exactly this — the correct investigation move counted as off-plan).
+	if ((call.name === "run_command" || call.name === "start_process") && isLikelyReconnaissanceCommand(String(((call.input ?? {}) as { command?: unknown }).command ?? ""))) return false;
+	return true;
+};

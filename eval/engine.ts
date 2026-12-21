@@ -23,6 +23,7 @@ import { createHarnessToolPort } from "../src/harness/tools/toolPort";
 import { shellExec } from "../src/harness/tools/exec";
 import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint";
 import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
+import { createFsWorkspaceObserver } from "../src/harness/tools/workspaceObserver";
 import { createFileTools } from "../src/tools/fileTools";
 import { READ_ONLY_HIDDEN } from "../src/agent/toolSet";
 import { buildSystemPrompt } from "../src/agent/systemPrompt";
@@ -320,6 +321,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 			behavior,
 			...(CHECKPOINT ? { checkpoint: createGitCheckpointProvider(run) } : {}),
 			referenceProbe: createFsReferenceProbe(root),
+			workspaceObserver: createFsWorkspaceObserver(root),
 			tools: toolPort,
 			verifier,
 			system,

@@ -14,6 +14,18 @@ describe("harness event to run-view mapping", () => {
 		expect(out).toEqual([{ type: "run-finished", status: "paused", text: "Paused (open_tasks). Send a message to continue.", iterations: 0 }]);
 	});
 
+	it("a pause waiting on a question shows the question, not a limit-stop line; a later pause does not reuse it", () => {
+		const st = { turn: 0, runStart: 0, lastText: "", starts: new Map(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map(), taskSteps: new Map(), blocked: [] } as never;
+		const question = { question: "I'm stuck: `mvn test` has failed 6 times over 31 turns. Do you know what's wrong?", options: ["Keep trying a different approach", "Stop here — I'll take it from here"] };
+		expect(toViewEvents({ type: "user.question", seq: 1, at: 0, runId: "r1", questions: [question] } as never, st, 50)).toEqual([]);
+		const [paused] = toViewEvents({ type: "run.status", seq: 2, at: 0, runId: "r1", status: "paused", reason: `needs input: ${question.question}` } as never, st, 50) as unknown as Array<{ text: string; questions?: unknown }>;
+		expect(paused!.text).toBe(`${question.question}\n   Options: Keep trying a different approach · Stop here — I'll take it from here\n\nReply to continue — your answer goes straight to the run.`);
+		expect(paused!.questions).toEqual([question]);
+		toViewEvents({ type: "run.status", seq: 3, at: 0, runId: "r1", status: "running" } as never, st, 50);
+		const [later] = toViewEvents({ type: "run.status", seq: 4, at: 0, runId: "r1", status: "paused", reason: "max_turns" } as never, st, 50) as unknown as Array<{ text: string }>;
+		expect(later!.text).toBe("Paused (max_turns). Send a message to continue.");
+	});
+
 	it("maps a failed run to run-failed with classification", () => {
 		const out = map({ ...meta, seq: 2, type: "run.status", status: "failed", reason: "rate limit exceeded" });
 		expect(out[0]).toMatchObject({ type: "run-failed", error: "rate limit exceeded", errorKind: "rate_limit", retryable: true });

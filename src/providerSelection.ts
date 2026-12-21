@@ -1,4 +1,5 @@
 import type { ProviderSettings } from "./agent/types";
+import type { AutonomyTier } from "./harness/control/types";
 
 /** The composer's model pick: the only selection a run may use. */
 export interface ModelSelection {
@@ -14,6 +15,8 @@ export interface SelectableProfile {
 	enabled?: boolean;
 	models?: { id: string; contextWindow?: number }[];
 	apiShape?: "cline" | "responses" | "conversations" | "chat" | "auto";
+	/** Provider/model-profile autonomy default; absent/auto uses measured resolution. */
+	autonomy?: AutonomyTier | "auto";
 }
 
 /** Typed error describing why the selected provider and model can't run. */
@@ -71,6 +74,7 @@ export async function selectProvider(
 			modelId,
 			profile: name,
 			...(profile.apiShape && profile.apiShape !== "auto" ? { apiShape: profile.apiShape } : {}),
+			...(profile.autonomy && profile.autonomy !== "auto" ? { autonomy: profile.autonomy, autonomySource: "model-profile" as const } : {}),
 			maxIterations,
 			apiKey,
 			contextWindow: known?.contextWindow,

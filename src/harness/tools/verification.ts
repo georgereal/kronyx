@@ -51,6 +51,20 @@ const verificationInvocation = (command: string): Invocation | undefined => {
 	return undefined;
 };
 
+/** Marker the shell tool writes when a command never started (its `cd` target does not exist). Nothing
+ *  ran, so the outcome is unknown: never a failed verification, never a repair obligation. Eval r18: a
+ *  mistyped `cd` path read as a failed build and steered the model into repairing code that was fine. */
+export const NOT_RUN_MARK = "the command did not run: its cd target";
+
+/** Marker the shell tool writes when a filter in a build/test pipeline matched
+ *  nothing, hiding the build's own outcome. Shared so tool and harness agree. */
+export const FILTER_HID_OUTCOME_NOTE = "the grep in this pipeline matched nothing, so this exit status does NOT tell whether the build/test passed";
+
+/** True when a verification's output says its own outcome is unknown. */
+export function verificationOutcomeHidden(output: string | undefined): boolean {
+	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK));
+}
+
 export function isVerificationCommand(command: string): boolean {
 	return verificationInvocation(command) !== undefined;
 }
@@ -60,9 +74,16 @@ const operatorRules = [...VERIFICATION_RULES.shellOperators].sort((a, b) => b.to
 /** True when shell control flow after the verification executable can hide its
  *  exit status. Quote-aware scanning starts after the executable itself, so
  *  delimiters and wrappers such as `./mvnw` cannot shift operator positions. */
-export function verificationExitCanBeMasked(command: string): boolean {
+export function verificationExitCanBeMasked(command: string, output?: string): boolean {
 	const invocation = verificationInvocation(command);
 	if (!invocation) return false;
+	// Output-aware: a build piped into a filter that matched nothing has an exit
+	// that cannot say whether the build passed — its outcome is unknown, neither
+	// pass nor failure (measured qwen 2m-r5 T77-81: the tool said "rerun without
+	// grep", then verify-before-reconstruction refused exactly that rerun four
+	// times as "this verification already failed"; 2m-r3 T79 read the same shape
+	// as a pass while the real compile failed).
+	if (verificationOutcomeHidden(output)) return true;
 	let quote: '"' | "'" | undefined;
 	for (let i = invocation.end; i < command.length; i++) {
 		const ch = command[i]!;
@@ -88,4 +109,51 @@ export function verificationExitCanBeMasked(command: string): boolean {
 		i += operator.token.length - 1;
 	}
 	return false;
+}
+
+
+/** The verification's own identity for stuck-episode scoping — the build tool
+ *  plus its first non-flag goal/phase ("mvn test", "npm build"), with shell
+ *  noise (cd prefixes, redirects, pipes, flags) stripped. */
+export function verificationFamily(command: string): string {
+	const stripped = command
+		.replace(/^\s*cd\s+\S+\s*&&\s*/, "")
+		.split("|")[0]!
+		.split("2>&1")[0]!
+		.split(">")[0]!
+		.trim();
+	const tokens = stripped.split(/\s+/).filter((t) => t && !t.startsWith("-"));
+	const tool = tokens[0] ?? stripped.split(/\s+/)[0] ?? command.trim();
+	const goal = tokens.slice(1).find((t) => !/^[\w.-]+=/.test(t) && !t.includes("/"));
+	return goal ? `${tool} ${goal}` : tool;
+}
+
+/** Families that only compile/typecheck: a later passing run of ANY family proves they pass too
+ *  (tests compile first), so their earlier failures are resolved by it. */
+export const COMPILE_ONLY_GOALS: ReadonlySet<string> = new Set(["compile", "build", "check", "typecheck", "tsc", "assemble", "compileJava", "test-compile"]);
+
+/** The part of a compound shell command that is the verification itself. A
+ *  `git checkout -- f; mvn -q compile` line is a revert followed by a compile;
+ *  naming it after the revert hid what the check actually covered (eval r10). */
+export function verificationSegment(command: string): string {
+	const segments = command.split(/\s*(?:&&|\|\||;|\n)\s*/).map((s) => s.trim()).filter(Boolean);
+	return segments.find((s) => isVerificationCommand(s)) ?? command.trim();
+}
+
+/** Whether a build-tool invocation compiles test sources. `undefined` when the
+ *  command is not a build tool we know the coverage of — never claim a gap there. */
+export function compilesTestSources(command: string): boolean | undefined {
+	const invocation = verificationInvocation(verificationSegment(command));
+	if (!invocation || !["mvn", "mvnw", "gradle", "gradlew"].includes(invocation.executable)) return undefined;
+	// The first named phase that the ledger knows decides coverage (`mvn clean test` → test).
+	const goals = invocation.tail.split(/\s+/).map((t) => t.replace(/['"]/g, "")).filter((t) => t && !t.startsWith("-") && !t.includes("=") && !t.includes("/") && !t.includes("|") && !t.includes(">"));
+	const goal = goals.find((t) => VERIFICATION_RULES.testCompilingGoals.includes(t) || VERIFICATION_RULES.mainOnlyGoals.includes(t));
+	if (!goal) return undefined;
+	return VERIFICATION_RULES.testCompilingGoals.includes(goal);
+}
+
+/** Whether a workspace path is a test source (see `testSourcePatterns`). */
+export function isTestSourcePath(path: string): boolean {
+	const normalized = path.replace(/\\/g, "/");
+	return VERIFICATION_RULES.testSourcePatterns.some((p) => p.test(normalized));
 }

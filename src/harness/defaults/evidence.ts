@@ -8,7 +8,7 @@
  */
 
 import { LOG_SLICE } from "./context";
-import { TASK_TOOLS, TASK_TOOL_NAMES, TASK_TOOL_SET } from "../core/taskLedger";
+import { resolveTaskId, TASK_TOOLS, TASK_TOOL_NAMES, TASK_TOOL_SET } from "../core/taskLedger";
 import type { EvidencePolicy } from "../core/policies/evidence";
 import type { HarnessState } from "../core/projections";
 import type { ToolCall, ToolSpec } from "../core/contracts";
@@ -51,12 +51,14 @@ const stepSpec = (): ToolSpec => {
 
 export const defaultEvidencePolicy: EvidencePolicy = {
 	stepTool: stepSpec,
-	attach(call: ToolCall, state: HarnessState, opts?: { ignoreCited?: boolean }): ToolCall {
-		if (call.name !== TASK_TOOL_NAMES.stepUpdate) return call;
+	attach(call: ToolCall, state: HarnessState): ToolCall {
+		if (call.name !== TASK_TOOL_NAMES.stepUpdate || !call.input || typeof call.input !== "object" || Array.isArray(call.input)) return call;
 		const input = (call.input ?? {}) as { taskId?: unknown; status?: unknown; callIds?: unknown };
-		if (input.status !== "done" || (!opts?.ignoreCited && Array.isArray(input.callIds) && input.callIds.length > 0)) return call;
-		const task = state.ledger.tasks[String(input.taskId)];
-		const windowStart = stepWindowStart(state, String(input.taskId), (input as { stepId?: unknown }).stepId);
+		if (input.status !== "done") return input.callIds === undefined ? call : { ...call, input: { ...input, callIds: [] } };
+		const id = resolveTaskId(state.ledger, String(input.taskId));
+		const task = state.ledger.tasks[id];
+		if (!task) return { ...call, input: { ...input, callIds: [] } };
+		const windowStart = stepWindowStart(state, id, (input as { stepId?: unknown }).stepId);
 		// Tighten to the step's own window when it holds evidence — but a batch
 		// close (all the work done, then steps closed in a row) legitimately
 		// shares the task-wide pile: the work pre-dates every close, so falling

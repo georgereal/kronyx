@@ -41,6 +41,12 @@ const harnessRefusal = (output: string | undefined): boolean => /^(Refused by|Bl
 const SIGNATURE_MISMATCH =
 	/cannot be applied to given types|no suitable (?:constructor|method) found|constructor .* in class .* cannot be applied|method .* in class .* cannot be applied|has private access|Expected \d+ arguments?, but got|is not assignable to parameter|has no exported member|takes \d+ positional arguments? but|missing \d+ required positional argument|not enough arguments in call|too many arguments in call|this function takes \d+ arguments?/i;
 
+/** A checked exception the edited API now throws that an untouched caller doesn't handle (javac).
+ *  Audit F9 (2m-r3, 2m-r5): `read()` originally declared only `throws IOException` — what the spec test's
+ *  helper catches — and the streaming rewrite let POI's checked exceptions escape it; the model then
+ *  worked on the caller instead of handling them inside the reader. */
+const UNREPORTED_EXCEPTION = /unreported exception ([\w.$]+);\s*must be caught or declared to be thrown/;
+
 /** Error lines carrying a source location, per toolchain. */
 const ERROR_LOCATIONS: RegExp[] = [
 	/([A-Za-z0-9_/.\\-]+\.java):\[\d+,\d+\]/, // javac: File.java:[25,39]
@@ -129,14 +135,15 @@ export function callerBrokenRules(): RegisteredRule[] {
 		decide: ({ call, ok, output }) => {
 			if (ok || notes >= MAX_NOTES || harnessRefusal(output)) return { kind: "allow" };
 			const command = shellCommandOf(call);
-			if (!SHELL_TOOLS.has(call.name) || !isVerificationCommand(command) || verificationExitCanBeMasked(command)) return { kind: "allow" };
+			if (!SHELL_TOOLS.has(call.name) || !isVerificationCommand(command) || verificationExitCanBeMasked(command, output)) return { kind: "allow" };
 			// Armed only when the run modified a file that existed before it —
 			// an untouched-caller break means an existing API changed under it.
 			const preExisting = writeOrder.filter((p) => firstReads.has(p));
 			if (!preExisting.length) return { kind: "allow" };
 			const lines = (output ?? "").split(/\r?\n/);
 			for (const line of lines) {
-				if (!SIGNATURE_MISMATCH.test(line)) continue;
+				const thrown = UNREPORTED_EXCEPTION.exec(line)?.[1];
+				if (!thrown && !SIGNATURE_MISMATCH.test(line)) continue;
 				const caller = callerAt(line);
 				if (!caller || wroteBase.has(caller)) continue;
 				// The caller the run did not write broke — blame the edited file
@@ -147,6 +154,13 @@ export function callerBrokenRules(): RegisteredRule[] {
 				fired.add(key);
 				notes++;
 				const decls = publicDeclarations(firstReads.get(edited) ?? "");
+				if (thrown) {
+					const simple = thrown.split(".").pop()!;
+					return {
+						kind: "note",
+						text: `Your edit to ${edited} made a public method throw ${simple}, and ${caller} — code you did not change — does not handle it: ${line.trim()}. Callers define the public API, including its checked exceptions: handle ${simple} inside ${basename(edited)} (catch it there, or wrap it in an exception the callers already handle) rather than editing ${caller}, unless the request asks for an API change. Original public declarations of ${edited}: ${decls}`,
+					};
+				}
 				return {
 					kind: "note",
 					text: `Your edit to ${edited} broke existing code you did not change: ${caller} — ${line.trim()}. Callers define the public API: restore the original signature instead of changing callers, unless the request explicitly asks for an API change. Original public declarations of ${edited}: ${decls}`,

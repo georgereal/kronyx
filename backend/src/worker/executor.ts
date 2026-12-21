@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createShellWorkspaceObserver } from "../../../src/harness/tools/workspaceObserver";
 import { readFile } from "node:fs/promises";
 import type { Db } from "mongodb";
 import { dbg, errlog, swallow } from "../lib/log";
@@ -43,6 +44,7 @@ import { buildE2bTemplate } from "../lib/e2bTemplateBuild";
 import { DEP_FILES, decideWarm, depsFingerprint, stderrTail, type WarmDoc } from "./warmState";
 import type { RunSink } from "./events";
 import { MongoHarnessEventLog } from "./harnessEventLog";
+import { mongoRuleSetSource } from "../lib/ruleSets";
 import { MongoExecutionStateStore } from "./executionStateStore";
 import { MongoKnowledgeStore } from "./knowledgeStore";
 import type { AgentMessage } from "@cline/shared";
@@ -76,6 +78,24 @@ const SHOTS_DIR = ".kronyx/shots";
 const COMMIT_EXCLUDES = [ATTACH_DIR, SHOTS_DIR, ".kronyx/permissions.local.json"];
 const INLINE_TEXT_LIMIT = 20 * 1024;
 /** Hard cap on sandbox start (connect/resume/create ladder) — interruptible sooner via stop. */
+declare const __WORKER_BUILD_ID__: string | undefined;
+
+function workerBuildId(): string | undefined {
+	try {
+		return typeof __WORKER_BUILD_ID__ === "string" && __WORKER_BUILD_ID__ ? __WORKER_BUILD_ID__ : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Worker release facts echoed into every durable harness.control event — the
+ *  cloud run's answer to "which exact artifact ran?". */
+const WORKER_PROVENANCE = {
+	extensionVersion: "cloud-worker",
+	...(workerBuildId() ? { buildId: workerBuildId()! } : {}),
+	...(process.env.RENDER_GIT_COMMIT || process.env.GIT_SHA ? { gitSha: (process.env.RENDER_GIT_COMMIT ?? process.env.GIT_SHA)!.slice(0, 12) } : {}),
+};
+
 const SANDBOX_START_MS = Number(process.env.SANDBOX_START_TIMEOUT_MS) || 240_000;
 const TEXT_EXT = /\.(txt|md|markdown|ts|tsx|js|jsx|mjs|cjs|json|ya?ml|toml|py|go|rs|java|c|cc|cpp|h|hpp|cs|rb|php|sh|css|html|xml|sql|env|ini|cfg|log)$/i;
 
@@ -802,6 +822,8 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 				},
 			},
 			workspaceRoot: kind === "ask" ? "(none)" : REPO_DIR,
+			// Files live in the sandbox: observe them there, one batched command per check.
+			...(kind !== "ask" && sandbox ? { workspaceObserver: createShellWorkspaceObserver((command) => sandbox.runIn(REPO_DIR, command, 30_000)) } : {}),
 			relativePath: (abs) => abs.replace(`${REPO_DIR}/`, ""),
 			isDirty: () => false,
 			approvals: {
@@ -930,9 +952,11 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 		const harnessLog = new MongoHarnessEventLog(this.db, job.uid, job.sessionId);
 		const runner = new HarnessAgentEngine({
 			host,
+			ruleSets: mongoRuleSetSource(this.db),
 			log: harnessLog,
 			runId: job.resumeRunId ?? job.runId,
 			sessionId: job.sessionId,
+			provenance: WORKER_PROVENANCE,
 			executionStateStore: new MongoExecutionStateStore(this.db, job.uid),
 			knowledgeStore: new MongoKnowledgeStore(this.db),
 			knowledgeScope: { uid: job.uid, repo: session.repo, branch: session.base, sessionId: job.sessionId },
@@ -3323,6 +3347,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 				record: (e) => void this.sink.emit(e as Record<string, unknown>, { agentIndex }),
 			},
 			workspaceRoot: dir,
+			workspaceObserver: createShellWorkspaceObserver((command) => handle.run(command, { cwd: dir, timeoutMs: 30_000 })),
 			relativePath: (abs) => abs.replace(`${dir}/`, ""),
 			isDirty: () => false,
 			approvals: {
@@ -3419,9 +3444,11 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 		};
 		const runner = new HarnessAgentEngine({
 			host,
+			ruleSets: mongoRuleSetSource(this.db),
 			log: new MongoHarnessEventLog(this.db, job.uid, `${job.sessionId}:${sliceRunId}`),
 			runId: sliceRunId,
 			sessionId: job.sessionId,
+			provenance: WORKER_PROVENANCE,
 			executionStateStore: new MongoExecutionStateStore(this.db, job.uid),
 			knowledgeStore: new MongoKnowledgeStore(this.db),
 			knowledgeScope: { uid: job.uid, repo: session.repo, branch: session.base, sessionId: job.sessionId, module: `slice-${agentIndex}` },

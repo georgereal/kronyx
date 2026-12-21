@@ -1,6 +1,7 @@
 import type { NormalizeToolResultInput } from "../contracts/ports";
 import type { ToolResultEnvelope } from "../contracts/execution";
 import { sha256Text } from "../sharedCanonical";
+import { renderFailureDigest } from "./failureDigest";
 
 const SUMMARY_LIMIT = 700;
 const LARGE_OUTPUT_CHARS = 12_000;
@@ -74,6 +75,10 @@ function genericSummary(toolName: string, input: unknown, output: string, ok: bo
 		if (/^run_command$/.test(toolName)) {
 		const base = commandSummary(output);
 		if (!ok) {
+			// The distilled diagnosis (test failure list / compiler errors) leads — never the
+			// tool's own exit banner, which the first-error-line cluster used to quote.
+			const digest = renderFailureDigest(output, 8);
+			if (digest) return { summary: clip(`run_command failed:\n${digest}`, 1600), structured: base.structured };
 			const cluster = errorCluster(output);
 			if (cluster) return { summary: clip(`${base.summary}\nfirst errors:\n${cluster}`), structured: base.structured };
 		}
@@ -121,7 +126,16 @@ export function evidenceRefFor(toolExecutionId: string): string {
  *  escalation counts. "Negative" means the tool ran correctly and the answer is
  *  "nothing there": zero search hits, the harness's no-matches grep marker, empty
  *  listings. Errors are broken invocations, a different thing entirely. */
-function outcomeFor(toolName: string, ok: boolean, output: string): ToolResultEnvelope["outcome"] {
+/** A shell call whose final command is grep/rg that exited 1 answered "no matches": the
+ *  search ran correctly and found nothing. Exit 1 from any other command stays a failure. */
+export function isNoMatchExit(command: string | undefined, output: string): boolean {
+	if (!command || !/^(?:tool error: )?exit 1(?:\n|$)/.test(output)) return false;
+	const last = command.split(/&&|\|\||;|\n/).pop()?.trim() ?? "";
+	return /^(?:grep|egrep|fgrep|rg)\b/.test(last);
+}
+
+function outcomeFor(toolName: string, ok: boolean, output: string, command?: string): ToolResultEnvelope["outcome"] {
+	if (toolName === "run_command" && isNoMatchExit(command, output)) return "negative";
 	if (!ok) return "error";
 	if (/^(write_file|edit_file|append_file|insert_lines|file_editor|save_plan|task_)/.test(toolName)) return "neutral";
 	if (/^run_command$/.test(toolName)) {
@@ -158,7 +172,7 @@ export function normalizeToolResult(input: NormalizeToolResultInput): ToolResult
 		rawChars: input.output.length,
 		rawSha256: sha256Text(input.output),
 		retentionClass: critical ? "critical" : input.output.length > LARGE_OUTPUT_CHARS ? "compactable" : "active",
-		outcome: outcomeFor(input.toolName, input.ok, input.output),
+		outcome: outcomeFor(input.toolName, input.ok, input.output, typeof (input.input as { command?: unknown } | undefined)?.command === "string" ? (input.input as { command: string }).command : undefined),
 		provenance: { source: "tool_execution", verification: input.ok ? "observed" : "unverified" },
 	};
 }

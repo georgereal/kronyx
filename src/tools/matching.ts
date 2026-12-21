@@ -1,4 +1,4 @@
-export type MatchStrategy = "exact" | "trimmed-lines" | "collapsed-whitespace";
+export type MatchStrategy = "exact" | "trimmed-lines" | "collapsed-whitespace" | "ignore-blank-lines" | "escaped-backslashes";
 
 export interface TextMatch {
 	start: number;
@@ -46,6 +46,17 @@ export function findMatches(content: string, needle: string): TextMatch[] {
 		if (reprefixed.length > 0) return reprefixed;
 	}
 
+	// Source code escapes backslashes ("[A-Za-z\\s]" in Java) but the copied text often has one. The file
+	// is the authority: a needle whose backslashes match the file's doubled form, at one unique place, is
+	// that place. Measured nemotron r28 T6 and r30 T30: rejected, then the whole file was rewritten.
+	if (needle.includes("\\")) {
+		const doubled = needle.replace(/\\/g, "\\\\");
+		if (doubled !== needle && content.includes(doubled)) {
+			const escaped = findExact(content, doubled);
+			if (escaped.length === 1) return escaped.map((m) => ({ ...m, strategy: "escaped-backslashes" as const }));
+		}
+	}
+
 	const needleLines = trimBlankEdges(needle.split("\n"));
 	if (needleLines.length === 0) return [];
 	const lineStarts = computeLineStarts(content);
@@ -70,7 +81,33 @@ export function findMatches(content: string, needle: string): TextMatch[] {
 		}
 		if (matches.length > 0) return matches;
 	}
-	return [];
+
+	// Last line-level pass: blank lines are not content. A copy that adds or drops an empty line
+	// between declarations fails every strategy above, although nothing in the code differs.
+	const target = needleLines.map((l) => l.trim()).filter((l) => l.length > 0);
+	if (target.length === 0) return [];
+	const trimmed = lines.map((l) => l.trim());
+	const blankMatches: TextMatch[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (trimmed[i] !== target[0]) continue;
+		let j = i;
+		let k = 0;
+		while (j < lines.length && k < target.length) {
+			if (trimmed[j] === "") {
+				j++;
+				continue;
+			}
+			if (trimmed[j] !== target[k]) break;
+			j++;
+			k++;
+		}
+		if (k === target.length) {
+			const last = j - 1;
+			blankMatches.push({ start: lineStarts[i], end: lineStarts[last] + lines[last].length, strategy: "ignore-blank-lines" });
+			i = last;
+		}
+	}
+	return blankMatches;
 }
 
 /** Re-indents a replacement so it keeps the indentation of the text it replaces. */

@@ -40,7 +40,10 @@ export function classifyRunError(message: string): { errorKind: RunErrorKind; re
 	// Transport died before/while a response arrived — the request never
 	// committed server-side, so re-sending is safe (undici TypeError "fetch
 	// failed" wraps the socket error on err.cause.code).
-	if (/fetch failed|econnreset|etimedout|eai_again|enotfound|epipe|und_err_socket|socket hang up|terminated|network error|networkerror/.test(m))
+	// Upstream stalls surface as stream errors from the gateway, not socket errors
+	// (measured 2026-12-16: OpenRouter "Upstream idle timeout exceeded" on turn 39
+	// failed a healthy run outright). Nothing committed — the call is safe to resend.
+	if (/fetch failed|econnreset|etimedout|eai_again|enotfound|epipe|und_err_socket|socket hang up|terminated|network error|networkerror|idle timeout|upstream (connect )?(error|timeout)|gateway time-?out|\b50[234]\b|service unavailable|bad gateway/.test(m))
 		return { errorKind: "network", retryable: true };
 	if (/stopped by user|aborted/.test(m)) return { errorKind: "stopped", retryable: false };
 	return { errorKind: "unknown", retryable: false };

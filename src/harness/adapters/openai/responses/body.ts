@@ -2,7 +2,7 @@
 
 import { responsesBody } from "../../../../agent/openaiWire";
 import type { ModelRequest, ToolSpec } from "../../../core/contracts";
-import type { OpenAIPortConfig } from "../types";
+import { hostOf, type OpenAIPortConfig } from "../types";
 import { toResponsesItems } from "./input";
 
 export function responsesRequestBody(config: OpenAIPortConfig, request: ModelRequest): Record<string, unknown> {
@@ -10,7 +10,7 @@ export function responsesRequestBody(config: OpenAIPortConfig, request: ModelReq
 	return responsesBody({
 		model: config.modelId,
 		instructions: request.system,
-		input: toResponsesItems(request.messages, target),
+		input: toResponsesItems(request.messages, target, { preserveActiveChain: hostOf(config.baseUrl) === "api.openai.com" }),
 		tools: request.tools as ToolSpec[],
 		// Stateless endpoints (OpenRouter) reject store:true outright — the matrix
 		// constraint forces it off here regardless of the global setting.

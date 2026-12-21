@@ -13,6 +13,7 @@ const make = (entry, outfile) =>
 		// Native/optional-dep packages stay external — resolved at runtime.
 		external: ["mongodb", "firebase-admin", "@firebase/*", "google-*", "better-sqlite3", "ioredis"],
 		banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+		define: { __WORKER_BUILD_ID__: JSON.stringify(String(Date.now())) },
 		sourcemap: !watch,
 		logLevel: "info",
 	});

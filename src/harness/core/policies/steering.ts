@@ -12,6 +12,10 @@ import type { ReferenceProbe } from "./references";
 export interface SteeringRuleOpts {
 	writable: boolean;
 	runId: string;
+	/** Tier-scoped classpath facts (control matrix `steering.classpathFacts` ≠ off). */
+	classpathFacts?: boolean;
+	/** Workspace root for classpath resolution (Maven projects only). */
+	workspaceRoot?: string;
 	/** Opt-in loop-recovery seam (PLAN-024 6.1): hosts that can snapshot and
 	 *  restore the workspace (eval copies, throwaway checkouts) supply a
 	 *  provider; profiles then append checkpoint-recovery rules. Absent = the
@@ -24,6 +28,10 @@ export interface SteeringRuleOpts {
 	 *  gate whole-file rewrites consult the pin (a pinned write is not a
 	 *  from-memory reconstruction). */
 	workingFiles?: boolean;
+	/** Post-failure lookup budget in decision turns (behavior.repairLookupTurns). */
+	repairLookupTurns?: number;
+	/** Masked-exit verification mode (behavior.maskedVerifyExit). */
+	maskedVerifyExit?: "enforce" | "notes";
 }
 
 export interface SteeringPolicy {

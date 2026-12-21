@@ -91,6 +91,7 @@ describe("isReadOnlyCommand", () => {
 	it("treats javap API inspection as read-only reconnaissance", () => {
 		expect(isReadOnlyCommand("javap -classpath ~/.m2/x.jar org.example.Foo | head")).toBe(true);
 		expect(isLikelyReconnaissanceCommand("cd repo && javap -classpath ~/.m2/x.jar org.example.Foo")).toBe(true);
+		expect(isLikelyReconnaissanceCommand('cd repo && POI=$(find ~/.m2 -name "poi-ooxml-5.2.5.jar" | head -1) && javap -cp "$POI" org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler | grep process')).toBe(true);
 	});
 
 describe("isLikelyReconnaissanceCommand", () => {

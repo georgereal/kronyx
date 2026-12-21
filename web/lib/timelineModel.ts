@@ -43,6 +43,8 @@ export interface ActionItem {
 	seq?: number;
 	agentIndex?: number;
 	hidden?: boolean;
+	/** The call never executed — harness policy refused it pre-execution. */
+	refused?: boolean;
 }
 
 export interface TurnItem {
@@ -257,6 +259,7 @@ export function pair(items: Item[]): Item[] {
 			if (a) {
 				a.output = String(ev.output ?? "");
 				a.ok = ev.ok !== false;
+				a.refused = ev.refused === true || (a.ok === false && /^(Refused by|Blocked:)/.test(a.output));
 				a.durationMs = Number(ev.durationMs ?? 0);
 				continue;
 			}

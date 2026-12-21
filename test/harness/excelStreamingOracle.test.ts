@@ -49,6 +49,22 @@ class ExcelReader {
 `;
 
 describe("excelStreamingOracle", () => {
+	it("does not certify lean R2's unused event-reader import and fully qualified full-workbook constructor", () => {
+		const checks = excelStreamingOracle({
+			productionFiles: { "ExcelReader.java": `
+				import org.apache.poi.xssf.eventusermodel.XSSFReader;
+				class ExcelReader {
+					/* new XSSFReader(pkg) */
+					String example = "new XSSFSheetXMLHandler(...)";
+					void read() { var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(fis); }
+				}` },
+			testFiles: {}, baselineTestFiles: {}, compiles: true, testsPass: true,
+		});
+		expect(checks.filter((c) => !c.pass).map((c) => c.name)).toEqual(expect.arrayContaining([
+			"no production XSSFWorkbook construction", "streaming/event POI API is used",
+		]));
+	});
+
 	it("fails every relevant check on the unmodified baseline (no streaming migration, no formula tests)", () => {
 		const checks = excelStreamingOracle({
 			productionFiles: { "src/main/java/com/threadestimator/ExcelReader.java": PRODUCTION_BEFORE },

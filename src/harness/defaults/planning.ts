@@ -17,6 +17,7 @@ import {
 	parseAcceptance,
 	type Acceptance,
 	type ModelPort,
+	type ModelResponse,
 	type Step,
 	type StepSignal,
 	type Task,
@@ -217,7 +218,7 @@ export function fallbackPlan(taskText: string): Task[] {
  * When `board` is given (the current ledger rendered as text), the planner may
  * answer {"tasks":[]} — meaning the existing board already covers the request.
  */
-export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; planMode?: boolean; board?: string; plans?: string[]; history?: string; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void> } = {}): Promise<PlanResult> {
+export async function makePlan(model: ModelPort, taskText: string, opts: { signal?: AbortSignal; writable?: boolean; planMode?: boolean; board?: string; plans?: string[]; history?: string; onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void>; onResponse?: (response: ModelResponse) => Promise<void> } = {}): Promise<PlanResult> {
 	try {
 		const boardBlock = opts.board
 			? `\n\nPLANS FROM EARLIER RUNS IN THIS SESSION (context only — never re-plan work they already cover):\n${opts.board}\nReply {"tasks":[]} when nothing new is needed.`
@@ -251,6 +252,7 @@ export async function makePlan(model: ModelPort, taskText: string, opts: { signa
 				tools: [],
 				signal: opts.signal,
 			});
+			await opts.onResponse?.(response);
 			if (response.usage) {
 				usage = {
 					inputTokens: (usage?.inputTokens ?? 0) + response.usage.inputTokens,

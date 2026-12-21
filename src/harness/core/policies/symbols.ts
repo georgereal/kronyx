@@ -15,6 +15,9 @@ export interface SymbolProbe {
 		/** Members of the receiver class a missing method/field was called on
 		 *  (javac's `location: class Y`) — the member-level correction. */
 		receiverMembers?: { receiver: string; members: string[] };
+		/** Static members the completion provider offers at the site, with the class they come from
+		 *  (a JUnit `assertTrue` is offered without an import). Missing from the scope, present to import. */
+		staticImports?: { name: string; qualifier: string }[];
 		/** Workspace symbols matching the unresolved name. */
 		matches?: { name: string; container?: string; kind?: string }[];
 	} | undefined>;

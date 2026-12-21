@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
 import type { HookRule } from "../../src/harness/core/contracts";
 import { emptyLedger } from "../../src/harness/core/taskLedger";
 import { builtinRules, SteeringError, SteeringRegistry, type SteerContext } from "../../src/harness/defaults/steering";
@@ -178,6 +182,15 @@ describe("step.grounding evidence classes", () => {
 		expect(await r.decide(ctx(rl, ["c1"], { c1: "command" }))).toEqual({ kind: "allow" });
 	});
 
+	it("a shell call observed to write files is write evidence (r28: a heredoc rewrite was called 'all reads')", async () => {
+		const r = rule();
+		const wl = ledgerWith({ id: "s1", text: "write the file", signal: { tool: "write_file" } });
+		const observed = (callIds: string[], written: string[]): SteerContext["beforeTool"] => ({ ...ctx(wl, callIds, { c1: "command" }), observedWriteCalls: new Set(written) });
+		expect(await r.decide(observed(["c1"], ["c1"]))).toEqual({ kind: "allow" });
+		// A command that wrote nothing stays command evidence only.
+		expect(await r.decide(observed(["c1"], []))).toMatchObject({ kind: "deny" });
+	});
+
 	it("leaves analysis steps on the any-evidence floor", async () => {
 		const r = rule();
 		const ledger = ledgerWith({ id: "s1", text: "Survey the workspace structure" });
@@ -232,9 +245,11 @@ describe("implementation.verify-before-reconstruction", () => {
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
 		// Same response batch: the model could not yet have seen the steering feedback.
 		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 1))).toEqual({ kind: "allow" });
-		const denied = await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2));
-		expect(denied).toMatchObject({ kind: "deny" });
-		expect(denied.kind === "deny" && denied.reason).toContain("compiled or tested");
+		// Guidance is a one-time note; the read itself is allowed.
+		const guided = await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2));
+		expect(guided).toMatchObject({ kind: "note" });
+		expect(guided.kind === "note" && guided.text).toContain("compiled or tested");
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 3))).toEqual({ kind: "allow" });
 		// A masked compound command is not acceptable evidence.
 		expect(await before.decide(beforeCtx("run_command", { command: "mvn test; echo done" }, 2))).toMatchObject({ kind: "deny" });
 		// A failure-closed verification command is allowed, and even a failing run
@@ -249,20 +264,23 @@ describe("implementation.verify-before-reconstruction", () => {
 		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 4));
 		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 5))).toEqual({ kind: "allow" });
 		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 5));
+		// Past the re-read budget the read is answered with a one-time note, then reads proceed.
 		const secondRead = await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 6));
-		expect(secondRead).toMatchObject({ kind: "deny" });
-		expect(secondRead.kind === "deny" && secondRead.reason).toContain("smallest edit");
+		expect(secondRead).toMatchObject({ kind: "note" });
+		expect(secondRead.kind === "note" && secondRead.text).toContain("smallest edit");
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 7))).toEqual({ kind: "allow" });
 		const rerun = await before.decide(beforeCtx("run_command", { command: "mvn test" }, 6));
 		expect(rerun).toMatchObject({ kind: "deny" });
 		expect(rerun.kind === "deny" && rerun.reason).toContain("no successful edit");
 	});
 
-	it("does not let shell mutation/inspection bypass the post-write verification obligation", async () => {
+	it("shell commands after a write are answered with a one-time note, never refused", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
 		const shell = await before.decide(beforeCtx("run_command", { command: "rm -f src/Placeholder.java && cat src/A.java" }, 2));
-		expect(shell).toMatchObject({ kind: "deny" });
-		expect(shell.kind === "deny" && shell.reason).toContain("bypass");
+		expect(shell).toMatchObject({ kind: "note" });
+		expect(shell.kind === "note" && shell.text).toContain("compiled or tested");
+		expect(await before.decide(beforeCtx("run_command", { command: "cat src/A.java" }, 3))).toEqual({ kind: "allow" });
 	});
 
 	it("names the board's acceptance command in the post-write verification refusal", async () => {
@@ -279,9 +297,9 @@ describe("implementation.verify-before-reconstruction", () => {
 			verified: [],
 		};
 		await after.decide({ ...afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1), ledger });
-		const denied = await before.decide({ ...beforeCtx("read_file", { path: "src/A.java" }, 2), ledger });
-		expect(denied).toMatchObject({ kind: "deny" });
-		expect(denied.kind === "deny" && denied.reason).toContain("mvn -q package && mvn -q test");
+		const guided = await before.decide({ ...beforeCtx("read_file", { path: "src/A.java" }, 2), ledger });
+		expect(guided).toMatchObject({ kind: "note" });
+		expect(guided.kind === "note" && guided.text).toContain("compiled or tested");
 	});
 
 	it("rejects empty implementation source files as placeholder progress", async () => {
@@ -337,8 +355,9 @@ describe("implementation.verify-before-reconstruction", () => {
 		await after.decide({ ...afterCtx("write_file", helperInput, true, 2), ledger });
 		await after.decide({ ...afterCtx("run_command", { command: "mvn test" }, true, 3), ledger });
 		const polish = await before.decide({ ...beforeCtx("write_file", helperInput, 4), ledger });
-		expect(polish).toMatchObject({ kind: "deny" });
-		expect(polish.kind === "deny" && polish.reason).toContain("ExcelReader.java");
+		// Helper polishing is a note, not a refusal: the change lands and the next target is named.
+		expect(polish).toMatchObject({ kind: "note" });
+		expect(polish.kind === "note" && polish.text).toContain("ExcelReader.java");
 		const integration = await before.decide({ ...beforeCtx("edit_file", integrationInput, 4), ledger });
 		expect(integration).toEqual({ kind: "allow" });
 
@@ -492,5 +511,192 @@ describe("implementation.verify-starvation (PLAN-024 6.4)", () => {
 		await a.decide(actx("task_update", { id: "t1", status: "done" }, false, "Acceptance check failed for t1: mvn test exited 1", ledger));
 		for (let i = 0; i < 10; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
 		expect(await b.decide(bctx(ledger))).toEqual({ kind: "allow" });
+	});
+});
+
+describe("implementation.verify-starvation — repairs of a named failure (csv-solar-v13)", () => {
+	const ledger = () => ({
+		order: ["t1"],
+		tasks: {
+			t1: {
+				id: "t1", title: "Implement", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status: "in_progress" as const,
+				steps: [{ id: "s1", text: "wire it", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/A.java" } }],
+				evidence: [],
+			},
+		},
+		verified: [] as string[],
+	});
+	const pair = () => {
+		const rules = builtinRules({ writable: true });
+		return {
+			before: rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const COMPILE = "[ERROR] /w/src/main/java/com/x/ThreadEstimator.java:[21,13] incompatible types: missing return value";
+	it("refuses an unrelated edit past the threshold, but lets the named file be repaired", async () => {
+		const { before: b, after: a } = pair();
+		const l = ledger();
+		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
+		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never });
+		const other = await b.decide({ call: { callId: "o", name: "write_file", input: { path: "src/B.java", content: "y" } }, ledger: l as never, outcomes: {} } as never);
+		expect(other.kind).toBe("deny");
+		const repair = await b.decide({ call: { callId: "r", name: "edit_file", input: { path: "src/main/java/com/x/ThreadEstimator.java", edits: [] } }, ledger: l as never, outcomes: {} } as never);
+		expect(repair).toEqual({ kind: "allow" });
+	});
+
+	it("the named-file exemption ends when a verification passes", async () => {
+		const { before: b, after: a } = pair();
+		const l = ledger();
+		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
+		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never });
+		await a.decide({ call: { callId: "c2", name: "run_command", input: { command: "mvn -q compile" } }, ok: true, output: "BUILD SUCCESS", ledger: l as never });
+		const after = await b.decide({ call: { callId: "w9", name: "write_file", input: { path: "src/main/java/com/x/ThreadEstimator.java", content: "z" } }, ledger: l as never, outcomes: {} } as never);
+		expect(after.kind).toBe("deny");
+	});
+});
+
+describe("implementation.verify-starvation — 2m-r1 regressions", () => {
+	const ledgerWith = (status: "pending" | "in_progress", evidence: string[] = []) => ({
+		order: ["t1"],
+		tasks: {
+			t1: {
+				id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status,
+				steps: [{ id: "s1", text: "wire it", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/A.java" } }],
+				evidence,
+			},
+		},
+		verified: [] as string[],
+	});
+	const pair = () => {
+		const rules = builtinRules({ writable: true });
+		return {
+			before: rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const write = { callId: "w", name: "write_file", input: { path: "src/A.java", content: "class A {}" } };
+	const after = (ledger: unknown): SteerContext["afterTool"] => ({ call: write, ok: true, output: "", ledger: ledger as never });
+
+	it("a pending task never starves — no work has been done under it", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = ledgerWith("pending");
+		for (let i = 0; i < 40; i++) await a.decide(after(ledger));
+		expect(await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).toEqual({ kind: "allow" });
+	});
+
+	it("a failed verdict recorded by the harness counts as engagement before the next call", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = ledgerWith("in_progress");
+		for (let i = 0; i < 35; i++) await a.decide(after(ledger));
+		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("deny");
+		// The harness ran the acceptance check itself (it failed): evidence grew.
+		const checked = ledgerWith("in_progress", ["exit 1: Tests run: 3, Failures: 1"]);
+		expect(await b.decide({ call: write, ledger: checked as never, outcomes: {} })).toEqual({ kind: "allow" });
+	});
+
+	it("the refusal names the acceptance command to run", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = ledgerWith("in_progress");
+		for (let i = 0; i < 35; i++) await a.decide(after(ledger));
+		const denied = await b.decide({ call: write, ledger: ledger as never, outcomes: {} });
+		expect(denied.kind === "deny" && denied.reason).toContain("`mvn test`");
+	});
+});
+
+describe("continuous mode (scaffold: false)", () => {
+	it("drops the weak-model-specific enforcement gates but keeps every advisory and safety rule", () => {
+		const scaffolded = builtinRules({ writable: true, runId: "r1" }).map((r) => r.rule.id).sort();
+		const continuous = builtinRules({ writable: true, runId: "r1", scaffold: false }).map((r) => r.rule.id).sort();
+		const scaffoldOnly = ["implementation.verify-before-reconstruction", "implementation.verify-before-reconstruction.state", "implementation.verify-starvation", "implementation.verify-starvation.state", "board.divergence-cap"];
+		for (const id of scaffoldOnly) {
+			expect(scaffolded).toContain(id);
+			expect(continuous).not.toContain(id);
+		}
+		// Everything else (advisory notes + universal correctness/safety rules) is unchanged.
+		expect(continuous).toEqual(scaffolded.filter((id) => !scaffoldOnly.includes(id)));
+	});
+
+	it("defaults to the scaffolded rule set when scaffold is omitted", () => {
+		const implicit = builtinRules({ writable: true, runId: "r1" }).map((r) => r.rule.id).sort();
+		const explicit = builtinRules({ writable: true, runId: "r1", scaffold: true }).map((r) => r.rule.id).sort();
+		expect(implicit).toEqual(explicit);
+	});
+
+	it("continuousSteeringPolicy.rules() matches builtinRules({ scaffold: false }) plus checkpoint recovery when supplied", async () => {
+		const { continuousSteeringPolicy } = await import("../../src/harness/defaults/steering");
+		const ids = continuousSteeringPolicy.rules({ writable: true, runId: "r1" }).map((r) => r.rule.id).sort();
+		expect(ids).toEqual(builtinRules({ writable: true, runId: "r1", scaffold: false }).map((r) => r.rule.id).sort());
+	});
+});
+
+
+describe("implementation.verify-starvation — genuine repairs judged by file state (observed)", () => {
+	const h = (t: string) => createHash("sha1").update(t).digest("hex").slice(0, 16);
+	const ledger = { order: [], tasks: {}, verified: [] } as never;
+	it("refuses a return to a state that already failed with the same error, allows a new state, refuses a no-op", async () => {
+		const dir = mkdtempSync(path.join(tmpdir(), "starve-"));
+		const rules = builtinRules({ writable: true, workspaceRoot: dir });
+		const b = rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>;
+		const a = rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>;
+		const observe = (text: string) => (p: string) => (p === "A.java" ? h(text) : undefined);
+		// A write produces x=1; the verification fails on it, so x=1 is a failed state.
+		await a.decide({ call: { callId: "w", name: "write_file", input: { path: "A.java", content: "x=1" } }, ok: true, output: "", ledger, observedHash: observe("x=1") } as never);
+		await a.decide({ call: { callId: "v", name: "run_command", input: { command: "mvn test" } }, ok: false, output: "[ERROR] A.java:[3] error: boom", ledger, observedHash: observe("x=1") } as never);
+		// The file has since moved on to x=2.
+		writeFileSync(path.join(dir, "A.java"), "x=2");
+		const edit = (newText: string) => ({ call: { callId: "e", name: "edit_file", input: { path: "A.java", edits: [{ old_text: "x=2", new_text: newText }] } }, ledger, outcomes: {}, observedHash: observe("x=2") } as never);
+		expect((await b.decide(edit("x=1"))).kind).toBe("deny");   // back to the failed state
+		expect((await b.decide(edit("x=2"))).kind).toBe("deny");   // no change
+		expect(await b.decide(edit("x=3"))).toEqual({ kind: "allow" }); // a genuinely new state
+	});
+});
+
+describe("implementation.verify-starvation — what counts as a change (csv-solar v17 seq 502, 511)", () => {
+	const starvingLedger = () => ({
+		order: ["t1"],
+		tasks: {
+			t1: {
+				id: "t1", title: "Implement streaming", acceptance: { kind: "command" as const, command: "mvn -q compile && mvn test" }, dependsOn: [], status: "in_progress" as const,
+				steps: [{ id: "s1", text: "wire it", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/A.java" } }],
+				evidence: [],
+			},
+		},
+		verified: [] as string[],
+	});
+	const pair = () => {
+		const rules = builtinRules({ writable: true });
+		return {
+			before: rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const write = { callId: "w", name: "write_file", input: { path: "src/A.java", content: "class A {}" } };
+
+	it("a program run that writes no file is not a change and does not starve a write", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		const run = { callId: "j", name: "run_command", input: { command: "echo '=== repos ==='; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo EXIT=$?" } };
+		for (let i = 0; i < 40; i++) await a.decide({ call: { ...run, callId: `j${i}` }, ok: true, output: "exit 0", ledger: ledger as never });
+		expect(await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).toEqual({ kind: "allow" });
+	});
+
+	it("a real shell write still counts as a change", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		const sed = { callId: "s", name: "run_command", input: { command: "sed -i 's/a/b/' src/A.java" } };
+		for (let i = 0; i < 35; i++) await a.decide({ call: { ...sed, callId: `s${i}` }, ok: true, output: "", ledger: ledger as never });
+		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("deny");
+	});
+
+	it("a masked verification is refused with the unpiped acceptance command, not the generic mutation refusal", async () => {
+		const { before: b, after: a } = pair();
+		const ledger = starvingLedger();
+		for (let i = 0; i < 35; i++) await a.decide({ call: { ...write, callId: `w${i}` }, ok: true, output: "", ledger: ledger as never });
+		const masked = { callId: "m", name: "run_command", input: { command: "mvn -q compile 2>&1 | tail -5; echo COMPILE_EXIT=$?" } };
+		const verdict = await b.decide({ call: masked, ledger: ledger as never, outcomes: {} });
+		expect(verdict.kind).toBe("deny");
+		expect(verdict.kind === "deny" && verdict.reason).toContain("without a pipe");
+		expect(verdict.kind === "deny" && verdict.reason).toContain("mvn -q compile && mvn test");
 	});
 });

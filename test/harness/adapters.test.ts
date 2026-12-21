@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApiStreamChunk } from "@cline/llms";
 import { collectTurn, toClineMessages } from "../../src/harness/adapters/cline";
 import { openaiAdapter } from "../../src/harness/adapters/openai";
+import { responsesRequestBody } from "../../src/harness/adapters/openai/responses/body";
 import { parseArguments, toAgentMessages, toModelResponse, toResponsesItems } from "../../src/harness/adapters/openai/responses";
 import type { ModelRequest } from "../../src/harness/core/contracts";
 import { initialState, type Message } from "../../src/harness/core/projections";
@@ -254,6 +255,33 @@ describe("OpenAI model port: conversations and output items", () => {
 			{ kind: "assistant", text: "hi", toolCalls: [], seq: 1, providerItems: { providerId: "openai", modelId: "m", items: [] } },
 		];
 		expect(toResponsesItems(messages, { providerId: "openai", modelId: "m" })).toEqual([{ role: "assistant", content: [{ type: "output_text", text: "hi" }] }]);
+	});
+
+	it("pairs mixed native and text-recovered calls exactly once", () => {
+		const target = { providerId: "gateway", modelId: "m" };
+		const calls = ["native", "txt1_0"].map((callId) => ({ callId, name: "read_file", input: { path: "A.java" } }));
+		const wire = toResponsesItems([
+			{ kind: "assistant", text: "", seq: 1, toolCalls: calls, providerItems: { ...target, items: [
+				{ type: "function_call", id: "item1", call_id: "native", name: "read_file", arguments: "{}" },
+			] } },
+			...calls.map((c, i) => ({ kind: "tool" as const, seq: i + 2, ...c, ok: true, output: "ok" })),
+		], target);
+		expect(wire.map((i) => [i.type, i.call_id])).toEqual([
+			["function_call", "native"], ["function_call", "txt1_0"], ["function_call_output", "native"], ["function_call_output", "txt1_0"],
+		]);
+	});
+
+	it("keeps direct OpenAI reasoning and write calls across the active tool chain, not just the last turn", () => {
+		const messages: Message[] = [{ kind: "user", seq: 0, text: "implement" }];
+		for (let t = 1; t <= 3; t++) {
+			const id = `call_${t}`;
+			messages.push({ kind: "assistant", seq: t * 2, text: "", toolCalls: [{ callId: id, name: "write_file", input: {} }], providerItems: {
+				providerId: direct.providerId, modelId: direct.modelId, items: [{ type: "reasoning", encrypted_content: `enc${t}` }, { type: "function_call", name: "write_file", arguments: "{}", call_id: id }],
+			} }, { kind: "tool", seq: t * 2 + 1, callId: id, name: "write_file", ok: true, output: "ok" });
+		}
+		const wire = responsesRequestBody({ ...direct, store: false }, request({ messages })).input as Record<string, unknown>[];
+		expect(wire.filter((i) => i.type === "reasoning").map((i) => i.encrypted_content)).toEqual(["enc1", "enc2", "enc3"]);
+		expect(wire.filter((i) => i.type === "function_call_output").map((i) => i.call_id)).toEqual(["call_1", "call_2", "call_3"]);
 	});
 
 	it("returns the response id and the full ordered output items", async () => {

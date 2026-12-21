@@ -777,6 +777,23 @@ function settingsJs(httpMode: boolean): string {
 		}
 		shapeSel.addEventListener("change", () => { p.apiShape = shapeSel.value; saveProfiles(); showSaved(); });
 		fld("API type", shapeSel);
+
+		const autonomySel = document.createElement("select");
+		for (const [val, label] of [
+			["auto", "Auto (measured default)"],
+			["l0-supervised", "L0 supervised — maximum handholding"],
+			["l1-scaffolded", "L1 scaffolded — harness-planned"],
+			["l2-guided", "L2 guided — model-led, managed board"],
+			["l3-autonomous", "L3 autonomous — model-owned board"],
+		]) {
+			const opt = document.createElement("option");
+			opt.value = val;
+			opt.textContent = label;
+			if ((p.autonomy || "auto") === val) opt.selected = true;
+			autonomySel.appendChild(opt);
+		}
+		autonomySel.addEventListener("change", () => { p.autonomy = autonomySel.value; saveProfiles(); showSaved(); });
+		fld("Autonomy", autonomySel);
 		fld("Base URL", textInput("baseUrl", "https://…/v1"), true);
 
 		const modelInput = textInput("modelId", p.models?.length ? "search " + p.models.length + " models…" : "model-id — fetch the catalog below to pick");

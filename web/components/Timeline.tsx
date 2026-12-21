@@ -25,6 +25,13 @@ import {
 } from "@/lib/timelineModel";
 import { agentVitals, sliceIcon, sliceStatus, sliceSummary, sliceTitle, type AgentFocus } from "@/lib/agentLanes";
 
+/** A refused call never executed — the refusal IS the resolution, so it is not
+ *  a failure awaiting one. New events carry the structured marker; legacy ones
+ *  are recognized by the harness-authored output prefix. */
+const isRefusal = (ev: Record<string, unknown>): boolean =>
+	ev.refused === true || (ev.ok === false && /^(Refused by|Blocked:)/.test(String(ev.output ?? "")));
+
+
 const KIND: Record<string, string> = {
 	"run-started": "Task",
 	"assistant-text": "Kronyx",
@@ -766,6 +773,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 		const slug = path.split("/").pop()?.replace(/\.md$/, "") ?? "plan";
 		return <PlanCard user={user} sessionId={sessionId} slug={slug} />;
 	}
+
 	if (ev.type === "check") return <CheckRow e={e} />;
 	if (ev.type === "tool-finished") {
 		// Orphan finish (no matching tool-started in the window) — one muted line.
@@ -814,9 +822,11 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 		const checks = events.filter((x) => x.runId === e.runId && x.event.type === "check" && x.event.ok === true);
 		// Bubble up problems: failed tool calls + failed checks shouldn't hide
 		// behind a "Task completed" banner.
+		const toolEvents = events.filter((x) => x.runId === e.runId && x.event.type === "tool-finished");
 		const issues =
-			events.filter((x) => x.runId === e.runId && x.event.type === "tool-finished" && x.event.ok === false).length +
+			toolEvents.filter((x) => x.event.ok === false && !isRefusal(x.event as Record<string, unknown>)).length +
 			events.filter((x) => x.runId === e.runId && x.event.type === "check" && x.event.ok === false).length;
+		const refused = toolEvents.filter((x) => x.event.ok === false && isRefusal(x.event as Record<string, unknown>)).length;
 		const added = files.reduce((a, x) => a + Number(x.event.added ?? 0), 0);
 		const removed = files.reduce((a, x) => a + Number(x.event.removed ?? 0), 0);
 		const run = runs.find((r) => r.runId === e.runId);
@@ -857,6 +867,11 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 						) : (
 							"expand the cards above to inspect."
 						)}
+					</div>
+				)}
+				{refused > 0 && (
+					<div className="result-issues muted">
+						{refused} call{refused > 1 ? "s" : ""} refused by harness policy — the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement.
 					</div>
 				)}
 				{summary && <div className="result-summary"><Md text={summary} /></div>}
@@ -1290,8 +1305,8 @@ export function Timeline({
 	// "view failures" jump from the run-completed card: open every turn/lane
 	// containing a failed action or check, then scroll to the first one.
 	const isFailItem = (i: Item): boolean =>
-		(i.kind === "action" && i.ok === false) ||
-		(i.kind === "event" && (i.e.event.type === "tool-finished" || i.e.event.type === "check") && i.e.event.ok === false);
+		(i.kind === "action" && i.ok === false && !i.refused) ||
+		(i.kind === "event" && (i.e.event.type === "tool-finished" || i.e.event.type === "check") && i.e.event.ok === false && !(i.e.event.type === "tool-finished" && isRefusal(i.e.event as Record<string, unknown>)));
 	const jumpToFailures = (runId: string) => {
 		const failedTurns: string[] = [];
 		const failedLanes = new Set<string>();

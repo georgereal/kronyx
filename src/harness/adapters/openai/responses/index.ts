@@ -8,6 +8,7 @@ import { endpointFor, postStream, reduceResponses, sseEvents } from "../../../..
 import type { AdapterCapabilities, ModelPort, ModelRequest, ModelResponse } from "../../../core/contracts";
 import type { OpenAIPortConfig } from "../types";
 import { responsesRequestBody } from "./body";
+import { wireCaptureOf } from "../wireCapture";
 import { toModelResponse } from "./response";
 
 export { toAgentMessages } from "./messages";
@@ -29,8 +30,14 @@ export class ResponsesApiPort implements ModelPort {
 		const target = { providerId: this.config.providerId, modelId: this.config.modelId };
 		const hooks = { onText: (text: string) => request.onTextDelta?.(text), onReasoning: (text: string) => request.onReasoningDelta?.(text) };
 		const body = responsesRequestBody(this.config, request);
-		const stream = await postStream(endpointFor("responses", this.config.baseUrl), this.config.apiKey, body, request.signal ?? this.config.signal);
+		const endpoint = endpointFor("responses", this.config.baseUrl);
+		let accepted: unknown;
+		const stream = await postStream(endpoint, this.config.apiKey, body, request.signal ?? this.config.signal, (sent) => {
+			accepted = sent;
+		});
 		const turn = await reduceResponses(sseEvents(stream), hooks);
-		return toModelResponse(turn, target);
+		const response = toModelResponse(turn, target);
+		const wire = wireCaptureOf({ config: this.config, shape: "responses", endpoint, body, accepted, turn });
+		return wire ? { ...response, wire } : response;
 	}
 }

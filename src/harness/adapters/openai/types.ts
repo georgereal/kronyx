@@ -19,6 +19,8 @@ export interface OpenAIPortConfig {
 	extras?: (modelId: string) => Record<string, unknown>;
 	/** The shape pick was explicit (not auto) — unsupported configurations hard-fail instead of resolving down. */
 	explicit?: boolean;
+	/** Capture the accepted request body and terminal response object for eval inspection. */
+	captureWire?: boolean;
 }
 
 export const hostOf = (url: string): string => {

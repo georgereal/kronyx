@@ -9,6 +9,9 @@ import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolSp
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { TASK_TOOL_NAMES } from "../../src/harness/core/taskLedger";
+import { parseSessionEvent } from "../../src/harness/core/contracts";
+import { project } from "../../src/harness/core/projections";
+import { toResponsesItems } from "../../src/harness/adapters/openai/items";
 
 const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {}, parallel: true };
 
@@ -43,6 +46,48 @@ const finish = (text = "done"): Partial<ModelResponse> => ({ text, toolCalls: []
 const create = (callId = "c1") => call(callId, TASK_TOOL_NAMES.create, { id: "t1", title: "Do the work", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "read" }] });
 
 describe("evidence policy", () => {
+	it("requires a test-targeted read for reviewing the tests, including explicit completion requests", async () => {
+		const m = scripted([
+			acting(call("plan", TASK_TOOL_NAMES.create, { id: "t1", title: "Investigate", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Review existing Excel-related tests", signal: { tool: "read_file" } },
+			] })),
+			acting(call("prod", "read_file", { path: "src/main/java/ExcelReader.java" })),
+			acting(call("claim", TASK_TOOL_NAMES.stepUpdate, { taskId: "t1", stepId: "s1", status: "done", callIds: ["prod"] })),
+			acting(call("tests", "read_file", { path: "src/test/java/ExcelReaderTest.java" })),
+			finish(),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools: fakeTools().tools });
+		await loop.run("review the tests");
+		const events = await log.read();
+		// A close without test-targeted evidence is a note, not a refusal: the step stays open.
+		expect(events.find((e) => e.type === "tool.finished" && e.callId === "claim")).toMatchObject({ ok: true });
+		expect(JSON.stringify(events.find((e) => e.type === "tool.finished" && e.callId === "claim"))).toMatch(/stays open/);
+		expect(events.find((e) => e.type === "step.updated" && e.to === "done")).toMatchObject({ callIds: ["tests"] });
+	});
+
+	it("observes ambiguous ids, executes all calls and replays the correct outputs after log reload", async () => {
+		const m = scripted([acting(call("same", "read_file", { path: "a" })), acting(
+			call("same", "read_file", { path: "b" }), call("same", "read_file", { path: "c" }), call("", "read_file", { path: "d" }),
+		), finish()]);
+		const log = new MemoryEventLog(() => 1);
+		const tools = fakeTools().tools;
+		const executed: string[] = [];
+		tools.execute = async (_, input) => {
+			const path = (input as { path: string }).path;
+			executed.push(path);
+			return { ok: true, output: path };
+		};
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools });
+		expect((await loop.run("inspect files")).status).toBe("completed");
+		expect(executed).toEqual(["a", "b", "c", "d"]);
+		const messages = project((await log.read()).map((e) => parseSessionEvent(JSON.parse(JSON.stringify(e))))).messages;
+		const calls = messages.flatMap((m) => m.kind === "assistant" ? m.toolCalls : []);
+		expect(calls.map((c) => c.idObservation?.kind)).toEqual([undefined, "reused", "duplicate", "missing"]);
+		expect(new Set(calls.map((c) => c.callId)).size).toBe(4);
+		const wire = toResponsesItems(messages, { providerId: "gateway", modelId: "m" });
+		expect(wire.filter((i) => i.type === "function_call_output").map((i) => [i.call_id, i.output])).toEqual(calls.map((c) => [c.callId, (c.input as { path: string }).path]));
+	});
 	it("does not expose callIds on the model-facing task_step_update spec", async () => {
 		const m = scripted([finish()]);
 		const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model: m.model, tools: fakeTools().tools, verifier: pass });
@@ -95,14 +140,14 @@ describe("evidence policy", () => {
 		expect(loop.projection.ledger.tasks.t1?.startedSeq).toBeDefined();
 	});
 
-	it("ignores model-supplied callIds entirely on the conversations transport", async () => {
+	it.each(["conversations", "chat", "responses"])("ignores model-supplied callIds on %s", async (wire) => {
 		const m = scripted([
 			acting(create()),
 			acting(call("c4", "read_file", { path: "a" })),
 			acting(call("c5", TASK_TOOL_NAMES.stepUpdate, { taskId: "t1", stepId: "s1", status: "done", callIds: ["hallucinated_id"] })),
 			finish(),
 		]);
-		(m.model as { capabilities?: unknown }).capabilities = { wire: "conversations" };
+		(m.model as { capabilities?: unknown }).capabilities = { wire };
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools: fakeTools().tools, verifier: pass });
 		await loop.run("read a.ts");
@@ -123,7 +168,7 @@ describe("evidence policy", () => {
 		const events = await log.read();
 		const failed = events.find((e) => e.type === "tool.finished" && e.callId === "c3");
 		expect(failed?.type === "tool.finished" && failed.ok).toBe(false);
-		expect(failed?.type === "tool.finished" && failed.output).toContain("can't be proven");
+		expect(failed?.type === "tool.finished" && failed.output).toContain("No successful tool call");
 		expect(events.some((e) => e.type === "step.updated" && e.to === "done" && e.callIds.includes("c1"))).toBe(false);
 	});
 });

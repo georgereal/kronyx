@@ -41,7 +41,7 @@ export function replanEvidenceRules(): RegisteredRule[] {
 			if (ok && WRITE_ISH.has(call.name)) workSince = true;
 			if (SHELL_TOOLS.has(call.name)) {
 				const command = shellCommandOf(call);
-				if (isVerificationCommand(command) && !verificationExitCanBeMasked(command) && !harnessRefusal(output)) {
+				if (isVerificationCommand(command) && !verificationExitCanBeMasked(command, output) && !harnessRefusal(output)) {
 					workSince = true;
 					if (!ok) lastError = failureSpecFrom(output).split(" | ")[0] ?? "";
 				}

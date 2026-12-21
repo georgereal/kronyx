@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentTool } from "@cline/shared";
 import { assembleToolSet } from "../src/agent/toolSet";
 import type { AgentMode, ProviderSettings, RunnerHost } from "../src/agent/runner";
-import { redactForModel } from "../src/tools/redact";
+import { artifactSecretFindings, redactArtifact, redactForModel } from "../src/tools/redact";
 
 describe("redactForModel", () => {
 	it("masks known secret values, longest first, and skips trivially short values", () => {
@@ -21,6 +21,35 @@ describe("redactForModel", () => {
 		expect(out).not.toContain("MIIEow");
 		expect(out).not.toContain("eyJhbGciOiJIUzI1NiJ9");
 		expect(out).toContain("plain text");
+	});
+});
+
+describe("eval artifact redaction", () => {
+	it("redacts credential-bearing fields recursively even when values are not provider-shaped", () => {
+		const input = {
+			provider: { apiKey: "not-a-standard-key-shape", baseUrl: "https://api.example" },
+			nested: [{ authorization: "Bearer opaque-token", password: "pw", safe: "ok" }],
+		};
+		const out = redactArtifact(input);
+		expect(out.provider.apiKey).toBe("[redacted]");
+		expect(out.nested[0].authorization).toBe("[redacted]");
+		expect(out.nested[0].password).toBe("[redacted]");
+		expect(out.nested[0].safe).toBe("ok");
+		expect(input.provider.apiKey).toBe("not-a-standard-key-shape");
+	});
+
+	it("redacts exact known secrets and credential shapes inside arbitrary strings", () => {
+		const key = "sk-test_" + "x".repeat(36);
+		const out = redactArtifact({ note: `using ${key} in a prompt`, list: [`Bearer ${key}`] }, [key]);
+		expect(JSON.stringify(out)).not.toContain(key);
+		expect(JSON.stringify(out)).toContain("[redacted]");
+	});
+
+	it("reports unredacted artifact secrets but accepts redacted copies", () => {
+		const key = "sk-test_" + "x".repeat(36);
+		const input = { provider: { apiKey: key }, note: `embedded ${key}` };
+		expect(artifactSecretFindings(input, [key]).length).toBeGreaterThan(0);
+		expect(artifactSecretFindings(redactArtifact(input, [key]), [key])).toEqual([]);
 	});
 });
 

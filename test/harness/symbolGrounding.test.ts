@@ -116,3 +116,14 @@ describe("symbolGrounding", () => {
 		expect(r2.notes.find((n) => n.rule === "implementation.symbol-grounding")).toBeUndefined();
 	});
 });
+
+describe("symbolGrounding error location", () => {
+	it("takes the first error location from compiler output, not the harness annotation", async () => {
+		const reg = registry();
+		const out = "[harness: removed 1 IDE-compiled class file(s) with baked-in compile errors (target/test-classes/com/x/CSVReaderTest.class)]\ntool error: exit 1\n[ERROR] /ws/src/test/java/com/x/CSVReaderTest.java:[30,17] cannot find symbol\n[ERROR] symbol:   method writeBytes(byte[])\n[ERROR] location: class java.io.File";
+		const r = await reg.run("afterTool", after("run_command", shell("mvn test"), false, out));
+		const text = r.notes.find((n) => n.rule === "implementation.symbol-grounding.state")?.text ?? "";
+		expect(text).toContain("CSVReaderTest.java:30");
+		expect(text).not.toContain("target/test-classes");
+	});
+});

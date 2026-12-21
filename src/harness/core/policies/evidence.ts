@@ -14,6 +14,6 @@ import type { ToolCall, ToolSpec } from "../contracts";
 export interface EvidencePolicy {
 	/** The model-facing `task_step_update` spec. */
 	stepTool(): ToolSpec;
-	/** Resolves proving-call ids onto a step update before ledger validation. `ignoreCited` drops any model-supplied ids — used on transports where the model's ids can never be authoritative. */
-	attach(call: ToolCall, state: HarnessState, opts?: { ignoreCited?: boolean }): ToolCall;
+	/** Derives citations locally; provider-supplied citations are never proof. */
+	attach(call: ToolCall, state: HarnessState): ToolCall;
 }

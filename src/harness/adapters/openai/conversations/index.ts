@@ -10,6 +10,7 @@ import type { AdapterCapabilities, ConversationPort, ModelPort, ModelRequest, Mo
 import type { RequestStrategy } from "../../../core/policies/requestStrategy";
 import type { OpenAIPortConfig } from "../types";
 import { conversationsRequestBody } from "./body";
+import { wireCaptureOf } from "../wireCapture";
 import { conversationPort } from "./conversation";
 import { toModelResponse } from "./response";
 import { ConversationStrategy } from "./strategy";
@@ -33,8 +34,14 @@ export class ConversationsApiPort implements ModelPort {
 		const target = { providerId: this.config.providerId, modelId: this.config.modelId };
 		const hooks = { onText: (text: string) => request.onTextDelta?.(text), onReasoning: (text: string) => request.onReasoningDelta?.(text) };
 		const body = conversationsRequestBody(this.config, request);
-		const stream = await postStream(endpointFor("responses", this.config.baseUrl), this.config.apiKey, body, request.signal ?? this.config.signal);
+		const endpoint = endpointFor("responses", this.config.baseUrl);
+		let accepted: unknown;
+		const stream = await postStream(endpoint, this.config.apiKey, body, request.signal ?? this.config.signal, (sent) => {
+			accepted = sent;
+		});
 		const turn = await reduceResponses(sseEvents(stream), hooks);
-		return toModelResponse(turn, target);
+		const response = toModelResponse(turn, target);
+		const wire = wireCaptureOf({ config: this.config, shape: "conversations", endpoint, body, accepted, turn });
+		return wire ? { ...response, wire } : response;
 	}
 }

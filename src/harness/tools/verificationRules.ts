@@ -38,6 +38,12 @@ export interface VerificationRules {
 	shellOperators: readonly ShellOperatorRule[];
 	/** Source-file extensions whose successful writes create a compile/test obligation. Documentation and data writes do not. */
 	implementationSourceExtensions: readonly string[];
+	/** Build-tool goals whose run compiles test sources too. A pass from any of these proves the test tree compiles. */
+	testCompilingGoals: readonly string[];
+	/** Build-tool goals that compile main sources only. A pass from one says nothing about src/test. */
+	mainOnlyGoals: readonly string[];
+	/** Path shapes of test sources. A successful write to one is unchecked by a main-only pass. */
+	testSourcePatterns: readonly RegExp[];
 	/** Flags that exclude tests from a build invocation. An acceptance command carrying one proves compilation at most — never behavior. */
 	testSkippingFlags: readonly string[];
 }
@@ -90,5 +96,10 @@ export const VERIFICATION_RULES: VerificationRules = {
 		{ token: "&", masksExit: true, requiresFollowingCommand: true, rationale: "backgrounding detaches verification failure from the shell result" },
 	],
 	implementationSourceExtensions: ["java", "js", "jsx", "ts", "tsx", "mts", "cts", "kt", "kts", "py", "go", "rs", "c", "cc", "cpp", "cxx", "h", "hpp", "cs", "rb", "php", "swift", "scala", "sql"],
+	testCompilingGoals: ["test", "test-compile", "testCompile", "compileTestJava", "testClasses", "verify", "package", "install", "integration-test", "build", "check", "assemble"],
+	// Maven `compile` and Gradle `compileJava` stop at src/main. Verified by eval r10 (csv-nemotron): a
+	// test file was edited through 27 turns of green `mvn -q compile` runs while every test error stayed.
+	mainOnlyGoals: ["compile", "compileJava"],
+	testSourcePatterns: [/(^|\/)src\/test\//, /(^|\/)(tests?|__tests__)\//, /(Tests?|Spec)\.(java|kt|scala)$/, /\.(test|spec)\.[cm]?[jt]sx?$/],
 	testSkippingFlags: ["-DskipTests", "-Dmaven.test.skip=true", "-Dskip.tests", "-x test", "--skipTests", "--tests=none"],
 };

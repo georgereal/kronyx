@@ -44,12 +44,10 @@ describe("shared rewrite-checkpoint rules (notes level)", () => {
 		expect(res.notes.map((n) => n.rule)).toContain("rewrite.shrinking-overwrite");
 	});
 
-	it("solar keeps the enforced solar.-prefixed ids and drops the shared ones", () => {
+	it("solar no longer carries the solar.-prefixed steering set (dropped by decision); it uses the shared rules", () => {
 		const solar = resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" });
 		const ids = solar.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id);
-		expect(ids).toContain("solar.rewrite.checkpoint");
-		expect(ids).toContain("solar.rewrite.shrinking-overwrite");
-		expect(ids).not.toContain("rewrite.checkpoint");
-		expect(ids).not.toContain("rewrite.shrinking-overwrite");
+		expect(ids).not.toContain("solar.rewrite.checkpoint");
+		expect(ids).not.toContain("solar.rewrite.shrinking-overwrite");
 	});
 });

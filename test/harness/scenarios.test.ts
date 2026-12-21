@@ -294,7 +294,7 @@ describe("scenario: acceptance integrity", () => {
 		expect(events.some((e) => e.type === "task.created")).toBe(false);
 	});
 
-	it("rejects impossible quiet-grep acceptance with guidance toward bare commands", async () => {
+	it("repairs impossible quiet-grep acceptance to the bare command (the plan is kept) and says why", async () => {
 		const r = await run({
 			steps: [
 				acting(call("c1", "task_create", { id: "a", title: "a", acceptance: { kind: "command", command: "mvn test -q 2>&1 | grep -c 'Tests run:'" }, steps: [{ id: "s1", text: "work" }] })),
@@ -303,8 +303,11 @@ describe("scenario: acceptance integrity", () => {
 		});
 		const events = await r.log.read();
 		const fin = events.find((e) => e.type === "tool.finished" && e.callId === "c1");
-		expect(fin?.type === "tool.finished" && fin.ok).toBe(false);
-		expect(fin?.type === "tool.finished" && fin.output).toMatch(/quiet/);
+		expect(fin?.type === "tool.finished" && fin.ok).toBe(true);
+		const created = events.find((e) => e.type === "task.created") as { task: { acceptance: { command?: string } } } | undefined;
+		expect(created?.task.acceptance.command).toBe("mvn test");
+		const note = events.find((e) => e.type === "steer.note" && (e as { rule: string }).rule === "acceptance.normalized") as { text: string } | undefined;
+		expect(note?.text).toMatch(/quiet/);
 	});
 
 	it("accepts bare build commands — the exit code is the check", async () => {

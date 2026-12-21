@@ -37,6 +37,20 @@ export interface HarnessRunDeps {
 	referenceProbe?: ReferenceProbe;
 	/** Opt-in language-server symbol-facts seam (IDE only). */
 	symbolProbe?: import("./policies/symbols").SymbolProbe;
+	/** Opt-in workspace observation (see HarnessDeps.workspaceObserver in loop.ts). */
+	workspaceObserver?: import("./policies/workspace").WorkspaceObserver;
+	research?: import("./policies/research").ResearchProvider;
+	/** Behaviour-failure rung: library contracts of the run's own files (default: local sources jars). */
+	contractFacts?: (files: readonly string[]) => Promise<string | undefined>;
+	/** Pause before each model turn (interactive hosts only). See HarnessDeps.pace in loop.ts. */
+	pace?: () => Promise<void>;
+	/** Spec-shaped test files present before the run started — write.spec-protection
+	 *  refuses edits to them (they are the specification the work is measured
+	 *  against). Hosts scan once at run start; the scan happening and the files
+	 *  reaching this type are both load-bearing: r10 measured the scan running
+	 *  and the protection never firing because this deps type didn't carry the
+	 *  field and the loop never received it. */
+	specFiles?: readonly string[];
 	/** Workspace root — enables intake path normalization so absolute and
 	 *  relative spellings of the same file key identically everywhere. */
 	workspaceRoot?: string;
@@ -254,6 +268,12 @@ function stripLedgerSentences(text: string): string {
 
 /** Translates harness-internal blocked reasons into user language. The durable event
  *  keeps the mechanism-precise reason; this is presentation-only. */
+/** Pending questions as the paused run's chat text: the question first, then the choices; reply to continue. */
+export function renderQuestions(questions: ReadonlyArray<{ question: string; options?: string[] }>): string {
+	const body = questions.map((q, i) => `${questions.length > 1 ? `${i + 1}. ` : ""}${q.question}${q.options?.length ? `\n   Options: ${q.options.join(" · ")}` : ""}`).join("\n");
+	return `${body}\n\nReply to continue — your answer goes straight to the run.`;
+}
+
 export function translateBlockedReason(reason: string | undefined, st: Tracker, taskId: string): string {
 	if (!reason) return "";
 	const stranded = /^signaled step\(s\) never completed: (.+)$/.exec(reason);
@@ -317,7 +337,7 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 		case "tool.finished": {
 			const started = st.starts.get(e.callId) ?? Date.now();
 			st.starts.delete(e.callId);
-			const out: RunViewEvent[] = [{ type: "tool-finished", id: e.callId, name: e.name, ok: e.ok, output: e.output, durationMs: Date.now() - started, iteration: st.turn }];
+			const out: RunViewEvent[] = [{ type: "tool-finished", id: e.callId, name: e.name, ok: e.ok, output: e.output, durationMs: Date.now() - started, iteration: st.turn, ...(e.refused ? { refused: true } : {}) }];
 			if (e.usage) out.push(usageEvent(e.usage, st));
 			// save_plan reports "Plan saved to <rel>" — surface a doc link like AgentRunner does.
 			const saved = e.name === "save_plan" && e.ok ? /^Plan saved to (.+)$/m.exec(e.output)?.[1] : undefined;
@@ -343,6 +363,13 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 		case "task.adopted":
 			return [{ type: "info", text: `Continuing task ${e.id} from an earlier run.` }];
 		case "task.updated":
+			// Done is user-facing and now the ONLY honest source of the line: the
+			// verifier.result fabrication ("no acceptance check") is gone, so real
+			// acceptance passes surface through this transition like every other.
+			if (e.to === "done") {
+				const title = st.taskTitles.get(e.id) ?? e.id;
+				return [{ type: "info", text: `Task ${title} is done.` }];
+			}
 			// Blocked carries a reason the user should see; other transitions are board noise.
 			// The durable reason is mechanism-speak ("signaled step(s) never completed: s1, s2")
 			// — translate it into user language and headline the title, not the ledger id.
@@ -356,11 +383,10 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 		case "step.updated":
 			return [];
 		case "verifier.result":
-			// Success is a single user-facing line (the id resolves to the task
-			// title in the view); failures keep the expandable check card.
-			return e.ok
-				? [{ type: "info", text: `Task ${e.taskId} is done${e.detail === "no acceptance check" ? "." : "; the acceptance check passed."}` }]
-				: [{ type: "check", command: `acceptance ${e.taskId}`, ok: false, durationMs: 0, output: e.detail }];
+			// Failures keep the expandable check card. Success displays nothing —
+			// verifier.result only fires for REAL acceptance checks now, and the
+			// done transition right after carries the user-facing line.
+			return e.ok ? [] : [{ type: "check", command: `acceptance ${e.taskId}`, ok: false, durationMs: 0, output: e.detail }];
 		case "steer.note":
 			// plan.start is user-facing — it marks the unstreamed planner call
 			// that would otherwise read as dead air before the first task.
@@ -398,6 +424,9 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 		case "run.status":
 			if (e.status === "running") {
 				st.runStart = st.turn;
+				// A resumed run starts with no pending question: the reply answered it, and a stale one
+				// must never attach to a later, unrelated pause.
+				st.questions = undefined;
 				return [];
 			}
 			if (e.status === "completed") {
@@ -413,7 +442,15 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			// A pause is not a stop — the run is resumable, often simply waiting on
 			// the user's answer. The distinct status lets the UI render it as
 			// waiting rather than failure.
-			if (e.status === "paused") return [{ type: "run-finished", status: "paused", text: `Paused (${e.reason ?? "limit"}). Send a message to continue.`, iterations: st.turn - st.runStart, ...(st.questions?.length ? { questions: st.questions } : {}) }];
+			if (e.status === "paused") {
+				// A pause waiting on a question shows the question — the chat renders this text, and
+				// "Paused (…). Send a message to continue." read as a limit stop (measured: the stuck-episode
+				// question had never been noticed by a user).
+				const questions = st.questions;
+				st.questions = undefined;
+				if (questions?.length) return [{ type: "run-finished", status: "paused", text: renderQuestions(questions), iterations: st.turn - st.runStart, ...{ questions } }];
+				return [{ type: "run-finished", status: "paused", text: `Paused (${e.reason ?? "limit"}). Send a message to continue.`, iterations: st.turn - st.runStart }];
+			}
 			if (e.status === "failed") {
 				const { errorKind, retryable } = classifyRunError(e.reason ?? "");
 				return [{ type: "run-failed", error: e.reason ?? "The run failed.", errorKind, retryable }];
@@ -445,6 +482,11 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		...(deps.checkpoint ? { checkpoint: deps.checkpoint } : {}),
 		...(deps.referenceProbe ? { referenceProbe: deps.referenceProbe } : {}),
 		...(deps.symbolProbe ? { symbolProbe: deps.symbolProbe } : {}),
+		...(deps.workspaceObserver ? { workspaceObserver: deps.workspaceObserver } : {}),
+		...(deps.research ? { research: deps.research } : {}),
+		...(deps.contractFacts ? { contractFacts: deps.contractFacts } : {}),
+		...(deps.pace ? { pace: deps.pace } : {}),
+		...(deps.specFiles?.length ? { specFiles: deps.specFiles } : {}),
 		...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
 		...(deps.answerQuestion ? { answerQuestion: deps.answerQuestion } : {}),
 		tools: deps.tools,

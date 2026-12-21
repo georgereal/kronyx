@@ -844,6 +844,27 @@ describe("boardOf attribution", () => {
 		expect(board[0]?.steps[1]).toMatchObject({ id: "s2", callIds: [] });
 	});
 
+	it("a replacement that collides with a sketch id takes a task id, not another inv id (v9-r2)", async () => {
+		const firstTasks = [{ id: "inv1", title: "Sketch", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Read it" }] }];
+		const replacementTasks = [{ id: "inv1", title: "Real plan", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Write b", signal: { tool: "write_file", path: "b.java" } }] }];
+		const m = scripted([
+			acting(call("replace1", "task_replace", { tasks: firstTasks })),
+			acting(call("replace2", "task_replace", { tasks: replacementTasks })),
+			finish("done"),
+		]);
+		const log = new MemoryEventLog(() => 1);
+		const specs: ToolSpec[] = ["write_file"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const { tools } = fakeTools(specs);
+		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
+		await loop.run("implement things", undefined, undefined, {});
+		const events = await log.read();
+		const replace2 = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "replace2")!;
+		const out = String((replace2 as { output?: string }).output);
+		const minted = /inv1→(\S+?)[.,\s]/.exec(out)?.[1];
+		expect(minted).toBeTruthy();
+		expect(minted).toMatch(/^t\d+$/);
+	});
+
 	it("remaps colliding replacement ids instead of refusing — harness owns the id space", async () => {
 		// v9 eval deadlock: the model replanned with ids that done/stale history already
 		// owned ("r1" reused 7+ times) and every attempt was refused. Model ids are
@@ -984,7 +1005,7 @@ describe("step-signal normalization (reads never close implementation)", () => {
 			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
 			acting(call("w2", "write_file", { path: "b.java", content: "x" })),
 			acting(call("w3", "write_file", { path: "c.java", content: "x" })),
-			acting(call("w4", "write_file", { path: "d.java", content: "x" })),
+			acting(call("w4", "write_file", { path: "ReaderTest.java", content: "x" })),
 			acting(call("verify", "run_command", { command: "mvn -q test" })),
 			finish("done"),
 		]);
@@ -1001,9 +1022,8 @@ describe("step-signal normalization (reads never close implementation)", () => {
 		expect(steps.slice(0, 4).map((s) => s.signal?.tool)).toEqual(["write_file", "write_file", "write_file", "write_file"]);
 		expect(steps[4]?.signal).toEqual({ tool: "run_command", path: "mvn test" });
 		expect(steps.every((s) => s.status === "done")).toBe(true);
-		// Evidence allocation: writes closed s1–s4, the command closed s5; the
-		// probe read closed nothing.
-		expect(steps.map((s) => s.callIds[0])).toEqual(["w1", "w2", "w3", "w4", "verify"]);
+		// A production write cannot prove test creation or preserved output.
+		expect(steps.map((s) => s.callIds[0])).toEqual(["w1", "w2", "verify", "w4", "verify"]);
 		expect(m.left()).toBe(0);
 	});
 
@@ -1016,7 +1036,7 @@ describe("step-signal normalization (reads never close implementation)", () => {
 			acting(call("w1", "write_file", { path: "a.java", content: "x" })),
 			acting(call("w2", "write_file", { path: "b.java", content: "x" })),
 			acting(call("w3", "write_file", { path: "c.java", content: "x" })),
-			acting(call("w4", "write_file", { path: "d.java", content: "x" })),
+			acting(call("w4", "write_file", { path: "ReaderTest.java", content: "x" })),
 			acting(call("verify", "run_command", { command: "mvn test" })),
 			finish("done"),
 		]);

@@ -152,7 +152,7 @@ describe("edit_file", () => {
 			],
 		});
 		expect(out).toContain("applied 1 of 2 edits");
-		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*most similar/);
+		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*The current content of a\.ts is below/);
 		expect(out).toContain("Re-issue only the edits that were not applied");
 		expect(read("a.ts")).toContain("return 0;");
 	});
@@ -185,19 +185,94 @@ describe("edit_file", () => {
 		expect(read("c.txt")).toBe("1\ntwo\ntwo\n3\n");
 	});
 
+	it("accepts the edits array sent as a JSON string (nemotron csv-r3: the same valid edit was refused five times)", async () => {
+		writeFileSync(path.join(root, "s.txt"), "alpha\nbeta\n");
+		const out = await run("edit_file", { path: "s.txt", edits: JSON.stringify([{ old_text: "beta", new_text: "gamma" }]) } as never);
+		expect(out).toContain("applied 1 of 1 edits");
+		expect(read("s.txt")).toBe("alpha\ngamma\n");
+	});
+
+	it("salvages a JSON-string edits array with an unescaped quote (nemotron csv-r4: strict parsing refused it as missing)", async () => {
+		writeFileSync(path.join(root, "q.txt"), "alpha\nbeta\n");
+		const raw = '[{"old_text": "beta", "new_text": "say "hi" now"}]';
+		const out = await run("edit_file", { path: "q.txt", edits: raw } as never);
+		expect(out).toContain("applied 1 of 1 edits");
+		expect(read("q.txt")).toBe("alpha\nsay \"hi\" now\n");
+	});
+
+	it("list_files on a missing folder answers normally instead of failing", async () => {
+		const out = await run("list_files", { path: "src/main/resources" } as never);
+		expect(out).toMatch(/does not exist — nothing to list/);
+	});
+
+	it("names the problem when edits is plain text, not JSON", async () => {
+		const { parseEditsArgument } = await import("../src/tools/fileTools");
+		const r = parseEditsArgument("replace the import line with a new one");
+		expect(r.ok).toBe(false);
+		if (!r.ok) expect(r.reason).toMatch(/plain text, not JSON/);
+	});
+
+	it("names the problem when an array entry is not an object, and accepts a JSON string of an array", async () => {
+		const { parseEditsArgument } = await import("../src/tools/fileTools");
+		const bad = parseEditsArgument(["oops"]);
+		expect(bad.ok).toBe(false);
+		if (!bad.ok) expect(bad.reason).toMatch(/edits\[0\] is string/);
+		const good = parseEditsArgument('[{"old_text": "a", "new_text": "b"}]');
+		expect(good.ok).toBe(true);
+	});
+
+	it("script edit: runs the script and reports the files it changed", async () => {
+		writeFileSync(path.join(root, "p.txt"), "alpha\nbeta\n");
+		const out = await run("edit_file", { path: "p.txt", script: "perl -pi -e 's/beta/gamma/' p.txt" } as never);
+		expect(out).toMatch(/Edited by script: changed p\.txt/);
+		expect(read("p.txt")).toBe("alpha\ngamma\n");
+	});
+
+	it("script edit: a script that changes none of its targets is a failure, not a green exit", async () => {
+		writeFileSync(path.join(root, "q2.txt"), "alpha\n");
+		await expect(run("edit_file", { path: "q2.txt", script: "perl -pi -e 's/nomatch/x/' q2.txt" } as never)).rejects.toThrow(/none of its target files changed/);
+	});
+
+	it("script edit: a failing script is a failed call and names what it changed", async () => {
+		writeFileSync(path.join(root, "r.txt"), "alpha\n");
+		await expect(run("edit_file", { path: "r.txt", script: "perl -pi -e 's/alpha/beta/' r.txt && exit 3" } as never)).rejects.toThrow(/edit script failed \(changed: r\.txt\)/);
+	});
+
+	it("plain-text edits that are a shell script are routed to the script form", async () => {
+		writeFileSync(path.join(root, "t.txt"), "one\n");
+		const out = await run("edit_file", { edits: "perl -pi -e 's/one/two/' t.txt" } as never);
+		expect(out).toMatch(/Edited by script/);
+		expect(read("t.txt")).toBe("two\n");
+	});
+
 	it("rejects ambiguous matches unless replace_all", async () => {
 		writeFileSync(path.join(root, "b.txt"), "x = 1\ny = 2\nx = 1\n");
 		await expect(run("edit_file", { path: "b.txt", edits: [{ old_text: "x = 1", new_text: "x = 3" }] })).rejects.toThrow(
-			/matches 2 places \(lines 1, 3\)/,
+			/matches 2 places\. Matches:\n  line 1: x = 1\n  line 3: x = 1/,
 		);
 		await run("edit_file", { path: "b.txt", edits: [{ old_text: "x = 1", new_text: "x = 3", replace_all: true }] });
 		expect(read("b.txt")).toBe("x = 3\ny = 2\nx = 3\n");
 	});
 
-	it("suggests the closest text when nothing matches", async () => {
+	it("gives the current file when nothing matches", async () => {
 		await expect(
 			run("edit_file", { path: "a.ts", edits: [{ old_text: "return a + c;", new_text: "x" }] }),
-		).rejects.toThrow(/most similar text[\s\S]*2\|   return a \+ b;/);
+		).rejects.toThrow(/The current content of a\.ts is below[\s\S]*<<<\n[\s\S]*return a \+ b;[\s\S]*\n>>>/);
+	});
+
+	it("gives the closest lines unnumbered so the retry can copy them", async () => {
+		const err = await run("edit_file", { path: "a.ts", edits: [{ old_text: "return a + c;", new_text: "x" }] }).then(() => "", (e: unknown) => String((e as Error).message));
+		expect(err).not.toMatch(/\d+\|/);
+	});
+
+	it("accepts camelCase oldText/newText as one edit", async () => {
+		// Regression: eval csv-nemotron r15 — four identical rejected calls with oldText/newText.
+		writeFileSync(path.join(root, "c.txt"), "alpha\nbeta\n");
+		await run("edit_file", { path: "c.txt", oldText: "beta", newText: "gamma" });
+		expect(read("c.txt")).toBe("alpha\ngamma\n");
+		// The replay of r15 carried edits: null beside the camelCase keys.
+		await run("edit_file", { path: "c.txt", edits: null, oldText: "alpha", newText: "one" });
+		expect(read("c.txt")).toBe("one\ngamma\n");
 	});
 
 	it("preserves CRLF line endings", async () => {
@@ -257,6 +332,13 @@ describe("list_files and search_files", () => {
 
 	it("fails a pipeline when an early stage fails, not just the last one", async () => {
 		await expect(run("run_command", { command: "false | tail -1" })).rejects.toThrow(/exit 1/);
+	});
+
+	it("says a missing cd target did not run, instead of reporting a failed build", async () => {
+		// Regression: eval csv-nemotron r18 — a mistyped workspace path read as a broken compile.
+		const err = await run("run_command", { command: "cd /no/such/dir-xyz && mvn -q compile" }).then(() => "", (e: unknown) => String((e as Error).message));
+		expect(err).toMatch(/did not run: its cd target \/no\/such\/dir-xyz does not exist\. Nothing ran/);
+		expect(err).not.toMatch(/exit 1/);
 	});
 
 	it("grep exit 1 with empty output is a negative result, not a tool error", async () => {
@@ -369,5 +451,12 @@ describe("edit output carries the updated content", () => {
 		expect(out).toContain("applied 1 of 1");
 		expect(out).toMatch(/Current content of big\.ts \(lines 28\d-\d+ of 600\):/);
 		expect(out).not.toContain("lines 1-600 of 600");
+	});
+});
+
+describe("edit_file accepts the original_text alias (measured: qwen, 4 calls in one run)", () => {
+	it("applies {original_text, new_text} edits", async () => {
+		await run("edit_file", { path: "a.ts", edits: [{ original_text: "return a + b;", new_text: "return a - b;" }] });
+		expect(readFileSync(path.join(root, "a.ts"), "utf8")).toContain("return a - b;");
 	});
 });

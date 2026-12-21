@@ -36,7 +36,21 @@ import { LANGUAGE_INTEL_TOOLS } from "../tools/readOnly";
  *  not declarations). */
 const INTEL_TOOLS = new Set([...LANGUAGE_INTEL_TOOLS].filter((n) => n !== "get_call_hierarchy"));
 /** The subset whose textual output names confirmed symbols we can harvest. */
-const HARVEST_TOOLS = new Set(["search_symbols", "get_completions", "get_signature_help", "get_file_structure"]);
+const HARVEST_TOOLS = new Set(["search_symbols", "get_type_api", "get_completions", "get_signature_help", "get_file_structure"]);
+
+/** The API-lookup tools to name in a note — only ones the model can call this run (measured qwen
+ *  2m-r3/r5: notes recommended get_completions/get_signature_help, which were deferred behind use_tool
+ *  and never called). Without an offered set, the always-direct tools. */
+export function lookupHint(available?: ReadonlySet<string>): string {
+	const has = (n: string) => !available || available.has(n);
+	const parts = [
+		available?.has("get_type_api") ? "get_type_api (class name + the member you tried — lists the real members with signatures)" : undefined,
+		has("get_symbol_context") ? "get_symbol_context (path+line+character at a usage)" : undefined,
+		has("search_symbols") ? "search_symbols (type names)" : undefined,
+		available?.has("get_signature_help") ? "get_signature_help" : undefined,
+	].filter((p): p is string => !!p);
+	return parts.join(", ");
+}
 
 /** Symbols that need no confirmation — platform/builtin/test-framework names. */
 const BUILTIN_SYMBOLS = new Set([
@@ -225,6 +239,11 @@ const candidateSymbols = (content: string): string[] => {
 	return [...found].filter((name) => !DECLARED_PATTERNS(name).some((re) => re.test(content)));
 };
 
+/** Symbols a change uses that the file itself does not declare (import statements do not count). */
+export function undeclaredSymbols(text: string, fileText: string): string[] {
+	return candidateSymbols(text).filter((name) => !DECLARED_PATTERNS(name).some((re) => re.test(fileText)));
+}
+
 /**
  * Registered rules for symbol grounding. Returns [] callers can spread into
  * builtinRules unconditionally — state is per-invocation.
@@ -246,7 +265,7 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 		id: "implementation.symbol-grounding.state",
 		point: "afterTool",
 		order: 12,
-		decide: ({ call, ok, output }) => {
+		decide: ({ call, ok, output, available }) => {
 			if (INTEL_TOOLS.has(call.name)) {
 				if (ok && HARVEST_TOOLS.has(call.name)) {
 					for (const name of harvestSymbols(call.name, output)) confirmed.add(name);
@@ -257,7 +276,7 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 				return { kind: "allow" };
 			}
 			const command = shellCommand(call);
-			if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command) || harnessRefusal(output)) {
+			if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command, output) || harnessRefusal(output)) {
 				return { kind: "allow" };
 			}
 			if (ok) {
@@ -271,6 +290,10 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 			const spec = (output ?? "")
 				.split(/\r?\n/)
 				.map((line) => line.trim())
+				// The harness's own annotations ("[harness: removed … class file(s) with baked-in compile errors …]")
+				// and the tool's exit banner are not the build's errors — measured r24: the note named a deleted
+				// target/test-classes/…/CSVReaderTest.class as the "first error location".
+				.filter((line) => !/^(?:\[harness[:\s]|tool error:\s*exit\b)/i.test(line))
 				.filter((line) => line.length > 8 && /error|fail|cannot find symbol|expected|ERR!|Tests run/i.test(line))
 				.slice(0, 8)
 				.join(" | ");
@@ -282,7 +305,7 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 					groundingNoteEmitted = true;
 					return {
 						kind: "note",
-						text: `Verification failed with unresolved-symbol/API errors.${aim} Before editing, confirm the real API at that location — get_symbol_context (path+line+character), search_symbols, get_completions, or get_signature_help — instead of guessing another shape. First errors: ${spec.slice(0, 400)}`,
+						text: `Verification failed with unresolved-symbol/API errors.${aim} Before editing, confirm the real API — ${lookupHint(available)} — instead of guessing another shape. First errors: ${spec.slice(0, 400)}`,
 					};
 				}
 			}
@@ -294,7 +317,7 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 		id: "implementation.symbol-grounding",
 		point: "beforeTool",
 		order: 11,
-		decide: ({ call }) => {
+		decide: ({ call, available }) => {
 			if (classifyCallShape(call.name, call.input) !== "write") return { kind: "allow" };
 			const content = collectWriteContent(call.input);
 			if (!content) return { kind: "allow" };
@@ -314,7 +337,7 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 			const owed = symbolErrorOwed ? " The compile is already failing on unresolved symbols — guessing another shape will not converge." : "";
 			return {
 				kind: "note",
-				text: `This write references ${list}${more} — no language-intelligence call or successful compile has confirmed ${unverified.length === 1 ? "it" : "them"}.${owed} Before writing more code against ${unverified.length === 1 ? "it" : "them"}, confirm with get_symbol_context / search_symbols / get_completions / get_signature_help, or expect \`cannot find symbol\`-class failures.`,
+				text: `This write references ${list}${more} — no language-intelligence call or successful compile has confirmed ${unverified.length === 1 ? "it" : "them"}.${owed} Before writing more code against ${unverified.length === 1 ? "it" : "them"}, confirm with ${lookupHint(available)}, or expect \`cannot find symbol\`-class failures.`,
 			};
 		},
 	};

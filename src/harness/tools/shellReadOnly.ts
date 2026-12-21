@@ -105,7 +105,7 @@ export function isLikelyReconnaissanceCommand(command: string): boolean {
 	// verification even when their output is later inspected with tail/grep.
 	if (/(?<!\.)\b(mvn|gradle|npm|pnpm|yarn|bun|node|deno|python(?:\d+(?:\.\d+)?)?|pytest|go|cargo|make|cmake|ninja|javac|java|tsc|eslint|vitest|vite|ctest)\b/.test(command)) return false;
 	// Redirection and obvious mutators mean the command is not mere reconnaissance.
-	if (/(^|[^&|])>/.test(command) || /\b(rm|cp|mv|mkdir|rmdir|touch|tee|dd|chmod|chown|ln|unzip|curl|wget)\b/.test(command)) return false;
+	if (/(^|[^&|])>/.test(command) || /\b(rm|mv|mkdir|rmdir|touch|tee|dd|chmod|chown|ln|unzip|curl|wget)\b|(?<!-)\bcp\b/.test(command)) return false;
 	if (/\bgit\s+(checkout|restore|reset|clean|apply|commit|config|stash|pull|clone|add|rm|mv)\b/.test(command)) return false;
 	if (/\bfind\b[^;&|]*\s-(delete|exec|execdir|ok)\b/.test(command)) return false;
 	if (/\bsed\b[^;&|]*\s(?:-i|--in-place)\b/.test(command)) return false;

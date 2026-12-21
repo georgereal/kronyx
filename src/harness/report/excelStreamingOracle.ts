@@ -35,12 +35,16 @@ export interface OracleCheck {
 	detail?: string;
 }
 
-/** A real streaming/event-based POI read path — not an exhaustive list, just
- *  distinctive API surface no `new XSSFWorkbook(...)` read path would use. */
-const STREAMING_API = /\bXSSFReader\b|\bXSSFSheetXMLHandler\b|\bOPCPackage\b|\bSharedStringsTable\b/;
+// Structural evidence, not proof of bounded memory. OPCPackage.open alone
+// is not distinctive: a full XSSFWorkbook can also be constructed from it.
+const STREAMING_API = /\bnew\s+(?:[\w$]+\s*\.\s*)*(?:XSSFReader|XSSFSheetXMLHandler)\s*\(/;
 
 /** Direct in-memory workbook construction from a file — the thing being replaced. */
-const FULL_WORKBOOK_CONSTRUCTION = /new\s+XSSFWorkbook\s*\(/;
+const FULL_WORKBOOK_CONSTRUCTION = /\bnew\s+(?:[\w$]+\s*\.\s*)*XSSFWorkbook\s*\(/;
+
+function javaCode(source: string): string {
+	return source.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+}
 
 /** A `setCellFormula` call whose formula string is a numeric arithmetic
  *  expression (e.g. "1024*2") rather than a literal value or string concat. */
@@ -88,7 +92,7 @@ function countTestMethods(files: Record<string, string>): number {
 }
 
 export function excelStreamingOracle(input: ExcelStreamingOracleInput): OracleCheck[] {
-	const production = Object.values(input.productionFiles).join("\n");
+	const production = Object.values(input.productionFiles).map(javaCode).join("\n");
 	const tests = Object.values(input.testFiles).join("\n");
 	const baselineCount = countTestMethods(input.baselineTestFiles);
 	const currentCount = countTestMethods(input.testFiles);
@@ -102,7 +106,7 @@ export function excelStreamingOracle(input: ExcelStreamingOracleInput): OracleCh
 		{
 			name: "streaming/event POI API is used",
 			pass: STREAMING_API.test(production),
-			detail: STREAMING_API.test(production) ? undefined : "no XSSFReader/XSSFSheetXMLHandler/OPCPackage/SharedStringsTable usage found in production sources",
+			detail: STREAMING_API.test(production) ? undefined : "no construction of a POI event reader or sheet XML handler found in production sources (static proxy)",
 		},
 		{ name: "project compiles", pass: input.compiles },
 		{ name: "mvn test passes", pass: input.testsPass },

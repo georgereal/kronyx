@@ -60,6 +60,7 @@ import * as misc from "./handlers/misc";
 import * as tmpl from "./handlers/templates";
 import * as mem from "./handlers/memories";
 import * as modelsH from "./handlers/models";
+import * as ruleSetsH from "./handlers/ruleSets";
 import * as wh from "./handlers/webhooks";
 import * as toolsH from "./handlers/tools";
 
@@ -129,6 +130,8 @@ export const routes: Route[] = makeRoutes([
 	["POST", "/api/sessions/:id/preflight", sess.preflight],
 	["POST", "/api/attachments", misc.attachments],
 	["GET", "/api/models", misc.models],
+	["GET", "/api/rule-sets/:id", (req, p) => ruleSetsH.getRuleSet(req, p.id!)],
+	["PUT", "/api/rule-sets/:id", (req, p) => ruleSetsH.putRuleSet(req, p.id!)],
 	["GET", "/api/plans/:id", misc.getPlan],
 	["GET", "/api/cron/janitor", misc.janitor],
 	["GET", "/api/mcp", misc.mcp],

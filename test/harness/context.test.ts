@@ -325,6 +325,20 @@ describe("context projection (M6)", () => {
 			expect(stale?.kind === "tool" && stale.output).toMatch(/superseded tool result/);
 		});
 
+		it("superseded pointers name the recovery path without inviting it", async () => {
+			const state = await logWith([
+				{ type: "user.input", text: "go" },
+				...readResult("r1", 2000),
+				...writeResult("w1"),
+			]);
+			const ctx = buildContext(state, tools);
+			const stale = ctx.messages.find((m) => m.kind === "tool" && m.callId === "r1");
+			expect(stale?.kind === "tool" && stale.output).toMatch(/superseded tool result/);
+			// recovery path is named but framed as optional — not an invitation to recover stale content
+			expect(stale?.kind === "tool" && stale.output).toContain("log_slice");
+			expect(stale?.kind === "tool" && stale.output).toContain("if needed");
+		});
+
 		it("renders the execution-state component with validation, failures and the change map", async () => {
 			const state = await logWith([
 				{ type: "user.input", text: "go" },

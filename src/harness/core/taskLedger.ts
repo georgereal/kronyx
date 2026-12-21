@@ -1,3 +1,4 @@
+import { repairInteriorQuotes, repairMissingClosers, salvageJson } from "../../agent/jsonSalvage";
 /**
  * Task ledger (vscode-free): what must be done, and the rules for changing it.
  * The model proposes changes through built-in tools; the harness decides.
@@ -13,6 +14,7 @@
 
 import { expandBraces, ownsMatch } from "../../agent/decompose";
 import { READ_FILES } from "../tools/batchReads";
+import { isSpecTestPath } from "../tools/specFiles";
 import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 import { VERIFICATION_RULES } from "../tools/verificationRules";
@@ -41,9 +43,13 @@ export interface Ledger {
 	tasks: Record<string, Task>;
 	/** Task ids whose acceptance check has passed. */
 	verified: string[];
+	/** When true, the ledger reducer skips all transition/invariant checks —
+	 *  the model owns the board entirely (full-continuous mode). Set by the
+	 *  loop when HarnessBehavior.boardControl === "none". */
+	relaxed?: boolean;
 }
 
-export const emptyLedger = (): Ledger => ({ order: [], tasks: {}, verified: [] });
+export const emptyLedger = (relaxed = false): Ledger => ({ order: [], tasks: {}, verified: [], ...(relaxed ? { relaxed: true } : {}) });
 
 /** True when a finished call satisfies a step's predicted signal — the tool
  * name plus an optional repo-relative path glob. List/explore signals match on
@@ -60,7 +66,22 @@ export const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "app
  * the one the signal names, only the tool choice is free. */
 export const READ_ISH = new Set(["read_file", "read_files", "search_files", "list_files", "explore_codebase", "recall_context", "log_slice"]);
 
+/** External/semantic research is investigation too. A pathless read-shaped step ("Check the POI
+ *  documentation on FormulaEvaluator") is satisfied by researching it — measured (qwen 2m-r2): three
+ *  web_search calls never closed that step, the investigation sketch never greened, informed.replan
+ *  never fired, and the whole run worked off a dead board. Path-qualified signals still demand the
+ *  named file, so research can never stand in for reading a specific source. */
+export const RESEARCH_ISH = new Set(["web_search", "fetch_url", "search_symbols", "get_symbol_context", "get_repair_context", "find_references", "go_to_definition", "hover"]);
+
+/** A deferred call (`use_tool {name, input}`) is evidence under the tool it dispatches to. */
+const dispatchedName = (call: { name: string; input?: unknown }): string => {
+	if (call.name !== "use_tool") return call.name;
+	const inner = (call.input as { name?: unknown } | undefined)?.name;
+	return typeof inner === "string" ? inner : call.name;
+};
+
 export const signalHits = (signal: { tool: string; path?: string }, call: { name: string; input?: unknown }): boolean => {
+	if (!signal.path && READ_ISH.has(signal.tool) && RESEARCH_ISH.has(dispatchedName(call))) return true;
 	// A read_files batch satisfies read_file signals for any file it covered.
 	// Write-ish signals hit any write-ish tool — whether the model uses write_file,
 	// edit_file or file_editor on the step's file, the work is the same evidence.
@@ -135,7 +156,7 @@ const fileStem = (base: string): string => base.replace(/\.[^.]+$/, "").toLowerC
 const GENERIC_STEMS = new Set(["index", "main", "app", "mod", "lib", "utils", "util", "types", "type", "config", "test", "tests"]);
 
 /** File paths a mutating call acts on, across the small schema variations of the write tools. */
-const writeTargetPaths = (input: unknown): string[] => {
+export const writeTargetPaths = (input: unknown): string[] => {
 	const o = (input ?? {}) as { path?: unknown; file_path?: unknown; filePath?: unknown };
 	return [o.path, o.file_path, o.filePath].filter((p): p is string => typeof p === "string" && p.trim().length > 0);
 };
@@ -189,7 +210,34 @@ const tokenSubsequence = (needles: readonly string[], haystack: readonly string[
  * a file explicitly named by the step text, or the same verification command
  * with wrapper/flag/prose variation. It deliberately does not close a step on
  * merely "some write happened" — unrelated filenames still miss. */
+/** A step whose work is writing tests. The model chooses the file; the step only needs a test file written. */
+export const isTestWritingStep = (stepText: string): boolean => /\b(?:add|update|write|create|extend)(?:\/update)?\s+(?:\w+\s+){0,2}tests?\b/i.test(stepText);
+
 export const plausibleSignalHits = (signal: { tool: string; path?: string }, stepText: string, call: { name: string; input?: unknown }): boolean => {
+	const input = (call.input ?? {}) as { path?: string; command?: string; files?: { path?: string }[]; file_glob?: string; pattern?: string };
+	if (WRITE_ISH.has(signal.tool) && call.name === "file_editor" && (input.command === "view" || input.command === "symbols")) return false;
+	if (WRITE_ISH.has(signal.tool) && isTestWritingStep(stepText)) {
+		// Any test-file write serves a test-writing step, whichever file the model chose.
+		// A source-file write never does — that is production work, not the test step.
+		if (!writeTargetPaths(input).some(isSpecTestPath)) return false;
+		if (WRITE_ISH.has(call.name)) return true;
+	}
+	if (!signal.path && READ_ISH.has(signal.tool) && RESEARCH_ISH.has(dispatchedName(call))) {
+		// Research answers research/documentation/API steps — but a step about the project's own
+		// tests or files is local reading that no web or symbol lookup can stand in for.
+		return !/\b(?:tests?|test suite|spec)\b/i.test(stepText) || /\b(?:documentation|docs?|api|research|library)\b/i.test(stepText);
+	}
+	if (!signal.path && READ_ISH.has(signal.tool)) {
+		// A broad investigation signal still has a subject. Reading a source file is
+		// not evidence of reviewing its tests, nor is listing a directory a review.
+		if (/\b(?:read|review|examine|inspect)\b/i.test(stepText) && call.name === "list_files") return false;
+		const targets = [input.path, input.file_glob, ...(Array.isArray(input.files) ? input.files.map((f) => f?.path) : [])].filter((p): p is string => typeof p === "string");
+		if (/\b(?:tests?|test suite)\b/i.test(stepText) && !targets.some(isSpecTestPath) && !/test/i.test(String(input.file_glob ?? "")) &&
+			!/(?:\btests?\b|test_|Test\.)/i.test(String(input.pattern ?? input.command ?? ""))) return false;
+		if (/\bdocumentation\b/i.test(stepText) && call.name === "fetch_url") return true;
+		if (/\bdocumentation\b/i.test(stepText) && !targets.some((p) => /(?:\bdocs?\b|readme|\.md$)/i.test(p)) &&
+			!/\b(?:javap|javadoc|documentation)\b/i.test(String(input.command ?? input.pattern ?? ""))) return false;
+	}
 	if (signalHits(signal, call)) return true;
 	if (WRITE_ISH.has(signal.tool) && WRITE_ISH.has(call.name)) {
 		const targets = writeTargetPaths(call.input);
@@ -215,6 +263,40 @@ export const plausibleSignalHits = (signal: { tool: string; path?: string }, ste
 	return false;
 };
 
+/** The verification segments of a (possibly compound) acceptance command —
+ *  `mvn compile && mvn test` owes both; non-verification segments (grep guards)
+ *  are excluded because the harness runs the literal command itself. */
+export const acceptanceSegments = (acceptance: string): string[] =>
+	acceptance.split(/&&|\|\||;|\|/).map((s) => s.trim()).filter((s) => s && isVerificationCommand(s));
+
+/** True when a model-run command exercises every verification segment of a task's
+ *  acceptance command (same token-subsequence semantics as run_command step signals):
+ *  `cd x && mvn compile 2>&1` serves `! grep -q … && mvn compile`; `mvn compile`
+ *  never serves `mvn test`. Non-verification segments (the grep) are not required —
+ *  the harness runs the full acceptance itself. */
+export const commandServesAcceptance = (acceptance: string, command: string): boolean => {
+	const segments = acceptanceSegments(acceptance);
+	if (!segments.length) return false;
+	const have = commandTokens(command);
+	return segments.every((segment) => {
+		const expected = commandTokens(segment);
+		return expected.length >= 2 && tokenSubsequence(expected, have);
+	});
+};
+
+/** Segment-level coverage across SEPARATE runs: `mvn compile` then `mvn test`
+ *  proves `mvn compile && mvn test` even though no single command served it
+ *  (measured csv-solar-r3: the compound acceptance was never served, t2 stayed
+ *  open on fully-green evidence, and a repeat-pass pause stranded the run).
+ *  Each segment must be exercised by some command in `commands`. */
+export const acceptanceCovered = (acceptance: string, commands: readonly string[]): boolean => {
+	const segments = acceptanceSegments(acceptance);
+	return segments.length > 0 && segments.every((segment) => {
+		const expected = commandTokens(segment);
+		return expected.length >= 2 && commands.some((command) => tokenSubsequence(expected, commandTokens(command)));
+	});
+};
+
 /** Ids of tasks owned by a run (task.runId === runId). */
 export const tasksOfRun = (ledger: Ledger, runId: string): string[] => ledger.order.filter((id) => ledger.tasks[id]?.runId === runId);
 
@@ -224,6 +306,21 @@ export const openTasks = (ledger: Ledger, runId?: string): string[] =>
 		const t = ledger.tasks[id];
 		return (runId === undefined || t?.runId === runId) && t?.status !== "done" && t?.status !== "blocked" && t?.status !== "stale";
 	});
+
+/** Open work as the model reads it: each unfinished task by its title, with each unsettled step's full text.
+ *  Refusals name work this way, never by ledger id, so the model can match the refusal to what it was asked to do. */
+export const describeTasks = (ledger: Ledger, ids: readonly string[]): string[] =>
+	ids.flatMap((id) => {
+		const t = ledger.tasks[id];
+		if (!t) return [];
+		const steps = t.steps
+			.filter((s) => s.status !== "done" && s.status !== "failed" && s.status !== "blocked")
+			.map((s) => `    - ${s.text}`);
+		return [[`- "${t.title}"`, ...steps].join("\n")];
+	});
+
+export const describeOpenWork = (ledger: Ledger, runId?: string): string[] =>
+	describeTasks(ledger, openTasks(ledger, runId));
 
 /** Task ids marked blocked — surfaced at finish so the report shows what was skipped and why. */
 export const blockedTasks = (ledger: Ledger): string[] => ledger.order.filter((id) => ledger.tasks[id]?.status === "blocked");
@@ -323,15 +420,40 @@ export function checkTransition(ledger: Ledger, id: string, to: TaskStatus): Che
 	if (!task) return unknownTask(ledger, id);
 	if (task.status === to) return invalid(`task ${id} is already ${to}`);
 	if (task.status === "stale") return invalid(`task ${id} is stale; superseded tasks are final`);
-	if (!TASK_NEXT[task.status].includes(to)) return invalid(`task ${id} cannot move from ${task.status} to ${to}`);
+	if (!TASK_NEXT[task.status].includes(to)) {
+		// Weak models shortcut pending→done to close work they have not done. The
+		// invariant is non-negotiable (done means verified), but a bare rejection
+		// taught measured small models nothing — they retried the same call or
+		// re-read the error with log_slice. The recovery path belongs in the message.
+		if (to === "done") {
+			return invalid(
+				`task ${id} cannot move from ${task.status} to done — closing is evidence-driven, not declarative: the work first (writes/commands), each step closed citing the proving call ids, then a passing acceptance check closes the task. On a harness-managed board you rarely need task_update at all: the harness closes tasks automatically when verification passes — do the work instead of closing board entries.`,
+			);
+		}
+		return invalid(`task ${id} cannot move from ${task.status} to ${to}`);
+	}
 	if (to === "in_progress" || to === "done") {
-		const pending = task.dependsOn.filter((dep) => ledger.tasks[dep]?.status !== "done");
+		// A stale dependency is superseded history — it will never produce more work, so it
+		// cannot gate. Blocking on it is a deadlock (measured: inv2 retired mid-run while t1
+		// still depended on it — t1 could never start).
+		const pending = task.dependsOn.filter((dep) => {
+			const status = ledger.tasks[dep]?.status;
+			return status !== "done" && status !== "stale";
+		});
 		if (pending.length) return invalid(`task ${id} waits for ${pending.join(", ")} to be done`);
 	}
 	if (to === "done") {
 		const open = task.steps.filter((s) => !stepSettled(s)).map((s) => s.id);
 		if (open.length) return invalid(`task ${id} has open steps: ${open.join(", ")} — close each step first with task_step_update (status done, citing the tool calls that prove it in callIds), then retry closing the task`);
-		if (!ledger.verified.includes(id)) {
+		// Verification evidence is required only when the task carries a
+		// machine-checkable acceptance criterion. acceptance:none defines none —
+		// nothing exists to verify against, and the harness previously FABRICATED
+		// a passing verifier.result ("no acceptance check") to satisfy this check,
+		// laundering assertion through the durable evidence stream: phantom passes
+		// counted as real verifications in traces, projections and the model-facing
+		// board. Criterion-less work closes on the evidence of its steps (above) or
+		// as a plainly-visible assertion — never as a laundered verification.
+		if (task.acceptance.kind !== "none" && !ledger.verified.includes(id)) {
 			return { ok: false, code: "needs_verification", message: `task ${id} needs a passing acceptance check before it can be done` };
 		}
 	}
@@ -364,7 +486,16 @@ export function checkStepUpdate(ledger: Ledger, taskId: string, stepId: string, 
 	if (to === "done") {
 		// Once the task's acceptance has passed, remaining open steps are covered by it
 		// and may close without their own callIds (the harness close-out path).
-		if (callIds.length === 0 && !ledger.verified.includes(taskId)) return invalid(`step ${stepId} needs the tool-call ids that prove it`);
+		// Signal-free steps carry no verification criterion of their own (their
+		// closure is bookkeeping, and the cascade-close of signal-free predecessors
+		// already rests on it) — the harness closeout may settle them bare, marked
+		// with the closeout reason so the durable event admits the transition.
+		// SIGNALED steps never close bare: the signal is the evidence criterion —
+		// closing it without proof is the vacuous-green lie.
+		if (callIds.length === 0 && !ledger.verified.includes(taskId)) {
+			const closeoutBare = reason?.startsWith("closeout:") === true && !step.signal;
+			if (!closeoutBare) return invalid(`step ${stepId} needs the tool-call ids that prove it`);
+		}
 		const unknown = callIds.filter((c) => outcomes[c] === undefined);
 		if (unknown.length) return invalid(`step ${stepId} cites unknown tool call(s): ${unknown.join(", ")}`);
 		const failed = callIds.filter((c) => outcomes[c] !== true);
@@ -406,41 +537,57 @@ export function checkRemove(ledger: Ledger, id: string): Check {
 
 /** Pure reducer over ledger-affecting events. Throws if the event breaks a rule (the loop checks first). */
 export function applyLedgerEvent(ledger: Ledger, body: EventBody & { runId?: string }, outcomes: ToolOutcomes = {}): Ledger {
+	// Full-continuous (boardControl: "none"): the model owns the board entirely —
+	// skip all transition/invariant checks. The loop sets ledger.relaxed when
+	// HarnessBehavior.boardControl === "none".
+	const relaxed = ledger.relaxed === true;
 	switch (body.type) {
 		case "task.created": {
-			const check = checkCreate(ledger, body.task);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkCreate(ledger, body.task);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const task = body.runId && body.task.runId !== body.runId ? { ...body.task, runId: body.runId } : body.task;
 			return { ...ledger, order: [...ledger.order, task.id], tasks: { ...ledger.tasks, [task.id]: task } };
 		}
 		case "task.adopted": {
-			const check = checkAdopt(ledger, body.id);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkAdopt(ledger, body.id);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const task = ledger.tasks[body.id]!;
 			return { ...ledger, tasks: { ...ledger.tasks, [body.id]: { ...task, adoptedFrom: task.runId ?? task.adoptedFrom, runId: body.runId ?? task.runId } } };
 		}
 		case "task.updated": {
-			const check = checkTransition(ledger, body.id, body.to);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkTransition(ledger, body.id, body.to);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const prev = ledger.tasks[body.id]!;
 			const task = { ...prev, status: body.to, ...(body.reason ? { evidence: [...prev.evidence, body.reason] } : {}) };
 			return { ...ledger, tasks: { ...ledger.tasks, [body.id]: task } };
 		}
 		case "task.removed": {
-			const check = checkRemove(ledger, body.id);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkRemove(ledger, body.id);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const { [body.id]: _removed, ...tasks } = ledger.tasks;
 			return { ...ledger, order: ledger.order.filter((id) => id !== body.id), tasks };
 		}
 		case "step.added": {
-			const check = checkStepAdd(ledger, body.taskId, body.step);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkStepAdd(ledger, body.taskId, body.step);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const task = ledger.tasks[body.taskId]!;
 			return { ...ledger, tasks: { ...ledger.tasks, [body.taskId]: { ...task, steps: [...task.steps, body.step] } } };
 		}
 		case "step.updated": {
-			const check = checkStepUpdate(ledger, body.taskId, body.stepId, body.to, body.callIds, outcomes, body.reason);
-			if (!check.ok) throw new LedgerError(check.message);
+			if (!relaxed) {
+				const check = checkStepUpdate(ledger, body.taskId, body.stepId, body.to, body.callIds, outcomes, body.reason);
+				if (!check.ok) throw new LedgerError(check.message);
+			}
 			const task = ledger.tasks[body.taskId]!;
 			const steps = task.steps.map((s) => (s.id === body.stepId ? { ...s, status: body.to, callIds: body.to === "done" ? [...body.callIds] : s.callIds, ...(body.reason ? { reason: body.reason } : {}) } : s));
 			return { ...ledger, tasks: { ...ledger.tasks, [body.taskId]: { ...task, steps } } };
@@ -483,6 +630,33 @@ export const TASK_TOOL_SET: ReadonlySet<string> = new Set(Object.values(TASK_TOO
  *  model games the verifier. Piping the build through grep is the inverse trap:
  *  quiet modes suppress the grepped output and grep's exit reflects matches, not
  *  the build — such checks can become impossible to pass even when the work is correct. */
+const MAVEN_PHASES: ReadonlySet<string> = new Set([
+	"clean", "validate", "initialize", "generate-sources", "process-sources", "generate-resources", "process-resources",
+	"compile", "process-classes", "test-compile", "process-test-classes", "test", "package", "pre-integration-test",
+	"integration-test", "post-integration-test", "verify", "install", "deploy", "site", "help", "dependency",
+]);
+const MAVEN_EXECUTABLE = /(^|\s)(\.\/)?mvnw?(?=\s|$)/;
+
+/** Plain words in a Maven acceptance command that are neither flags, values, phases nor plugin goals
+ *  (`mvn -q compile succeeds` → "succeeds"). Measured nemotron r27: the model's acceptance was prose
+ *  with a command in front; Maven took "succeeds" as a lifecycle phase and the acceptance failed for a
+ *  reason that had nothing to do with the code. */
+export function mavenProseWords(command: string): string[] {
+	const m = MAVEN_EXECUTABLE.exec(command);
+	if (!m) return [];
+	const tail = command.slice(m.index + m[0].length).split(/&&|\|\||;|\|/)[0] ?? "";
+	const out: string[] = [];
+	let afterBareFlag = false;
+	for (const t of tail.trim().split(/\s+/).filter(Boolean)) {
+		const isFlag = t.startsWith("-");
+		const plainWord = /^[a-z][a-z-]*$/i.test(t);
+		// A word right after a bare flag (`-pl module`) is that flag's value, not prose.
+		if (!isFlag && plainWord && !afterBareFlag && !MAVEN_PHASES.has(t.toLowerCase())) out.push(t);
+		afterBareFlag = isFlag && !t.includes("=");
+	}
+	return out;
+}
+
 export function acceptanceProblem(command: string): string | undefined {
 	let stripped = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
 	// `bash -lc 'echo ok'` is the same constant-output lie with a shell wrapper;
@@ -496,6 +670,10 @@ export function acceptanceProblem(command: string): string | undefined {
 	if (new Set(["echo", "printf", "true", "exit"]).has(first)) {
 		return `acceptance command never verifies anything — "${first}" produces constant output. Use the real build/test command (e.g. mvn test, npm test): its exit code IS the check, no grep or echo needed.`;
 	}
+	const prose = mavenProseWords(stripped);
+	if (prose.length) {
+		return `acceptance command has words that are not Maven goals ("${prose.join('", "')}") — Maven would fail on them. The command alone is the check: its exit code decides.`;
+	}
 	const skipFlag = VERIFICATION_RULES.testSkippingFlags.find((flag) => new RegExp(`(^|\\s)${flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(=|\\s|$)`).test(stripped));
 	if (skipFlag) {
 		return `acceptance command carries ${skipFlag}, which excludes the tests — it can pass while proving nothing about behavior. Run the test-executing command instead (e.g. mvn test); the acceptance check must exercise the changed behavior.`;
@@ -504,6 +682,25 @@ export function acceptanceProblem(command: string): string | undefined {
 		return `acceptance pipes a quiet-mode build through grep — quiet suppresses the output being grepped, so this can fail even when the work is correct. Run the build/test command directly; its exit code is enough.`;
 	}
 	return undefined;
+}
+
+/**
+ * Repairs an acceptance command whose problem is mechanical, so the plan is not thrown away over it
+ * (measured 2026-12-17: qwen's plan was refused twice over `… && mvn compile 2>&1 | grep -q 'BUILD
+ * SUCCESS'` — the fourth lost plan in four runs). A build piped through grep becomes the build itself
+ * (the last real build/test command in the chain, without pipes, quiet flags or redirects); test-skipping
+ * flags are stripped. Constant-output commands are not repairable — that is gaming, and stays refused.
+ */
+export function repairAcceptanceCommand(command: string): string | undefined {
+	if (!acceptanceProblem(command)) return command;
+	const segments = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").split(/&&|;/).map((s) => s.split("|")[0]!.trim()).filter(Boolean);
+	const build = [...segments].reverse().find((s) => isVerificationCommand(s) && !/^!/.test(s));
+	if (!build) return undefined;
+	let fixed = build.replace(/\s+\d?>&\d|\s+2>\/dev\/null/g, "").replace(/\s(-q|--quiet)\b/g, "");
+	for (const word of mavenProseWords(fixed)) fixed = fixed.replace(new RegExp(`\\s${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$)`), "");
+	for (const flag of VERIFICATION_RULES.testSkippingFlags) fixed = fixed.replace(new RegExp(`\\s${flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(=\\S*)?(?=\\s|$)`, "g"), "");
+	fixed = fixed.replace(/\s+/g, " ").trim();
+	return fixed && !acceptanceProblem(fixed) ? fixed : undefined;
 }
 
 const ACCEPTANCE_SCHEMA = {
@@ -615,6 +812,22 @@ export interface TaskCreateInput {
 	steps: Step[];
 }
 
+const SHELL_ALIASES = new Set(["command", "shell", "bash", "cmd", "sh", "terminal"]);
+/** A model-supplied step signal is an optional hint the harness can re-infer from the step text, so a
+ *  malformed one is dropped rather than failing the whole plan (measured 2026-12-17: qwen's 3-task plan
+ *  was rejected twice over one `{"tool":"command","path":""}`, the third lost plan in three runs). Common
+ *  shell aliases map to run_command; an empty tool or path drops the signal. Durable events stay strict. */
+function withLenientSignal(raw: unknown): { signal?: { tool: string; path?: string } } {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	const o = { ...(raw as { tool?: unknown; path?: unknown; command?: unknown }) };
+	// {"tool":"run_command","command":"mvn compile"} — the command key is the signal's path.
+	if (o.path === undefined && typeof o.command === "string") o.path = o.command;
+	if (typeof o.tool !== "string" || !o.tool.trim()) return {};
+	if (o.path !== undefined && (typeof o.path !== "string" || !o.path.trim())) return {};
+	const tool = SHELL_ALIASES.has(o.tool.trim().toLowerCase()) ? "run_command" : o.tool.trim();
+	return { signal: { tool, ...(typeof o.path === "string" ? { path: o.path.trim() } : {}) } };
+}
+
 export function parseTaskCreateInput(value: unknown): TaskCreateInput {
 	const o = expectObject(value, "input");
 	const steps = expectArray(o.steps, "input.steps");
@@ -626,7 +839,7 @@ export function parseTaskCreateInput(value: unknown): TaskCreateInput {
 		steps: steps.map((s, i) => {
 			const step = expectObject(s, `input.steps[${i}]`);
 			return parseStep(
-				{ id: expectIdToken(step.id, `input.steps[${i}].id`), text: step.text, status: "pending", callIds: [], ...(step.signal === undefined ? {} : { signal: step.signal }) },
+				{ id: expectIdToken(step.id, `input.steps[${i}].id`), text: step.text, status: "pending", callIds: [], ...withLenientSignal(step.signal) },
 				`input.steps[${i}]`,
 			);
 		}),
@@ -642,7 +855,7 @@ export function parseTaskStepAddInput(value: unknown): { taskId: string; step: S
 	if (taskId === undefined) throw new SchemaError(`input.taskId: missing — pass the task's board id as taskId (e.g. { taskId: "t1", ... }); task_update's "id" is the same id`);
 	return {
 		taskId: expectString(taskId, "input.taskId"),
-		step: parseStep({ id: expectIdToken(o.id, "input.id"), text: o.text, status: "pending", callIds: [], ...(o.signal === undefined ? {} : { signal: o.signal }) }, "input"),
+		step: parseStep({ id: expectIdToken(o.id, "input.id"), text: o.text, status: "pending", callIds: [], ...withLenientSignal(o.signal) }, "input"),
 	};
 }
 
@@ -675,7 +888,15 @@ const expectArray = (value: unknown, path: string): unknown[] => {
 		try {
 			v = JSON.parse(v);
 		} catch {
-			throw new SchemaError(`${path}: expected an array, got a string that is not JSON`);
+			// One missing brace in a long generated payload should not lose the whole plan; nor should a
+			// payload cut short of its last closer (measured 2026-12-16: qwen's two 2.1-2.3k-char task_replace
+			// strings both ended one "]" early, so the board stayed on the investigation sketch all run).
+			const repaired = repairMissingClosers(v as string) ?? (() => {
+				const s = salvageJson(v as string);
+				return Array.isArray(s) ? s : undefined;
+			})();
+			if (repaired === undefined) throw new SchemaError(`${path}: expected an array, got a string that is not JSON`);
+			v = repaired;
 		}
 	}
 	if (!Array.isArray(v)) throw new SchemaError(`${path}: expected an array`);
@@ -684,7 +905,9 @@ const expectArray = (value: unknown, path: string): unknown[] => {
 
 export function parseTaskReplaceInput(value: unknown): { tasks: TaskCreateInput[] } {
 	const o = expectObject(value, "input");
-	const tasks = expectArray(o.tasks, "input.tasks");
+	// The task list sent as a JSON string (nemotron r9): the same salvage the edit tool applies.
+	const rawTasks = typeof o.tasks === "string" ? (salvageJson(o.tasks) ?? salvageJson(repairInteriorQuotes(o.tasks)) ?? repairMissingClosers(o.tasks)) : o.tasks;
+	const tasks = expectArray(rawTasks, "input.tasks");
 	if (tasks.length === 0)
 		throw new SchemaError(
 			"input.tasks: expected a non-empty array of tasks — each task needs id (a fresh one like t5, not an existing board id), title, acceptance {kind: \"command\", command}, and steps [{id, text}].",

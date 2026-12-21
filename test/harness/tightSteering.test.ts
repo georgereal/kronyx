@@ -167,20 +167,30 @@ describe("write.binary-placeholder", () => {
 describe("tight-mode profiles", () => {
 	it("nano and solar resolve with hideRefusedTools and integration.first; others stay default", () => {
 		const nano = resolveBehaviorProfile({ providerId: "openai", modelId: "gpt-5-nano" });
-		expect(nano.hideRefusedTools).toBe(true);
-		expect(nano.negativeEvidenceLevel).toBe("enforce");
-		expect(nano.steeringCircuitBreaker).toBe("enforce");
+		// hideRefusedTools is matrix-owned per tier: nano's measured marking is
+		// l1-scaffolded, whose matrix row leaves refused tools visible (the l0 row
+		// hides them — solar below). The profile's other tight traits survive.
+		expect(nano.hideRefusedTools).toBe(false);
+		// Steering enforcement levels AND the steering ruleset itself are
+		// matrix-owned per tier (PLAN-025): nano's measured l1-scaffolded marking
+		// resolves the DEFAULT steering policy — the tight ruleset (integration.first)
+		// survives only at l0-supervised, the maximum-handholding tier. What the
+		// profile still owns at any tier: the input-token ceiling.
+		expect(nano.negativeEvidenceLevel).toBe("notes");
+		expect(nano.steeringCircuitBreaker).toBe("notes");
 		const nanoRules = nano.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id);
-		expect(nanoRules).toContain("integration.first");
-		expect(nanoRules).toContain("write.binary-placeholder");
+		expect(nanoRules).not.toContain("integration.first");
+		expect(nano.inputTokenCeiling).toBeGreaterThan(0);
 
 		const solar = resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" });
 		expect(solar.hideRefusedTools).toBe(true);
-		expect(solar.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).toContain("integration.first");
+		// The solar profile no longer carries the tight ruleset (rebuilt from nemotron-3.5 by decision).
+		expect(solar.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).not.toContain("integration.first");
 
 		for (const modelId of ["claude-haiku-5.5", "gemini-3.5-flash-lite"]) {
 			const other = resolveBehaviorProfile({ providerId: "openrouter", modelId });
-			expect(other.hideRefusedTools).toBeUndefined();
+			// Tool adaptation is matrix-owned: non-tight tiers resolve to false, never undefined.
+			expect(other.hideRefusedTools).toBe(false);
 			expect(other.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).not.toContain("integration.first");
 		}
 	});

@@ -21,11 +21,13 @@ import type { ModelPort, ToolPort } from "./core/contracts";
 import type { EventLog } from "./core/eventLog";
 import type { HarnessBehavior } from "./core/behavior";
 import { createModelAdapter, type TransportKind } from "./adapters";
-import { profileOutputReserve, resolveBehaviorProfile } from "./behaviors";
+import { compileBehaviorProfile, profileOutputReserve, resolveBehaviorProfile } from "./behaviors";
 import { createHarnessToolPort } from "./tools/toolPort";
 import { withBatchReads } from "./tools/batchReads";
 import { withReadCache } from "./tools/readCache";
 import { withExplore } from "./tools/explore";
+import { singleEditorHidden } from "./tools/toolSurface";
+import { FOCUSED_DEFER, withDeferred } from "./tools/deferredTools";
 import { withRecall, type RecallScorer, type RunSearch } from "./tools/recall";
 import { CommandVerifier } from "./defaults/verifier";
 import { buildSystemPrompt } from "../agent/systemPrompt";
@@ -35,6 +37,9 @@ import { WRITE_MODES } from "../agent/types";
 import { clampOutputTokens } from "../context/budget/allocate";
 import { DEFAULT_OUTPUT_RESERVE } from "../context/contracts/model";
 import type { AgentMode, ProviderSettings } from "../agent/types";
+import type { RunControl } from "./control/types";
+import { resolveRuleModes, ruleSetHash, type RuleSetSource } from "./rules/ruleSet";
+import { configureShellPatterns } from "./tools/shellPlan";
 
 export interface AssemblySeams {
 	/** Approval UX — the IDE prompts with diff cards; evals auto-allow or script decisions. */
@@ -58,6 +63,8 @@ export interface AssemblySeams {
 	environment?: Parameters<typeof buildSystemPrompt>[3];
 	/** Skills index when the host offers one. */
 	skills?: Parameters<typeof buildSystemPrompt>[4];
+	/** The steering rule set source (local SQLite cache in the IDE, Mongo in the cloud). Absent = rules as coded. */
+	ruleSets?: RuleSetSource;
 }
 
 export interface RunAssembly {
@@ -85,6 +92,9 @@ export async function assembleHarnessRun(args: {
 	seams: AssemblySeams;
 	/** Resumed runs don't re-plan — the board already exists. */
 	resume?: boolean;
+	/** Host/build facts echoed into durable run control (IDE extension build,
+	 *  worker release, eval driver metadata). */
+	provenance?: Partial<RunControl["provenance"]>;
 }): Promise<RunAssembly> {
 	const { settings, transport, root, mode, task, log, assembled, seams } = args;
 
@@ -96,7 +106,13 @@ export async function assembleHarnessRun(args: {
 	// Always send a cap. With none, providers apply their own output default — gemini's
 	// 65k reservation was refused per request (HTTP 402, weight_exceeds_budget) while the
 	// same key served 8k requests. The reserve is the one the budget already assumes.
-	const profileReserve = profileOutputReserve({ providerId: settings.providerId, modelId: settings.modelId, profile: settings.profile });
+	// The active rule set is loaded first: its behavior profiles decide the run's profile (and its output reserve).
+	// A missing or failing source leaves the bundled seed in charge.
+	const ruleSet = await seams.ruleSets?.load().catch(() => undefined);
+	const behaviorProfiles = ruleSet ? ruleSet.behaviorProfiles.map(compileBehaviorProfile) : undefined;
+	// Shell recognisers are data too: the rule set's table, or the built-in one when the set carries none.
+	configureShellPatterns(ruleSet?.shellPatterns);
+	const profileReserve = profileOutputReserve({ providerId: settings.providerId, modelId: settings.modelId, profile: settings.profile, behaviorProfile: settings.behaviorProfile }, behaviorProfiles);
 	const clampedMaxTokens = clampOutputTokens(settings.maxTokens ?? profileReserve ?? DEFAULT_OUTPUT_RESERVE, window);
 
 	const model = createModelAdapter(transport, {
@@ -108,17 +124,33 @@ export async function assembleHarnessRun(args: {
 		store: seams.store,
 		conversations: seams.conversations,
 		contextWindow: window,
+		...(settings.wireCapture ? { captureWire: true } : {}),
 	});
 
 	const behavior = resolveBehaviorProfile({
 		providerId: settings.providerId,
 		modelId: settings.modelId,
 		profile: settings.profile,
+		...(settings.behaviorProfile ? { behaviorProfile: settings.behaviorProfile } : {}),
+		...(behaviorProfiles ? { behaviorProfiles } : {}),
 		contextWindow: window,
 		contextWindowSource: settings.contextWindow !== undefined ? "settings" : "catalog",
 		maxOutputTokens: clampedMaxTokens,
 		capabilities: model.capabilities,
+		...(settings.autonomy ? { autonomy: settings.autonomy } : {}),
+		...(settings.autonomySource ? { autonomySource: settings.autonomySource } : {}),
+		executionMode: settings.executionMode,
+		...(args.provenance ? { provenance: args.provenance } : {}),
 	});
+	// Externally managed steering rules: the published set, scoped to this run. A missing or failing source leaves every rule as coded.
+	if (ruleSet) {
+		behavior.ruleSet = {
+			id: ruleSet.id,
+			version: ruleSet.version,
+			hash: ruleSetHash(ruleSet),
+			modes: resolveRuleModes(ruleSet, { profile: settings.profile, autonomy: behavior.control?.autonomy, model: settings.modelId }),
+		};
+	}
 	// User-level enforcement override beats the profile default: negative-evidence
 	// enforcement is a grey area (blocking investigation can be wrong), so the
 	// user — not just the profile — gets a say. off/notes/enforce.
@@ -128,7 +160,11 @@ export async function assembleHarnessRun(args: {
 	// update_progress is hidden on every harness run: the task board is the
 	// progress display, so a parallel narrative channel is invention-prone by
 	// construction. Plan/ask modes hide write tools on top.
-	const hidden = new Set(["update_progress", ...(mode === "plan" || mode === "ask" ? [...READ_ONLY_HIDDEN] : [])]);
+	const hidden = new Set([
+		"update_progress",
+		...(mode === "plan" || mode === "ask" ? [...READ_ONLY_HIDDEN] : []),
+		...singleEditorHidden(behavior.control?.toolAdaptation.singleEditor === true, [...assembled.available, ...assembled.tools.map((t) => t.name)]),
+	]);
 
 	const basePort = createHarnessToolPort({
 		tools: assembled.tools,
@@ -136,14 +172,21 @@ export async function assembleHarnessRun(args: {
 		check: seams.check,
 		confirm: seams.confirm,
 	});
-	const toolPort = withRecall(withExplore(withReadCache(withBatchReads(basePort)), model), log, seams.recallScorer, seams.runSearch);
+	const fullPort = withRecall(withExplore(withReadCache(withBatchReads(basePort)), model), log, seams.recallScorer, seams.runSearch);
+	// Scaffolded tiers: rarely-used schemas stay out of every request but remain callable by name.
+	const toolPort = behavior.control?.toolAdaptation.deferUnusedTools ? withDeferred(fullPort, FOCUSED_DEFER) : fullPort;
 
 	// The prompt's tool-conditional rules must reflect what the harness actually
 	// offers — the assembled set predates mode-hiding and harness-only exclusions.
 	const offered = assembled.available ? new Set([...assembled.available].filter((n) => !hidden.has(n))) : undefined;
+	const autonomyNote = behavior.control?.autonomy === "l3-autonomous"
+		? "No task board is seeded for you: you own planning and board maintenance entirely. Create or replace the board yourself if a board helps; harness safety, permissions and audit bookkeeping still apply."
+		: behavior.control?.autonomy === "l2-guided"
+			? "You own the plan from the start: replace the bootstrap board with your informed plan as you learn, while the harness keeps bookkeeping and finish evidence honest."
+			: "a task checklist is tracked for you — focus on the work.";
 	const system =
 		buildSystemPrompt(root, mode, "", seams.environment, seams.skills, offered) +
-		"\n\nHarness notes: a task checklist is tracked for you — focus on the work. Elided tool results are recovered with log_slice or recall_context; " +
+		`\n\nHarness notes: ${autonomyNote} Elided tool results are recovered with log_slice or recall_context; ` +
 		"recall_context with scope 'runs' searches earlier runs in this and previous sessions.";
 
 	// Acceptance commands need approval before they run — same gate as writes.

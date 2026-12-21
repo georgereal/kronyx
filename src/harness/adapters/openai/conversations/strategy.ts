@@ -51,6 +51,21 @@ export class ConversationStrategy implements RequestStrategy {
 		} else {
 			// Only what the server lacks: events after the last synced one. Long results keep a head and a log_slice pointer.
 			sent = ctx.state.messages.filter((m) => (m.seq ?? 0) > conv.syncedSeq!).map((m) => (m.kind === "tool" ? ctx.behavior.context.capResult(m) : m));
+			// The server owns the native calls from the synced response, but not
+			// calls the harness recovered from its text. Introduce only those
+			// missing calls before sending their outputs.
+			const answered = new Set(sent.flatMap((m) => m.kind === "tool" ? [m.callId] : []));
+			const supplemental: Message[] = [];
+			for (const m of ctx.state.messages) {
+				if (m.kind !== "assistant" || m.seq > conv.syncedSeq || !m.providerItems) continue;
+				const native = new Set(m.providerItems.items.flatMap((i) => {
+					const item = i as { type?: string; call_id?: string } | null;
+					return item?.type === "function_call" ? [item.call_id] : [];
+				}));
+				const missing = m.toolCalls.filter((c) => answered.has(c.callId) && !native.has(c.callId));
+				if (missing.length) supplemental.push({ kind: "assistant", seq: m.seq, text: "", toolCalls: missing });
+			}
+			sent = [...supplemental, ...sent];
 			// The task board is a snapshot: it goes in only when it changed since the server last saw it.
 			// Earlier snapshots stay in the conversation, so each resend marks them stale.
 			if (snapshot !== "" && boardHash !== conv.boardHash)
@@ -82,6 +97,13 @@ export class ConversationStrategy implements RequestStrategy {
 
 	/** The response is logged; the conversation now holds everything up to it. */
 	async committed(ctx: StrategyCtx, turn: RequestTurn): Promise<void> {
+		if (turn.response.toolCalls.some((c) => c.idObservation)) {
+			// A server-bound delta cannot rename calls the server already owns.
+			// Bind from the repaired log next turn instead of submitting an
+			// ambiguous output or asking the model to regenerate the tool call.
+			await ctx.emit({ type: "conversation.reset", reason: "tool call id remapped" });
+			return;
+		}
 		await ctx.emit({ type: "conversation.synced", throughSeq: ctx.state.lastSeq, responseId: turn.response.responseId, boardHash: turn.boardHash });
 	}
 }

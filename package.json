@@ -576,6 +576,13 @@
 					"default": true,
 					"description": "OpenAI transport on direct api.openai.com: keep the run's history in a server-side Conversation and send only new items each turn, with server-side compaction. Other providers always send the full history."
 				},
+				"kronyx.harness.pauseBetweenTurnsMs": {
+					"type": "number",
+					"default": 0,
+					"minimum": 0,
+					"maximum": 30000,
+					"description": "Milliseconds to pause before each model turn, so you can read each step as it happens (0 = no pause, the default)."
+				},
 				"kronyx.harness.stallSeconds": {
 					"type": "number",
 					"default": 180,
@@ -664,7 +671,9 @@
 		"eval:repro": "node scripts/eval-repro.mjs",
 		"eval:ide": "node scripts/eval-live.mjs --ide",
 		"eval:ide-job": "node scripts/eval-ide-job.mjs",
-		"trace": "node scripts/eval-trace.mjs"
+		"trace": "node scripts/eval-trace.mjs",
+		"context-replay": "node scripts/context-replay.mjs",
+		"step-replay": "node scripts/step-replay.mjs"
 	},
 	"devDependencies": {
 		"@types/jsdom": "^30.0.0",

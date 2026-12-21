@@ -7,14 +7,15 @@ import type { ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } fro
 import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
-import { applyLedgerEvent, emptyLedger, openTasks, type Ledger } from "./taskLedger";
+import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
 
 export type Message =
 	| { kind: "user"; text: string; seq: number; images?: ImageInput[] }
 	| { kind: "assistant"; text: string; toolCalls: ToolCall[]; seq: number; providerItems?: ProviderItems }
 	| { kind: "tool"; callId: string; name: string; ok: boolean; output: string; seq: number; envelope?: import("../../context").ToolResultEnvelope }
-	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none. */
-	| { kind: "system"; text: string; seq?: number };
+	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none.
+	 *  `rule` names the harness rule that emitted a steer note, so the projection can decay or aggregate it. */
+	| { kind: "system"; text: string; seq?: number; rule?: string };
 
 /** The server-side conversation this session is bound to. `syncedSeq` is the last event it holds; `inFlight` means a request left the log without a result. */
 export interface ConversationState {
@@ -45,9 +46,28 @@ export interface Counters {
 /** Normalized error identity: strips digits/whitespace so "exit 1, 3 failures"
  *  and "exit 1, 2 failures" collapse — loop control needs the error class, not
  *  the exact text. */
+/** Build-tool headers, harness banners and exit lines: identical for every failure, so they say nothing
+ *  about WHICH error this is (measured 2026-12-16: "[ERROR] COMPILATION ERROR :" keyed three different
+ *  compile errors as one, and the research ladder fired on a false "same failure 3 times"). */
+const NOISE_LINE = /^(\[harness[:\s]|(tool error: )?exit \d+$|\[?(ERROR|INFO|WARNING)\]?\s*(COMPILATION ERROR|BUILD FAILURE|Failed to execute goal|-{5,}|To see the full stack trace|Re-run Maven|For more information|->|\[Help|Scanning for projects|Building\b|BUILD SUCCESS|Total time|Finished at)|-{5,}$)/i;
+const ERROR_SHAPE = /\.\w+:\[\d+,\d+\]|\.\w+:\d+(:\d+)?:\s*(error|fatal)|\berror(\[\w+\])?:|\w+(Exception|Error)\b|Tests run:.*(Failures|Errors): [1-9]|cannot find symbol|does not exist|FAIL\b/;
+
+/** The first line that names the actual error (compiler file:line message, test failure, exception);
+ *  falls back to the first non-noise line. */
+export function primaryErrorLine(output: string): string | undefined {
+	const lines = output.split("\n").map((l) => l.trim()).filter((l) => l && !NOISE_LINE.test(l));
+	const i = lines.findIndex((l) => ERROR_SHAPE.test(l));
+	if (i < 0) return lines[0];
+	// javac puts WHICH symbol on the next line ("symbol:   class SheetHandler"): without it, every
+	// "cannot find symbol" in a file is one failure (measured 2026-12-17: three different missing symbols
+	// counted as "the same failure 3 times", and research fired on noise).
+	const next = lines[i + 1];
+	return /cannot find symbol|cannot be applied|no suitable (method|constructor)/.test(lines[i]!) && next && /^(\[ERROR\]\s*)?symbol:/.test(next) ? `${lines[i]} ${next}` : lines[i];
+}
+
 export function failureSignature(output: string): string {
-	const firstLines = output.split("\n").slice(0, 3).join(" ");
-	return hashText(firstLines.toLowerCase().replace(/[0-9a-f]{6,}|\d+/g, "#").replace(/\s+/g, " ").slice(0, 160));
+	const line = primaryErrorLine(output) ?? "";
+	return hashText(line.toLowerCase().replace(/\/\S*\//g, "/").replace(/[0-9a-f]{6,}|\d+/g, "#").replace(/\s+/g, " ").slice(0, 160));
 }
 
 /** Calls kept for loop detection and step grounding. Older records are dropped; outcomes are kept. */
@@ -66,6 +86,10 @@ export interface HarnessState {
 	/** Whether the previous loop verdict was clean — decay requires two consecutive
 	 *  clean verdicts so alternating loop/jitter can't launder escalation. */
 	prevVerdictClean: boolean;
+	/** The last enforcing loop verdict was "strip": the next model turn loses its write and
+	 *  command tools. Read-only repeats cap at block, so a read loop never sets this — strikes
+	 *  alone used to strip, which removed write tools from a model that was re-reading (R6). */
+	stripNext: boolean;
 	/** Mutating-evidence shape of each requested call, by callId — "write" or
 	 *  "command". Counted into counters at successful finish; entries for answered
 	 *  calls are inert. Powers the write-evidence finish check. */
@@ -82,7 +106,17 @@ export interface HarnessState {
 	compactions: import("../../context").CompactionRecord[];
 	closeouts: import("../../context").TaskCloseoutRecord[];
 	conversation?: ConversationState;
+	/** Observed on-disk file changes (`workspace.changed`), in log order. Facts about the tree, consumed
+	 *  by the Working-files projection and staleness checks instead of guessing from command text. */
+	fileChanges?: FileChangeRecord[];
 	lastSeq: number;
+}
+
+export interface FileChangeRecord {
+	seq: number;
+	/** The run's call that explains the change; absent = something outside the run changed the file. */
+	callId?: string;
+	changes: import("./contracts").WorkspaceChange[];
 }
 
 export class ProjectionError extends Error {
@@ -102,6 +136,7 @@ export const initialState = (): HarnessState => ({
 	history: [],
 	strikes: 0,
 	prevVerdictClean: false,
+	stripNext: false,
 	verdicts: [],
 	contextManifests: [],
 	compactions: [],
@@ -152,14 +187,28 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let closeouts = state.closeouts;
 	let strikes = state.strikes;
 	let prevVerdictClean = state.prevVerdictClean;
+	let stripNext = state.stripNext;
 	let recap = state.recap;
 	let closeoutCovers = state.closeoutCovers;
 	let compactionFailures = state.compactionFailures;
 	let conversation = state.conversation;
+	let fileChanges = state.fileChanges;
 	const push = (message: Message) => {
 		messages = [...messages, message];
 	};
 	switch (event.type) {
+		case "harness.control": {
+			// The board authority is durable: a model-owned board (l3) relaxes ledger checks for the events
+			// that follow. Derived here, not only in the live loop — re-projecting an l3 log on resume used
+			// to apply strict transitions to moves that were legal when made and throw
+			// ("step s1 cannot move from pending to done"; found by step-replay of a gpt-6.2-sol-pro l3 run).
+			const relaxed = (event as { control?: { board?: { authority?: string } } }).control?.board?.authority === "model-owned";
+			if (relaxed !== (ledger.relaxed === true)) {
+				const { relaxed: _drop, ...rest } = ledger;
+				ledger = relaxed ? { ...rest, relaxed: true } : rest;
+			}
+			break;
+		}
 		case "user.input":
 			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}) });
 			break;
@@ -193,7 +242,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			counters.cachedTokens += event.usage?.cachedTokens ?? 0;
 			outcomes = { ...outcomes, [event.callId]: event.ok };
 			history = history.map((r) =>
-				r.callId === event.callId ? { ...r, resultHash: hashText(event.output), ...(event.ok ? {} : { failSig: failureSignature(event.output) }) } : r,
+				r.callId === event.callId
+					? { ...r, resultHash: hashText(event.output), ...(event.ok ? {} : { failSig: failureSignature(event.output) }), ...(!event.ok && (event.refused || /^(Refused by|Blocked:|Refused:)/.test(event.output)) ? { refused: true } : {}), ...(!event.ok && /The current content of .+ is below, exactly as it is now/.test(event.output) ? { refreshed: true } : {}) }
+					: r,
 			);
 			push({ kind: "tool", callId: event.callId, name: event.name, ok: event.ok, output: event.output, seq: event.seq, ...(event.envelope ? { envelope: event.envelope } : {}) });
 			break;
@@ -244,15 +295,24 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		case "stop.refused":
 			counters.refusals++;
-			push({ kind: "system", text: `Open work remains: ${event.openTaskIds.join(", ")}. Finish it or state what blocks it.`, seq: event.seq });
+			// Name the open work in words (title + step text), never by id. A refusal with no
+			// open tasks behind it (finish-gate notes) says nothing here: its steer note carries the reason.
+			if (event.openTaskIds.length) push({ kind: "system", text: `Open work remains:\n${describeTasks(ledger, event.openTaskIds).join("\n")}\nFinish it or state what blocks it.`, seq: event.seq });
 			break;
 		case "budget.warning":
 			push({ kind: "system", text: `Input token budget at ${event.used} of ${event.limit}.`, seq: event.seq });
 			break;
 		case "steer.note":
-			push({ kind: "system", text: event.text, seq: event.seq });
+			push({ kind: "system", text: event.text, seq: event.seq, rule: event.rule });
+			break;
+		case "test.rechecked":
+			push({ kind: "system", rule: "acceptance.test-recheck", seq: event.seq, text: `Compilation passed after your edit. The harness reran the previously failing test command \`${event.command}\`: ${event.ok ? "PASSED" : "FAILED"}.${event.detail ? `\n${event.detail}` : ""}` });
 			break;
 		case "loop.verdict":
+			// Observational verdicts measure what would have fired under a higher-
+			// scaffolding tier without participating in the enforcement ladder.
+			if (event.enforce === false) break;
+			stripNext = event.level === "strip";
 			// Decay requires consecutive clean calls: a strike erodes only when the
 			// previous verdict was ALSO clean. The production escape hatch was
 			// alternation laundering — loop once, do one unrelated clean call, loop
@@ -285,6 +345,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			history = [];
 			strikes = 0;
 			prevVerdictClean = false;
+			stripNext = false;
 			break;
 		case "context.manifest":
 			contextManifests = [...contextManifests, event.manifest].slice(-200);
@@ -294,6 +355,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			history = [];
 			strikes = 0;
 			prevVerdictClean = false;
+			stripNext = false;
 			// A task-closeout compaction is a rebind boundary for server-side
 			// conversations too: the next request bootstraps from the compact
 			// projection instead of carrying the completed task's raw tail forward.
@@ -307,8 +369,19 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "symbol.probe":
 			// Observability-only capture — never projected into model-facing state.
 			break;
+		case "workspace.changed":
+			fileChanges = [...(fileChanges ?? []), { seq: event.seq, ...(event.callId ? { callId: event.callId } : {}), changes: event.changes }];
+			// A change no call of the run explains is news the model cannot have: say so in one line.
+			// Changes its own calls made are silent state corrections (Working files re-pins them).
+			if (!event.callId && event.changes.length) {
+				const list = event.changes.slice(0, 8).map((c) => `${c.path} (${c.kind}${c.unsaved ? ", unsaved in the editor" : ""})`).join(", ");
+				const more = event.changes.length > 8 ? ` and ${event.changes.length - 8} more` : "";
+				push({ kind: "system", rule: "workspace.external-change", seq: event.seq, text: `Changed on disk by something other than your calls (the editor or another process): ${list}${more}. Your earlier view of these files is stale.` });
+			}
+			break;
 		case "context.cleared":
 			// Clear context drops what the model sees; the ledger, counters and the log stay. The server copy goes with it.
+			fileChanges = undefined;
 			messages = [];
 			recap = undefined;
 			contextManifests = [];
@@ -331,7 +404,18 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), lastSeq: event.seq };
+}
+
+/** Paths a call was observed to create or modify on disk (`workspace.changed` attributed to it).
+ *  Whatever tool made the change, these are real writes — evidence like a write_file on the path. */
+export function observedWritesOf(state: HarnessState, callId: string): string[] {
+	return (state.fileChanges ?? []).filter((r) => r.callId === callId).flatMap((r) => r.changes.filter((c) => c.kind !== "deleted").map((c) => c.path));
+}
+
+/** Calls with at least one observed write. */
+export function observedWriteCallIds(state: HarnessState): Set<string> {
+	return new Set((state.fileChanges ?? []).filter((r) => r.callId && r.changes.some((c) => c.kind !== "deleted")).map((r) => r.callId!));
 }
 
 /** Replays a whole log from scratch. */
@@ -348,7 +432,7 @@ export { openTasks };
  * of a multi-call turn. Reordering is lossless here: calls are all answered
  * (pairing is enforced upstream), so pulling each result up directly under its
  * assistant message changes nothing semantically — it only satisfies the wire. */
-export function groupToolResults(messages: readonly Message[], opts: { serverSideHistory?: boolean } = {}): Message[] {
+export function groupToolResults(messages: readonly Message[], opts: { serverSideHistory?: boolean; preserveActiveChain?: boolean } = {}): Message[] {
 	const toolById = new Map<string, Message>();
 	for (const m of messages) if (m.kind === "tool") toolById.set((m as { callId: string }).callId, m);
 	// Orphan results — their assistant call message was compacted or reduced away
@@ -381,5 +465,114 @@ export function groupToolResults(messages: readonly Message[], opts: { serverSid
 			}
 		}
 	}
+	if (opts.serverSideHistory) return out;
+	if (opts.preserveActiveChain) {
+		const start = Math.max(0, out.map((m) => m.kind).lastIndexOf("user"));
+		return [...collapseOldWrites(out.slice(0, start)), ...out.slice(start)];
+	}
+	return collapseOldWrites(out);
+}
+
+/** Tools whose call arguments carry whole-file/hunk text the file itself now holds. */
+const BULKY_INPUT_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "file_editor", "apply_patch", "multi_edit"]);
+/** Assistant turns (from the end) whose call arguments stay verbatim. */
+export const KEEP_RECENT_CALL_TURNS = 2;
+/** Marks a replayed write argument the harness elided. Models imitate their own history: measured
+ *  2026-12-16 (qwen, twice) — the placeholder was written into the source file as its content. The
+ *  loop refuses any write carrying this marker (see writeCarriesElisionMarker). */
+export const ELIDED_ARG_MARKER = "elided-by-harness";
+export const writeCarriesElisionMarker = (input: unknown): boolean => JSON.stringify(input ?? {}).includes(ELIDED_ARG_MARKER);
+/** Old edit fragments (old_text/new_text) are 200-1200 chars each and add up; the file holds the result. */
+const ELIDE_OVER_CHARS = 200;
+
+function elideStrings(v: unknown): unknown {
+	// No truncated prefix: cut-off text reads as a failed/partial write (measured
+	// r4: the model told itself "my write_file only partially wrote the content" and
+	// rewrote a complete file). The stub states completeness and where the copy is.
+	if (typeof v === "string") return v.length > ELIDE_OVER_CHARS ? `[${ELIDED_ARG_MARKER}: ${v.split("\n").length} lines, ${v.length} chars were written in full; this is a history placeholder, NOT file content. The file holds the real text: read_file or Working files for the current copy]` : v;
+	if (Array.isArray(v)) return v.map(elideStrings);
+	if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, elideStrings(x)]));
+	return v;
+}
+
+/**
+ * Older write/edit calls leave history as calls. Each one (and its result) becomes a short line in its
+ * turn's text — "[earlier: write_file src/R.java — 179 lines, ok]" — and the current file content lives in
+ * Working files. Measured 2026-12-16 (qwen, 4 times in one run): with placeholder-filled write calls in
+ * history the model imitated their shape and sent the placeholder itself as the new file content. With no
+ * such calls left to copy, there is nothing to imitate. The newest KEEP_RECENT_CALL_TURNS turns stay
+ * verbatim; removing a call together with its result keeps tool pairing intact. The turn's provider
+ * items are dropped so the responses slice rebuilds it from the shortened text instead of replaying it.
+ */
+export function collapseOldWrites(messages: Message[]): Message[] {
+	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
+	const cutoff = assistantIdx.length > KEEP_RECENT_CALL_TURNS ? assistantIdx[assistantIdx.length - KEEP_RECENT_CALL_TURNS]! : -1;
+	if (cutoff < 0) return messages;
+	const results = new Map<string, Extract<Message, { kind: "tool" }>>();
+	for (const m of messages) if (m.kind === "tool") results.set(m.callId, m);
+	const removed = new Set<string>();
+	const out: Message[] = [];
+	messages.forEach((m, i) => {
+		if (m.kind === "tool") {
+			if (!removed.has(m.callId)) out.push(m);
+			return;
+		}
+		if (m.kind !== "assistant" || i >= cutoff || !m.toolCalls.some((c) => BULKY_INPUT_TOOLS.has(c.name))) {
+			out.push(m);
+			return;
+		}
+		const lines: string[] = [];
+		const kept: ToolCall[] = [];
+		for (const c of m.toolCalls) {
+			if (!BULKY_INPUT_TOOLS.has(c.name)) {
+				kept.push(c);
+				continue;
+			}
+			removed.add(c.callId);
+			const input = (c.input ?? {}) as { path?: unknown; content?: unknown; edits?: unknown };
+			const what = typeof input.content === "string" ? `${input.content.split("\n").length} lines` : Array.isArray(input.edits) ? `${input.edits.length} edit(s)` : "change";
+			const r = results.get(c.callId);
+			const outcome = !r ? "no result" : r.ok ? "ok" : `failed: ${r.output.split("\n")[0]!.slice(0, 120)}`;
+			lines.push(`[earlier: ${c.name} ${typeof input.path === "string" ? input.path : ""} — ${what}, ${outcome}]`.replace(/  +/g, " "));
+		}
+		const { providerItems: _dropped, ...rest } = m;
+		out.push({ ...rest, text: [m.text, ...lines].filter(Boolean).join("\n"), toolCalls: kept });
+	});
 	return out;
+}
+
+/**
+ * Replayed history re-pays every byte each turn. Results are already digested,
+ * but the model's own write calls carry whole files as arguments — measured
+ * 2026-12-16 (qwen, lean r3): function_call items were 74% of the wire at turn
+ * 51 (118k of 160k chars) from 9 whole-file rewrites, while the harness's own
+ * estimate saw 14.8k tokens against 35.7k billed. The file on disk (and the
+ * write result's echo) is the durable copy; only the newest turns keep full text.
+ */
+export function elideOldCallInputs(messages: Message[]): Message[] {
+	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
+	const cutoff = assistantIdx.length > KEEP_RECENT_CALL_TURNS ? assistantIdx[assistantIdx.length - KEEP_RECENT_CALL_TURNS]! : -1;
+	if (cutoff < 0) return messages;
+	return messages.map((m, i) => {
+		if (m.kind !== "assistant" || i >= cutoff) return m;
+		const bulky = (name: string) => BULKY_INPUT_TOOLS.has(name);
+		if (!m.toolCalls.some((c) => bulky(c.name))) return m;
+		const toolCalls = m.toolCalls.map((c) => (bulky(c.name) ? { ...c, input: elideStrings(c.input) } : c));
+		let providerItems = m.providerItems;
+		if (providerItems) {
+			providerItems = {
+				...providerItems,
+				items: providerItems.items.map((it) => {
+					const item = it as { type?: unknown; name?: unknown; arguments?: unknown };
+					if (item?.type !== "function_call" || typeof item.name !== "string" || !bulky(item.name) || typeof item.arguments !== "string") return it;
+					try {
+						return { ...item, arguments: JSON.stringify(elideStrings(JSON.parse(item.arguments))) };
+					} catch {
+						return it;
+					}
+				}),
+			};
+		}
+		return { ...m, toolCalls, ...(providerItems ? { providerItems } : {}) };
+	});
 }

@@ -23,3 +23,6 @@ backend/data/
 eval/results/
 eval/.build/
 eval/profiles.sqlite
+
+# eval matrix output (raw session logs and reports, not source)
+results/

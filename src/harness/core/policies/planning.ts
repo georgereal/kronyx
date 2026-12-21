@@ -5,7 +5,7 @@
  * proposal only.
  */
 
-import type { ModelPort, ModelRequest, Task, Usage } from "../contracts";
+import type { ModelPort, ModelRequest, ModelResponse, Task, Usage } from "../contracts";
 import type { RunIntent } from "../../planning/taskIntent";
 
 export interface PlanResult {
@@ -30,6 +30,6 @@ export interface PlanningPolicy {
 	plan(
 		model: ModelPort,
 		taskText: string,
-		opts: { writable: boolean; planMode?: boolean; board?: string; plans?: string[]; history?: string; signal?: AbortSignal; onRequest?: (request: Pick<ModelRequest, "system" | "messages">) => Promise<void> },
+		opts: { writable: boolean; planMode?: boolean; board?: string; plans?: string[]; history?: string; signal?: AbortSignal; onRequest?: (request: Pick<ModelRequest, "system" | "messages">) => Promise<void>; onResponse?: (response: ModelResponse) => Promise<void> },
 	): Promise<PlanResult>;
 }

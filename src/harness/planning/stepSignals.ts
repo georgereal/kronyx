@@ -8,7 +8,15 @@
  * workspace paths. The signal flows model→harness: work the model does advances
  * the board without manual bookkeeping. Steps with no concrete target stay manual.
  */
-import { READ_ONLY_TOOL_NAMES } from "../tools/readOnly";
+import { LANGUAGE_INTEL_TOOLS, READ_ONLY_TOOL_NAMES } from "../tools/readOnly";
+import { isSpecTestPath } from "../tools/specFiles";
+
+const LOOKS_LIKE_COMMAND = /^\s*(?:cd\s+\S+\s*&&\s*)?(?:\.\/)?(?:mvn|mvnw|gradle|gradlew|npm|npx|yarn|pnpm|pytest|python3?|go|cargo|make|java|javac|node|dotnet|bash|sh|tsc|jest|vitest|rspec|bundle|ruby|php|composer|swift|xcodebuild)\b|&&/;
+/** English words that never appear in a shell command: a path holding them is the step's prose. */
+const PROSE_IN_COMMAND = /\s\+\s|\b(?:on|the|prints?|expected|rows?|with|that|to|is|should|must|and)\b(?![=-])/i;
+/** Unknown tool names a planner writes for an edit: create_file, str_replace, replace_in_file, write_text… */
+const WRITE_LIKE_NAME = /^(?:create|write|edit|str_replace|replace|update|append|insert|patch|modify|overwrite|save)(?:_?(?:file|files|text|in_file|content|lines))?$/i;
+const WRITE_TOOLS_NO_PATH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
 
 /** Step-text verb shapes — shared by board partitioning (loop.ts) and signal
  *  normalization below so they can never disagree about what "work" means. */
@@ -121,7 +129,10 @@ export function inferStepSignal(text: string, planContext = text): { tool: strin
  *  implementation step lets reads auto-close work that never produced a write
  *  (the "rework xlsx streaming" planner failure: s1–s3 auto-closed at zero
  *  writes). Covers READ_ONLY plus aliases some planners emit anyway. */
-const READ_SHAPED_SIGNALS: ReadonlySet<string> = new Set([...READ_ONLY_TOOL_NAMES, "open_file", "glob", "find_files"]);
+// Language-server and research lookups are investigation too: a planner (or model) that signals
+// an implementation step with one ("Rework ExcelReader" → get_completions, measured qwen 2m-r3)
+// leaves a step no write can ever close — the task could never complete though its acceptance passed.
+const READ_SHAPED_SIGNALS: ReadonlySet<string> = new Set([...READ_ONLY_TOOL_NAMES, ...LANGUAGE_INTEL_TOOLS, "open_file", "glob", "find_files", "web_search", "fetch_url"]);
 
 /** Constraint steps ("Preserve the public read API") are implementation work
  *  too — a read can't prove them. IMPLEMENTATION_ACTION stays strict for board
@@ -175,6 +186,24 @@ export function normalizeStepSignals<S extends { text: string; signal?: { tool: 
 	let normalized = 0;
 	const out = steps.map((step) => {
 		const sig = step.signal;
+		// A test-writing step does not name a file: the model picks where the tests go. A path the
+		// planner guessed (often the source file under test) would misdirect the step, so drop it.
+		// Planners and models invent write-tool names this harness does not have (create_file, str_replace).
+		// A write-shaped name is the same write: map it to write_file, keep the path. Bookkeeping only.
+		if (sig && !WRITE_TOOLS_NO_PATH.has(sig.tool) && WRITE_LIKE_NAME.test(sig.tool)) {
+			normalized++;
+			return { ...step, signal: { tool: "write_file", ...(sig.path ? { path: sig.path } : {}) } };
+		}
+		// A run_command signal names the command that proves the step. A sentence in that slot (the
+		// step's own prose) can never match any command, so the signal becomes "any run_command".
+		if (sig?.tool === "run_command" && sig.path && (!LOOKS_LIKE_COMMAND.test(sig.path) || PROSE_IN_COMMAND.test(sig.path))) {
+			normalized++;
+			return { ...step, signal: { tool: "run_command" } };
+		}
+		if (sig && WRITE_TOOLS_NO_PATH.has(sig.tool) && sig.path && !isSpecTestPath(sig.path) && /\b(?:add|update|write|create|extend)(?:\/update)?\s+(?:\w+\s+){0,2}tests?\b/i.test(step.text)) {
+			normalized++;
+			return { ...step, signal: { tool: sig.tool } };
+		}
 		const readShaped = !!sig && READ_SHAPED_SIGNALS.has(sig.tool);
 		if (readShaped && normalizeImplementationStep(step.text)) {
 			// Write signals are interchangeable across write tools — write_file

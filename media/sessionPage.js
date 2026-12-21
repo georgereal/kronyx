@@ -26910,6 +26910,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
         if (a3) {
           a3.output = String(ev.output ?? "");
           a3.ok = ev.ok !== false;
+          a3.refused = ev.refused === true || a3.ok === false && /^(Refused by|Blocked:)/.test(a3.output);
           a3.durationMs = Number(ev.durationMs ?? 0);
           continue;
         }
@@ -27269,6 +27270,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 
   // web/components/Timeline.tsx
   var import_jsx_runtime7 = __toESM(require_jsx_runtime());
+  var isRefusal = (ev) => ev.refused === true || ev.ok === false && /^(Refused by|Blocked:)/.test(String(ev.output ?? ""));
   var KIND = {
     "run-started": "Task",
     "assistant-text": "Kronyx",
@@ -27964,7 +27966,9 @@ Please report this to https://github.com/markedjs/marked.`, e) {
         (x2) => x2.runId === e.runId && x2.event.type === "file-changed" && Number(x2.event.added ?? 0) + Number(x2.event.removed ?? 0) > 0
       );
       const checks = events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === true);
-      const issues = events.filter((x2) => x2.runId === e.runId && x2.event.type === "tool-finished" && x2.event.ok === false).length + events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === false).length;
+      const toolEvents = events.filter((x2) => x2.runId === e.runId && x2.event.type === "tool-finished");
+      const issues = toolEvents.filter((x2) => x2.event.ok === false && !isRefusal(x2.event)).length + events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === false).length;
+      const refused = toolEvents.filter((x2) => x2.event.ok === false && isRefusal(x2.event)).length;
       const added = files.reduce((a3, x2) => a3 + Number(x2.event.added ?? 0), 0);
       const removed = files.reduce((a3, x2) => a3 + Number(x2.event.removed ?? 0), 0);
       const run = runs.find((r) => r.runId === e.runId);
@@ -28001,6 +28005,12 @@ Please report this to https://github.com/markedjs/marked.`, e) {
           " failed during this run \u2014",
           " ",
           onShowFailures && e.runId ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "btn ghost sm", style: { padding: "1px 8px", fontSize: 11 }, onClick: () => onShowFailures(e.runId), children: "view failures \u2193" }) : "expand the cards above to inspect."
+        ] }),
+        refused > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-issues muted", children: [
+          refused,
+          " call",
+          refused > 1 ? "s" : "",
+          " refused by harness policy \u2014 the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement."
         ] }),
         summary && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Md, { text: summary }) }),
         rollup.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary muted", style: { fontSize: 12 }, children: rollup.join(" \xB7 ") }),
@@ -28443,7 +28453,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
     }
     const lateItems = lateAfter ? items.filter((i) => isLate(i)) : [];
     const [laneToggles, setLaneToggles] = (0, import_react11.useState)(/* @__PURE__ */ new Map());
-    const isFailItem = (i) => i.kind === "action" && i.ok === false || i.kind === "event" && (i.e.event.type === "tool-finished" || i.e.event.type === "check") && i.e.event.ok === false;
+    const isFailItem = (i) => i.kind === "action" && i.ok === false && !i.refused || i.kind === "event" && (i.e.event.type === "tool-finished" || i.e.event.type === "check") && i.e.event.ok === false && !(i.e.event.type === "tool-finished" && isRefusal(i.e.event));
     const jumpToFailures = (runId) => {
       const failedTurns = [];
       const failedLanes = /* @__PURE__ */ new Set();

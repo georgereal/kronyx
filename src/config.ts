@@ -4,6 +4,7 @@ import { contextWindowIn } from "./context/knowledge/contextWindows";
 import type { ProviderSettings } from "./agent/types";
 import { isProviderKey, providerKeyToField, saveUserConfig, userConfig, type UserProviderConfig } from "./userConfig";
 import { selectProvider, type ModelSelection, type ProviderError } from "./providerSelection";
+import type { AutonomyTier } from "./harness/control/types";
 
 export { providerErrorMessage, type ProviderError } from "./providerSelection";
 
@@ -20,6 +21,8 @@ export interface ProviderProfile {
 	modelsFetchedAt?: number;
 	/** Wire shape override for this provider — absent/"auto" resolves through the API-shape matrix. */
 	apiShape?: "cline" | "responses" | "conversations" | "chat" | "auto";
+	/** Autonomy default for runs through this provider profile; absent/"auto" uses measured resolution. */
+	autonomy?: AutonomyTier | "auto";
 }
 
 /** A provider profile's model catalog, as shown by the composer's provider filter. */

@@ -56,10 +56,10 @@ describe("solar native tool-call syntax", () => {
 		expect(out.text).toContain("str_replace");
 	});
 
-	it("is registered on the solar profile only", () => {
+	it("is not on the solar profile (dropped by decision: solar profile = nemotron-3.5 + masked-exit fix)", () => {
 		const solar = resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" });
 		const gpt = resolveBehaviorProfile({ providerId: "openrouter", modelId: "openai/gpt-5-nano" });
-		expect(solar.textToolCalls).toBeDefined();
+		expect(solar.textToolCalls).toBeUndefined();
 		expect(gpt.textToolCalls).toBeUndefined();
 	});
 
@@ -91,9 +91,9 @@ describe("solar native tool-call syntax", () => {
 });
 
 describe("solar output reserve", () => {
-	it("solar requests carry a 4,096-token reserve; other models keep the default", async () => {
+	it("solar carries no profile output reserve (dropped by decision); other models keep the default", async () => {
 		const { profileOutputReserve } = await import("../../src/harness/behaviors");
-		expect(profileOutputReserve({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" })).toBe(16384);
+		expect(profileOutputReserve({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" })).toBeUndefined();
 		expect(profileOutputReserve({ providerId: "openrouter", modelId: "openai/gpt-5-nano" })).toBeUndefined();
 	});
 });

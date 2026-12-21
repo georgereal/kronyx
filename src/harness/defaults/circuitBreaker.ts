@@ -46,6 +46,11 @@ export const isEscapeCall = (call: ToolCall): boolean => {
 	return false;
 };
 
+/** A verification command whose exit status a later part of the shell line can mask. */
+const isMaskedVerification = (call: ToolCall): boolean => {
+	return SHELL_TOOL_NAMES.has(call.name) && isVerificationCommand(shellCommand(call)) && verificationExitCanBeMasked(shellCommand(call));
+};
+
 const callOf = (ctx: unknown): ToolCall | undefined => (ctx as { call?: ToolCall } | undefined)?.call;
 
 export class CircuitBreakerRegistry extends SteeringRegistry {
@@ -68,6 +73,8 @@ export class CircuitBreakerRegistry extends SteeringRegistry {
 		for (const note of result.notes) {
 			// The breaker's own escalation note is not a rule note — never count it.
 			if (note.rule === "steering.circuit-breaker") continue;
+			// A masked verification the harness ran with an advisory note (maskedVerifyExit "notes") is engagement, not an ignored refusal.
+			if (note.rule === "implementation.verify-before-reconstruction" && call && isMaskedVerification(call)) continue;
 			const count = (this.noteCounts.get(note.rule) ?? 0) + 1;
 			this.noteCounts.set(note.rule, count);
 			if (count >= IGNORE_THRESHOLD && !this.hotRules.has(note.rule)) {

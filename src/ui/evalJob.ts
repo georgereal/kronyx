@@ -23,8 +23,10 @@ import type { AgentMode } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
 import { FileEventLog } from "../harness/core/eventLog";
 import { buildHarnessReport } from "../harness/report/report";
+import { redactArtifact } from "../tools/redact";
 import { shouldStall } from "./evalStall";
 import type { SessionController } from "./sessionController";
+import type { AutonomyTier } from "../harness/control/types";
 
 export interface EvalJob {
 	/** The task prompt, verbatim — same text a user would type. */
@@ -34,7 +36,7 @@ export interface EvalJob {
 	profile?: string;
 	/** Eval credentials (.env.eval) — bypasses SecretStorage resolution so a
 	 *  job can run in any editor profile. Never logged. */
-	provider?: { providerId?: string; baseUrl: string; apiKey: string; modelId: string; profile?: string; contextWindow?: number };
+	provider?: { providerId?: string; baseUrl: string; apiKey: string; modelId: string; profile?: string; contextWindow?: number; executionMode?: "scaffolded" | "continuous" | "full-continuous"; autonomy?: AutonomyTier };
 	mode?: AgentMode;
 	engine?: EngineKind;
 	/** Turn budget override — same role as Scenario.maxTurns in eval/cli.ts. */
@@ -55,6 +57,8 @@ export interface EvalJob {
 	/** False runs the job with model-generated recaps disabled
 	 *  (behavior.recapEnabled = false) — whole-run no-compaction evals. */
 	compaction?: boolean;
+	/** Capture exact provider request/response bodies in session.jsonl for wire inspection. */
+	wireCapture?: boolean;
 	/** Free-form label echoed into eval-done.json (scenario id, matrix cell, …). */
 	scenarioId?: string;
 	/** Close the window when the run finishes. Default true — the window exists only for the job. */
@@ -205,26 +209,29 @@ export async function maybeRunEvalJob(openSession: () => Promise<SessionControll
 			provider: job.provider,
 			inputTokenCeiling: job.inputTokenCeiling,
 			...(job.compaction === false ? { compaction: false } : {}),
+			...(job.wireCapture ? { wireCapture: true } : {}),
 		});
 		clearInterval(watchdog);
 		// Copy the durable session log out of the workspace and build the same
 		// report the dashboard renders, scoped to this run.
 		let sessionCopy: string | undefined;
 		let reportPath: string | undefined;
+		const knownSecrets = job.provider?.apiKey ? [job.provider.apiKey] : [];
 		if (result.sessionLog) {
 			try {
 				const events = await (await FileEventLog.open(result.sessionLog)).read();
 				const scoped = events.filter((e) => !result.runId || (e as { runId?: string }).runId === result.runId);
+				const safeScoped = redactArtifact(scoped, knownSecrets);
 				await fs.mkdir(resultsDir, { recursive: true });
 				sessionCopy = path.join(resultsDir, "session.jsonl");
-				await fs.writeFile(sessionCopy, scoped.map((e) => JSON.stringify(e)).join("\n") + "\n");
+				await fs.writeFile(sessionCopy, safeScoped.map((e) => JSON.stringify(e)).join("\n") + "\n");
 				reportPath = path.join(resultsDir, "report.json");
-				await fs.writeFile(reportPath, JSON.stringify(buildHarnessReport(scoped, { runId: result.runId || undefined }), null, 2));
+				await fs.writeFile(reportPath, JSON.stringify(redactArtifact(buildHarnessReport(safeScoped, { runId: result.runId || undefined }), knownSecrets), null, 2));
 			} catch (err) {
 				output.appendLine(`[eval-job] result export failed: ${err instanceof Error ? err.message : String(err)}`);
 			}
 		}
-		await writeDone(resultsDir, {
+		await writeDone(resultsDir, redactArtifact({
 			ok: !stalled && result.status === "completed",
 			status: stalled ? "stalled" : result.status ?? "failed",
 			reason: stalled ?? result.reason,
@@ -235,7 +242,7 @@ export async function maybeRunEvalJob(openSession: () => Promise<SessionControll
 			reportPath,
 			languageServerReady: lsReady,
 			finishedAt: new Date().toISOString(),
-		});
+		}, knownSecrets));
 		output.appendLine(`[eval-job] done: status=${result.status ?? "failed"} runId=${result.runId}`);
 		if (job.closeWhenDone !== false) {
 			setTimeout(() => void vscode.commands.executeCommand("workbench.action.closeWindow"), 1500);

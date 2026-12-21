@@ -13,10 +13,10 @@ const registryOf = (rules: ReturnType<typeof solarSteeringRules>) => {
 };
 
 describe("solar steering rules", () => {
-	it("applies only to solar-mini models", () => {
+	it("is not applied to solar-mini: the solar profile was rebuilt from nemotron-3.5 without it", () => {
 		const solar = resolveBehaviorProfile({ providerId: "openrouter", modelId: "upstage/solar-mini-4-5" });
 		const gpt = resolveBehaviorProfile({ providerId: "openrouter", modelId: "openai/gpt-5-nano" });
-		expect(solar.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).toContain("solar.shell-read");
+		expect(solar.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).not.toContain("solar.shell-read");
 		expect(gpt.steering.rules({ writable: true, runId: "r" }).map((r) => r.rule.id)).not.toContain("solar.shell-read");
 	});
 

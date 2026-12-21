@@ -15,6 +15,7 @@ const READ_TOOL_NAMES = new Set([
 	"recall_context",
 	"get_diagnostics",
 	"search_symbols",
+	"get_type_api",
 	"get_file_structure",
 	"get_symbol_context",
 	"get_call_hierarchy",
@@ -36,6 +37,7 @@ const READ_TOOL_NAMES = new Set([
  *  circuit breaker all treat them as allowed. Mirrors symbolGrounding's set. */
 export const LANGUAGE_INTEL_TOOLS: ReadonlySet<string> = new Set([
 	"search_symbols",
+	"get_type_api",
 	"get_completions",
 	"get_signature_help",
 	"get_file_structure",

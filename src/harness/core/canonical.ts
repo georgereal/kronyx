@@ -66,6 +66,21 @@ const cleanTarget = (raw: string | undefined): string | undefined => {
 
 export function shellWriteTargets(command: string): string[] {
 	const out = new Set<string>();
+	// Scripted edits: python open(PATH, 'w'|'a'|'x', …) and perl -i / -pi with a literal path are
+	// file writes exactly like sed -i. Without this the harness never saw an edit made by a script:
+	// no write tracking, no build owed, Current state silent (measured 2026-12-18 — models now edit
+	// with python -c / heredocs). Dynamic targets (variables, globs) still yield nothing.
+	for (const m of command.matchAll(/\bopen\(\s*['"]([^'"\s]+)['"]\s*,\s*['"](?:w|a|x|w\+|a\+|r\+)b?['"]/g)) {
+		const t = cleanTarget(m[1]);
+		if (t) out.add(t);
+	}
+	for (const piece of command.split(/(\|\||&&|;|\|)/)) {
+		const tokens = piece.trim().split(/\s+/).filter(Boolean);
+		if (tokens[0] !== "perl" || !tokens.some((t) => /^-[A-Za-z]*i/.test(t))) continue;
+		const positional = tokens.slice(1).filter((t) => !t.startsWith("-") && !/^['"].*['"]$/.test(t) && !/^s[\/|#]/.test(t));
+		const t = cleanTarget(positional.at(-1));
+		if (t) out.add(t);
+	}
 	// Redirects are segment-independent operators, not pipe separators — split
 	// them out first so `foo > a` and `foo 2>> b` both yield their targets.
 	for (const piece of command.split(/(\|\||&&|;|\|)/)) {
@@ -95,6 +110,19 @@ export function shellWriteTargets(command: string): string[] {
 		}
 	}
 	return [...out];
+}
+
+/** True when a shell command performs a file write whose target the static
+ *  parser cannot name: a scripted open(VAR, 'w') / write_text / writeFileSync.
+ *  Such a write may touch any file, so every pinned copy must be treated as
+ *  possibly stale. (measured 2026-12-19, r27: `open(p,'w')` with p a variable
+ *  left the pre-edit ThreadEstimator.java pinned as "current" and the model
+ *  rewrote a file that was already correct.) */
+export function shellWriteUnknown(command: string): boolean {
+	const scriptedOpen = /\bopen\(\s*[^'"()\s][^()]*,\s*['"](?:w|a|x|w\+|a\+|r\+)b?['"]/.test(command);
+	const pathlibWrite = /\.write_(?:text|bytes)\(/.test(command);
+	const nodeWrite = /\bwriteFile(?:Sync)?\(|\bfs\.(?:write|append)\w*\(/.test(command);
+	return scriptedOpen || pathlibWrite || nodeWrite;
 }
 
 /** Workspace-relative path normalization shared by every per-file rule state

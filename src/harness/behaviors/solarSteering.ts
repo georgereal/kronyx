@@ -115,7 +115,7 @@ const REWRITE_CHECKPOINT_IDS = new Set(["rewrite.checkpoint.state", "rewrite.che
  *  rewrites, several destroying passing implementations). The solar. prefix
  *  keeps analytics attribution on the profile-scoped ids the evals track. */
 export function solarSteeringPolicy(opts: SteeringRuleOpts): RegisteredRule[] {
-	const base = builtinRules(opts).filter((r) => !REWRITE_CHECKPOINT_IDS.has(r.rule.id));
+	const base = builtinRules({ ...opts, buildPacing: true }).filter((r) => !REWRITE_CHECKPOINT_IDS.has(r.rule.id));
 	return [
 		...base,
 		...solarSteeringRules({ workingFiles: opts.workingFiles }),

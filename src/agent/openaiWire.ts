@@ -42,6 +42,9 @@ export interface TurnOutcome {
 	incomplete?: string;
 	/** The response's full ordered output items (Responses only), for verbatim replay. */
 	providerItems?: unknown[];
+	/** Terminal response object: the `response.completed` payload for Responses,
+	 *  or a reconstructed final completion object for chat-completions. */
+	terminalResponse?: Record<string, unknown>;
 }
 
 export const zeroUsage = (): TurnUsage => ({ inputTokens: 0, outputTokens: 0, cachedTokens: 0, reasoningTokens: 0 });
@@ -209,7 +212,7 @@ export function isNetworkError(err: unknown): boolean {
 /** POST a streaming request; retries rate limits, transient 5xx and dropped
  *  connections before the stream starts, and a per-request budget refusal once
  *  with a cap the provider says it can afford. */
-export async function postStream(url: string, apiKey: string, initial: unknown, signal?: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+export async function postStream(url: string, apiKey: string, initial: unknown, signal?: AbortSignal, onAcceptedRequest?: (body: unknown) => void): Promise<ReadableStream<Uint8Array>> {
 	let body = initial;
 	let fitted = false;
 	for (let attempt = 0; ; attempt++) {
@@ -228,7 +231,10 @@ export async function postStream(url: string, apiKey: string, initial: unknown, 
 			await sleep(delay, signal);
 			continue;
 		}
-		if (res.ok && res.body) return res.body;
+		if (res.ok && res.body) {
+			onAcceptedRequest?.(body);
+			return res.body;
+		}
 		const detail = (await res.text().catch(() => "")).slice(0, 500);
 		// In-flight exhaustion (402) clears when the key's in-flight requests settle;
 		// honour the provider's Retry-After when it gives one, within the backoff bound.
@@ -348,7 +354,9 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 						hooks.onReasoning(reasoning);
 					}
 				}
-				if (item?.type === "function_call") out.calls.push({ callId: item.call_id, name: item.name, args: item.arguments ?? "" });
+				if (item?.type === "function_call") {
+					out.calls.push({ callId: typeof item.call_id === "string" ? item.call_id : "", name: item.name, args: item.arguments ?? "" });
+				}
 				else if (item?.type === "message" && !out.text) {
 					const t = (item.content ?? []).flatMap((c: any) => (c.type === "output_text" ? [c.text] : [])).join("");
 					if (t) {
@@ -362,6 +370,7 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 			case "response.incomplete": {
 				const r = j.response ?? {};
 				out.responseId = r.id ?? out.responseId;
+				out.terminalResponse = r;
 				out.usage = responsesUsage(r.usage);
 				out.providerItems = Array.isArray(r.output) && r.output.length ? r.output : items.slice();
 				// Completion-time fallback: reasoning that neither streamed as deltas nor arrived
@@ -399,6 +408,9 @@ export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamH
 	const calls = new Map<number, { id: string; name: string; args: string }>();
 	let finishReason: string | undefined;
 	let sawDone = false;
+	let model: string | undefined;
+	let created: number | undefined;
+	let rawUsage: Record<string, unknown> | undefined;
 	for await (const ev of events) {
 		if (ev.data === "[DONE]") {
 			sawDone = true;
@@ -407,7 +419,12 @@ export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamH
 		const j = JSON.parse(ev.data);
 		if (j.error) throw new Error(j.error.message ?? "Stream error");
 		out.responseId ??= j.id;
-		if (j.usage) out.usage = chatUsage(j.usage);
+		model ??= typeof j.model === "string" ? j.model : undefined;
+		created ??= typeof j.created === "number" ? j.created : undefined;
+		if (j.usage) {
+			out.usage = chatUsage(j.usage);
+			rawUsage = j.usage;
+		}
 		const choice = j.choices?.[0];
 		if (choice?.finish_reason) finishReason = choice.finish_reason;
 		const d = choice?.delta;
@@ -430,7 +447,20 @@ export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamH
 		}
 	}
 	if (!sawDone && !finishReason) throw new Error("Stream ended before the response completed");
-	out.calls = [...calls.values()].map((c) => ({ callId: c.id || `call_${Math.random().toString(36).slice(2, 10)}`, name: c.name, args: c.args }));
+	out.calls = [...calls.values()].map((c) => ({ callId: typeof c.id === "string" ? c.id : "", name: c.name, args: c.args }));
 	if (finishReason === "length") out.incomplete = "length";
+	const message: Record<string, unknown> = { role: "assistant", content: out.text || null };
+	if (out.reasoning) message.reasoning_content = out.reasoning;
+	if (out.calls.length) {
+		message.tool_calls = out.calls.map((c) => ({ id: c.callId, type: "function", function: { name: c.name, arguments: c.args } }));
+	}
+	out.terminalResponse = {
+		...(out.responseId ? { id: out.responseId } : {}),
+		object: "chat.completion",
+		...(created !== undefined ? { created } : {}),
+		...(model ? { model } : {}),
+		choices: [{ index: 0, message, finish_reason: finishReason ?? null }],
+		...(rawUsage ? { usage: rawUsage } : {}),
+	};
 	return out;
 }

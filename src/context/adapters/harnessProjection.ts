@@ -13,7 +13,12 @@
  * execution state rides as its own component.
  */
 
-import { canonicalJson, hashText , shellWriteTargets } from "../../harness/core/canonical";
+import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
+import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
+import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
+import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
+import { signatureFacts } from "../ingest/signatureFacts";
+import { adaptIndentation, findMatches } from "../../tools/matching";
 import { tasksOfRun } from "../../harness/core/taskLedger";
 import type { ToolCall, ToolSpec } from "../../harness/core/contracts";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -42,6 +47,44 @@ export const KEEP_RECENT_RESULTS = 6;
 /** Recent results longer than this are cut to head + tail with a log_slice pointer. */
 export const RECENT_RESULT_CAP_CHARS = 6000;
 export const prefixHash = (system: string, tools: readonly ToolSpec[]): string => hashText(system + canonicalJson(tools));
+
+/** The task's own numbered requirements, restated under the plan request so the plan covers each one
+ *  (nemotron r26: the requirements sat in the first user message among 67–149 messages, and the plan
+ *  never named them). Only the first user message counts; capped. */
+export function requirementsOf(state: HarnessState): string {
+	const first = state.messages.find((m): m is Extract<Message, { kind: "user" }> => m.kind === "user");
+	if (!first) return "";
+	const items = first.text.split("\n").map((l) => /^\s*(\d+)\.\s+(.+)$/.exec(l)).filter((m): m is RegExpExecArray => !!m).slice(0, 12).map((m) => `  ${m[1]}. ${m[2]!.length > 160 ? `${m[2]!.slice(0, 157)}…` : m[2]}`);
+	if (items.length < 2) return "";
+	return `\n\nRequirements from the task, each needs a plan task that covers it:\n${items.join("\n")}`;
+}
+
+/** Does any live task carry a step that predicts a code change or a verification command? A board with
+ *  only reconnaissance steps (list/search/read) has no implementation plan, whatever its status. */
+export function boardHasWork(state: HarnessState, ids: readonly string[]): boolean {
+	return ids.some((id) => {
+		const task = state.ledger.tasks[id];
+		// Done work is work too: a green board that already changed code must not be told it has none.
+		if (!task || task.status === "stale" || task.origin === "divergence") return false;
+		return task.steps.some((st) => {
+			const tool = st.signal?.tool;
+			if (!tool) return false;
+			if (/^(write_file|edit_file|file_editor|append_file|insert_lines|apply_patch)/.test(tool)) return true;
+			return tool === "run_command" && !!st.signal?.path && isVerificationCommand(st.signal.path);
+		});
+	});
+}
+
+/** True while the run owes its plan: a plan.owed note was emitted and no task_replace has succeeded since. */
+export function planOwedNow(state: HarnessState): boolean {
+	let owedSeq = -1;
+	let replacedSeq = -1;
+	for (const m of state.messages) {
+		if (m.kind === "system" && m.rule === "plan.owed") owedSeq = Math.max(owedSeq, m.seq ?? -1);
+		if (m.kind === "tool" && m.name === "task_replace" && m.ok) replacedSeq = Math.max(replacedSeq, m.seq);
+	}
+	return owedSeq >= 0 && replacedSeq < owedSeq;
+}
 
 /** Task board as text, or undefined when there are no tasks. With runId, only that run's tasks. */
 export function taskBoard(state: HarnessState, runId?: string): string | undefined {
@@ -82,7 +125,13 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		}
 	}
 	const footer = planPath ? `\n\nActive plan: ${planPath} (read_plan or read_file fetches it — no need to search)` : "";
-	return `Task board:\n${lines.join("\n")}${footer}`;
+	// The plan request lives in the board every turn until a plan lands. A harness note alone aged out
+	// (nemotron r26: the note sat at T8; the model then used task ids that were never created, and the
+	// only plan arrived at the stop refusal, T57).
+	const owed = planOwedNow(state)
+		? `\n\nNo implementation plan exists yet: the investigation sketch is retired. Write your plan with one task_replace — the harness mints the task ids; the sketch ids above are history, and task_update on an id not listed here fails.${requirementsOf(state)}`
+		: !boardHasWork(state, ids) ? `\n\nThe board has no step that changes code yet. Before you write code, add the tasks that cover the task's requirements with one task_replace — the harness mints the task ids, and task_update on an id not listed here fails.${requirementsOf(state)}` : "";
+	return `Task board:\n${lines.join("\n")}${owed}${footer}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -156,7 +205,7 @@ export function inferHarnessPurpose(state: HarnessState): CallPurpose {
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 	value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 
-function pathsOfInput(input: unknown): string[] {
+export function pathsOfInput(input: unknown): string[] {
 	const o = asRecord(input);
 	if (!o) return [];
 	const out: string[] = [];
@@ -215,6 +264,10 @@ export interface WorkingFilesBudget {
 	maxFiles: number;
 	maxChars: number;
 	maxFileChars: number;
+	/** "written": pin only files this run changed (the state being built); "all" also pins read files. Default "all". */
+	scope?: "written" | "all";
+	/** Opt-in: up to a few small read-only files pinned beyond maxFiles (see the small-reads block in collectWorkingFiles). */
+	smallReads?: boolean;
 }
 
 export interface WorkingFile {
@@ -262,10 +315,47 @@ export function fullFileBlocks(output: string): Map<string, string[]> {
 	return out;
 }
 
+/** A pinned copy patched with an edit call's replacements, using the edit tool's own matcher
+ *  (findMatches + adaptIndentation, the same strategy cascade edit_file applies) so the copy changes
+ *  exactly as the file did — skipped edits skipped, matched ones applied. Measured 2026-12-16: an
+ *  exact-only patcher unpinned on the tool's whitespace-tolerant matches, and the pin never came back.
+ *  Unpins (undefined) when no edit applies or the line count disagrees with the tool's own "of N". */
+export function applyEditsExactly(lines: readonly string[], input: unknown, output: string): string[] | undefined {
+	const o = asRecord(input);
+	const raw = Array.isArray(o?.edits) ? o!.edits : o && (typeof o.old_text === "string" || typeof o.old_str === "string") ? [o] : undefined;
+	if (!raw?.length) return undefined;
+	let text = lines.join("\n");
+	for (const e of raw as Record<string, unknown>[]) {
+		const oldText = [e?.old_text, e?.old_str, e?.original_text].find((v): v is string => typeof v === "string")?.replace(/\r\n/g, "\n");
+		const newText = ([e?.new_text, e?.new_str].find((v): v is string => typeof v === "string") ?? "").replace(/\r\n/g, "\n");
+		// Mirror edit_file's best-effort batch exactly: an empty, unmatched or ambiguous edit is skipped
+		// (the tool reports it "NOT applied" and writes the rest) — measured 2026-12-16: a 5-edit batch
+		// with 1 applied unpinned the file for the rest of the run.
+		if (!oldText?.trim()) continue;
+		const matches = findMatches(text, oldText);
+		if (matches.length === 0 || (matches.length > 1 && !e?.replace_all)) continue;
+		for (const match of [...matches].reverse()) {
+			const replacement = match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+			text = text.slice(0, match.start) + replacement + text.slice(match.end);
+		}
+	}
+	if (text === lines.join("\n")) return undefined;
+	const out = text.split("\n");
+	const total = /\(lines \d+-\d+ of (\d+)\)/.exec(output)?.[1];
+	if (total !== undefined && Number(total) !== out.length) return undefined;
+	return out;
+}
+
 /** The freshest full copy of every file the run has produced — from a full
  *  read, a write_file's content, or an edit result carrying the updated text.
  *  Any later successful write to the path whose result carries no new full
  *  copy (contentless edits, appends, shell writes) invalidates the entry. */
+/** Answer to an explicit read of a pinned file that fits the working-copy size limit: the full
+ *  current text, so the model has what it asked for. The projection keeps it for the turn that asked. */
+export const WORKING_COPY_PREFIX = "Working-files copy: ";
+/** Every file the run holds a whole current copy of — the input for derived facts, not a pin budget. */
+const HELD_FILES: WorkingFilesBudget = { maxFiles: 12, maxChars: 2_000_000, maxFileChars: 400_000, scope: "all" };
+
 export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unknown>, budget: WorkingFilesBudget): WorkingFile[] {
 	const known = new Map<string, { lines: string[]; touched: number }>();
 	/** Selection priority (Run A measured the need: two 30-line config reads
@@ -283,8 +373,36 @@ export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unk
 		known.delete(p);
 		touch(p, seq);
 	};
+	// Observed disk changes are facts and outrank every inference below: applied in log order,
+	// interleaved with tool results by seq. New content re-pins without a read; a deletion or a change
+	// whose content was not captured drops the pin.
+	const observed = state.fileChanges ?? [];
+	let nextObserved = 0;
+	const applyObserved = (beforeSeq: number) => {
+		while (nextObserved < observed.length && observed[nextObserved]!.seq < beforeSeq) {
+			const rec = observed[nextObserved++]!;
+			for (const c of rec.changes) {
+				const p = normPath(c.path);
+				if (rec.callId) written.set(p, rec.seq);
+				if (c.kind !== "deleted" && typeof c.content === "string") {
+					const lines = c.content.replace(/\r\n/g, "\n").split("\n");
+					if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+					touch(p, rec.seq);
+					known.set(p, { lines, touched: rec.seq });
+				} else if (c.kind === "deleted") {
+					known.delete(p);
+					written.delete(p);
+				} else invalidate(p, rec.seq);
+			}
+		}
+	};
 	for (const m of state.messages) {
-		if (m.kind !== "tool" || !m.ok) continue;
+		if (m.seq !== undefined) applyObserved(m.seq);
+		if (m.kind !== "tool") continue;
+		// A failed call changed nothing on disk, so the pinned copy is still exact: keep it. Dropping it
+		// (r36: four of ten failed edits had no copy in context, and each failure begot the next) removed
+		// the only correct copy the model could copy from.
+		if (!m.ok) continue;
 		const input = inputs.get(m.callId);
 		const o = asRecord(input);
 		const paths = pathsOfInput(input).map(normPath);
@@ -293,6 +411,8 @@ export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unk
 				invalidate(normPath(t), m.seq);
 				written.set(normPath(t), m.seq);
 			}
+			// A scripted write with a dynamic target could be any file: drop every pin.
+			if (shellWriteUnknown(o.command as string)) for (const p of [...known.keys()]) invalidate(p, m.seq);
 			continue;
 		}
 		const isRead = READ_TOOLS.test(m.name) || (m.name === "file_editor" && !isWriteToolCall(m.name, input));
@@ -321,10 +441,21 @@ export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unk
 				continue;
 			}
 			const block = fullFileBlocks(m.output).get(p);
-			if (block) known.set(p, { lines: block, touched: m.seq });
+			if (block) {
+				known.set(p, { lines: block, touched: m.seq });
+				continue;
+			}
+			// Large files echo only the edited region, which used to drop the pin — measured 2026-12-16
+			// (qwen): past 400 lines every edit unpinned ExcelReader.java, reads were refused as
+			// reconstruction, and the model repaired code it could no longer see. Apply the edit to the
+			// pinned copy instead, when that is provably exact.
+			const prior = known.get(p);
+			const patched = prior && prior.lines.length ? applyEditsExactly(prior.lines, input, m.output) : undefined;
+			if (patched) known.set(p, { lines: patched, touched: m.seq });
 			else known.delete(p);
 		}
 	}
+	applyObserved(Number.POSITIVE_INFINITY);
 	// Plan-named paths: open live tasks' unsettled step signals and acceptance
 	// commands, matched to file stems/paths among the known files. A step asking
 	// for `mvn -Dtest=ExcelReaderTest test` makes the test file worth pinning
@@ -348,7 +479,7 @@ export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unk
 		}
 	}
 	const ordered = [...known.entries()]
-		.filter(([, e]) => e.lines.length > 0)
+		.filter(([p, e]) => e.lines.length > 0 && (budget.scope !== "written" || written.has(p)))
 		.sort((a, b) => {
 			const tier = ([p]: [string, { touched: number }]) => (written.has(p) ? 0 : planNamed.has(p) ? 1 : 2);
 			const ta = tier(a), tb = tier(b);
@@ -365,8 +496,30 @@ export function collectWorkingFiles(state: HarnessState, inputs: Map<string, unk
 		out.push({ path, lines: e.lines, touched: e.touched });
 		total += chars;
 	}
+	// Small read-only files get their own allowance (solar r1: Config.java, 26 lines, was re-read
+	// five times while four written files held every slot). Only where reads are already pinned
+	// (scope "all"): the written-only tier keeps its measured cost profile.
+	if (budget.smallReads && budget.scope !== "written") {
+		const picked = new Set(out.map((f) => f.path));
+		const small = [...known.entries()]
+			.filter(([p, e]) => !picked.has(p) && !written.has(p) && e.lines.length > 0 && e.lines.length <= SMALL_READ_MAX_LINES && e.lines.join("\n").length <= SMALL_READ_MAX_CHARS)
+			.sort((a, b) => b[1].touched - a[1].touched);
+		let extraFiles = 0, extraChars = 0;
+		for (const [path, e] of small) {
+			const chars = e.lines.join("\n").length;
+			if (extraFiles >= SMALL_READ_MAX_FILES || extraChars + chars > SMALL_READ_MAX_TOTAL_CHARS) continue;
+			out.push({ path, lines: e.lines, touched: e.touched });
+			extraFiles++;
+			extraChars += chars;
+		}
+	}
 	return out;
 }
+
+const SMALL_READ_MAX_LINES = 120;
+const SMALL_READ_MAX_CHARS = 5_000;
+const SMALL_READ_MAX_FILES = 3;
+const SMALL_READ_MAX_TOTAL_CHARS = 12_000;
 
 /** Model-facing render: a trailing system component right before the board. */
 export function workingFilesNote(files: readonly WorkingFile[]): string | undefined {
@@ -421,6 +574,16 @@ export function supersededResultSeqs(state: HarnessState): Set<number> {
 			latestSearch.set(`${m.name}:${canonicalJson(input ?? null)}`, Math.max(latestSearch.get(`${m.name}:${canonicalJson(input ?? null)}`) ?? 0, m.seq));
 		}
 	}
+	// Observed disk changes are writes of unknown position: whoever made them, every earlier read of
+	// the file is stale. Keyed by both the raw and normalized path, since reads keep the model's spelling.
+	for (const r of state.fileChanges ?? []) {
+		for (const c of r.changes) {
+			for (const key of new Set([c.path, normPath(c.path)])) {
+				latestWrite.set(key, Math.max(latestWrite.get(key) ?? 0, r.seq));
+				writesByPath.set(key, [...(writesByPath.get(key) ?? []), { seq: r.seq, line: undefined }]);
+			}
+		}
+	}
 	/** A later read of the same path covers this read's lines (whole-file reads cover everything). */
 	const coveredLater = (p: string, m: { seq: number; output: string }): boolean => {
 		const mine = readRange(m) ?? { start: 1, end: Number.MAX_SAFE_INTEGER };
@@ -433,7 +596,7 @@ export function supersededResultSeqs(state: HarnessState): Set<number> {
 	 */
 	const writeSupersedes = (p: string, m: { seq: number; output: string }): boolean => {
 		const mine = readRange(m) ?? { start: 1, end: Number.MAX_SAFE_INTEGER };
-		return (writesByPath.get(p) ?? []).some((w) => w.seq > m.seq && (w.line === undefined || mine.end >= w.line));
+		return [...(writesByPath.get(p) ?? []), ...(p !== normPath(p) ? writesByPath.get(normPath(p)) ?? [] : [])].some((w) => w.seq > m.seq && (w.line === undefined || mine.end >= w.line));
 	};
 	const superseded = new Set<number>();
 	for (const m of tools) {
@@ -447,6 +610,59 @@ export function supersededResultSeqs(state: HarnessState): Set<number> {
 		}
 	}
 	return superseded;
+}
+
+/**
+ * Reads made stale by an observed disk change (`workspace.changed`) and not since re-read or
+ * rewritten by a tool. The newest whole-file read of the path is updated in place with the current
+ * text when the observation captured it, so the model's copy is simply current; every other stale
+ * read (older duplicates, range reads, deletions, uncaptured content) becomes a pointer naming the
+ * change and asking for a re-read. seq → replacement output.
+ */
+export function observedReadUpdates(state: HarnessState, inputs: Map<string, unknown>): Map<number, string> {
+	const out = new Map<number, string>();
+	const records = state.fileChanges ?? [];
+	if (!records.length) return out;
+	const lastChange = new Map<string, { seq: number; change: import("../../harness/core/contracts").WorkspaceChange; callId?: string }>();
+	for (const r of records) for (const c of r.changes) lastChange.set(normPath(c.path), { seq: r.seq, change: c, ...(r.callId ? { callId: r.callId } : {}) });
+	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
+	const callName = new Map(tools.map((m) => [m.callId, m.name] as const));
+	// Latest tool contact (read or write) per path: a re-read or rewrite after the change makes it current.
+	const lastContact = new Map<string, number>();
+	for (const m of tools) {
+		if (!m.ok) continue;
+		const input = inputs.get(m.callId);
+		if (READ_TOOLS.test(m.name) || isWriteToolCall(m.name, input)) for (const p of pathsOfInput(input)) lastContact.set(normPath(p), Math.max(lastContact.get(normPath(p)) ?? 0, m.seq));
+	}
+	const updatedPaths = new Set<string>();
+	for (const m of [...tools].reverse()) {
+		if (!m.ok || !READ_TOOLS.test(m.name)) continue;
+		const paths = pathsOfInput(inputs.get(m.callId)).map(normPath);
+		if (paths.length !== 1) continue;
+		const p = paths[0]!;
+		const last = lastChange.get(p);
+		if (!last || last.seq <= m.seq) continue;
+		if ((lastContact.get(p) ?? 0) > last.seq) continue;
+		const cause = last.change.unsaved
+			? "unsaved edits in the editor"
+			: last.callId
+				? `by your ${callName.get(last.callId) ?? "tool"} call`
+				: "outside your calls — the editor or another process";
+		const range = readRange(m);
+		const whole = !range || (range.start === 1 && /\(lines 1-(\d+) of \1\)/.test(m.output.split("\n", 1)[0] ?? ""));
+		if (!updatedPaths.has(p) && whole && last.change.kind !== "deleted" && typeof last.change.content === "string") {
+			updatedPaths.add(p);
+			const lines = last.change.content.replace(/\r\n/g, "\n").split("\n");
+			if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+			const width = String(lines.length).length;
+			out.set(m.seq, `${p} (lines 1-${lines.length} of ${lines.length}) — updated: changed on disk at seq ${last.seq} (${cause}) after this read; this is the current text.\n${lines.map((l, i) => `${String(i + 1).padStart(width)}| ${l}`).join("\n")}`);
+			continue;
+		}
+		out.set(m.seq, last.change.kind === "deleted"
+			? `[stale read: ${p} was deleted at seq ${last.seq} (${cause}). log_slice from ${m.seq} to ${m.seq} recovers this older copy.]`
+			: `[stale read: ${p} changed on disk at seq ${last.seq} (${cause}) after this read — read it again for the current text. log_slice from ${m.seq} to ${m.seq} recovers this older copy.]`);
+	}
+	return out;
 }
 
 const RUN_COMMAND_TOOLS = /^(run_command|run_tests?)$/;
@@ -523,7 +739,8 @@ export function executionStateNote(state: HarnessState): string | undefined {
 	const latestVerdicts = new Map<string, { ok: boolean; seq: number }>();
 	for (const v of state.verdicts) latestVerdicts.set(v.command, { ok: v.ok, seq: v.seq });
 	if (latestVerdicts.size) {
-		const rows = [...latestVerdicts.entries()].slice(-4).map(([command, v]) => `${v.ok ? "passed" : "FAILED"} — \`${command}\` (seq ${v.seq})`);
+		const lastWrite = verificationTimeline(state, toolInputsByCallId(state)).writes.at(-1)?.seq ?? -1;
+		const rows = [...latestVerdicts.entries()].slice(-4).map(([command, v]) => `${v.ok ? "passed" : "FAILED"} — \`${command}\` (seq ${v.seq}${lastWrite > v.seq ? ", before later edits" : ""})`);
 		sections.push(`Validation: ${rows.join("; ")}`);
 	}
 	// Open issues: failed tool calls the same tool+target has not since resolved.
@@ -550,6 +767,8 @@ export function executionStateNote(state: HarnessState): string | undefined {
 			if (typeof cmd === "string") for (const p of shellWriteTargets(cmd)) written.set(p, m.seq);
 		}
 	}
+	// Files the run's own calls were observed to change, whatever tool did it.
+	for (const r of state.fileChanges ?? []) if (r.callId) for (const c of r.changes) if (c.kind !== "deleted") written.set(c.path, Math.max(written.get(c.path) ?? 0, r.seq));
 	// Label honestly: this is the ledger's write-tool record, not workspace truth.
 	// "Modified" collides with git vocabulary (created files show untracked, writes
 	// from earlier sessions or shell redirections never appear here) — models burned
@@ -580,6 +799,18 @@ const answerOf = (m: Extract<Message, { kind: "tool" }>): string | undefined => 
 	return summary && summary.length < m.output.length ? summary : undefined;
 };
 
+/** A compressed result's answer cut for a pointer: never inside an identifier or a signature. The
+ *  first line is kept whole up to 180 chars; longer text is cut at a word boundary near 110 (audit F3:
+ *  "…OPCPackage.getPart…" sent qwen searching for a method that the full line named exactly). */
+export function pointerAnswer(answer: string): string {
+	const first = answer.split("\n")[0]!;
+	if (answer.length <= 110) return answer;
+	if (first.length <= 180) return `${first}${first.length < answer.length ? " …" : ""}`;
+	const cut = first.slice(0, 111);
+	const boundary = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf(","), cut.lastIndexOf(";"));
+	return `${(boundary > 60 ? cut.slice(0, boundary) : cut.replace(/[\w$.]*$/, "")).trimEnd()} …`;
+}
+
 const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string => {
 	const answer = answerOf(m);
 	const recovery = `Recover it with log_slice from ${seq} to ${seq} or recall_context.]`;
@@ -590,12 +821,16 @@ const pointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string 
 		const h = /^([^\n(]+?) \(lines (\d+)-(\d+) of \d+\)/.exec(m.output.slice(0, 200));
 		return h ? `${h[1]} lines ${h[2]}-${h[3]}` : undefined;
 	})();
-	if (answer) return `[tool result compressed: ${answer} — full output ${m.output.length} chars at seq ${seq}${what ? ` (${what})` : ""}. ${recovery}`;
-	return `[tool result elided: ${m.name} returned ${m.output.length} chars at seq ${seq}${what ? ` (${what})` : ""}. ${recovery}`;
+	// Short by design: dozens of these are replayed every turn (measured ~250 chars each on qwen r3).
+	void recovery;
+	// Prefixes are kept (the manifest and trace parse them) and recovery keeps the wording the system prompt teaches.
+	const tail = `${what ? ` (${what})` : ""} at seq ${seq} · log_slice from ${seq} to ${seq}]`;
+	if (answer) return `[tool result compressed: ${pointerAnswer(answer)}${tail}`;
+	return `[tool result elided: ${m.name}, ${m.output.length} chars${tail}`;
 };
 
 const supersededPointerFor = (m: Extract<Message, { kind: "tool" }>, seq: number): string =>
-	`[superseded tool result: ${m.name} at seq ${seq} — a newer read/write of the same target exists; the current workspace is authoritative.]`;
+	`[superseded tool result: ${m.name} at seq ${seq} — a newer read/write of the same target exists; the current workspace is authoritative. log_slice from ${seq} to ${seq} recovers the original if needed.]`;
 
 const elision = (chars: number, seq: number): string =>
 	`[... ${chars} chars elided at seq ${seq}. log_slice from ${seq} to ${seq} recovers the full message.]`;
@@ -624,10 +859,321 @@ function compactCalls(calls: ToolCall[], seq: number): ToolCall[] {
  */
 export function compactHistory(messages: readonly Message[]): Message[] {
 	const boundary = Math.max(0, Math.floor((messages.length - KEEP_RECENT_MESSAGES) / COMPACT_CHUNK) * COMPACT_CHUNK);
+	const newest = messages.map((m) => m.kind).lastIndexOf("assistant");
 	return messages.map((m, i) => {
-		if (i >= boundary || m.kind !== "assistant") return m;
-		return { ...m, text: compactText(m.text, m.seq), toolCalls: compactCalls(m.toolCalls, m.seq) };
+		if (m.kind !== "assistant") return m;
+		// Narration beside tool calls is the model thinking out loud, not context: its decisions
+		// live in the calls, the code, the board and Current state. Measured (qwen 2m-r2, no
+		// reasoning channel): 29k- and 25k-char monologues replayed on every request — 73k chars
+		// of narration vs 31k of tool output in the final request. Older calling turns keep a
+		// one-line intent; the newest keeps a short head. The full text stays in the log.
+		if (m.toolCalls.length) {
+			const text = i === newest ? newestNarration(m.text, m.seq) : intentLine(m.text);
+			return { ...m, text, toolCalls: i >= boundary ? m.toolCalls : compactCalls(m.toolCalls, m.seq) };
+		}
+		// Text-only turns are answers to the user — conversation context, compacted by age only.
+		if (i >= boundary) return m;
+		const text = m.text.length > COMPACT_OVER_CHARS ? compactText(m.text, m.seq) : trimNarration(m.text);
+		return { ...m, text, toolCalls: compactCalls(m.toolCalls, m.seq) };
 	});
+}
+
+export const INTENT_LINE_CHARS = 120;
+export const NEWEST_NARRATION_CHARS = 300;
+
+/** The first sentence of a calling turn's narration, ≤120 chars: what the model meant to do. */
+export function intentLine(text: string): string {
+	const flat = text.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/\s+/g, " ").trim();
+	if (!flat) return "";
+	const sentence = /^.*?[.!?:](?=\s|$)/.exec(flat)?.[0] ?? flat;
+	return sentence.length <= INTENT_LINE_CHARS ? sentence : `${sentence.slice(0, INTENT_LINE_CHARS - 1)}…`;
+}
+
+function newestNarration(text: string, seq: number): string {
+	if (text.length <= NEWEST_NARRATION_CHARS) return text;
+	const cut = text.slice(0, NEWEST_NARRATION_CHARS);
+	const sentence = cut.lastIndexOf(". ");
+	return `${sentence > 80 ? cut.slice(0, sentence + 1) : `${cut}…`} [narration trimmed — log_slice from ${seq} to ${seq}]`;
+}
+
+/** Older assistant narration ("I see the issue. Let me fix…") keeps its opening only: the
+ *  decisions that matter live in the code, the board and build memory. Measured on qwen r3:
+ *  49 narration messages = 10.6k chars replayed every turn by turn 50. */
+export const NARRATION_KEEP_CHARS = 160;
+function trimNarration(text: string): string {
+	if (text.length <= NARRATION_KEEP_CHARS) return text;
+	const cut = text.slice(0, NARRATION_KEEP_CHARS);
+	const sentence = cut.lastIndexOf(". ");
+	return `${sentence > 80 ? cut.slice(0, sentence + 1) : cut}…`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Notes: shown once, then a marker. Facts: one deduplicated block.     */
+/* ------------------------------------------------------------------ */
+
+/** Notes whose content is ground truth about the project (signatures, symbol facts, research
+ *  excerpts) — aggregated into the Facts block instead of piling up in history. */
+export const FACT_RULES: ReadonlySet<string> = new Set(["classpath.facts", "implementation.symbol-facts", "research.facts", "behavior.contracts", "workspace.path-fact"]);
+/** Model turns a harness note stays in full before it becomes a one-line marker. */
+export const NOTE_KEEP_TURNS = 2;
+const FACTS_CAP_CHARS = 3500;
+
+function noteMarker(m: Extract<Message, { kind: "system" }>): string {
+	const first = m.text.split("\n")[0]!;
+	const sentence = first.length > 140 ? `${first.slice(0, 140)}…` : first;
+	return `[earlier harness note${m.rule ? ` (${m.rule})` : ""}, seq ${m.seq}: ${sentence}]`;
+}
+
+/** Fact notes derived from a failing build's error sites — true about THAT failure, stale once
+ *  a later verification passes. Measured (qwen 2m-r1): symbol facts from a fixed compile error
+ *  stayed in the block after the build went green, and the model spent 30 turns "fixing" the
+ *  non-error they described. Classpath signatures and research stay: they describe the API. */
+const FAILURE_SCOPED_FACT_RULES: ReadonlySet<string> = new Set(["implementation.symbol-facts"]);
+
+/** Identifiers in the latest failing check's error lines — the symbols a repair is about. */
+export function failureFocus(run: { ok: boolean; output: string } | undefined): Set<string> {
+	if (!run || run.ok) return new Set();
+	const lines = run.output.split("\n").filter((l) => /\[ERROR\]|error:|symbol:|location:|cannot|incompatible|does not exist/.test(l)).slice(0, 20).join("\n");
+	const ids = factIdentifiers(lines);
+	for (const generic of ["ERROR", "error", "cannot", "find", "symbol", "location", "class", "method", "variable", "java", "src", "main", "type", "of", "the", "and"]) ids.delete(generic);
+	return ids;
+}
+
+/** The Facts block: newest fact notes first, deduplicated by line, capped. A failure-scoped fact is
+ *  dropped once it no longer describes the code: a later check passed, or the code was edited after
+ *  it AND re-checked (the new result carries its own facts). A number is read as "the newest
+ *  passing verification seq" for callers that only know that.
+ *
+ *  API lookups (hover/signature/get_type_api answers) join as facts too — they are ground truth about
+ *  the classpath that generic compression otherwise cuts into pointers (audit F3). When `focus`
+ *  names the identifiers in the current failure, facts mentioning them are kept first, so the cap
+ *  evicts unrelated facts rather than the ones the repair needs. */
+export function factsNote(state: HarnessState, stale: number | ((factSeq: number) => boolean) = -1, focus: ReadonlySet<string> = new Set()): string | undefined {
+	const isStale = typeof stale === "number" ? (seq: number) => seq < stale : stale;
+	const entries: { seq: number; text: string }[] = [];
+	for (const m of state.messages) {
+		if (m.kind === "system" && !!m.rule && FACT_RULES.has(m.rule) && !(FAILURE_SCOPED_FACT_RULES.has(m.rule) && isStale(m.seq ?? -1))) entries.push({ seq: m.seq ?? -1, text: m.text });
+		else if (m.kind === "tool" && m.ok) {
+			const lines = apiFactLines(m.name, m.output);
+			if (lines.length) entries.push({ seq: m.seq, text: `API you looked up (${m.name}):\n${lines.join("\n")}` });
+		}
+	}
+	if (!entries.length) return undefined;
+	const mentionsFocus = (text: string) => focus.size > 0 && [...factIdentifiers(text)].some((id) => focus.has(id));
+	// Newest first; under a focus, failure-relevant facts move ahead of the rest (stable otherwise).
+	const ordered = [...entries].reverse().map((e, i) => ({ ...e, i, hot: mentionsFocus(e.text) })).sort((a, b) => Number(b.hot) - Number(a.hot) || a.i - b.i);
+	const seen = new Set<string>();
+	const kept: { seq: number; block: string }[] = [];
+	let total = 0;
+	for (const n of ordered) {
+		const lines = n.text.split("\n").filter((l) => {
+			const k = l.trim();
+			if (!k || seen.has(k)) return false;
+			seen.add(k);
+			return true;
+		});
+		const block = lines.join("\n");
+		if (!block || block.endsWith(":") || total + block.length > FACTS_CAP_CHARS) continue;
+		kept.push({ seq: n.seq, block });
+		total += block.length;
+	}
+	// Presentation stays newest-first regardless of eviction priority.
+	kept.sort((a, b) => b.seq - a.seq);
+	return kept.length ? `Facts about this project (read from its real classes and sources — authoritative, use them exactly):\n${kept.map((k) => k.block).join("\n\n")}` : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Build memory: the last verification and the failures already hit.    */
+/* ------------------------------------------------------------------ */
+
+const ERROR_LINE = /(\[ERROR\]\s+\S+\.\w+:\[\d+,\d+\].*|\berror(?:\[\w+\])?:.*|REQUIREMENT NOT MET.*|Tests run:.*(?:Failures|Errors): [1-9].*|\bFAIL(?:ED)?\b.*|AssertionError.*|Exception in .*)/;
+const BUILD_MEMORY_CAP = 1800;
+
+function errorLines(output: string, max: number): string[] {
+	const out: string[] = [];
+	for (const raw of output.split("\n")) {
+		// The tool's own exit banner ("tool error: exit 1") and harness annotations are not the
+		// build's error — matching them left Build memory with a content-free "error: exit 1".
+		if (/^\s*(?:tool error:\s*exit\b|\[harness:)/i.test(raw)) continue;
+		const m = ERROR_LINE.exec(raw);
+		if (!m) continue;
+		const line = m[1]!.replace(/\/\S*?\/(src|test|lib|app)\//g, "$1/").trim().slice(0, 220);
+		if (!out.includes(line)) out.push(line);
+		if (out.length >= max) break;
+	}
+	return out;
+}
+
+/** What the last build/test said, and every distinct failure already hit — the working memory a
+ *  repair loop needs. Measured on qwen r3: the model re-made a mistake it had named two turns
+ *  earlier ("XSSFReader is not auto-closeable") because that error had been digested away. */
+export function buildMemoryNote(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	const runs: { seq: number; ok: boolean; family: string; command: string; errors: string[] }[] = [];
+	for (const m of state.messages) {
+		if (m.kind !== "tool" || !RUN_COMMAND_TOOLS.test(m.name) || /^(Refused by|Blocked:|Refused:)/.test(m.output)) continue;
+		const cmd = asRecord(inputs.get(m.callId))?.command;
+		if (typeof cmd !== "string" || !isVerificationCommand(cmd)) continue;
+		const segment = verificationSegment(cmd).replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
+		runs.push({ seq: m.seq, ok: m.ok, family: verificationFamily(segment), command: segment.slice(0, 80), errors: m.ok ? [] : errorLines(m.output, 4) });
+	}
+	if (!runs.length) return undefined;
+	// A failure is no longer a mistake to avoid once a later run of the same check passes (or, for a
+	// compile-only failure, any later pass — the rule Current state applies). Measured r24: a compile
+	// error fixed at seq 118 was still listed "do not repeat" at seq 149.
+	const resolved = (r: (typeof runs)[number]): boolean =>
+		runs.some((x) => x.seq > r.seq && x.ok && (x.family === r.family || isCompileOnly(r.family)));
+	for (let i = runs.length - 1; i >= 0; i--) if (!runs[i]!.ok && resolved(runs[i]!)) runs[i] = { ...runs[i]!, errors: [] };
+	if (!runs.some((r) => r.errors.length)) return undefined;
+	// The latest result per check lives in Current state; Build memory is the history of distinct
+	// failures already hit, so a repair loop doesn't re-make a mistake it already made.
+	const latest = runs[runs.length - 1]!;
+	const scrub = (e: string) => e.replace(/\d+/g, "#");
+	const seen = new Set(latest.errors.map(scrub));
+	const earlier: string[] = [];
+	for (const r of [...runs].reverse().slice(1)) {
+		const e = r.errors[0];
+		if (!e || seen.has(scrub(e))) continue;
+		seen.add(scrub(e));
+		earlier.push(`    seq ${r.seq}: ${e}`);
+		if (earlier.length >= 5) break;
+	}
+	if (!earlier.length) return undefined;
+	const lines = ["Build memory — failures already hit this run (do not repeat these mistakes):", ...earlier];
+	const text = lines.join("\n");
+	return text.length <= BUILD_MEMORY_CAP ? text : `${text.slice(0, BUILD_MEMORY_CAP - 40)}\n[… build memory truncated]`;
+}
+
+/** First exposure: the result of the model's latest call, which it has not seen yet. It goes whole
+ *  (user direction, measured on qwen 2m-r2: a 7.7k test log head/tail-elided at first sight lost the
+ *  failure summary, and the model spent turns trying to recover it). Reduction happens only on
+ *  LATER turns. Two guards keep the request inside the window: a pathological result over
+ *  FIRST_EXPOSURE_CAP_CHARS, or graduated reduction under real budget pressure, lead with the
+ *  distilled failure lines so the cut can never remove the diagnosis. */
+export const FIRST_EXPOSURE_CAP_CHARS = 60_000;
+export function firstExposure(m: Extract<Message, { kind: "tool" }>, level: { recentCapChars: number }): Message {
+	const underPressure = level.recentCapChars < RECENT_RESULT_CAP_CHARS;
+	const cap = underPressure ? Math.floor(level.recentCapChars * 1.5) : FIRST_EXPOSURE_CAP_CHARS;
+	if (m.output.length <= cap) return m;
+	const digest = m.ok ? "" : renderFailureDigest(m.output);
+	if (!digest) return capResult(m, cap);
+	const lead = `[diagnosis — distilled from the full output below]\n${digest}\n[/diagnosis]\n`;
+	const rest = capResult(m, Math.max(600, cap - lead.length)) as typeof m;
+	return { ...m, output: `${lead}${rest.output}` };
+}
+
+/* ------------------------------------------------------------------ */
+/* Current state: the latest change and what is known about it now.    */
+/* ------------------------------------------------------------------ */
+
+export interface VerificationRun {
+	seq: number;
+	ok: boolean;
+	command: string;
+	family: string;
+	output: string;
+	/** The shell line can hide the build's own exit (`cmd; echo EXIT`): the output is real, the status is not. */
+	masked?: boolean;
+}
+
+/** Verification runs (not refused) and successful writes, in log order. Exit-masked runs stay in: their output is the
+ *  model's own build result, and leaving it out of Current state sent the model back to rerun the same build blind. */
+export function verificationTimeline(state: HarnessState, inputs: Map<string, unknown>): { runs: VerificationRun[]; writes: Array<{ seq: number; path: string }> } {
+	const runs: VerificationRun[] = [];
+	const writes: Array<{ seq: number; path: string }> = [];
+	for (const m of state.messages) {
+		if (m.kind !== "tool") continue;
+		const input = inputs.get(m.callId);
+		if (RUN_COMMAND_TOOLS.test(m.name) && !/^(Refused by|Blocked:|Refused:)/.test(m.output)) {
+			const cmd = asRecord(input)?.command;
+			if (typeof cmd === "string" && isVerificationCommand(cmd)) {
+				const segment = verificationSegment(cmd).replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
+				const masked = verificationExitCanBeMasked(cmd, m.output);
+				runs.push({ seq: m.seq, ok: m.ok, command: segment, family: verificationFamily(segment), output: m.output, ...(masked ? { masked: true } : {}) });
+			}
+		}
+		if (m.ok && isWriteToolCall(m.name, input)) for (const p of pathsOfInput(input)) writes.push({ seq: m.seq, path: p });
+	}
+	// Observed disk changes (scripts, formatters, the editor) change what the next build sees. Unsaved
+	// buffers do not: the build reads the disk.
+	for (const r of state.fileChanges ?? []) for (const c of r.changes) if (!c.unsaved) writes.push({ seq: r.seq, path: c.path });
+	writes.sort((a, b) => a.seq - b.seq);
+	return { runs, writes };
+}
+
+const isCompileOnly = (family: string): boolean => {
+	const [tool, goal] = family.split(" ");
+	return goal ? COMPILE_ONLY_GOALS.has(goal) : tool === "tsc" || tool === "javac";
+};
+
+const CURRENT_STATE_CAP = 1800;
+
+/** What is true NOW about the work: files changed since the last check, the latest result of each
+ *  check (marked when it predates later edits), and the current failure list. Rendered LAST in the
+ *  request — the most recent thing the model reads. Omitted when nothing was written or checked. */
+/**
+ * A failed run's error lines point at positions in the files as they were then. Once such a file has
+ * changed, its `path:[line,col]` lines name positions that no longer match the current copy (Working
+ * files shows the new text) — measured r24: the same 8 errors at old line numbers sat beside three
+ * successive rewrites of the file, and the model rewrote it again each turn instead of rebuilding.
+ * Those lines collapse to one count that says to rebuild; errors in unchanged files stay verbatim.
+ */
+function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{ seq: number; path: string }>, runSeq: number): string[] {
+	if (!laterWrites.length) return [...lines];
+	const changed = new Map<string, number>();
+	for (const w of laterWrites) {
+		const key = w.path.replace(/\\/g, "/");
+		changed.set(key, Math.max(changed.get(key) ?? 0, w.seq));
+	}
+	const fileOf = (line: string): string | undefined => {
+		for (const p of changed.keys()) {
+			const base = p.split("/").pop()!;
+			if (line.includes(`${p}:`) || new RegExp(`(^|[/\\s])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:`).test(line)) return p;
+		}
+		return undefined;
+	};
+	const out: string[] = [];
+	const staleCount = new Map<string, number>();
+	for (const l of lines) {
+		const p = fileOf(l);
+		if (p) staleCount.set(p, (staleCount.get(p) ?? 0) + 1);
+		else out.push(l);
+	}
+	for (const [p, n] of staleCount) out.push(`${n} error line${n === 1 ? "" : "s"} in ${p} reported against an earlier version — it changed at seq ${changed.get(p)}; their line numbers no longer match. Rebuild to see which remain (log_slice from ${runSeq} to ${runSeq} has the old list).`);
+	return out;
+}
+
+export function currentStateNote(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	const { runs, writes } = verificationTimeline(state, inputs);
+	if (!runs.length && !writes.length) return undefined;
+	const lastRunSeq = runs.at(-1)?.seq ?? -1;
+	const changed = new Map<string, number>();
+	for (const w of writes) if (w.seq > lastRunSeq) changed.set(w.path, w.seq);
+	// Latest run per check; a compile-only failure is resolved by any later passing run.
+	const latest = new Map<string, VerificationRun>();
+	for (const r of runs) latest.set(r.family, r);
+	const entries = [...latest.values()]
+		.filter((r) => !(isCompileOnly(r.family) && !r.ok && runs.some((x) => x.seq > r.seq && x.ok)))
+		.sort((a, b) => a.seq - b.seq);
+	const lines = ["Current state (after your latest change):"];
+	if (changed.size) {
+		const list = [...changed.entries()].map(([p, seq]) => `${p} (seq ${seq})`).join(", ");
+		lines.push(`- Changed since the last build/test: ${list}`);
+		lines.push(runs.length ? "- Not verified since these changes — run the build/test; results below predate them." : "- Not compiled or tested yet.");
+	}
+	for (const r of entries) {
+		const stale = writes.some((w) => w.seq > r.seq);
+		const status = r.masked ? "EXIT MASKED by the shell line — read its output below for the real result" : r.ok ? "PASSED" : "FAILED";
+		lines.push(`- \`${r.command.slice(0, 80)}\` (seq ${r.seq}): ${status}${stale ? " — ran before your later edits" : " — after your latest change"}`);
+		// A main-only compile passing says nothing about test sources edited after it.
+		const unchecked = r.ok ? [...new Set(writes.filter((w) => w.seq > r.seq && isTestSourcePath(w.path)).map((w) => w.path))] : [];
+		if (unchecked.length && compilesTestSources(r.command) === false) lines.push(`    does not compile test sources — ${unchecked.join(", ")} changed after it and is unchecked. Run a command that compiles tests (e.g. \`mvn test\`).`);
+		if (!r.ok || r.masked) {
+			const digest = renderFailureDigest(r.output, 10);
+			if (digest) lines.push(...staleAwareDigest(digest.split("\n"), writes.filter((w) => w.seq > r.seq), r.seq).map((l) => `    ${l}`));
+		}
+	}
+	const text = lines.join("\n");
+	return text.length <= CURRENT_STATE_CAP ? text : `${text.slice(0, CURRENT_STATE_CAP - 60)}\n[… full output: log_slice from ${lastRunSeq} to ${lastRunSeq}]`;
 }
 
 /** A tool result over the cap keeps its head and tail, with a log_slice pointer to the full text. */
@@ -660,12 +1206,13 @@ const REDUCTION_LEVELS: ReductionLevel[] = [
 	{ digestHead: 0, protectEmphasized: false, keepRecentResults: 2, recentCapChars: 1200 },
 ];
 
-export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFilesBudget?: WorkingFilesBudget): ProjectedContext {
+export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFilesBudget?: WorkingFilesBudget, scope?: ContextScope): ProjectedContext {
 	const fixedTokens = countTokens(system) + countJsonTokens(tools);
 	const messageBudget = Math.max(0, budget.inputTokens - fixedTokens);
 	const purpose = inferHarnessPurpose(state);
 	const emphasized = new Set(PURPOSE_EMPHASIS[purpose] ?? []);
 	const superseded = supersededResultSeqs(state);
+	const observedUpdates = observedReadUpdates(state, toolInputsByCallId(state));
 	const resolutions = commandResolutions(state);
 	// Evidence-consumed decay: calls that closed a step have served their purpose —
 	// the closure is the durable fact, and the payload's replay value drops to
@@ -687,6 +1234,28 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	const working = workingFilesBudget ? collectWorkingFiles(state, inputs, workingFilesBudget) : [];
 	const pinnedPaths = new Set(working.map((f) => f.path));
 	const workingNote = workingFilesNote(working);
+	const memoryNote = buildMemoryNote(state, inputs);
+	const currentNote = currentStateNote(state, inputs);
+	const verificationSeqs = state.messages
+		.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && RUN_COMMAND_TOOLS.test(m.name) && typeof asRecord(inputs.get(m.callId))?.command === "string" && isVerificationCommand(asRecord(inputs.get(m.callId))!.command as string))
+		.map((m) => m.seq);
+	const olderVerification = new Set(verificationSeqs.slice(0, -1));
+	const timeline = verificationTimeline(state, inputs);
+	const lookedUp = factsNote(state, (factSeq) =>
+		timeline.runs.some((r) => r.seq > factSeq && (r.ok || timeline.writes.some((w) => w.seq > factSeq && w.seq < r.seq))), failureFocus(timeline.runs.at(-1)));
+	// Signatures of every source file the run holds whole, derived from current text each turn (r24:
+	// the facts a call depended on were present only as 300+ lines of whole files).
+	const signatures = signatureFacts(collectWorkingFiles(state, inputs, HELD_FILES));
+	const facts = lookedUp && signatures ? `${lookedUp}\n\n${signatures}` : (lookedUp ?? signatures);
+	// A failed check that predates later edits is history, not the current state of the code.
+	const editedAfter = (seq: number): number | undefined => timeline.writes.find((w) => w.seq > seq)?.seq;
+	const failedRunSeqs = new Set(timeline.runs.filter((r) => !r.ok).map((r) => r.seq));
+	const markStale = (m: Message): Message => {
+		// Pointers/markers ("[tool result elided…", "[resolved…") carry no claim to qualify.
+		if (m.kind !== "tool" || !failedRunSeqs.has(m.seq) || m.output.startsWith("[")) return m;
+		const after = editedAfter(m.seq);
+		return after === undefined ? m : { ...m, output: `[ran before your edit at seq ${after} — the Current state section at the end says what is known now]\n${m.output}` };
+	};
 	const assembleAt = (level: ReductionLevel): Message[] => {
 		// Position-graded detail tiers: the answering turn is privileged. The
 		// newest result keeps the full cap — the model is acting on it right now —
@@ -728,12 +1297,27 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 				.slice(-2)
 				.map((m) => m.seq),
 		);
-		const digested = state.messages.map((m) => {
+		// Model turns after each message index — notes decay by how many turns have seen them.
+		const turnsAfterIdx: number[] = new Array(state.messages.length).fill(0);
+		for (let i = state.messages.length - 1, seen = 0; i >= 0; i--) {
+			turnsAfterIdx[i] = seen;
+			if (state.messages[i]!.kind === "assistant") seen++;
+		}
+		const digested = state.messages.flatMap((m, idx): Message[] => {
+			if (m.kind === "system" && m.seq !== undefined) {
+				// Facts live in the Facts block; notes are shown in full for NOTE_KEEP_TURNS, then a marker.
+				if (m.rule && FACT_RULES.has(m.rule)) return [];
+				return [turnsAfterIdx[idx]! >= NOTE_KEEP_TURNS ? { ...m, text: noteMarker(m) } : m];
+			}
+			return [markStale(digestOne(m))];
+		});
+		function digestOne(m: Message): Message {
 			if (m.kind !== "tool") return m;
 			// Pinned paths: the Working-files section carries the current content,
 			// so every result that produced or re-read it (full or range, any age,
 			// most recent included) is redundant — a pointer, not a replay.
 			if (pinnedPaths.size && m.ok) {
+				if (m.output.startsWith(WORKING_COPY_PREFIX) && currentTurn.has(m.seq)) return m;
 				const pin = pathsOfInput(inputs.get(m.callId)).map(normPath).find((p) => pinnedPaths.has(p));
 				if (pin && (READ_TOOLS.test(m.name) || (m.name === "file_editor" && !isWriteToolCall(m.name, inputs.get(m.callId))) || m.output.includes("Current content of ")))
 					return { ...m, output: `[content of ${pin} is current in Working files below]` };
@@ -742,9 +1326,16 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			// verdict lands — even inside the recent window, its error log is dead.
 			const resolution = resolutions.get(m.seq);
 			if (resolution) return { ...m, output: resolution };
-			if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
+			const update = observedUpdates.get(m.seq);
+			if (update !== undefined) {
+				if (update.startsWith("[stale read:")) return { ...m, output: update };
+				// The current text replaces the stale copy and then ages like any read. The old envelope
+				// summarized the stale text, so it goes.
+				const { envelope: _stale, ...rest } = m;
+				m = { ...rest, output: update };
+			} else if (superseded.has(m.seq)) return { ...m, output: supersededPointerFor(m, m.seq) };
 			const pos = currentTurn.has(m.seq) ? 0 : undefined;
-			if (pos === undefined && READ_TOOLS.test(m.name) && m.ok && !superseded.has(m.seq)) {
+			if (pos === undefined && READ_TOOLS.test(m.name) && m.ok && (!superseded.has(m.seq) || update !== undefined)) {
 				const paths = pathsOfInput(inputs.get(m.callId));
 				if (paths.length === 1 && workingPaths.has(paths[0]!) && m.output.length <= RECENT_RESULT_CAP_CHARS) return m;
 			}
@@ -759,7 +1350,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			if (BOARD_ADMIN_TOOLS.test(m.name) && pos !== 0) {
 				return { ...m, output: `[plan admin: ${m.name} at seq ${m.seq} — the authoritative current board is in the Task board section below. This was plan management, not work output.]` };
 			}
-			if (pos !== undefined) return capResult(m, Math.floor(level.recentCapChars * CURRENT_TURN_CAP_SCALE));
+			if (pos !== undefined) return firstExposure(m, level);
 			if (protectedRecovery.has(m.seq)) return capResult(m, Math.floor(level.recentCapChars * CURRENT_TURN_CAP_SCALE));
 			const retention0 = m.envelope?.retentionClass;
 			if (consumedEvidence.has((m as { callId?: string }).callId ?? "") && retention0 !== "critical") {
@@ -773,7 +1364,9 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			// is recovered on demand (log_slice / recall_context). Replaying a digest of each older
 			// result inflated every later request (solar: ~1k chars per old result, 30k by turn 18).
 			// Failed results keep their error digest, since the error text is what the next fix needs.
-			const keepErrorDigest = m.envelope?.retentionClass === "critical" && !m.ok && !RECOVERY_TOOLS.test(m.name);
+			// Build memory carries every distinct verification error, so only the newest failed
+			// verification keeps its error digest here; older ones are pointers.
+			const keepErrorDigest = m.envelope?.retentionClass === "critical" && !m.ok && !RECOVERY_TOOLS.test(m.name) && !(olderVerification.has(m.seq));
 			if (!keepErrorDigest) {
 				const answer = m.ok && RUN_COMMAND_TOOLS.test(m.name) ? answerOf(m) : undefined;
 				if (answer) return { ...m, output: `${answer}\n[command output compressed — verdict above is authoritative; full log recoverable with log_slice from ${m.seq} to ${m.seq}.]` };
@@ -801,7 +1394,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 				if (answer) return { ...m, output: `${answer}\n[command output compressed — verdict above is authoritative; full log recoverable with log_slice from ${m.seq} to ${m.seq}.]` };
 			}
 			return { ...m, output: digestFor(m, m.seq, effectiveHead) };
-		});
+		}
 		const compacted = compactHistory(digested);
 		// Messages covered by a recap are replaced by it; the recap boundary sits on a chunk edge, so the prefix stays stable.
 		// User inputs of the active task are never compacted away (retention matrix: canonical user
@@ -821,12 +1414,22 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		} else {
 			messages = compacted;
 		}
+		// Task scope: the active task's own turns behind a handoff of facts (no run history).
+		if (scope) messages = scopeToTask(messages, state, inputs, scope, runId);
 		// Structured execution state, then the board — trailing system components in canonical order.
+		// Trailing state, rebuilt every turn after the cached prefix: what is true now.
 		const note = executionStateNote(state);
 		if (note) messages.push({ kind: "system", text: note });
+		if (memoryNote) messages.push({ kind: "system", text: memoryNote });
+		if (facts) messages.push({ kind: "system", text: facts });
 		if (workingNote) messages.push({ kind: "system", text: workingNote });
 		const board = taskBoard(state, runId);
 		if (board) messages.push({ kind: "system", text: board });
+		// Last: the most recent thing the model reads is what is true now about its latest change.
+		if (currentNote) messages.push({ kind: "system", text: currentNote });
+		// Task scope closes the request with one explicit instruction for the next call.
+		const next = scope ? nextStepLine(state, inputs, runId) : undefined;
+		if (next) messages.push({ kind: "system", text: next });
 		return messages;
 	};
 
@@ -854,4 +1457,186 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		reductionLevel,
 		purpose,
 	};
+}
+
+/* ------------------------------------------------------------------ */
+/* Task-scoped context (contextScope "task"): one task at a time.      */
+/* ------------------------------------------------------------------ */
+
+/** Task-scoped context: the model sees the active task's own turns, not the run's whole history.
+ *  Everything before the task starts is replaced by a handoff of facts (finished tasks, files
+ *  changed and read, the last build verdict); turns older than `recentTurns` inside the task
+ *  become one ledger line each; a single "Next step" line closes the request. Measured motive
+ *  (solar csv-r4): by turn 101 the request was 296 items, two-thirds old calls, outputs and
+ *  narration, and the part saying what to do now was ~5%. */
+export interface ContextScope {
+	mode: "task";
+	/** Model turns inside the active task kept as-is; older ones become ledger lines. */
+	recentTurns?: number;
+}
+export const SCOPE_RECENT_TURNS = 4;
+
+/** The active task the scope is cut at, or undefined (no implementation task in progress — the
+ *  investigation sketch and between-task moments keep the full projection). */
+export function activeScopeTask(state: HarnessState, runId?: string): { id: string; since: number } | undefined {
+	const ids = runId ? tasksOfRun(state.ledger, runId) : state.ledger.order;
+	let best: { id: string; since: number } | undefined;
+	for (const id of ids) {
+		const t = state.ledger.tasks[id];
+		if (!t || t.status !== "in_progress" || t.origin === "divergence" || /^inv\d/.test(id)) continue;
+		const since = t.startedSeq ?? t.createdSeq;
+		if (since === undefined) continue;
+		if (!best || since < best.since) best = { id, since };
+	}
+	return best;
+}
+
+const targetOf = (name: string, input: unknown): string => {
+	const r = asRecord(input);
+	if (typeof r?.command === "string") return `\`${r.command.replace(/^cd \S+ && /, "").slice(0, 80)}\``;
+	const p = pathsOfInput(input)[0];
+	return p ? normPath(p) : "";
+};
+
+/** The facts that carry across a task boundary — no history, no narration. */
+export function taskHandoff(state: HarnessState, inputs: Map<string, unknown>, active: { id: string; since: number }, runId?: string): string {
+	const ids = runId ? tasksOfRun(state.ledger, runId) : state.ledger.order;
+	const task = state.ledger.tasks[active.id]!;
+	const acc = task.acceptance.kind === "command" ? `\`${task.acceptance.command}\`` : "none";
+	const done = ids
+		.map((id) => state.ledger.tasks[id])
+		.filter((t) => t && t.status === "done" && t.origin !== "divergence" && !/^inv\d/.test(t.id))
+		.map((t) => `- ${t!.title}`);
+	const timeline = verificationTimeline(state, inputs);
+	const changed = [...new Set(timeline.writes.filter((w) => w.seq < active.since).map((w) => normPath(w.path)))];
+	const read = new Set<string>();
+	for (const m of state.messages) {
+		if (m.kind !== "tool" || m.seq >= active.since || !m.ok || !READ_TOOLS.test(m.name)) continue;
+		for (const p of pathsOfInput(inputs.get(m.callId))) read.add(normPath(p));
+	}
+	for (const p of changed) read.delete(p);
+	const lastRun = timeline.runs.filter((r) => r.seq < active.since).at(-1);
+	const verdict = lastRun
+		? `\`${lastRun.command.replace(/^cd \S+ && /, "")}\` ${lastRun.ok ? "PASSED" : `FAILED — ${(failureDigest(lastRun.output, 1).lines[0]?.trim() ?? renderFailureDigest(lastRun.output).split("\n")[0] ?? "").slice(0, 200)}`}`
+		: "none yet";
+	return [
+		`Task handoff — you are working on ONE task now: "${task.title}" (acceptance: ${acc}).`,
+		"The history before this task is not shown. What carries over:",
+		done.length ? `Finished earlier:\n${done.join("\n")}` : "Finished earlier: nothing yet.",
+		changed.length ? `Files this run changed (current content is in Working files below, or read_file it): ${changed.join(", ")}` : "Files this run changed: none yet.",
+		read.size ? `Files read earlier (read again only what this task needs): ${[...read].slice(0, 12).join(", ")}` : "",
+		`Last build/test before this task: ${verdict}`,
+		"Any earlier output is recoverable with log_slice by its seq.",
+	]
+		.filter(Boolean)
+		.join("\n");
+}
+
+/** Cuts the projected history at the active task: handoff first, then the task's own turns —
+ *  turns older than `recentTurns` collapse to one ledger line each. Calls and their results are
+ *  dropped or kept together, so the wire pairing stays intact. */
+export function scopeToTask(messages: readonly Message[], state: HarnessState, inputs: Map<string, unknown>, scope: ContextScope, runId?: string): Message[] {
+	const active = activeScopeTask(state, runId);
+	if (!active) return [...messages];
+	const recentTurns = scope.recentTurns ?? SCOPE_RECENT_TURNS;
+	const kept: Message[] = [];
+	const userBefore: Message[] = [];
+	for (const m of messages) {
+		const seq = (m as { seq?: number }).seq;
+		if (seq === undefined) continue; // the recap: the handoff replaces it
+		if (seq < active.since) {
+			if (m.kind === "user") userBefore.push(m);
+			continue;
+		}
+		kept.push(m);
+	}
+	// Group the task's messages into turns: an assistant message and the results that answer it.
+	const turns: Message[][] = [];
+	const loose: Array<{ at: number; m: Message }> = [];
+	for (const m of kept) {
+		if (m.kind === "assistant") turns.push([m]);
+		else if (m.kind === "tool" && turns.length) turns.at(-1)!.push(m);
+		else if (m.kind === "system" && turns.length) turns.at(-1)!.push(m);
+		else loose.push({ at: turns.length, m });
+	}
+	const oldCount = Math.max(0, turns.length - recentTurns);
+	const original = new Map(state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool").map((m) => [m.callId, m]));
+	// The current step's start: the latest step closure in this task. Turns before it served steps
+	// that are finished — they collapse to one summary line; turns since it get a ledger line each.
+	const task = state.ledger.tasks[active.id]!;
+	const stepSince = Math.max(active.since, ...task.steps.map((st) => (st as { closedSeq?: number }).closedSeq ?? 0));
+	const outcomeOf = (callId: string): string => {
+		const r = original.get(callId);
+		if (!r) return "no result";
+		if (r.ok) return "ok";
+		const refused = /^Refused by ([\w.-]+)/.exec(r.output) ?? /^(Blocked): this call repeats/.exec(r.output);
+		if (refused) return `refused (${refused[1]})`;
+		return `FAILED: ${(failureDigest(r.output, 1).lines[0]?.trim() || renderFailureDigest(r.output).split("\n")[0] || r.output.split("\n").find((l) => l.trim()) || "").slice(0, 140)}`;
+	};
+	const oldTurns = turns.slice(0, oldCount);
+	const priorStep = oldTurns.filter((t) => (t[0] as Message & { seq: number }).seq < stepSince);
+	const inStep = oldTurns.filter((t) => (t[0] as Message & { seq: number }).seq >= stepSince);
+	const summary: string[] = [];
+	if (priorStep.length) {
+		const edits = new Map<string, number>();
+		let passed = 0;
+		let failed = 0;
+		for (const t of priorStep) {
+			for (const c of (t[0] as Extract<Message, { kind: "assistant" }>).toolCalls) {
+				const input = inputs.get(c.callId) ?? c.input;
+				if (isWriteToolCall(c.name, input)) for (const p of pathsOfInput(input)) edits.set(normPath(p), (edits.get(normPath(p)) ?? 0) + 1);
+				const cmd = asRecord(input)?.command;
+				if (typeof cmd === "string" && isVerificationCommand(cmd)) {
+					if (original.get(c.callId)?.ok) passed++;
+					else failed++;
+				}
+			}
+		}
+		const doneSteps = task.steps.filter((st) => st.status === "done").map((st) => st.text.slice(0, 90));
+		summary.push(`Steps already finished in this task: ${doneSteps.length ? doneSteps.map((t) => `"${t}"`).join("; ") : "none"}.`);
+		summary.push(`Before the current step: ${priorStep.length} turns — edits: ${[...edits].map(([p, n]) => `${p} ×${n}`).join(", ") || "none"}; builds/tests: ${passed} passed, ${failed} failed (distinct errors are in Build memory).`);
+	}
+	const LEDGER_CAP = 12;
+	const lines = inStep.map((turn) => {
+		const a = turn[0] as Extract<Message, { kind: "assistant" }>;
+		const calls = a.toolCalls.map((c) => `${c.name} ${targetOf(c.name, inputs.get(c.callId) ?? c.input)} → ${outcomeOf(c.callId)}`);
+		const intent = intentLine(a.text);
+		return `- seq ${a.seq}: ${intent ? `${intent} ` : ""}${calls.length ? calls.join("; ") : "(text only)"}`;
+	});
+	if (lines.length > LEDGER_CAP) summary.push(`(${lines.length - LEDGER_CAP} earlier turns in this step omitted — log_slice recovers them)`);
+	const ledgerLines = [...summary, ...lines.slice(-LEDGER_CAP)];
+	const out: Message[] = [...userBefore, { kind: "system", text: taskHandoff(state, inputs, active, runId) }];
+	for (const l of loose.filter((x) => x.at === 0)) out.push(l.m);
+	if (ledgerLines.length) out.push({ kind: "system", text: `Earlier in this task (oldest first; full detail via log_slice):\n${ledgerLines.join("\n")}` });
+	turns.forEach((turn, i) => {
+		if (i >= oldCount) out.push(...turn);
+		for (const l of loose.filter((x) => x.at === i + 1)) out.push(l.m);
+	});
+	return out;
+}
+
+/** One explicit instruction for the next call, derived from facts: an unbuilt change → build it;
+ *  a failed build → fix its first error; open steps → the first one; else finish. */
+export function nextStepLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
+	const active = activeScopeTask(state, runId);
+	if (!active) return undefined;
+	const task = state.ledger.tasks[active.id]!;
+	const timeline = verificationTimeline(state, inputs);
+	const lastRun = timeline.runs.at(-1);
+	const lastWrite = timeline.writes.at(-1);
+	// The check that matters now: the current step's own command, else the last check run in this
+	// task (what the model is iterating on), else the task's acceptance command.
+	const openStep = task.steps.find((st) => st.status !== "done" && st.status !== "failed");
+	const stepCommand = openStep?.signal?.tool === "run_command" ? openStep.signal.path : undefined;
+	const taskRun = timeline.runs.filter((r) => r.seq >= active.since).at(-1)?.command.replace(/^cd \S+ && /, "").replace(/\s*2>&1.*$/, "");
+	const command = stepCommand ?? taskRun ?? (task.acceptance.kind === "command" ? task.acceptance.command : lastRun?.command.replace(/^cd \S+ && /, ""));
+	const cmd = command ? `\`${command}\`` : "the project's build/test command";
+	if (lastWrite && (!lastRun || lastWrite.seq > lastRun.seq)) return `Next step: run ${cmd} — your change to ${normPath(lastWrite.path)} has not been built yet. Decide the next edit from its result.`;
+	if (lastRun && !lastRun.ok) {
+		// The first failing test or compile error itself — not the totals line.
+		const first = (failureDigest(lastRun.output, 1).lines[0] ?? renderFailureDigest(lastRun.output).split("\n")[0])?.trim().slice(0, 220);
+		return `Next step: fix the first error from ${cmd}${first ? `: ${first}` : ""}. Change only what it names, then run ${cmd} again.`;
+	}
+	if (openStep) return `Next step: ${openStep.text}`;
+	return `Next step: this task's steps are done — ${lastRun?.ok ? "its build/test passed after your last change; mark it done" : `run ${cmd} to confirm it`}.`;
 }

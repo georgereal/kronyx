@@ -81,14 +81,16 @@ describe("board.divergence-cap", () => {
 	const divergenceTasks = (n: number, planId = "p1") =>
 		Object.fromEntries(Array.from({ length: n }, (_, i) => [`x${i + 1}`, { id: `x${i + 1}`, origin: "divergence", planId, status: "done", acceptance: { kind: "none" }, steps: [] }]));
 
-	it("allows below the cap and denies off-plan work at the cap", async () => {
+	it("allows below the cap, and at the cap only notes off-plan work — never denies it", async () => {
 		const rule = capRule();
 		const below = ledgerWith({ t1: planTask(), ...divergenceTasks(3) });
 		expect(await rule.decide(ctx(below, "write_file", { path: "other.ts" }))).toEqual({ kind: "allow" });
 		const at = ledgerWith({ t1: planTask(), ...divergenceTasks(4) });
-		const denied = await rule.decide(ctx(at, "write_file", { path: "other.ts" }));
-		expect(denied.kind).toBe("deny");
-		expect(denied.kind === "deny" && denied.reason).toContain("task_replace");
+		const first = await rule.decide(ctx(at, "write_file", { path: "other.ts" }));
+		expect(first.kind).toBe("note");
+		expect(first.kind === "note" && first.text).toContain("task_replace");
+		// One note per plan epoch; later off-plan calls simply run.
+		expect((await rule.decide(ctx(at, "write_file", { path: "other.ts" }))).kind).toBe("allow");
 	});
 
 	it("still allows on-plan calls at the cap", async () => {
@@ -104,7 +106,8 @@ describe("board.divergence-cap", () => {
 			...divergenceTasks(4, "p1"),
 			t2: { id: "t2", title: "t2", planId: "p2", origin: "plan", acceptance: { kind: "none" }, steps: [] },
 		});
-		expect(await rule.decide(ctx(replanned, "write_file", { path: "other.ts" }))).toEqual({ kind: "allow" });
+		// Re-licensed means never denied (a step-less new plan may add the one-time "replace the sketch" note).
+		expect((await rule.decide(ctx(replanned, "write_file", { path: "other.ts" }))).kind).not.toBe("deny");
 	});
 
 	it("is absent without a runId", () => {

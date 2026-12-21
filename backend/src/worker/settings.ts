@@ -1,5 +1,6 @@
 import type { Db } from "mongodb";
 import type { ProviderSettings } from "../../../src/agent/types";
+import type { AutonomyTier } from "../../../src/harness/control/types";
 import { getCache } from "./cache";
 
 export interface UserSettings {
@@ -15,6 +16,7 @@ interface Profile {
 	enabled?: boolean;
 	models?: { id: string; contextWindow?: number; maxTokens?: number }[];
 	apiShape?: "cline" | "responses" | "conversations" | "chat" | "auto";
+	autonomy?: AutonomyTier | "auto";
 }
 
 /** Read users/{uid}.settings — BYOK profiles + secrets synced from the editors/web. */
@@ -63,6 +65,7 @@ export function resolveProvider(
 			apiKey,
 			profile: job.profile,
 			...(profile.apiShape && profile.apiShape !== "auto" ? { apiShape: profile.apiShape } : {}),
+			...(profile.autonomy && profile.autonomy !== "auto" ? { autonomy: profile.autonomy, autonomySource: "model-profile" as const } : {}),
 			...(selectedModel?.contextWindow ? { contextWindow: selectedModel.contextWindow } : {}),
 			...(selectedModel?.maxTokens ? { maxTokens: selectedModel.maxTokens } : {}),
 			maxIterations: Number(settings.data.agentMaxIterations) || 300,

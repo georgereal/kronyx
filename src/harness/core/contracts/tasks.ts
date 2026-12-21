@@ -5,6 +5,7 @@
  */
 
 import { expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
+import { isVerificationCommand } from "../../tools/verification";
 
 export const TASK_STATUSES = ["pending", "in_progress", "blocked", "done", "stale"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -55,6 +56,9 @@ export interface Task {
 }
 
 export function parseAcceptance(value: unknown, path = "acceptance"): Acceptance {
+	// A bare command string is the same check as {kind: "command", command}, when it really is a
+	// verification command. Prose is not a command: running it would be wrong, so it stays a schema error.
+	if (typeof value === "string" && isVerificationCommand(value.trim())) return { kind: "command", command: value.trim() };
 	const o = expectObject(value, path);
 	if (o.kind === "command") return { kind: "command", command: expectString(o.command, `${path}.command`) };
 	if (o.kind === "reviewer") return { kind: "reviewer", rubric: expectString(o.rubric, `${path}.rubric`) };

@@ -596,4 +596,207 @@ export const SCENARIOS: Scenario[] = [
 			},
 		}]
 		: []),
+	// ── Mid-tier ladder on the same real repo ────────────────────────────────
+	// excel-streaming gates on recalling obscure POI event-API signatures — every
+	// weak model dies on axis A (API recall) before axis B (agentic loop) is even
+	// tested. These scenarios keep axis A easy (JDK + the POI usermodel API the
+	// codebase already uses) while making axis B real: multi-file changes, CLI
+	// parsing, shared logic, new tests, several compile→test→repair cycles.
+	...(loadProjectRepo()
+		? [
+			{
+				id: "threadestimator-csv-input",
+				mode: "code" as const,
+				maxTurns: 1000,
+				task: `Add CSV input support to this Java project alongside the existing XLSX support. The program currently reads Config.DEFAULT_INPUT (an .xlsx) via ExcelReader and prints one "[reponame](githuburl),reponame,humanSize" line per row. Requirements:
+1. ThreadEstimator.main accepts an optional input path as its first CLI argument; with no argument it uses Config.DEFAULT_INPUT exactly as today.
+2. Input format is chosen by file extension: .csv uses a new CSV reading path; .xlsx keeps the existing ExcelReader path unchanged; any other extension prints a clear error message and exits non-zero.
+3. CSV files have a header row with the same three columns as the Excel sheet — githuburl, reponame, filesize — matched by header name case-insensitively. Output rows keep the identical "[reponame](githuburl),reponame,size" format, and filesize cells support the same plain-bytes and KB/MB/GB-suffix values as the Excel path.
+4. Rows with missing required values are skipped, matching the Excel path's blank handling.
+5. mvn -q compile succeeds and mvn test passes.
+6. Add JUnit tests covering the CSV path: multi-row input, case-insensitive headers, and suffix-based file sizes.
+Done means: running the program on the provided repos.csv prints the expected formatted rows, the xlsx path is untouched, and the build is green.`,
+				prepare: () => {
+					const copy = workspaceCopy(loadProjectRepo()!);
+					projectTestBaselines.set("threadestimator-csv-input", testFiles(copy));
+					csvFixtures(copy);
+					return copy;
+				},
+				gates(run: LiveRun, a: Analysis): Gate[] {
+					const prod = Object.values(sourceFiles(run.root)).join("\n");
+					const tst = testFiles(run.root);
+					const checks = [
+						{ name: "CSV input path implemented", pass: /["']\.?csv["']/i.test(prod), detail: "no csv extension check in production sources (a class named CSVReader does not count; endsWith(\".csv\") and equalsIgnoreCase(\"csv\") both do)" },
+						{ name: "input path accepted from CLI arg", pass: /args\[|args\.length|args != null/.test(prod), detail: "main does not read a CLI argument" },
+						{ name: "CSV tests added", pass: Object.entries(tst).some(([f, t]) => /csv/i.test(f + t) && /@Test\b/.test(t)), detail: "no test file mentions csv" },
+					];
+					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-input") ?? {}, checks);
+				},
+			},
+			{
+				id: "threadestimator-csv-report",
+				mode: "code" as const,
+				maxTurns: 1000,
+				task: `Extend this Java project: CSV input support plus row filtering and a run summary, alongside the existing XLSX support. The program currently reads Config.DEFAULT_INPUT (an .xlsx) via ExcelReader and prints one "[reponame](githuburl),reponame,humanSize" line per row. Requirements:
+1. ThreadEstimator.main accepts an optional input path as its first CLI argument (default Config.DEFAULT_INPUT) and chooses the reader by extension: .csv → new CSV path, .xlsx → existing ExcelReader unchanged, anything else → clear error and non-zero exit.
+2. CSV files have a header row with githuburl, reponame, filesize columns matched by header name case-insensitively; output rows keep the identical "[reponame](githuburl),reponame,size" format with the same plain-bytes and KB/MB/GB filesize values.
+3. A "--min-size=<bytes>" flag drops rows whose filesize is below the threshold; it applies to BOTH csv and xlsx input.
+4. After all rows, print a summary line "Processed <N> repos, total size <human-readable>" where N counts rows actually printed after filtering and the size uses the same B/KB/MB/GB formatting as rows.
+5. Rows with missing required values are skipped, matching the Excel path's blank handling.
+6. mvn -q compile succeeds and mvn test passes; the xlsx path and its tests stay intact.
+7. Add JUnit tests covering the CSV path (multi-row, case-insensitive headers, suffix sizes) and the min-size filter.
+Done means: the program handles repos.csv and repos_weird.csv correctly with and without --min-size, prints the summary, the xlsx path is untouched, and the build is green.`,
+				prepare: () => {
+					const copy = workspaceCopy(loadProjectRepo()!);
+					projectTestBaselines.set("threadestimator-csv-report", testFiles(copy));
+					csvFixtures(copy);
+					return copy;
+				},
+				gates(run: LiveRun, a: Analysis): Gate[] {
+					const prod = Object.values(sourceFiles(run.root)).join("\n");
+					const tst = testFiles(run.root);
+					const checks = [
+						{ name: "CSV input path implemented", pass: /["']\.?csv["']/i.test(prod), detail: "no csv extension check in production sources (a class named CSVReader does not count; endsWith(\".csv\") and equalsIgnoreCase(\"csv\") both do)" },
+						{ name: "input path accepted from CLI arg", pass: /args\[|args\.length|args != null/.test(prod), detail: "main does not read a CLI argument" },
+						{ name: "--min-size flag handled", pass: /min-size/.test(prod), detail: "no --min-size handling found" },
+						{ name: "summary line printed", pass: /processed|total size/i.test(prod), detail: "no summary output found" },
+						{ name: "CSV/filter tests added", pass: Object.entries(tst).some(([f, t]) => /csv|filter|min/i.test(f + t) && /@Test\b/.test(t)), detail: "no test file mentions csv/filter" },
+					];
+					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-report") ?? {}, checks);
+				},
+			},
+			{
+				id: "threadestimator-csv-regression",
+				mode: "code" as const,
+				maxTurns: 1000,
+				task: `Two things in this Java project. FIRST, a regression: formatted file sizes are wrong — users report sizes display incorrectly (1024 bytes no longer shows as "1.00 KB", and suffixed inputs like "500KB" come out wrong too). Find and fix it; the existing tests should catch it. SECOND, add CSV input support alongside XLSX: optional input path as the first CLI arg (default Config.DEFAULT_INPUT), format by extension (.csv new path, .xlsx unchanged, else clear error + non-zero exit), same githuburl/reponame/filesize columns matched by header name case-insensitively, identical "[reponame](githuburl),reponame,size" output with the same filesize values, missing values skipped like the Excel path. mvn -q compile succeeds and mvn test passes; add JUnit tests for the CSV path (multi-row, case-insensitive headers, suffix sizes). Done means the regression is fixed, repos.csv prints the expected rows, the xlsx path works, and the build is green.`,
+				prepare: () => {
+					const copy = workspaceCopy(loadProjectRepo()!);
+					projectTestBaselines.set("threadestimator-csv-regression", testFiles(copy));
+					// Seed the regression: the human-readable formatter divides by
+					// 1000 instead of 1024 — "1.00 KB"/"2.00 MB" assertions in the
+					// existing tests fail until it is repaired.
+					const reader = path.join(copy, "src/main/java/com/threadestimator/ExcelReader.java");
+					const src = fs.readFileSync(reader, "utf8");
+					const seeded = src.replace("size /= 1024", "size /= 1000");
+					if (seeded === src) throw new Error("csv-regression seed failed: 'size /= 1024' not found in ExcelReader.java");
+					fs.writeFileSync(reader, seeded);
+					csvFixtures(copy);
+					return copy;
+				},
+				gates(run: LiveRun, a: Analysis): Gate[] {
+					const prod = Object.values(sourceFiles(run.root)).join("\n");
+					const tst = testFiles(run.root);
+					const checks = [
+						{ name: "filesize formatting regression fixed", pass: !/size \/= 1000/.test(prod), detail: "decimal divisor still wrong" },
+						{ name: "CSV input path implemented", pass: /["']\.?csv["']/i.test(prod), detail: "no csv extension check in production sources (a class named CSVReader does not count; endsWith(\".csv\") and equalsIgnoreCase(\"csv\") both do)" },
+						{ name: "input path accepted from CLI arg", pass: /args\[|args\.length|args != null/.test(prod), detail: "main does not read a CLI argument" },
+						{ name: "CSV tests added", pass: Object.entries(tst).some(([f, t]) => /csv/i.test(f + t) && /@Test\b/.test(t)), detail: "no test file mentions csv" },
+					];
+					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-regression") ?? {}, checks);
+				},
+			},
+		]
+		: []),
 ];
+
+/** Pre-run test-file snapshots for the CSV scenarios' "tests not gutted" gate. */
+const projectTestBaselines = new Map<string, Record<string, string>>();
+
+/** Fixture CSVs dropped into project copies so the model can smoke-test the new
+ *  input path by hand: normal rows, mixed size formats, and a weird-case header
+ *  file exercising case-insensitive column matching. */
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+	let c = n;
+	for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+	return c >>> 0;
+});
+const crc32 = (buf: Buffer): number => {
+	let c = 0xffffffff;
+	for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8);
+	return (c ^ 0xffffffff) >>> 0;
+};
+/** A stored (uncompressed) zip — enough for a minimal xlsx without a dependency. */
+function storedZip(files: Array<{ name: string; text: string }>): Buffer {
+	const parts: Buffer[] = [];
+	const central: Buffer[] = [];
+	let offset = 0;
+	for (const f of files) {
+		const name = Buffer.from(f.name, "utf8");
+		const data = Buffer.from(f.text, "utf8");
+		const crc = crc32(data);
+		const local = Buffer.alloc(30);
+		local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc, 14);
+		local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(name.length, 26);
+		parts.push(local, name, data);
+		const dir = Buffer.alloc(46);
+		dir.writeUInt32LE(0x02014b50, 0); dir.writeUInt16LE(20, 4); dir.writeUInt16LE(20, 6); dir.writeUInt32LE(crc, 16);
+		dir.writeUInt32LE(data.length, 20); dir.writeUInt32LE(data.length, 24); dir.writeUInt16LE(name.length, 28);
+		dir.writeUInt32LE(offset, 42);
+		central.push(dir, name);
+		offset += 30 + name.length + data.length;
+	}
+	const cdata = Buffer.concat(central);
+	const end = Buffer.alloc(22);
+	end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+	end.writeUInt32LE(cdata.length, 12); end.writeUInt32LE(offset, 16);
+	return Buffer.concat([...parts, cdata, end]);
+}
+/** The XLSX input the code names (Config.DEFAULT_INPUT): same rows as repos.csv, header first. */
+function techDebtXlsx(rows: string[][]): Buffer {
+	const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+	const cell = (ref: string, v: string) => `<c r="${ref}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+	const cols = "ABC";
+	const sheetRows = rows.map((r, i) => `<row r="${i + 1}">${r.map((v, j) => cell(`${cols[j]}${i + 1}`, v)).join("")}</row>`).join("");
+	return storedZip([
+		{ name: "[Content_Types].xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>' },
+		{ name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+		{ name: "xl/workbook.xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+		{ name: "xl/_rels/workbook.xml.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+		{ name: "xl/worksheets/sheet1.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>` },
+	]);
+}
+
+function csvFixtures(root: string): void {
+	fs.writeFileSync(path.join(root, "repos.csv"), [
+		"githuburl,reponame,filesize",
+		"https://github.com/acme/alpha,alpha,512KB",
+		"https://github.com/acme/beta,beta,1.5 MB",
+		"https://github.com/acme/gamma,Gamma Utils,2 GB",
+		"https://github.com/acme/delta,delta,1024",
+		"",
+	].join("\n"));
+	// The input Config.DEFAULT_INPUT names — the project's own default path (src/main/resources/tech_debt.xlsx)
+	// does not exist in the repo, and the task names it, so the fixture provides it (same rows as repos.csv).
+	fs.mkdirSync(path.join(root, "src/main/resources"), { recursive: true });
+	fs.writeFileSync(path.join(root, "src/main/resources/tech_debt.xlsx"), techDebtXlsx([
+		["githuburl", "reponame", "filesize"],
+		["https://github.com/acme/alpha", "alpha", "512KB"],
+		["https://github.com/acme/beta", "beta", "1.5 MB"],
+		["https://github.com/acme/gamma", "Gamma Utils", "2 GB"],
+		["https://github.com/acme/delta", "delta", "1024"],
+	]));
+	fs.writeFileSync(path.join(root, "repos_weird.csv"), [
+		"GitHubURL,RepoName,FileSize",
+		"https://github.com/acme/epsilon,epsilon,256 KB",
+		"https://github.com/acme/zeta,zeta,3GB",
+		"",
+	].join("\n"));
+}
+
+/** Shared gate tail for the ThreadEstimator project scenarios: compile, tests,
+ *  original-tests-not-gutted (same @Test-count baseline the excel oracle uses),
+ *  then the scenario's own static checks. */
+function projectScenarioGates(run: LiveRun, a: Analysis, baselineTestFiles: Record<string, string>, checks: { name: string; pass: boolean; detail?: string }[]): Gate[] {
+	const gates = sharedGates(a);
+	const compiles = mavenRun(run.root, ["-DskipTests", "compile"]).status === 0;
+	const testsPass = compiles && mavenRun(run.root, ["test"]).status === 0;
+	gates.push(modelGate("project compiles", compiles));
+	gates.push(modelGate("mvn test passes", testsPass));
+	const countTests = (files: Record<string, string>) => Object.values(files).reduce((sum, t) => sum + (t.match(/@Test\b/g)?.length ?? 0), 0);
+	const baselineCount = countTests(baselineTestFiles);
+	const currentCount = countTests(testFiles(run.root));
+	gates.push(modelGate("original tests were not gutted", currentCount >= baselineCount, currentCount < baselineCount ? `test method count dropped from ${baselineCount} to ${currentCount}` : undefined));
+	for (const c of checks) gates.push(modelGate(c.name, c.pass, c.detail));
+	return gates;
+}

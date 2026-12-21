@@ -9,6 +9,9 @@ import type { EventLog } from "../core/eventLog";
 
 export const RECALL_TOOL = "recall_context";
 const MAX_OUTPUT = 8000;
+/** A fetch by toolCallId promises the FULL result — the expansion contract. Bounded only for
+ *  pathological sizes (head + tail; failures live at the tail). */
+const FULL_RESULT_CAP = 60_000;
 const MAX_HITS = 5;
 const SNIPPET_RADIUS = 200;
 
@@ -114,7 +117,10 @@ export function withRecall(base: ToolPort, log: EventLog, scorer?: RecallScorer,
 				const bySeq = seqMatch ? Number(seqMatch[1]) : undefined;
 				const finished = events.find((e) => e.type === "tool.finished" && (e.callId === args.toolCallId || e.seq === bySeq));
 				if (!finished || finished.type !== "tool.finished") return { ok: false, output: `No tool result with toolCallId ${args.toolCallId}.` };
-				return { ok: true, output: finished.output.slice(0, MAX_OUTPUT) };
+				const out = finished.output;
+				if (out.length <= FULL_RESULT_CAP) return { ok: true, output: out };
+				const head = Math.floor(FULL_RESULT_CAP / 6);
+				return { ok: true, output: `${out.slice(0, head)}\n…[${out.length - FULL_RESULT_CAP} chars omitted]…\n${out.slice(-(FULL_RESULT_CAP - head))}` };
 			}
 			if (typeof args.query === "string" && args.query.trim()) {
 				const runsScope = args.scope === "runs" || typeof args.runId === "string" || typeof args.task === "string" || args.runIndex !== undefined;

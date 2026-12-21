@@ -9,9 +9,12 @@ import { parseStep, parseTask, STEP_STATUSES, TASK_STATUSES } from "./tasks";
 import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
+import { parseRunControl, type RunControl } from "../../control/types";
 
 export interface ToolCall {
 	callId: string;
+	/** Present only when an ambiguous provider id needed a local execution id. */
+	idObservation?: { kind: "missing" | "duplicate" | "reused"; providerId: string | null };
 	name: string;
 	input: unknown;
 }
@@ -21,6 +24,19 @@ export interface ProviderItems {
 	providerId: string;
 	modelId: string;
 	items: unknown[];
+}
+
+/** Exact provider-boundary capture for one successful model invocation. The
+ *  request is the JSON body actually accepted by the endpoint; for Responses
+ *  the response is the terminal response.completed object (not SSE deltas).
+ *  Chat completions have no terminal aggregate in streaming mode, so that
+ *  shape carries a reconstructed final completion object instead. */
+export interface WireCapture {
+	shape: "responses" | "conversations" | "chat";
+	endpoint: string;
+	request: Record<string, unknown>;
+	response?: Record<string, unknown>;
+	responseMode: "terminal" | "reconstructed";
 }
 
 export interface Usage {
@@ -43,11 +59,13 @@ export type EventBody =
 	 *  the prompt stays primary; history is awareness with drill-down tools.
 	 *  Text is the whole payload: one line per run plus how to pull details. */
 	| { type: "run.history"; text: string }
-	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; providerItems?: ProviderItems }
+	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; responseId?: string; providerItems?: ProviderItems }
+	/** Observability-only exact provider-boundary exchange — never projected, never model-facing. */
+	| { type: "model.wire"; turn: number; purpose?: string; wire: WireCapture; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; responseId?: string }
 	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
 	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[]; tools?: string[]; hiddenTools?: string[]; stripped?: boolean; implementationStartLocked?: boolean }
 	| { type: "tool.requested"; callId: string; name: string; input: unknown }
-	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string }
+	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string; refused?: boolean }
 	| { type: "task.created"; task: Task; usage?: Usage }
 	| { type: "task.updated"; id: string; to: TaskStatus; reason?: string }
 	| { type: "task.removed"; id: string }
@@ -55,6 +73,7 @@ export type EventBody =
 	| { type: "step.added"; taskId: string; step: Step }
 	| { type: "step.updated"; taskId: string; stepId: string; to: StepStatus; callIds: string[]; reason?: string }
 	| { type: "verifier.result"; taskId: string; ok: boolean; detail: string; command?: string }
+	| { type: "test.rechecked"; command: string; failedSeq: number; writeSeq: number; ok: boolean; detail: string }
 	| { type: "stop.refused"; openTaskIds: string[] }
 	| { type: "budget.warning"; kind: "input_tokens"; used: number; limit: number }
 	| { type: "steer.note"; rule: string; text: string; latencyMs?: number }
@@ -66,7 +85,8 @@ export type EventBody =
 	| { type: "execution.state_snapshotted"; stateVersion: number; eventCursor: number; stateHash: string; storeRef?: string }
 	| { type: "context.cleared" }
 	| { type: "context.compaction_failed"; error: string; consecutive: number }
-	| { type: "loop.verdict"; level: LoopLevel; fingerprint: string; reason?: string }
+	| { type: "loop.verdict"; level: LoopLevel; fingerprint: string; reason?: string; /** False means observational only — the level was detected but intentionally not enforced under the frozen run control. Absent in older logs means enforced. */ enforce?: boolean }
+	| { type: "harness.control"; control: RunControl }
 	/** A failure the harness caught and kept going past. Recorded so it is visible, never silent. */
 	| { type: "harness.error"; site: string; message: string }
 	/** Observability-only record of one SymbolProbe attempt — never projected, never model-facing.
@@ -74,6 +94,13 @@ export type EventBody =
 	 *  indistinguishable from the probe never running (run 7a84ceaf: zero symbol-facts
 	 *  notes with zero evidence of why). */
 	| { type: "symbol.probe"; path: string; line: number; symbol?: string; outcome: "facts" | "empty" | "error"; latencyMs: number; members?: number; receiverMembers?: number; matches?: number }
+	| { type: "research.requested"; subject: string; trigger: string; signature: string }
+	| { type: "research.facts"; subject: string; source: "web" | "none"; facts: string; citations: string[]; latencyMs: number; signature: string }
+	/** Files observed changed on disk at a call boundary (WorkspaceObserver). `callId` names the
+	 *  mutating call that ran since the last observation; absent = no call of the run explains the
+	 *  change (editor, another process). `content` carries a changed tracked file's new text when it
+	 *  is small enough to re-pin without a read. */
+	| { type: "workspace.changed"; callId?: string; changes: WorkspaceChange[] }
 	| { type: "run.status"; status: RunStatus; reason?: string }
 	/** A server-side conversation was created for this session. Bound to one provider and model. */
 	| { type: "conversation.bound"; conversationId: string; provider: string; model: string }
@@ -98,13 +125,29 @@ export interface EventMeta {
 	runId: string;
 }
 
+export interface WorkspaceChange {
+	path: string;
+	kind: "modified" | "created" | "deleted";
+	hash?: string;
+	content?: string;
+	/** Observed in an editor buffer that is not saved yet: disk still holds the older text. */
+	unsaved?: boolean;
+}
+
 export type SessionEvent = EventBody & EventMeta;
 /** What callers hand to the log; the log stamps `seq` and `at`. */
 export type NewEvent = EventBody & { runId: string };
 
-export function parseToolCall(value: unknown, path = "toolCall"): ToolCall {
+export function parseToolCall(value: unknown, path = "toolCall", rawWire = false): ToolCall {
 	const o = expectObject(value, path);
-	return { callId: expectString(o.callId, `${path}.callId`), name: expectString(o.name, `${path}.name`), input: o.input };
+	const observation = o.idObservation === undefined ? undefined : expectObject(o.idObservation, `${path}.idObservation`);
+	return {
+		callId: expectString(o.callId, `${path}.callId`, { allowEmpty: rawWire }), name: expectString(o.name, `${path}.name`), input: o.input,
+		...(observation ? { idObservation: {
+			kind: expectOneOf(observation.kind, ["missing", "duplicate", "reused"] as const, `${path}.idObservation.kind`),
+			providerId: observation.providerId === null ? null : expectString(observation.providerId, `${path}.idObservation.providerId`),
+		} } : {}),
+	};
 }
 
 function parseUsage(value: unknown, path: string): Usage {
@@ -122,6 +165,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"user.input",
 	"model.request",
 	"model.response",
+	"model.wire",
 	"tool.requested",
 	"tool.finished",
 	"task.created",
@@ -131,6 +175,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"step.added",
 	"step.updated",
 	"verifier.result",
+	"test.rechecked",
 	"stop.refused",
 	"budget.warning",
 	"steer.note",
@@ -143,8 +188,12 @@ const EVENT_TYPES: readonly EventType[] = [
 	"context.cleared",
 	"context.compaction_failed",
 	"loop.verdict",
+	"harness.control",
 	"harness.error",
 	"symbol.probe",
+	"research.requested",
+	"research.facts",
+	"workspace.changed",
 	"run.status",
 	"conversation.bound",
 	"conversation.sent",
@@ -156,6 +205,17 @@ function parseProviderItems(value: unknown, path: string): ProviderItems {
 	const o = expectObject(value, path);
 	if (!Array.isArray(o.items)) throw new SchemaError(`${path}.items: expected an array`);
 	return { providerId: expectString(o.providerId, `${path}.providerId`), modelId: expectString(o.modelId, `${path}.modelId`), items: o.items };
+}
+
+function parseWireCapture(value: unknown, path: string): WireCapture {
+	const o = expectObject(value, path);
+	return {
+		shape: expectOneOf(o.shape, ["responses", "conversations", "chat"], `${path}.shape`),
+		endpoint: expectString(o.endpoint, `${path}.endpoint`),
+		request: expectObject(o.request, `${path}.request`),
+		...(o.response === undefined ? {} : { response: expectObject(o.response, `${path}.response`) }),
+		responseMode: expectOneOf(o.responseMode, ["terminal", "reconstructed"], `${path}.responseMode`),
+	};
 }
 
 function parseImages(value: unknown): ImageInput[] {
@@ -369,7 +429,24 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				toolCalls: o.toolCalls.map((c, i) => parseToolCall(c, `event.toolCalls[${i}]`)),
 				...(usage ? { usage } : {}),
 				...(reasoning ? { reasoning } : {}),
+				...(o.responseId === undefined ? {} : { responseId: expectString(o.responseId, "event.responseId") }),
 				...(providerItems ? { providerItems } : {}),
+			};
+		}
+		case "model.wire": {
+			const usage = o.usage === undefined ? undefined : parseUsage(o.usage, "event.usage");
+			if (!Array.isArray(o.toolCalls)) throw new SchemaError("event.toolCalls: expected an array");
+			const reasoning = o.reasoning === undefined ? undefined : expectString(o.reasoning, "event.reasoning", { allowEmpty: true });
+			return {
+				type,
+				turn: expectInteger(o.turn, "event.turn", 1),
+				...(o.purpose === undefined ? {} : { purpose: expectString(o.purpose, "event.purpose") }),
+				wire: parseWireCapture(o.wire, "event.wire"),
+				text: expectString(o.text, "event.text", { allowEmpty: true }),
+				toolCalls: o.toolCalls.map((c, i) => parseToolCall(c, `event.toolCalls[${i}]`, true)),
+				...(usage ? { usage } : {}),
+				...(reasoning ? { reasoning } : {}),
+				...(o.responseId === undefined ? {} : { responseId: expectString(o.responseId, "event.responseId") }),
 			};
 		}
 		case "model.request": {
@@ -401,6 +478,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(usage ? { usage } : {}),
 				...(envelope ? { envelope } : {}),
 				...(o.evidenceRef === undefined ? {} : { evidenceRef: expectString(o.evidenceRef, "event.evidenceRef") }),
+				...(o.refused === undefined ? {} : { refused: expectBoolean(o.refused, "event.refused") }),
 			};
 		}
 		case "task.created": {
@@ -439,6 +517,8 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			};
 		case "stop.refused":
 			return { type, openTaskIds: expectStringArray(o.openTaskIds, "event.openTaskIds") };
+		case "test.rechecked":
+			return { type, command: expectString(o.command, "event.command"), failedSeq: expectInteger(o.failedSeq, "event.failedSeq", 1), writeSeq: expectInteger(o.writeSeq, "event.writeSeq", 1), ok: expectBoolean(o.ok, "event.ok"), detail: expectString(o.detail, "event.detail", { allowEmpty: true }) };
 		case "budget.warning":
 			if (o.kind !== "input_tokens") throw new SchemaError("event.kind: expected input_tokens");
 			return { type, kind: "input_tokens", used: expectInteger(o.used, "event.used"), limit: expectInteger(o.limit, "event.limit", 1) };
@@ -489,13 +569,48 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(o.members === undefined ? {} : { members: expectInteger(o.members, "event.members", 0) }),
 				...(o.matches === undefined ? {} : { matches: expectInteger(o.matches, "event.matches", 0) }),
 			};
+		case "research.requested":
+			return {
+				type,
+				subject: expectString(o.subject, "event.subject", { allowEmpty: true }),
+				trigger: expectString(o.trigger, "event.trigger"),
+				signature: expectString(o.signature, "event.signature", { allowEmpty: true }),
+			};
+		case "research.facts":
+			return {
+				type,
+				subject: expectString(o.subject, "event.subject", { allowEmpty: true }),
+				source: expectOneOf(o.source, ["web", "none"] as const, "event.source"),
+				facts: expectString(o.facts, "event.facts", { allowEmpty: true }),
+				citations: Array.isArray(o.citations) ? (o.citations as unknown[]).map((c) => expectString(c, "event.citations[]")) : [],
+				latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0),
+				signature: expectString(o.signature, "event.signature", { allowEmpty: true }),
+			};
+		case "workspace.changed":
+			return {
+				type,
+				...(o.callId === undefined ? {} : { callId: expectString(o.callId, "event.callId") }),
+				changes: (Array.isArray(o.changes) ? (o.changes as unknown[]) : []).map((raw, i) => {
+					const c = expectObject(raw, `event.changes[${i}]`);
+					return {
+						path: expectString(c.path, `event.changes[${i}].path`),
+						kind: expectOneOf(c.kind, ["modified", "created", "deleted"] as const, `event.changes[${i}].kind`),
+						...(c.hash === undefined ? {} : { hash: expectString(c.hash, `event.changes[${i}].hash`) }),
+						...(c.content === undefined ? {} : { content: expectString(c.content, `event.changes[${i}].content`, { allowEmpty: true }) }),
+						...(c.unsaved === undefined ? {} : { unsaved: expectBoolean(c.unsaved, `event.changes[${i}].unsaved`) }),
+					};
+				}),
+			};
 		case "loop.verdict":
 			return {
 				type,
 				level: expectOneOf(o.level, LOOP_LEVELS, "event.level"),
 				fingerprint: expectString(o.fingerprint, "event.fingerprint"),
 				...(o.reason === undefined ? {} : { reason: expectString(o.reason, "event.reason") }),
+				...(o.enforce === undefined ? {} : { enforce: expectBoolean(o.enforce, "event.enforce") }),
 			};
+		case "harness.control":
+			return { type, control: parseRunControl(o.control, "event.control") };
 		case "run.status":
 			return {
 				type,

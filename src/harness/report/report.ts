@@ -10,7 +10,10 @@ import type { Task, Step, Usage } from "../core/contracts";
 import { project, reduce, type HarnessState } from "../core/projections";
 import { callIsReadOnly, READ_ONLY_TOOL_NAMES } from "../defaults/steering";
 import { isVerificationCommand } from "../tools/verification";
+import { SHELL_TOOL_NAMES } from "../tools/readOnly";
+import { shellWriteTargets } from "../core/canonical";
 import type { Ledger } from "../core/taskLedger";
+import type { RunControl } from "../control/types";
 
 export const REPORT_INTERVENTION_CAP = 200;
 const TEXT_CAP = 300;
@@ -244,6 +247,8 @@ export interface Intervention {
 
 export interface HarnessReport {
 	generatedAt: number;
+	/** Frozen autonomy/build provenance for the scoped run, when the log carries it. */
+	control?: RunControl;
 	/** Per-run aggregates in first-seen order. */
 	runs: ReportRun[];
 	/** Ledger snapshot at the end of the selected run (opts.runId) or the log end. */
@@ -720,12 +725,15 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 					const input = callTable.get(e.callId)?.input ?? {};
 					const path = typeof input.path === "string" ? input.path : "";
 					const isEditorWrite = e.name === "file_editor" && typeof input.command === "string" && input.command !== "view";
-					if (path && (ARTIFACT_WRITE_TOOLS.has(e.name) || isEditorWrite)) {
-						const a = artifactMap.get(path) ?? { tools: new Set<string>(), writes: 0, firstAt: e.at, lastAt: e.at };
+					// Shell commands that change files (sed -i, perl -pi, python open(..., 'w')) are artifact writes too.
+					const shellPaths = SHELL_TOOL_NAMES.has(e.name) && typeof input.command === "string" ? shellWriteTargets(input.command) : [];
+					const writePaths = shellPaths.length ? shellPaths : path && (ARTIFACT_WRITE_TOOLS.has(e.name) || isEditorWrite) ? [path] : [];
+					for (const p of writePaths) {
+						const a = artifactMap.get(p) ?? { tools: new Set<string>(), writes: 0, firstAt: e.at, lastAt: e.at };
 						a.tools.add(e.name);
 						a.writes++;
 						a.lastAt = e.at;
-						artifactMap.set(path, a);
+						artifactMap.set(p, a);
 					}
 					if (!READ_ONLY_TOOL_NAMES.has(e.name) && !TASK_TOOL_SET_LOCAL.has(e.name)) {
 						pushTimeline(e, {
@@ -1315,6 +1323,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 			}
 		: undefined;
 
+	const controlEvt = [...events].reverse().find((e): e is Extract<SessionEvent, { type: "harness.control" }> => e.type === "harness.control" && inScope(e));
 	const systemEvt = scoped ? events.find((e) => e.type === "run.system" && e.runId === scoped) : undefined;
 	const userEvt = scoped ? events.find((e) => e.type === "user.input" && e.runId === scoped) : undefined;
 	const prompts = scoped
@@ -1326,6 +1335,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 
 	return {
 		generatedAt: (opts.now ?? Date.now)(),
+		...(controlEvt ? { control: controlEvt.control } : {}),
 		...(prompts && (prompts.system || prompts.userComposed) ? { prompts: { ...(prompts.system ? { system: prompts.system } : {}), ...(prompts.userComposed ? { userComposed: prompts.userComposed } : {}) } } : {}),
 		runs: [...runs.values()],
 		board,

@@ -16,6 +16,7 @@ import {
 	taskBoard as harnessTaskBoard,
 	type ProjectionBudget,
 	type WorkingFilesBudget,
+	type ContextScope,
 } from "./harnessProjection";
 import { buildHarnessContextManifest } from "./harnessManifest";
 
@@ -29,12 +30,12 @@ export interface HarnessContextManager {
 	manifest(request: ContextManifestRequest): ContextManifest;
 }
 
-export function createHarnessContextManager(budget: ProjectionBudget, workingFiles?: WorkingFilesBudget): HarnessContextManager {
+export function createHarnessContextManager(budget: ProjectionBudget, workingFiles?: WorkingFilesBudget, scope?: ContextScope): HarnessContextManager {
 	return {
 		budgetTokens: budget.inputTokens,
 		outputReserveTokens: budget.outputReserveTokens,
 		keepRecentMessages: KEEP_RECENT_MESSAGES,
-		build: (state, tools, system, runId) => buildHarnessContextProjection(state, tools, system, runId, budget, workingFiles),
+		build: (state, tools, system, runId) => buildHarnessContextProjection(state, tools, system, runId, budget, workingFiles, scope),
 		capResult: (message) => capHarnessResult(message),
 		taskBoard: harnessTaskBoard,
 		manifest: buildHarnessContextManifest,

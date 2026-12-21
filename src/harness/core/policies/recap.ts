@@ -5,7 +5,7 @@
  * never call it.
  */
 
-import type { EventBody, ModelPort, ModelRequest } from "../contracts";
+import type { EventBody, ModelPort, ModelRequest, ModelResponse } from "../contracts";
 import type { HarnessState } from "../projections";
 import type { ContextPolicy } from "./context";
 
@@ -29,6 +29,8 @@ export interface RecapCtx {
 	context: ContextPolicy;
 	/** Observability hook invoked immediately before an auxiliary recap model call. */
 	onModelRequest?: (request: Pick<ModelRequest, "system" | "messages">) => Promise<void>;
+	/** Observability hook invoked immediately after an auxiliary recap model call. */
+	onModelResponse?: (response: ModelResponse) => Promise<void>;
 }
 
 export interface RecapPolicy {

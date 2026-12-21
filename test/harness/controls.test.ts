@@ -48,6 +48,39 @@ describe("task board (step 8)", () => {
 	});
 });
 
+describe("identical write calls (R8): identity is the full input against the same file state", () => {
+	const rec = (fingerprint: string, extra: Record<string, unknown> = {}, i = 0) => ({ fingerprint, resultHash: "h", callId: `c${i}`, ...extra });
+	const X = 'edit_file:{"edits":[{"new_text":"A"}],"path":"src/A.java"}';
+	const Y = 'edit_file:{"edits":[{"new_text":"B"}],"path":"src/A.java"}';
+
+	it("the same edit re-sent after a DIFFERENT landed edit to that file is not a repeat", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const history = [rec(X, {}, 0), rec(X, {}, 1), rec(Y, {}, 2)];
+		expect(detect(history, X, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+	});
+
+	it("a different edit that FAILED changed nothing, so the identical write still repeats", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const history = [rec(X, {}, 0), rec(Y, { failSig: "no match" }, 1), rec(X, {}, 2), rec(X, {}, 3)];
+		expect(detect(history, X, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
+	});
+
+	it("identical writes with nothing landed in between repeat", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		expect(detect([rec(X, {}, 0), rec(X, {}, 1)], X, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
+	});
+
+	it("a write to a DIFFERENT file does not reset the repeat", async () => {
+		const { detect } = await import("../../src/harness/defaults/loopControl");
+		const { DEFAULT_LOOP_DETECTOR } = await import("../../src/harness/core/contracts");
+		const other = 'edit_file:{"edits":[{"new_text":"B"}],"path":"src/Other.java"}';
+		expect(detect([rec(X, {}, 0), rec(X, {}, 1), rec(other, {}, 2)], X, DEFAULT_LOOP_DETECTOR)).toBe("repeat");
+	});
+});
+
 describe("intervening writes reset command-repeat detection", () => {
 	it("re-running a test command after edits is iteration, not a repeat", async () => {
 		const { detect } = await import("../../src/harness/defaults/loopControl");

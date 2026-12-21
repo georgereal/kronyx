@@ -11,6 +11,7 @@ import { createFileTools, WRITE_TOOL_NAMES } from "../tools/fileTools";
 import { createFetchTools } from "../tools/fetchTools";
 import { isReadOnlyMcpTool } from "../tools/mcpTools";
 import { redactForModel } from "../tools/redact";
+import { createTypeApiTool } from "../tools/typeApiTool";
 import { createDispatchTool, DEFERRED_TOOLS } from "../tools/dispatchTools";
 import { createExploreTool } from "../tools/exploreTools";
 import { createLoadSkillTool, parseSkill, skillsIndex } from "./skills";
@@ -137,6 +138,7 @@ export async function assembleToolSet(host: RunnerHost, settings: ProviderSettin
 					onMemoryFact: host.memory?.onFact,
 				}),
 				...createFetchTools(host.webSearch),
+				createTypeApiTool(host.workspaceRoot) as AgentTool<any, string>,
 			];
 	// MCP tools without a readOnlyHint are writes — they join the write set so
 	// ask denies them, plan/code route them to approval, and read-only modes hide them.

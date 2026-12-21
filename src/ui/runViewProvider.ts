@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { AgentMode, RunViewEvent } from "../agent/types";
 import type { EngineKind } from "../agent/engine";
 import type { ModelOption, ProfileCatalog } from "../config";
+import type { AutonomyTier } from "../harness/control/types";
 import { renderPage } from "./pageHtml";
 
 declare const __BUILD_ID__: string;
@@ -9,7 +10,7 @@ declare const __BUILD_ID__: string;
 export type { AgentMode, ModelOption };
 
 export type WebviewMessage =
-	| { type: "run"; task: string; mode: AgentMode; pick?: { modelId: string; profile: string }; engine?: EngineKind }
+	| { type: "run"; task: string; mode: AgentMode; pick?: { modelId: string; profile: string }; engine?: EngineKind; autonomy?: AutonomyTier | "auto" }
 	| { type: "resumeRun" }
 	| { type: "stop" }
 	| { type: "compact" }
@@ -18,6 +19,7 @@ export type WebviewMessage =
 	| { type: "setApiKey" }
 	| { type: "requestState" }
 	| { type: "setEngine"; engine: EngineKind }
+	| { type: "setAutonomy"; autonomy: AutonomyTier | "auto" }
 	| { type: "setMode"; mode: AgentMode }
 	| { type: "setModel"; modelId: string; profile?: string }
 	| { type: "attach"; kind: "file" | "directory" | "upload" }
@@ -52,6 +54,8 @@ export interface ViewState {
 	modelProfile?: string;
 	/** Execution engine for the session's next run. */
 	engine?: EngineKind;
+	/** Per-run autonomy override (PLAN-025); "auto" uses measured/profile resolution. */
+	autonomy?: AutonomyTier | "auto";
 	/** API shapes the current provider supports — the composer gear lists these. */
 	supportedShapes?: string[];
 	signedIn?: boolean;

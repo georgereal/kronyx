@@ -6,6 +6,7 @@
 
 import type { RequestStrategy, StrategyCtx, RequestTurn } from "../core/policies/requestStrategy";
 import { emitHarnessContextManifest } from "../../context/adapters/harnessManifest";
+import { modelWireEvent } from "../core/wireCapture";
 
 export class StatelessStrategy implements RequestStrategy {
 	async call(ctx: StrategyCtx): Promise<RequestTurn> {
@@ -28,6 +29,10 @@ export class StatelessStrategy implements RequestStrategy {
 			context: ctx.behavior.context,
 			onModelRequest: async (request) => {
 				await emitHarnessContextManifest(ctx, request.messages, "full", { purpose: "general", compactionApplied: true, compactionAuthority: "local" });
+			},
+			onModelResponse: async (response) => {
+				const event = modelWireEvent(response, ctx.turn, "recap");
+				if (event) await ctx.emit(event);
 			},
 		});
 		const context = ctx.state.recap === recapBefore ? measured : ctx.behavior.context.build(ctx.state, ctx.offered, ctx.system, ctx.runId);

@@ -1,10 +1,18 @@
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
+import * as fsSync from "node:fs";
 import * as path from "node:path";
 import type { AgentTool } from "@cline/shared";
 import { computeHunks, formatUnifiedWithContext } from "../diff/hunks";
+import { repairInteriorQuotes, salvageJson } from "../agent/jsonSalvage";
+import { shellWriteTargets } from "../harness/core/canonical";
+import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
+import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
 import { adaptIndentation, findMatches, lineNumberAt, mostSimilarRegion } from "./matching";
+import { purgeIdeStubClasses } from "./staleBuild";
+import { FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK } from "../harness/tools/verification";
+import { analyzeShell, reportedExit, type RedirectTarget } from "../harness/tools/shellPlan";
 import { IGNORED_DIRS, isSensitivePath, localIgnoreIndex, secretFileStub, WorkspaceGuard } from "./workspace";
 
 export type FileChangeKind = "created" | "modified";
@@ -39,13 +47,32 @@ export const WRITE_TOOL_NAMES = new Set([
 ]);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+/** Python statements at the start of a script with no interpreter named: the script is source, not shell. */
+export function looksLikePythonSource(script: string): boolean {
+	const first = script.trimStart().split("\n")[0] ?? "";
+	const pythonLine = /^(?:import |from \w[\w.]* import |def |class |print\(|with open\(|for \w+ in )/.test(first) || /^\w+ = (?:"""|\[|\{|open\(|")/.test(first);
+	return pythonLine && !/\b(?:python3?|perl|sed|awk|node|ruby|bash|sh)\b/.test(script.slice(0, 200));
+}
+
+/** Runs Python source through python3 in isolated mode (-I: no workspace modules shadow the stdlib). */
+export function pythonHeredoc(script: string): string {
+	let delim = "KRONYX_PY";
+	while (script.split("\n").includes(delim)) delim += "_X";
+	return `python3 -I - <<'${delim}'\n${script}\n${delim}`;
+}
+
 // Aggregate byte budget for one search_files result — matches past it are
 // context-cost noise; narrowing the query is always the right next step.
 const SEARCH_OUTPUT_BYTES = 12_000;
-const CMD_HEAD_CHARS = 2_000;
-const CMD_TAIL_CHARS = 5_000;
+// Runaway-output safety cap only. The full output must reach the event log: the harness
+// projection decides what the model sees (whole on first exposure, distilled + log_slice
+// pointer after), and log_slice can only recover what was logged. Clamping here to 2k+5k
+// destroyed qwen's surefire failure summary before anything could distill it (2m-r2).
+const CMD_HEAD_CHARS = 20_000;
+const CMD_TAIL_CHARS = 180_000;
 
-/** Errors live at the tail: keep head for context, tail for the failure. */
+/** Runaway guard: keep head for context, tail for the failure. */
 const clampCmdOut = (out: string): string =>
 	out.length <= CMD_HEAD_CHARS + CMD_TAIL_CHARS
 		? out
@@ -72,7 +99,12 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 
 	const readText = async (abs: string): Promise<string> => {
 		const stat = await fs.stat(abs).catch(() => undefined);
-		if (!stat) throw new Error(`File not found: ${guard.relative(abs)}`);
+		if (!stat) {
+			const rel = guard.relative(abs);
+			const hits = sameNameFiles(guard.root, path.basename(abs));
+			const hint = hits.length ? ` A file with that name exists at ${hits.join(", ")} — read that path.` : "";
+			throw new Error(`File not found: ${rel}.${hint}`);
+		}
 		if (stat.isDirectory()) throw new Error(`${guard.relative(abs)} is a directory. Use list_files.`);
 		if (stat.size > MAX_FILE_BYTES) throw new Error(`${guard.relative(abs)} is larger than 2 MB.`);
 		const buffer = await fs.readFile(abs);
@@ -188,16 +220,52 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		},
 	};
 
-	const editFile: AgentTool<{ path: string; edits: EditInput[] }, string> = {
+	/**
+	 * Script form of an edit: a shell script (python/perl/sed/…) that rewrites files. It runs through
+	 * run_command's path, then the harness checks the result: every target must change, a failed script
+	 * is a failed call, and a script that wrote nothing says so instead of exiting green.
+	 */
+	const runEditScript = async (primary: string, script: string, extra: unknown): Promise<string> => {
+		const listed = [primary, ...(Array.isArray(extra) ? extra.filter((f): f is string => typeof f === "string") : [])];
+		// Python source handed over as a shell script would run its first line as a shell command and fail
+		// (nemotron r30 T30). The harness knows which interpreter the text needs, so it runs the text under
+		// python3 in isolated mode instead of refusing a relevant edit; the observed-changes check below
+		// still decides whether the targets actually changed.
+		const pythonSource = looksLikePythonSource(script);
+		const command = pythonSource ? pythonHeredoc(script) : script;
+		const detected = shellWriteTargets(script);
+		const targets = [...new Set([...listed, ...detected].map((p) => guard.relative(guard.resolve(p))))];
+		const read = (rel: string) => fs.readFile(guard.resolve(rel), "utf8").catch(() => null);
+		const before = new Map<string, string | null>();
+		for (const rel of targets) before.set(rel, await read(rel));
+		const run = await Promise.resolve(runCommand.execute({ command, timeout_seconds: 300 }, undefined as never)).then(
+			(out: string) => ({ ok: true as const, out }),
+			(err: unknown) => ({ ok: false as const, out: err instanceof Error ? err.message : String(err) }),
+		);
+		const changed: string[] = [];
+		const unchanged: string[] = [];
+		for (const rel of targets) ((await read(rel)) !== before.get(rel) ? changed : unchanged).push(rel);
+		if (!run.ok) throw new Error(`edit script failed (changed: ${changed.join(", ") || "none"}).\n${run.out}`);
+		if (changed.length === 0) {
+			throw new Error(`edit script ran but none of its target files changed: ${targets.join(", ")}. Check that the script's patterns match the current file text, then resend.`);
+		}
+		return `Edited by script: changed ${changed.join(", ")}${unchanged.length ? `; unchanged: ${unchanged.join(", ")}` : ""}.`;
+	};
+
+	const editFile: AgentTool<{ path: string; edits: EditInput[]; script?: string; files?: string[] }, string> = {
 		name: "edit_file",
 		description:
 			"Edit an existing file by replacing text. Each edit's old_text must match the file (copy it from read_file without the line-number prefix) " +
 			"and should include enough surrounding lines to be unique. Indentation and whitespace differences are tolerated. " +
-			"Edits are applied in order; an edit that does not match is skipped and reported, the rest still apply.",
+			"Edits are applied in order; an edit that does not match is skipped and reported, the rest still apply. " +
+			"For changes that are easier as a script (python, perl, sed), pass script instead of edits: path is the primary file, files lists every other file the script rewrites. " +
+			"The harness checks that each target actually changed.",
 		inputSchema: {
 			type: "object",
 			properties: {
-				path: { type: "string", description: "Path relative to the workspace root." },
+				path: { type: "string", description: "Path relative to the workspace root. For a script edit, the primary file it rewrites." },
+				script: { type: "string", description: "Script form: a shell command that rewrites the files (python3 -c, perl -pi, sed -i, a heredoc). Use instead of edits." },
+				files: { type: "array", items: { type: "string" }, description: "Script form: every other file the script rewrites, besides path." },
 				edits: {
 					type: "array",
 					minItems: 1,
@@ -212,9 +280,16 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					},
 				},
 			},
-			required: ["path", "edits"],
+			required: ["path"],
 		},
 		async execute(input) {
+			// Script form, or plain-text edits that are a shell script (it names the files it writes).
+			if (typeof input.script === "string") return runEditScript(input.path, input.script, input.files);
+			if (typeof input.edits === "string" && !/^\s*[[{]/.test(input.edits) && shellWriteTargets(input.edits).length > 0) {
+				const detected = shellWriteTargets(input.edits);
+				return runEditScript(input.path ?? detected[0]!, input.edits, input.files);
+			}
+			if (typeof input.path !== "string" || input.path === "") throw new Error("edit_file needs path: the file to edit (for a script edit, its primary file).");
 			const abs = guard.resolve(input.path);
 			assertWritable(abs);
 			const original = await readText(abs);
@@ -225,10 +300,21 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// Models trained on single-edit dialects (old_str/new_str pairs) send the
 			// edit at the top level with no edits array at all — normalize to one edit
 			// rather than crashing on undefined.forEach.
+			// Some models send the edits array as a JSON string (measured 2026-12-18, nemotron csv-r3: the same
+			// valid array was re-sent 5 times, each refused as "array is missing", until loop control stopped the run).
+			// A string that parses to an array is the same edit, so use it.
+			// Strict JSON first, then the salvage parser: nemotron csv-r4 emitted an array with one unescaped
+			// quote inside a Java string literal; strict parsing refused it as "array is missing".
 			if (!Array.isArray(input.edits)) {
-				const top = input as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
-				if (top.old_text ?? top.old_str) input.edits = [{ old_text: (top.old_text ?? top.old_str) as string, new_text: top.new_text ?? top.new_str ?? "" }];
-				else throw new Error(`edits array is missing — pass edits: [{old_text, new_text}], or a single top-level old_text/new_text pair (received keys: ${Object.keys(input).join(", ") || "none"}).`);
+				// camelCase oldText/newText is the form nemotron sent in eval r15: four identical
+				// rejected calls then tripped the stuck detector. Same single edit, different spelling.
+				const top = input as { old_text?: string; new_text?: string; old_str?: string; new_str?: string; original_text?: string; oldText?: string; newText?: string };
+				if (input.edits == null && (top.old_text ?? top.oldText ?? top.old_str ?? top.original_text)) input.edits = [{ old_text: (top.old_text ?? top.oldText ?? top.old_str ?? top.original_text) as string, new_text: top.new_text ?? top.newText ?? top.new_str ?? "" }];
+				else {
+					const parsed = parseEditsArgument(input.edits);
+					if (!parsed.ok) throw new Error(`${parsed.reason} (received keys: ${Object.keys(input).join(", ") || "none"}).`);
+					input.edits = parsed.edits as EditInput[];
+				}
 			}
 
 			const skipped: string[] = [];
@@ -238,8 +324,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				try {
 					// file_editor uses old_str/new_str — models mix the two edit schemas,
 					// so accept the aliases rather than failing a call over a key name.
-					const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
-					const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
+					// original_text: measured 2026-12-16, qwen sent {original_text, new_text} 4 times in one run.
+					const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string; original_text?: string };
+					const oldText = normalizeEol(e.old_text ?? e.old_str ?? e.original_text ?? "");
 					const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
 					if (oldText.trim() === "")
 						throw new Error(
@@ -248,9 +335,16 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const matches = findMatches(text, oldText);
 					if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText));
 					if (matches.length > 1 && !edit.replace_all) {
-						const lines = matches.map((m) => lineNumberAt(text, m.start)).join(", ");
+						// Show what each match looks like, not only its number: a weak model cannot choose a
+						// unique anchor from "lines 28, 30, 40". The first lines of the match are enough to see it.
+						const fileLines = text.split("\n");
+						const shown = matches.slice(0, 4).map((m) => {
+							const n = lineNumberAt(text, m.start);
+							return `  line ${n}: ${(fileLines[n - 1] ?? "").trim().slice(0, 100)}`;
+						});
+						const more = matches.length > 4 ? `\n  … and ${matches.length - 4} more` : "";
 						throw new Error(
-							`${label}: old_text matches ${matches.length} places (lines ${lines}). Add surrounding lines to make it unique, or set replace_all.`,
+							`${label}: old_text matches ${matches.length} places. Matches:\n${shown.join("\n")}${more}\nInclude lines that appear only at the place you mean in old_text (a neighbouring line from the file), or set replace_all.`,
 						);
 					}
 					const firstLine = lineNumberAt(text, matches[0].start);
@@ -273,7 +367,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			if (report.length === 0) throw new Error(skipped.join("\n"));
 
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+			const syntax = syntaxFactsFor(guard.relative(abs), text);
+			const tail = (skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
 			return withCurrentContent(
 				`Edited ${guard.relative(abs)}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
 				guard.relative(abs),
@@ -370,6 +465,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const limit = input.max_entries ?? 500;
 			const entries: string[] = [];
 			let truncated = false;
+			if (!(await fs.stat(abs).catch(() => undefined))) return `${guard.relative(abs)} does not exist — nothing to list.`;
 			for await (const entry of walk(abs, input.recursive ?? false)) {
 				if (entries.length >= limit) {
 					truncated = true;
@@ -486,10 +582,16 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		},
 		async execute(input) {
 			if (!options.onMemoryFact) return "Memory is unavailable in this environment.";
-			if (isRunSummaryFact(String(input.fact ?? ""))) {
+			// Models send key/value or text shapes too (measured qwen 2m-r2: {key, value} crashed
+			// with "Cannot read properties of undefined (reading 'trim')"). Accept the obvious aliases.
+			const raw = input as { fact?: unknown; value?: unknown; text?: unknown; content?: unknown; key?: unknown };
+			const body = [raw.fact, raw.value, raw.text, raw.content].find((v): v is string => typeof v === "string" && v.trim().length > 0);
+			if (!body) throw new Error('memory_write needs {"fact": "<one concise fact>"}');
+			const fact = typeof raw.key === "string" && raw.key.trim() && body !== raw.fact ? `${raw.key.trim()}: ${body.trim()}` : body.trim();
+			if (isRunSummaryFact(fact)) {
 				return "Not recorded — that reads as a run/task summary, not a durable project fact. Save build/test commands, conventions, or gotchas instead.";
 			}
-			await options.onMemoryFact(input.fact);
+			await options.onMemoryFact(fact);
 			return "Fact recorded.";
 		},
 	};
@@ -519,6 +621,15 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				if (out !== null) return out;
 			}
 			const timeout = Math.min(Math.max(input.timeout_seconds ?? 300, 1), 1800) * 1000;
+			// A `cd` into a path that does not exist fails before anything runs. Say so plainly: the
+			// failure is the path, not the code (eval r18: a mistyped workspace path read as a broken build).
+			const missing = missingCdTarget(input.command, options.root);
+			if (missing) throw new Error(`${NOT_RUN_MARK} ${missing} does not exist. Nothing ran. The workspace root is ${options.root}: run the command there (drop the cd prefix, or cd into that path).`);
+			// Verification must judge the current sources, not IDE-compiled stubs with old errors baked in.
+			const purged = isVerificationCommand(input.command) ? purgeIdeStubClasses(options.root) : [];
+			// What the line does with its output: files it redirects to are read back into the result, so a
+			// command that writes its log to /tmp still shows the log (the path stays in the result too).
+			const plan = analyzeShell(input.command);
 			// A pipeline fails when any stage fails, not just its last one (pipefail);
 			// a failed command throws so callers see it as a failed call, with its output.
 			const shell = process.platform === "win32" ? undefined : "/bin/bash";
@@ -566,11 +677,37 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					clearTimeout(timer);
 					reject(new Error(`spawn failed: ${err.message}`));
 				});
-				child.on("close", (code) => {
+				child.on("close", (rawCode) => {
 					if (settled) return;
 					settled = true;
 					clearTimeout(timer);
+					// A verification command that prints its own status (`echo "TEST EXIT: $?"`) reports the
+					// build's status. The shell's last exit can be a trailing ls or echo that failed (eval
+					// v5b: four passing test runs logged as failures), so the printed status is the verdict.
+					const code = isVerificationCommand(input.command) ? reportedExit(plan, out, (segment) => isVerificationCommand(segment)) ?? rawCode : rawCode;
 					let text = clampCmdOut(out.trim());
+					text = appendRedirectOutputs(text, plan.redirects, options.root);
+					if (purged.length) text = `[harness: removed ${purged.length} IDE-compiled class file(s) with baked-in compile errors before building (${purged.slice(0, 3).join(", ")}${purged.length > 3 ? ", …" : ""}) — the build below reflects current sources]\n${text}`;
+					// Maven/Gradle test failures hide the actionable content in report
+					// files — stdout ends with "refer to target/surefire-reports" and a
+					// weak model cannot fix tests it cannot see (measured: solar's
+					// endgame stall, run 03-55). Append the failure details directly.
+					if (code !== 0 && /\bmvnw?\b/.test(input.command) && /\b(test|verify|install|package)\b/.test(input.command) && text.includes("surefire-reports")) {
+						try {
+							const dir = path.join(options.root, "target", "surefire-reports");
+							const details: string[] = [];
+							for (const f of fsSync.readdirSync(dir).filter((f2) => f2.endsWith(".txt")).slice(0, 8)) {
+								const body = fsSync.readFileSync(path.join(dir, f), "utf8");
+								if (!/FAILURE|ERROR/.test(body)) continue;
+								const lines = body.split("\n");
+								const head = lines.find((l) => /Tests run:/.test(l)) ?? "";
+								const failedTests = lines.filter((l) => /<<< (FAILURE|ERROR)!/.test(l)).map((l) => l.trim()).slice(0, 6);
+								const assertion = lines.find((l) => /AssertionError|ComparisonFailure|expected/.test(l)) ?? "";
+								details.push(`${f}: ${head.trim()}${failedTests.length ? ` — ${failedTests.join("; ")}` : ""}${assertion ? ` — ${assertion.trim().slice(0, 300)}` : ""}`);
+							}
+							if (details.length) text = `${text}\n\nFailed test details (from surefire-reports):\n${details.join("\n")}`.slice(0, 8000);
+						} catch { /* no reports dir — output unchanged */ }
+					}
 					if (stopped) {
 						// Interruption is not a failure the model should react to — the run
 						// is ending. Say what happened honestly and briefly.
@@ -591,6 +728,14 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					// a question whose honest answer is "no". Exit 2+ stays an error
 					// (bad pattern, missing file) — that IS a broken invocation.
 					const grepLike = /(?:^|[\s|;&])(?:[a-z-]*grep|rg)\b/.test(input.command);
+					// A build/test piped into grep is not a search: the grep filtered away the build's
+					// own output, so its exit cannot say whether the build passed (measured qwen 2m-r3:
+					// `mvn compile | grep -E "error:"` on a failing compile read as "no matches",
+					// closed the compile step, and the real check failed one call later).
+					if (code === 1 && !out.trim() && grepLike && isVerificationCommand(input.command)) {
+						reject(new Error(`exit 1\n(${FILTER_HID_OUTCOME_NOTE} — the filter hid the build's own output. Run the build/test command without piping it into grep; the harness distills its errors for you.)`));
+						return;
+					}
 					if (code === 1 && !out.trim() && grepLike) {
 						resolve("exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input. If you expected hits, re-examine the search itself before retrying: is the pattern what you actually mean, and are you searching the right tree?)");
 						return;
@@ -686,7 +831,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// rather than failing the call over a missing command field.
 			if ((cmd as unknown) === undefined || cmd === null) {
 				const raw = (input as unknown as { edits?: unknown }).edits;
-				const edits = typeof raw === "string" ? (() => { try { return JSON.parse(raw) as unknown; } catch { return undefined; } })() : raw;
+				const edits = typeof raw === "string" ? (salvageJson(raw) ?? salvageJson(repairInteriorQuotes(raw))) : raw;
 				if (Array.isArray(edits) && edits.length) {
 					const original = await readText(abs);
 					const eol = original.includes("\r\n") ? "\r\n" : "\n";
@@ -716,7 +861,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					if (report.length === 0) throw new Error(skipped.join("\n"));
 					assertWritable(abs);
 					await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-					const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+					const syntax = syntaxFactsFor(guard.relative(abs), text);
+					const tail = (skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
 					return withCurrentContent(
 						`Edited ${guard.relative(abs)}: applied ${report.length} of ${edits.length} edits.\n${report.join("\n")}${tail}`,
 						guard.relative(abs),
@@ -761,7 +907,20 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					return out.length ? out.join("\n") : "No declarations found.";
 				}
 				case "create": {
-					if (await exists(abs)) throw new Error(`${guard.relative(abs)} already exists. Use str_replace to modify it.`);
+					if (await exists(abs)) {
+						// Measured live (qwen r10): the model created a file, lost track of it,
+						// and re-attempted create twice more — the bare "use str_replace" error
+						// taught it nothing about the actual situation, and it eventually
+						// routed around the refusal with a wholesale write_file anyway. The
+						// error is the one guaranteed touchpoint, so it carries the facts the
+						// tool can prove (the file has real content, N lines) and maps intent
+						// to the correct verb for BOTH editing paradigms this toolset offers.
+						const existing = normalizeEol(await readText(abs));
+						const lines = existing.split("\n").length;
+						throw new Error(
+							`${guard.relative(abs)} already exists (${lines} lines of real content) — a file cannot be created twice. To replace it entirely, use write_file. To change it surgically, use str_replace (or edit_file) — preferred: whole-file rewrites of working code are checkpointed.`,
+						);
+					}
 					assertWritable(abs);
 					await snapshot();
 					await writeText(abs, normalizeEol(input.file_text ?? ""));
@@ -975,55 +1134,113 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 	return [readFile, writeFile, editFile, appendFile, insertLines, listFiles, searchFiles, memoryWrite, runCommand, fileEditor, savePlan, listPlans, readPlan];
 }
 
+/** A leading `cd <dir> &&` whose directory does not exist, resolved against the workspace root. */
+/** Reads back the files a command redirected to (bounded tail). Paths are kept as written; nothing is stripped. */
+function appendRedirectOutputs(text: string, redirects: readonly RedirectTarget[], root: string): string {
+	const seen = new Set<string>();
+	let out = text;
+	for (const r of redirects) {
+		if (seen.has(r.path) || r.path.startsWith("/dev/") || r.path === "-") continue;
+		seen.add(r.path);
+		const full = path.isAbsolute(r.path) ? r.path : path.join(root, r.path);
+		try {
+			const body = fsSync.readFileSync(full, "utf8");
+			const lines = body.split("\n");
+			const tail = lines.slice(-40).join("\n").slice(-4000);
+			out += `\n\n[output file ${r.path}: ${lines.length} line(s); last lines follow]\n${tail}`;
+		} catch {
+			out += `\n\n[output file ${r.path}: not found after the command ran]`;
+		}
+	}
+	return out;
+}
+
+function missingCdTarget(command: string, root: string): string | undefined {
+	const m = /^\s*cd\s+(?:"([^"]+)"|'([^']+)'|(\S+?))\s*(?:&&|;)/.exec(command);
+	const target = m?.[1] ?? m?.[2] ?? m?.[3];
+	if (!target || target === "-") return undefined;
+	return fsSync.existsSync(path.resolve(root, target)) ? undefined : target;
+}
+
+/** The first line where old_text departs from the closest region of the file, with both texts quoted. */
+function firstDifference(text: string, oldText: string): string {
+	const region = mostSimilarRegion(text, oldText);
+	if (!region || region.score <= 0.5) return "";
+	const oldLines = oldText.split("\n");
+	const fileLines = region.text.split("\n");
+	for (let i = 0; i < oldLines.length; i++) {
+		if (oldLines[i]!.trim() === (fileLines[i] ?? "").trim()) continue;
+		const at = region.startLine + i;
+		const quote = (s: string | undefined) => JSON.stringify((s ?? "<missing>").slice(0, 160));
+		return `old_text line ${i + 1} is ${quote(oldLines[i])}, but line ${at} of the file is ${quote(fileLines[i])}.`;
+	}
+	return "";
+}
+
 function noMatchMessage(label: string, file: string, text: string, oldText: string): string {
+	// Whitespace and indentation already match line by line (matching.ts). What fails is a copy
+	// that differs in content: a comment block the model did not carry, a line from an older read
+	// (eval csv-nemotron r15/r14). Snippets of the closest region keep producing near-misses, so
+	// for normal-sized files the model gets the whole current file and re-issues the edit from it.
+	const lines = text.split("\n");
+	const WHOLE_FILE_LINES = 400;
+	const WHOLE_FILE_CHARS = 20000;
+	// Name the first line where old_text departs from the file: the model no longer has to find the
+	// difference by comparing two blocks (r37: a regex escape on line 2 was the whole failure).
+	const diff = firstDifference(text, oldText);
+	const prefix = diff ? `${label}: ${diff} ` : "";
+	if (lines.length <= WHOLE_FILE_LINES && text.length <= WHOLE_FILE_CHARS) {
+		return `${prefix}${label}: old_text was not found in ${file}. The current content of ${file} is below, exactly as it is now. Re-issue the edit with old_text copied from this text (no line numbers):\n<<<\n${text}\n>>>`;
+	}
 	const region = mostSimilarRegion(text, oldText);
 	let message = `${label}: old_text was not found in ${file}.`;
 	if (region && region.score > 0.5) {
-		const numbered = region.text
-			.split("\n")
-			.map((line, i) => `${region.startLine + i}| ${line}`)
-			.join("\n");
-		message += ` The most similar text (${Math.round(region.score * 100)}% similar) is:\n${numbered}\nRe-read the file and copy old_text exactly, without line numbers.`;
+		const endLine = region.startLine + region.text.split("\n").length - 1;
+		message += ` The most similar text (${Math.round(region.score * 100)}% similar) is lines ${region.startLine}-${endLine} of the current file:\n<<<\n${region.text}\n>>>\nCopy old_text from those lines exactly (no line numbers); the file is too large to show whole.`;
 	} else {
-		// Nothing similar anywhere — the model is editing blind, and under the
-		// harness's repair gates re-reading may be physically refused. Dead-ending
-		// the model with advice it cannot follow corners it; the edit attempt itself
-		// was the action those gates want, so the feedback carries the current
-		// content. Junk-edit harvesting is self-limiting: repeated failing edits
-		// escalate in loop control long before this beats the honest read budget.
-		const lines = text.split("\n");
-		const budget = 6000;
-		let body: string;
-		if (text.length <= budget) {
-			body = lines.map((line, i) => `${i + 1}| ${line}`).join("\n");
-		} else {
-			const head: string[] = [];
-			let used = 0;
-			for (const line of lines) {
-				if (used > budget / 2) break;
-				head.push(line);
-				used += line.length + 1;
-			}
-			const tail: string[] = [];
-			used = 0;
-			for (const line of [...lines].reverse()) {
-				if (used > budget / 2) break;
-				tail.unshift(line);
-				used += line.length + 1;
-			}
-			body = head.map((line, i) => `${i + 1}| ${line}`).join("\n")
-				+ `\n… ${lines.length - head.length - tail.length} lines elided …\n`
-				+ tail.map((line, i) => `${lines.length - tail.length + i + 1}| ${line}`).join("\n");
-		}
-		message += ` No similar text exists anywhere in the file — your memory of its contents is wrong. The current content is:\n${body}\nCopy old_text exactly from these bytes (without the line-number prefixes), or write the file wholesale if it should not exist in this form.`;
+		message += ` Nothing similar exists in the file. Re-read the file and edit from the current text.`;
 	}
 	return message;
 }
 
+/**
+ * Reads the `edits` argument by its content, not by its key: an array is used as-is; a string is
+ * JSON (strict, then the repairs in jsonSalvage) when it opens with [ or {, and plain text otherwise.
+ * Every failure names what the value is and what shape would work, so the model corrects the call
+ * instead of resending the same value (nemotron csv-r3/r4: the same array was refused five times as
+ * "missing" when the real problem was its JSON string).
+ */
+export type EditsParse = { ok: true; edits: unknown[] } | { ok: false; reason: string };
+export function parseEditsArgument(value: unknown): EditsParse {
+	const SHAPE = 'Pass edits as a JSON array of {"old_text": "...", "new_text": "..."} objects.';
+	if (Array.isArray(value)) return checkEditEntries(value, SHAPE);
+	if (typeof value !== "string") return { ok: false, reason: `edits is missing. ${SHAPE}` };
+	const text = value.trim();
+	if (text === "") return { ok: false, reason: `edits is an empty string. ${SHAPE}` };
+	if (!/^[[{]/.test(text)) {
+		return { ok: false, reason: `edits is plain text, not JSON (it starts with ${JSON.stringify(text.slice(0, 40))}). ${SHAPE} For a whole-file change use write_file.` };
+	}
+	const parsed = salvageJson(text) ?? salvageJson(repairInteriorQuotes(text));
+	if (parsed === undefined) return { ok: false, reason: `edits looks like JSON but cannot be parsed; check quotes and escapes inside the strings. ${SHAPE}` };
+	if (Array.isArray(parsed)) return checkEditEntries(parsed, SHAPE);
+	if (parsed && typeof parsed === "object") {
+		const inner = (parsed as { edits?: unknown }).edits;
+		if (Array.isArray(inner)) return checkEditEntries(inner, SHAPE);
+		return checkEditEntries([parsed], SHAPE);
+	}
+	return { ok: false, reason: `edits must be a JSON array, got ${typeof parsed}. ${SHAPE}` };
+}
+function checkEditEntries(list: unknown[], shape: string): EditsParse {
+	if (list.length === 0) return { ok: false, reason: `edits is an empty array. ${shape}` };
+	for (const [i, entry] of list.entries()) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { ok: false, reason: `edits[${i}] is ${Array.isArray(entry) ? "an array" : typeof entry}, not an object. ${shape}` };
+	}
+	return { ok: true, edits: list };
+}
+
 async function* walk(dir: string, recursive: boolean): AsyncGenerator<{ path: string; dir: boolean }> {
-	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => {
-		throw new Error(`Folder not found: ${dir}`);
-	});
+	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => undefined);
+	if (!entries) return; // missing folder: callers report it as a normal answer, not a failure
 	entries.sort((a, b) => a.name.localeCompare(b.name));
 	for (const entry of entries) {
 		if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue;

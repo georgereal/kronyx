@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reduceResponses } from "../src/agent/openaiWire";
+import { reduceChat, reduceResponses } from "../src/agent/openaiWire";
 
 function sse(lines: object[]): AsyncIterable<{ event: string; data: string }> {
 	return (async function* () {
@@ -9,6 +9,18 @@ function sse(lines: object[]): AsyncIterable<{ event: string; data: string }> {
 
 const reasoningItem = { type: "reasoning", id: "rs_1", content: [{ type: "reasoning_text", text: "assessing the board state" }] };
 const messageItem = { type: "message", id: "m1", content: [{ type: "output_text", text: "Let me check." }] };
+
+describe("provider-issued tool identities", () => {
+	const hooks = { onText: () => {}, onReasoning: () => {} };
+	it("does not substitute a Responses item id for a missing call_id", async () => {
+		const out = await reduceResponses(sse([{ type: "response.output_item.done", item: { type: "function_call", id: "fc_item", name: "read", arguments: "{}" } }, { type: "response.completed", response: {} }]), hooks);
+		expect(out.calls).toEqual([{ callId: "", name: "read", args: "{}" }]);
+	});
+	it("does not invent a Chat tool id after a stream with argument fragments only", async () => {
+		const out = await reduceChat(sse([{ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "read", arguments: "{}" } }] }, finish_reason: "tool_calls" }] }]), hooks);
+		expect(out.calls).toEqual([{ callId: "", name: "read", args: "{}" }]);
+	});
+});
 
 describe("reduceResponses reasoning", () => {
 	it("surfaces reasoning delivered only as a completed item — no streamed deltas (qwen via gateways)", async () => {

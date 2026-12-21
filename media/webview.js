@@ -54,8 +54,24 @@
 	/** @type {string} */
 	let mode = persisted.mode || "code";
 	const ENGINES = ["auto", "cline", "responses", "conversations", "chat"];
+	const AUTONOMIES = ["auto", "l0-supervised", "l1-scaffolded", "l2-guided", "l3-autonomous"];
+	const AUTONOMY_LABELS = {
+		auto: "Autonomy: auto",
+		"l0-supervised": "L0 supervised",
+		"l1-scaffolded": "L1 scaffolded",
+		"l2-guided": "L2 guided",
+		"l3-autonomous": "L3 autonomous",
+	};
+	const AUTONOMY_DESCS = {
+		auto: "Use the provider profile, measured model default, or global default",
+		"l0-supervised": "Maximum harness handholding and enforcement",
+		"l1-scaffolded": "Harness-planned board with scaffolding gates",
+		"l2-guided": "Model-led planning with managed board and advisory scaffolding",
+		"l3-autonomous": "Model-owned planning/board; safety and audit remain mandatory",
+	};
 	// Legacy picks migrate: the old "openai" auto-transport is just "auto" now.
 	let engine = persisted.engine === "openai" ? "auto" : ENGINES.includes(persisted.engine) ? persisted.engine : "auto";
+	let autonomy = AUTONOMIES.includes(persisted.autonomy) ? persisted.autonomy : "auto";
 	// API shapes the active provider serves (host-computed matrix). Empty = unknown, offer everything.
 	let supportedShapes = [];
 	/** @type {string} */
@@ -89,7 +105,7 @@
 
 	const persist = () => {
 		drafts[activeSession] = task.value;
-		vscode.setState({ mode, engine, models, recentModels, drafts, authDismissed, cloudEnv, showHarness });
+		vscode.setState({ mode, engine, autonomy, models, recentModels, drafts, authDismissed, cloudEnv, showHarness });
 	};
 
 	// Harness comments (the "kronyx plan —" lines and the debug board) are noise
@@ -1150,8 +1166,8 @@
 	};
 
 	/** Per-run counters for the summary card — reset on run-started. */
-	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, files: new Map() };
-	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, files: new Map() }; runOutcomes.length = 0; };
+	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map() };
+	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map() }; runOutcomes.length = 0; };
 	/** Ordered (key, ok) outcome log for resolution-aware failure accounting —
 	 *  iteration failures resolve when the same target later succeeds. */
 	const runOutcomes = /** @type {{key: string, ok: boolean, label: string}[]} */ ([]);
@@ -1339,7 +1355,7 @@
 	const submit = () => {
 		const text = task.value.trim();
 		if (!text || sendBtn.hidden) return;
-		vscode.postMessage(cloudEnv ? { type: "runCloud", task: text, mode } : { type: "run", task: text, mode, pick: { modelId, profile: modelProfile }, engine });
+		vscode.postMessage(cloudEnv ? { type: "runCloud", task: text, mode } : { type: "run", task: text, mode, pick: { modelId, profile: modelProfile }, engine, autonomy });
 		task.value = "";
 		attachments.clear();
 		attachmentPreviews.replaceChildren();
@@ -1535,6 +1551,7 @@
 		// Only prefix the picked profile — never guess it from a first-match in
 		// another group (the same model id can exist under multiple providers).
 		modelLabel.textContent = modelProfile ? `${modelProfile} · ${name}` : name;
+		engineBtn.title = `API shape: ${ENGINE_LABELS[engine] || engine} · ${AUTONOMY_LABELS[autonomy] || autonomy}`;
 		task.placeholder = MODE_PLACEHOLDERS[mode] || "Ask, plan, or describe a change…";
 	};
 
@@ -1560,17 +1577,32 @@
 		// host has not pushed support yet, show everything rather than an empty menu.
 		const pool = supportedShapes.length ? ENGINES.filter((id) => id === "auto" || supportedShapes.includes(id)) : ENGINES;
 		openMenu(engineBtn, {
-			items: pool.map((id) => ({
-				label: ENGINE_LABELS[id],
-				desc: ENGINE_DESCS[id],
-				checked: id === engine,
-				onPick: () => {
-					engine = id;
-					refreshChips();
-					persist();
-					vscode.postMessage({ type: "setEngine", engine });
-				},
-			})),
+			items: [
+				{ header: "API shape" },
+				...pool.map((id) => ({
+					label: ENGINE_LABELS[id],
+					desc: ENGINE_DESCS[id],
+					checked: id === engine,
+					onPick: () => {
+						engine = id;
+						refreshChips();
+						persist();
+						vscode.postMessage({ type: "setEngine", engine });
+					},
+				})),
+				{ header: "Autonomy" },
+				...AUTONOMIES.map((id) => ({
+					label: AUTONOMY_LABELS[id],
+					desc: AUTONOMY_DESCS[id],
+					checked: id === autonomy,
+					onPick: () => {
+						autonomy = id;
+						refreshChips();
+						persist();
+						vscode.postMessage({ type: "setAutonomy", autonomy });
+					},
+				})),
+			],
 		});
 	});
 
@@ -1774,6 +1806,7 @@
 		switch (msg.type) {
 			case "state":
 				if (ENGINES.includes(msg.engine)) engine = msg.engine;
+				if (AUTONOMIES.includes(msg.autonomy)) autonomy = msg.autonomy;
 				if (Array.isArray(msg.supportedShapes)) supportedShapes = msg.supportedShapes;
 				mode = msg.mode || mode;
 				if (typeof msg.modelId === "string") modelId = msg.modelId;
@@ -2096,7 +2129,8 @@
 				break;
 			}
 			case "tool-finished": {
-				{
+				if (msg.refused) runStats.refused++;
+				else {
 					const info = callInfo.get(msg.id);
 					const k = outcomeKey(info?.name ?? msg.name, info?.input);
 					runOutcomes.push({ key: k.key, ok: !!msg.ok, label: k.label });
@@ -2590,6 +2624,7 @@
 				card.appendChild(title);
 				if (issues) card.appendChild(el("div", "result-issues", `${issues} failure${issues > 1 ? "s" : ""} never resolved: ${resolution.unresolvedKeys.slice(0, 5).join(", ")}${resolution.unresolvedKeys.length > 5 ? "…" : ""} — expand the cards above to inspect.`));
 				if (!issues && resolution.resolvedFails) card.appendChild(el("div", "result-resolved", `${resolution.resolvedFails} failure${resolution.resolvedFails > 1 ? "s" : ""} during the run — all later resolved (normal compile-test iteration).`));
+				if (runStats.refused) card.appendChild(el("div", "result-resolved", `${runStats.refused} call${runStats.refused > 1 ? "s" : ""} refused by harness policy — the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement.`));
 				const blocked = boardActive ? [...boardTasks.values()].filter((t) => t.status === "blocked").length : 0;
 				if (blocked) card.appendChild(el("div", "result-issues blocked", `${blocked} plan task${blocked > 1 ? "s" : ""} could not be completed this run — see the plan card above.`));
 				if (msg.text) {
@@ -2792,7 +2827,7 @@
 			chip.title = label;
 			chip.addEventListener("click", () => {
 				card.remove();
-				vscode.postMessage(cloudEnv ? { type: "runCloud", task: label, mode } : { type: "run", task: label, mode, pick: { modelId, profile: modelProfile }, engine });
+				vscode.postMessage(cloudEnv ? { type: "runCloud", task: label, mode } : { type: "run", task: label, mode, pick: { modelId, profile: modelProfile }, engine, autonomy });
 			});
 			chips.appendChild(chip);
 		}
@@ -2845,7 +2880,7 @@
 			if (!lines.length) return;
 			const text = `Answers to your questions:\n${lines.join("\n")}`;
 			card.remove();
-			vscode.postMessage(cloudEnv ? { type: "runCloud", task: text, mode } : { type: "run", task: text, mode, pick: { modelId, profile: modelProfile }, engine });
+			vscode.postMessage(cloudEnv ? { type: "runCloud", task: text, mode } : { type: "run", task: text, mode, pick: { modelId, profile: modelProfile }, engine, autonomy });
 		});
 		const dismiss = el("button", "qa-dismiss", "Dismiss");
 		dismiss.addEventListener("click", () => card.remove());

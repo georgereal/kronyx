@@ -93,3 +93,73 @@ export function salvageJson(raw: string): unknown | undefined {
 	}
 	return undefined;
 }
+
+/**
+ * Repairs the commonest structural slip in long generated JSON: a nested object left unclosed before
+ * the next array element (`…"x"}, {"id": …` where the outer `}` is missing). At a parse error on a `{`
+ * that follows a comma, the missing `}` is inserted before the comma; a resulting surplus closer at the
+ * very end is dropped. Bounded retries; anything else returns undefined. Measured 2026-12-16: qwen's
+ * 3,168-char task_replace payload failed on exactly one missing brace and the whole plan was lost.
+ */
+export function repairMissingClosers(raw: string): unknown | undefined {
+	let s = raw;
+	for (let i = 0; i < 8; i++) {
+		try {
+			return JSON.parse(s);
+		} catch (e) {
+			const m = /position (\d+)/.exec(String((e as Error).message));
+			if (!m) return undefined;
+			const p = Number(m[1]);
+			let j = p - 1;
+			while (j >= 0 && /\s/.test(s[j]!)) j--;
+			if (s[p] === "{" && s[j] === ",") {
+				s = `${s.slice(0, j)}}${s.slice(j)}`;
+				continue;
+			}
+			if ((s[p] === "]" || s[p] === "}") && p >= s.trimEnd().length - 3) {
+				s = s.slice(0, p) + s.slice(p + 1);
+				continue;
+			}
+			return undefined;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Escapes a quote that sits inside a string value and is not followed by a JSON delimiter
+ * (`,` `}` `]` `:`), and raw newlines inside strings. Models emit `"say "hi""` inside JSON
+ * string values (nemotron csv-r4: an edit's Java literal with an unescaped quote made the whole
+ * edits array unparseable). Structural quotes are untouched, so valid JSON round-trips unchanged.
+ */
+export function repairInteriorQuotes(raw: string): string {
+	let out = "";
+	let inStr = false;
+	for (let i = 0; i < raw.length; i++) {
+		const c = raw[i]!;
+		if (!inStr) {
+			out += c;
+			if (c === '"') inStr = true;
+			continue;
+		}
+		if (c === "\\") {
+			out += c + (raw[i + 1] ?? "");
+			i++;
+			continue;
+		}
+		if (c === "\n") {
+			out += "\\n";
+			continue;
+		}
+		if (c === '"') {
+			const next = /^\s*(.)/.exec(raw.slice(i + 1))?.[1];
+			if (next === undefined || next === "," || next === "}" || next === "]" || next === ":") {
+				out += c;
+				inStr = false;
+			} else out += '\\"';
+			continue;
+		}
+		out += c;
+	}
+	return out;
+}

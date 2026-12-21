@@ -9,6 +9,7 @@ import type { RunErrorKind } from "./errorKind";
 import type { ApprovalsProvider, EventsProvider, FilesProvider, MemoryProvider, RecallProvider, ResumeProvider, ToolsProvider, TranscriptsProvider } from "./seams";
 import type { CheckpointProvider } from "../harness/core/policies/checkpoint";
 import type { ReferenceProbe } from "../harness/core/policies/references";
+import type { AutonomySource, AutonomyTier } from "../harness/control/types";
 
 export interface ProviderSettings {
 	providerId: string;
@@ -17,12 +18,24 @@ export interface ProviderSettings {
 	apiKey: string;
 	maxIterations: number;
 	profile?: string;
+	/** Behavior profile id (rule-set document). Explicit: wins over the model match and must exist in the active set. */
+	behaviorProfile?: string;
 	/** Provider-profile wire-shape override; absent/auto resolves through the API-shape matrix. */
 	apiShape?: "cline" | "responses" | "conversations" | "chat" | "auto";
 	contextWindow?: number;
 	maxTokens?: number;
 	/** In-flight tool ceiling for parallel batches (default 6). */
 	maxParallelTools?: number;
+	/** Eval observability: capture exact provider request/response bodies in the durable log. */
+	wireCapture?: boolean;
+	/** Canonical autonomy override (PLAN-025). Explicit run/job/provider-profile
+	 *  values use this field; absent = measured/model-class/global resolution. */
+	autonomy?: AutonomyTier;
+	/** Internal resolution provenance for `autonomy` (job/run/model-profile). */
+	autonomySource?: AutonomySource;
+	/** Backward-compatible planning/steering alias (PLAN-025 prototype). Canonical
+	 *  resolution maps scaffolded→L1, continuous→L2, full-continuous→L3. */
+	executionMode?: "scaffolded" | "continuous" | "full-continuous";
 }
 
 /** What a finished run hands to the next task: summary + the files it touched. */
@@ -50,7 +63,7 @@ export type RunViewEvent =
 	| { type: "assistant-text"; iteration: number; text: string }
 	| { type: "reasoning"; iteration: number; text: string; redacted?: boolean }
 	| { type: "tool-started"; id: string; name: string; input: unknown; iteration?: number }
-	| { type: "tool-finished"; id: string; name?: string; ok: boolean; output: string; durationMs: number; iteration?: number }
+	| { type: "tool-finished"; id: string; name?: string; ok: boolean; output: string; durationMs: number; iteration?: number; refused?: boolean }
 	| { type: "file-changed"; path: string; kind: FileChangeKind; added?: number; removed?: number; diff?: string }
 	| { type: "assistant-delta"; text: string }
 	| { type: "reasoning-delta"; text: string }
@@ -145,6 +158,13 @@ export interface RunnerHost {
 	 *  the loop emits implementation.symbol-facts notes after failed
 	 *  verification when present). */
 	symbolProbe?: import("../harness/core/policies/symbols").SymbolProbe;
+	/** Opt-in workspace observation: tracked files are hashed at call boundaries so any change (tool,
+	 *  script, formatter, editor) is logged as a fact. Local hosts use createFsWorkspaceObserver;
+	 *  sandboxed hosts createShellWorkspaceObserver. */
+	workspaceObserver?: import("../harness/core/policies/workspace").WorkspaceObserver;
+	/** Harness-side research provider for the positive-guidance ladder. Absent =
+	 *  no research rung — the ladder tops out at local facts. */
+	research?: import("../harness/core/policies/research").ResearchProvider;
 }
 
 /** Modes where a run that ends with zero tool calls gets one "proceed" nudge. */

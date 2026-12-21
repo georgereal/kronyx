@@ -14,7 +14,7 @@ const NO_MATCHES = "exit 1\n(no matches";
 /** The premise-check guidance the grep no-match result must carry. */
 const PREMISE_GUIDANCE = /negative result/;
 /** Refusals about the shape of a call (not its semantics) — salvage and aliasing should have accepted these. */
-export const SHAPE_REFUSAL = /invalid input|Malformed arguments|not valid JSON|edits array is missing|needs old_str|needs old_text|requires old_(str|text)|(has no|missing) old_(str|text)|old_(str|text) is empty/i;
+export const SHAPE_REFUSAL = /invalid input|Malformed arguments|not valid JSON|edits array is missing|edits (is missing|must be|looks like|is plain text|is an empty|is an? )|needs old_str|needs old_text|requires old_(str|text)|(has no|missing) old_(str|text)|old_(str|text) is empty/i;
 
 type Finished = Extract<SessionEvent, { type: "tool.finished" }>;
 

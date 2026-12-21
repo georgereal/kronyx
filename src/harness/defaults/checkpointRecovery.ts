@@ -55,7 +55,7 @@ export function checkpointRecoveryRules(checkpoint: CheckpointProvider, opts: Ch
 		order: 15,
 		decide: async ({ call, ok, output }) => {
 			const command = shellCommandOf(call);
-			if (ok || !SHELL_TOOLS.has(call.name) || !isVerificationCommand(command) || verificationExitCanBeMasked(command)) return { kind: "allow" };
+			if (ok || !SHELL_TOOLS.has(call.name) || !isVerificationCommand(command) || verificationExitCanBeMasked(command, output)) return { kind: "allow" };
 			if (!lastGreenId) return { kind: "allow" };
 			const lines = errorLineCount(output);
 			const worse = prevLineCount > 0 && lines > prevLineCount;

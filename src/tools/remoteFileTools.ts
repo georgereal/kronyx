@@ -6,10 +6,14 @@ import { adaptIndentation, findMatches, mostSimilarRegion } from "./matching";
 import { ignoreIndexLoader, isSensitivePath, secretFileStub } from "./workspace";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const CMD_HEAD_CHARS = 2_000;
-const CMD_TAIL_CHARS = 5_000;
+// Runaway-output safety cap only. The full output must reach the event log: the harness
+// projection decides what the model sees (whole on first exposure, distilled + log_slice
+// pointer after), and log_slice can only recover what was logged. Clamping here to 2k+5k
+// destroyed qwen's surefire failure summary before anything could distill it (2m-r2).
+const CMD_HEAD_CHARS = 20_000;
+const CMD_TAIL_CHARS = 180_000;
 
-/** Errors live at the tail: keep head for context, tail for the failure. */
+/** Runaway guard: keep head for context, tail for the failure. */
 const clampCmdOut = (out: string): string =>
 	out.length <= CMD_HEAD_CHARS + CMD_TAIL_CHARS
 		? out

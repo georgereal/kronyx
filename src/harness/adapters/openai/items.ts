@@ -14,39 +14,66 @@ import { toResponsesInput } from "../../../agent/openaiWire";
 import { groupToolResults, type Message } from "../../core/projections";
 import { toAgentMessages } from "./responses/messages";
 
-export function toResponsesItems(messages: readonly Message[], target: { providerId: string; modelId: string }, opts: { serverSideHistory?: boolean } = {}): Record<string, unknown>[] {
+export function toResponsesItems(messages: readonly Message[], target: { providerId: string; modelId: string }, opts: { serverSideHistory?: boolean; preserveActiveChain?: boolean } = {}): Record<string, unknown>[] {
 	// Grouping is required even on the responses shape: OpenRouter translates to
 	// chat-completions upstream for most models, recreating the strict ordering
 	// constraint downstream — a harness note interleaved between a multi-call
 	// turn's results 400s the whole request there.
 	const grouped = groupToolResults(messages, opts);
-	const canonicalCalls = new Set(
-		grouped.flatMap((m) => (m.kind === "tool" ? [m.callId] : m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])),
-	);
-	// Reasoning is turn-scoped working state, not cumulative knowledge: once a
-	// turn's calls are answered, the reasoning that produced them is spent.
-	// Plaintext reasoning is never replayed — pure cost, and upstream providers
-	// behind a gateway cannot consume another model's reasoning text. Encrypted
-	// reasoning round-trips only with the LATEST assistant turn — OpenAI's
-	// store=false chaining needs it for the active chain; older turns' chains
-	// are complete, so their encrypted blobs are dead weight too. Measured on a
-	// 36-turn run: reasoning replay alone carried 143k chars and dominated input
-	// growth quadratically.
+	const chainStart = grouped.map((m) => m.kind).lastIndexOf("user");
+	// Direct OpenAI needs the reasoning items throughout a manual tool chain.
+	// Gateways retain the bounded replay policy measured on Qwen.
 	const lastAssistantSeq = Math.max(-1, ...grouped.map((m, i) => (m.kind === "assistant" ? i : -1)));
 	return grouped.flatMap((m, mi) => {
 		const pi = m.kind === "assistant" ? m.providerItems : undefined;
-		if (pi && pi.providerId === target.providerId && pi.modelId === target.modelId && pi.items.length)
-			return pi.items.filter((i): i is Record<string, unknown> => {
+		if (m.kind === "assistant" && pi && pi.providerId === target.providerId && pi.modelId === target.modelId && pi.items.length) {
+			const canonicalCalls = new Set(m.toolCalls.map((c) => c.callId));
+			const items = pi.items.filter((i): i is Record<string, unknown> => {
 				const callId = (i as { call_id?: unknown } | null)?.call_id;
 				if (typeof callId === "string" && !canonicalCalls.has(callId)) return false;
 				if ((i as { type?: unknown }).type === "reasoning") {
 					const encrypted = typeof (i as { encrypted_content?: unknown }).encrypted_content === "string";
-					if (!encrypted || mi !== lastAssistantSeq) return false;
+					if (!(opts.preserveActiveChain && mi > chainStart) && (!encrypted || mi !== lastAssistantSeq)) return false;
 				}
 				return true;
 			}).map((i) => sanitizeCallArguments(i));
+			// The projection owns what the model reads of its own past text (narration is reduced to
+			// an intent line). A verbatim message item would bypass that — measured (qwen 2m-r2):
+			// 30k- and 26k-char monologues replayed on every request through this path. Inside a
+			// preserved direct-OpenAI active chain the items stay verbatim.
+			const keepVerbatim = opts.preserveActiveChain && mi > chainStart;
+			const projected = !keepVerbatim ? withProjectedText(items, m.text) : items;
+			items.splice(0, items.length, ...projected);
+			// A text-recovered call is canonical in the harness but was never a
+			// provider function_call item. Its result needs a matching wire call.
+			const present = new Set(items.filter((i) => i.type === "function_call").map((i) => i.call_id));
+			for (const c of m.toolCalls) if (!present.has(c.callId))
+				items.push({ type: "function_call", call_id: c.callId, name: c.name, arguments: JSON.stringify(c.input ?? {}) });
+			return items;
+		}
 		return toResponsesInput(toAgentMessages([m]));
 	});
+}
+
+/** Replace the stored assistant `message` items' text with the projected text: the first message
+ *  item carries it (id and role kept), later message items are dropped; no text → no message item.
+ *  Unchanged when the stored text already equals the projection. */
+export function withProjectedText(items: Record<string, unknown>[], text: string): Record<string, unknown>[] {
+	const isMessage = (i: Record<string, unknown>) => i.type === "message" && (i.role === undefined || i.role === "assistant");
+	const stored = items.filter(isMessage).flatMap((i) => (Array.isArray(i.content) ? i.content : [])).map((c) => (c as { text?: unknown }).text).filter((t): t is string => typeof t === "string").join("");
+	if (stored === text) return items;
+	const out: Record<string, unknown>[] = [];
+	let placed = false;
+	for (const item of items) {
+		if (!isMessage(item)) {
+			out.push(item);
+			continue;
+		}
+		if (placed || !text) continue;
+		placed = true;
+		out.push({ ...item, content: [{ type: "output_text", text, annotations: [] }] });
+	}
+	return out;
 }
 
 /**

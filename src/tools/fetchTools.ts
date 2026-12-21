@@ -1,7 +1,9 @@
 import type { AgentTool } from "@cline/shared";
 import { checkUrl, isAllowedHost, isPrivateName, safeGet, type SafeResponse } from "./network";
+import { distillAnswer, focusTermsOf, stackExchangeSearch, stackExchangeTopAnswers } from "./stackExchange";
 
-const MAX_CHARS = 60_000;
+// Below the 50k harness ceiling for one tool output (measured 2026-12-17: a follow-crawl returned 58,864).
+const MAX_CHARS = 40_000;
 const MAX_FOLLOW = 5;
 const MAX_LINKS = 40;
 const MAX_BYTES = 5_000_000;
@@ -85,7 +87,7 @@ const HEADERS = {
 };
 
 /** Fetch one URL → readable markdown-ish text + its outgoing links, or an error string. */
-async function fetchPage(start: URL, allowHosts: readonly string[] = []): Promise<{ text: string; links: { text: string; url: string }[]; error?: string }> {
+export async function fetchPage(start: URL, allowHosts: readonly string[] = []): Promise<{ text: string; links: { text: string; url: string }[]; error?: string }> {
 	// Manual redirect handling — every hop runs the network policy again,
 	// otherwise a public URL could redirect into a private address.
 	const get = async (): Promise<SafeResponse | string> => {
@@ -136,12 +138,12 @@ async function fetchPage(start: URL, allowHosts: readonly string[] = []): Promis
 }
 
 export interface WebSearchConfig {
-	provider?: "tavily" | "brave" | "duckduckgo";
+	provider?: "tavily" | "brave" | "duckduckgo" | "stackexchange";
 	/** May contain ${ENV_VAR} references — expanded at call time. */
 	apiKey?: string;
 }
 
-interface SearchHit {
+export interface SearchHit {
 	title: string;
 	url: string;
 	snippet: string;
@@ -181,7 +183,7 @@ async function braveSearch(query: string, key: string, max: number): Promise<Sea
 }
 
 /** Keyless fallback — DDG lite HTML results. Best effort; breaks when they change markup. */
-async function duckduckgoSearch(query: string, max: number): Promise<SearchHit[] | string> {
+export async function duckduckgoSearch(query: string, max: number): Promise<SearchHit[] | string> {
 	try {
 		const r = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`, {
 			headers: { "User-Agent": UA, Accept: "text/html" },
@@ -190,10 +192,16 @@ async function duckduckgoSearch(query: string, max: number): Promise<SearchHit[]
 		if (!r.ok) return `duckduckgo HTTP ${r.status}`;
 		const html = await r.text();
 		const hits: SearchHit[] = [];
-		// Result anchors carry class="result-link"; the snippet lives in the next row's result-snippet cell.
-		const re = /<a[^>]*class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:result-snippet[^>]*>([\s\S]*?)<\/td>)?/gi;
+		// Result anchors carry the result-link class; the snippet lives in the next row's
+		// result-snippet cell. Attribute order and quoting in the lite markup are not
+		// stable (measured 2026-12-16: href precedes class, single quotes), so extract
+		// the anchor first and the href second instead of one rigid regex.
+		const re = /<a\b[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:result-snippet[^>]*>([\s\S]*?)<\/td>)?/gi;
+		const hrefRe = /href=['"]([^'"]+)['"]/i;
 		for (const m of html.matchAll(re)) {
-			let url = m[1];
+			const href = hrefRe.exec(m[0])?.[1];
+			if (!href) continue;
+			let url = href;
 			const uddg = url.match(/uddg=([^&]+)/);
 			if (uddg) url = decodeURIComponent(uddg[1]);
 			try {
@@ -202,13 +210,35 @@ async function duckduckgoSearch(query: string, max: number): Promise<SearchHit[]
 			} catch {
 				continue;
 			}
-			hits.push({ title: decodeFrag(m[2]).replace(/\s+/g, " ").trim(), url, snippet: decodeFrag(m[3] ?? "").replace(/\s+/g, " ").trim() });
+			hits.push({ title: decodeFrag(m[1]).replace(/\s+/g, " ").trim(), url, snippet: decodeFrag(m[2] ?? "").replace(/\s+/g, " ").trim() });
 			if (hits.length >= max) break;
 		}
 		return hits.length ? hits : "duckduckgo returned no parseable results — consider configuring a tavily/brave apiKey.";
 	} catch (e) {
 		return `duckduckgo request failed — ${e instanceof Error ? e.message : String(e)}`;
 	}
+}
+
+const MAX_SEARCHES_PER_RUN = 8;
+
+/** Stack Overflow Q&A as search hits. Stack Overflow pages refuse our fetcher (403), so each hit
+ *  carries its best answer inline instead of a link the model cannot open. */
+async function stackExchangeHits(query: string, max: number): Promise<SearchHit[] | string> {
+	const questions = await stackExchangeSearch(query, 5);
+	if (typeof questions === "string") return questions;
+	if (!questions.length) return `stack exchange found no answered questions for "${query}" — try the API or class names involved.`;
+	const answers = await stackExchangeTopAnswers(questions, 6);
+	if (typeof answers === "string") return answers;
+	const best = new Map<number, (typeof answers)[number]>();
+	for (const a of answers) if (!best.has(a.questionId)) best.set(a.questionId, a);
+	const hits: SearchHit[] = [];
+	for (const q of questions) {
+		const a = best.get(q.id);
+		if (!a) continue;
+		hits.push({ title: `${q.title} (${a.accepted ? "accepted, " : ""}score ${a.score})`, url: a.url, snippet: distillAnswer(a.body, [], 900, focusTermsOf(query)).replace(/\n/g, "\n   ") });
+		if (hits.length >= max) break;
+	}
+	return hits.length ? hits : `stack exchange found questions but no answers scored 1+ for "${query}".`;
 }
 
 /**
@@ -218,6 +248,7 @@ async function duckduckgoSearch(query: string, max: number): Promise<SearchHit[]
  */
 export function createFetchTools(search?: WebSearchConfig, net?: { allowHosts?: readonly string[] }): AgentTool<any, string>[] {
 	const allowHosts = net?.allowHosts ?? [];
+	let searches = 0;
 	const fetchUrl: AgentTool<{ url: string; max_chars?: number; follow?: number }, string> = {
 		name: "fetch_url",
 		description:
@@ -297,14 +328,18 @@ export function createFetchTools(search?: WebSearchConfig, net?: { allowHosts?: 
 			const query = String(input.query ?? "").trim();
 			if (!query) return "web_search: empty query.";
 			const max = Math.min(Math.max(1, input.max_results ?? 5), 10);
-			const provider = search?.provider ?? (search?.apiKey ? "tavily" : "duckduckgo");
+			// Per-run budget: the keyless Stack Exchange quota is shared by every run on this machine.
+			if (++searches > MAX_SEARCHES_PER_RUN) return `web_search: the search budget for this run (${MAX_SEARCHES_PER_RUN}) is used — work from what you already found.`;
+			const provider = search?.provider ?? (search?.apiKey ? "tavily" : "stackexchange");
 			const key = expandEnvRef(search?.apiKey ?? "").trim();
 			const out =
 				provider === "tavily"
-					? key ? await tavilySearch(query, key, max) : "web_search: provider tavily needs an apiKey (set webSearch.apiKey or fall back to duckduckgo)."
+					? key ? await tavilySearch(query, key, max) : "web_search: provider tavily needs an apiKey (set webSearch.apiKey or fall back to stackexchange)."
 					: provider === "brave"
-						? key ? await braveSearch(query, key, max) : "web_search: provider brave needs an apiKey (set webSearch.apiKey or fall back to duckduckgo)."
-						: await duckduckgoSearch(query, max);
+						? key ? await braveSearch(query, key, max) : "web_search: provider brave needs an apiKey (set webSearch.apiKey or fall back to stackexchange)."
+						: provider === "duckduckgo"
+							? await duckduckgoSearch(query, max)
+							: await stackExchangeHits(query, Math.min(max, 3));
 			if (typeof out === "string") return `web_search: ${out}`;
 			return out.map((h, i) => `${i + 1}. ${h.title} — ${h.url}\n   ${h.snippet}`).join("\n");
 		},

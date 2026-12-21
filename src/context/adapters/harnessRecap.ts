@@ -4,7 +4,7 @@
  * model-written recap and the CompactionRecord that describes it.
  */
 
-import type { ModelPort, Usage } from "../../harness/core/contracts";
+import type { ModelPort, ModelResponse, Usage } from "../../harness/core/contracts";
 import type { RecapCtx } from "../../harness/core/policies/recap";
 import { emptyLedger, WRITE_ISH } from "../../harness/core/taskLedger";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -109,6 +109,7 @@ export async function makeRecap(
 	signal?: AbortSignal,
 	onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void>,
 	state?: HarnessState,
+	onResponse?: (response: ModelResponse) => Promise<void>,
 ): Promise<{ text: string; usage?: Usage; modelGenerated: boolean } | undefined> {
 	const request = {
 		system: RECAP_SYSTEM,
@@ -123,6 +124,7 @@ export async function makeRecap(
 		tools: [],
 		...(signal ? { signal } : {}),
 	});
+	await onResponse?.(response);
 	// The reply is user-channel text from the same model that just leaked call
 	// syntax mid-run — strip it the same way the chat surface does, and fall
 	// back to a deterministic recap when what remains can't serve as a brief.
@@ -164,7 +166,7 @@ export async function maybeHarnessRecap(ctx: RecapCtx): Promise<void> {
 	const chunk = ctx.state.messages.slice(covered, boundary);
 	let recap: Awaited<ReturnType<typeof makeRecap>>;
 	try {
-		recap = await makeRecap(ctx.model, ctx.state.recap?.text, chunk, ctx.signal, ctx.onModelRequest, ctx.state);
+		recap = await makeRecap(ctx.model, ctx.state.recap?.text, chunk, ctx.signal, ctx.onModelRequest, ctx.state, ctx.onModelResponse);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		await ctx.emit({ type: "steer.note", rule: "context.recap", text: `compaction failed — continuing without it (${message})` });

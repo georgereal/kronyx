@@ -7,6 +7,7 @@ import { endpointFor, postStream, reduceChat, sseEvents } from "../../../../agen
 import type { AdapterCapabilities, ModelPort, ModelRequest, ModelResponse } from "../../../core/contracts";
 import type { OpenAIPortConfig } from "../types";
 import { chatRequestBody } from "./body";
+import { wireCaptureOf } from "../wireCapture";
 import { toModelResponse } from "./response";
 
 export { toAgentMessages } from "./messages";
@@ -25,8 +26,14 @@ export class ChatCompletionsPort implements ModelPort {
 	async complete(request: ModelRequest): Promise<ModelResponse> {
 		const hooks = { onText: (text: string) => request.onTextDelta?.(text), onReasoning: (text: string) => request.onReasoningDelta?.(text) };
 		const body = chatRequestBody(this.config, request);
-		const stream = await postStream(endpointFor("chat", this.config.baseUrl), this.config.apiKey, body, request.signal ?? this.config.signal);
+		const endpoint = endpointFor("chat", this.config.baseUrl);
+		let accepted: unknown;
+		const stream = await postStream(endpoint, this.config.apiKey, body, request.signal ?? this.config.signal, (sent) => {
+			accepted = sent;
+		});
 		const turn = await reduceChat(sseEvents(stream), hooks);
-		return toModelResponse(turn, { providerId: this.config.providerId, modelId: this.config.modelId });
+		const response = toModelResponse(turn, { providerId: this.config.providerId, modelId: this.config.modelId });
+		const wire = wireCaptureOf({ config: this.config, shape: "chat", endpoint, body, accepted, turn });
+		return wire ? { ...response, wire } : response;
 	}
 }

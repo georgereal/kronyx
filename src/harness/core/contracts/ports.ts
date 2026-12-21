@@ -3,7 +3,7 @@
  * normalized request/response/value types crossing the provider boundary.
  */
 
-import type { ProviderItems, ToolCall, Usage } from "./events";
+import type { ProviderItems, ToolCall, Usage, WireCapture } from "./events";
 import type { Task } from "./tasks";
 import type { RequestStrategy } from "../policies/requestStrategy";
 import type { Ledger } from "../taskLedger";
@@ -86,6 +86,9 @@ export interface ModelResponse {
 	reasoning?: string;
 	responseId?: string;
 	providerItems?: ProviderItems;
+	/** Exact provider-boundary exchange when the host enabled wire capture.
+	 *  Observability only — never replayed or shown to the model. */
+	wire?: WireCapture;
 }
 
 /** Server-side conversation support. The loop binds, sends deltas, and resets; the port only creates the conversation. */
@@ -124,6 +127,8 @@ export interface ToolPort {
 	 *  mechanism — commands kill their process tree, browsers cancel page
 	 *  operations, fast file ops may ignore it. Absent means uncancellable. */
 	execute(name: string, input: unknown, callId?: string, opts?: { signal?: AbortSignal }): Promise<ToolResult>;
+	/** Tools callable by name but not advertised in specs() (see harness/tools/deferredTools.ts). */
+	deferredNames?(): ReadonlySet<string>;
 }
 
 /** Acceptance check for a task. The harness calls it before accepting a `done` transition. */

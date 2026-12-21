@@ -29,7 +29,7 @@ function conversationalModel(script: Step[], model = "gpt-test") {
 			const next = queue.shift();
 			if (!next) throw new Error("model called more times than scripted");
 			if (next.error) throw Object.assign(new Error(next.error.message), { status: next.error.status });
-			return { text: next.text ?? "", toolCalls: next.calls ?? [], usage: { inputTokens: 100, outputTokens: 10, cachedTokens: 0 }, responseId: `resp_${requests.length}` };
+			return { text: next.text ?? "", toolCalls: next.calls ?? [], providerItems: next.providerItems, usage: { inputTokens: 100, outputTokens: 10, cachedTokens: 0 }, responseId: `resp_${requests.length}` };
 		},
 	};
 	return { port, requests, created };
@@ -58,6 +58,30 @@ const boundTail = (sent: boolean, synced: boolean, model = "gpt-test"): EventBod
 ];
 
 describe("HarnessLoop: conversation mode", () => {
+	it("rebinds from the repaired log when server history has ambiguous call ids", async () => {
+		const calls = [1, 2].map((n) => ({ callId: "shared", name: "noop", input: { n } }));
+		const { port, created, requests } = conversationalModel([{ calls, providerItems: { providerId: "openai", modelId: "gpt-test",
+			items: calls.map((c) => ({ type: "function_call", call_id: c.callId, name: c.name, arguments: JSON.stringify(c.input) })),
+		} }, finish()]);
+		const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model: port, tools: tools() });
+		expect((await loop.run("go")).status).toBe("completed");
+		expect(created).toEqual(["conv_1", "conv_2"]);
+		const replay = requests[1]!.messages;
+		const ids = replay.flatMap((m) => m.kind === "tool" ? [m.callId] : []);
+		expect(new Set(ids).size).toBe(2);
+		expect(replay.flatMap((m) => m.kind === "assistant" ? m.providerItems?.items.map((i) => (i as { call_id: string }).call_id) ?? [] : [])).toEqual(ids);
+	});
+	it("introduces only the locally recovered call before its delta result", async () => {
+		const { port, requests } = conversationalModel([{
+			calls: ["native", "local"].map((callId) => ({ callId, name: "noop", input: {} })),
+			providerItems: { providerId: "openai", modelId: "gpt-test", items: [{ type: "function_call", name: "noop", call_id: "native", arguments: "{}" }] },
+		}, finish()]);
+		const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model: port, tools: tools() });
+		await loop.run("go");
+		const delta = requests[1]!.messages;
+		expect(delta.flatMap((m) => m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])).toEqual(["local"]);
+		expect(delta.flatMap((m) => m.kind === "tool" ? [m.callId] : [])).toEqual(["native", "local"]);
+	});
 	it("binds once, sends the full history first, then only the delta", async () => {
 		const { port, requests, created } = conversationalModel([act({ callId: "c1", name: "noop", input: {} }), finish()]);
 		const log = new MemoryEventLog(() => 1);

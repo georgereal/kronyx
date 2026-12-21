@@ -101,7 +101,7 @@ describe("HarnessLoop: steering", () => {
 		expect(outcome.status).toBe("completed");
 		const events = await log.read();
 		expect(events.some((e) => e.type === "stop.refused")).toBe(true);
-		expect(loop.projection.messages.some((m) => m.kind === "system" && m.text.includes("Open work remains: a"))).toBe(true);
+		expect(loop.projection.messages.some((m) => m.kind === "system" && m.text.includes("Open work remains:\n- \"a\"\n    - work"))).toBe(true);
 		// The signal match cited the real tool call as evidence.
 		const done = events.find((e) => e.type === "step.updated" && e.stepId === "s1" && e.to === "done");
 		expect(done?.type === "step.updated" && done.callIds).toEqual(["w"]);
@@ -655,10 +655,11 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		await loop.run("x", undefined, undefined, { plan: true });
 		const events = await log.read();
 		const blocked = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "blocked-read") as { ok?: boolean; output?: string } | undefined;
-		expect(blocked?.ok).toBe(false);
-		expect(blocked?.output).toContain("Refused by informed.replan");
-		expect(blocked?.output).toContain("ask_user which workspace/version");
-		expect(executions.filter((name) => name === "read_file")).toHaveLength(2); // r1 and after-replan; blocked-read never ran
+		// Note only: the read is answered, and the exits are named once.
+		expect(blocked?.ok).toBe(true);
+		expect(blocked?.output ?? "").not.toContain("Refused by informed.replan");
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "informed.replan.exits")).toHaveLength(1);
+		expect(executions.filter((name) => name === "read_file")).toHaveLength(3);
 	});
 
 	it("informed replan enforcement recognizes shell read loops as reconnaissance too", async () => {
@@ -693,16 +694,54 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		const outcome = await loop.run("x", undefined, undefined, { plan: true });
 		const events = await log.read();
 		const blocked = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "shell-loop") as { ok?: boolean; output?: string } | undefined;
-		expect(blocked?.ok).toBe(false);
-		expect(blocked?.output).toContain("Refused by informed.replan");
+		expect(blocked?.ok).toBe(true);
+		expect(blocked?.output ?? "").not.toContain("Refused by informed.replan");
 		const recovery = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "recovery-loop") as { ok?: boolean; output?: string } | undefined;
-		expect(recovery?.ok).toBe(false);
-		expect(recovery?.output).toContain("Refused by informed.replan");
-		expect(shellExecutions).toHaveLength(0);
-		expect(outcome.status).toBe("paused");
-		expect(outcome.reason).toContain("informed.replan ignored");
-		const stopped = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "search-again") as { ok?: boolean; output?: string } | undefined;
-		expect(stopped?.output).toContain("Stopped by informed.replan");
+		expect(recovery?.output ?? "").not.toContain("Refused by informed.replan");
+		expect(shellExecutions.length).toBeGreaterThan(0);
+		expect(outcome.reason ?? "").not.toContain("informed.replan ignored");
+		const answered = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "search-again") as { output?: string } | undefined;
+		expect(answered?.output ?? "").not.toContain("Stopped by informed.replan");
+	});
+
+	it("replanGate off: investigation continues on the sketch instead of being refused (nemotron-3.5, csv-r2)", async () => {
+		const { HarnessLoop } = await import("../../src/harness/core/loop");
+		const { defaultBehavior } = await import("../../src/harness/core/behavior");
+		const log = new MemoryEventLog(() => 1);
+		const sketchJson = JSON.stringify({
+			tasks: [{ id: "t1", title: "Survey", acceptance: { kind: "none" }, steps: [
+				{ id: "s1", text: "Read calculator", signal: { tool: "read_file", path: "calculator.js" } },
+			] }],
+		});
+		let calls = 0;
+		const shellExecutions: string[] = [];
+		const model = {
+			complete: async () => {
+				calls++;
+				if (calls === 1) return { text: sketchJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 2) return { text: "", toolCalls: [{ callId: "r1", name: "read_file", input: { path: "calculator.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 3) return { text: "", toolCalls: [{ callId: "x3", name: "read_file", input: { path: "other-before.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: "", toolCalls: [{ callId: "x4", name: "list_files", input: { path: "src" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 5) return { text: "", toolCalls: [{ callId: "x5", name: "search_files", input: { pattern: "before" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 6) return { text: "", toolCalls: [{ callId: "shell-loop", name: "run_command", input: { command: "for f in Config Main; do cat \"$f.java\"; done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 7) return { text: "", toolCalls: [{ callId: "recovery-loop", name: "log_slice", input: { from: 1, to: 2 } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 8) return { text: "", toolCalls: [{ callId: "read-again", name: "read_file", input: { path: "other.js" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 9) return { text: "", toolCalls: [{ callId: "search-again", name: "search_files", input: { pattern: "missing" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				return { text: "the requested code is absent", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+			},
+		};
+		const specs = ["read_file", "list_files", "run_command", "search_files"].map((name) => ({ name, description: "", inputSchema: {} }));
+		const tools = { specs: () => specs, execute: async (name: string) => { if (name === "run_command") shellExecutions.push(name); return { ok: true, output: "ok" }; } };
+		const loop = new HarnessLoop({ runId: "r1", log, model: model as never, tools: tools as never, writable: true, behavior: { ...defaultBehavior(), negativeEvidenceLevel: "enforce", replanGate: "off" } });
+		const outcome = await loop.run("x", undefined, undefined, { plan: true });
+		const events = await log.read();
+		const blocked = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "shell-loop") as { ok?: boolean; output?: string } | undefined;
+		expect(blocked?.output ?? "").not.toContain("Refused by informed.replan");
+		const recovery = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "recovery-loop") as { ok?: boolean; output?: string } | undefined;
+		expect(recovery?.output ?? "").not.toContain("Refused by informed.replan");
+		expect(shellExecutions).toHaveLength(1);
+		expect(outcome.reason ?? "").not.toContain("informed.replan ignored");
+		expect(events.some((e) => e.type === "tool.finished" && (e as { output?: string }).output?.includes("Stopped by informed.replan"))).toBe(false);
 	});
 
 	it("informed replan enforcement treats a multi-call batch as one decision turn", async () => {
@@ -749,14 +788,11 @@ describe("HarnessLoop: steering integration (M4)", () => {
 		const finished = (callId: string) => events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === callId) as { ok?: boolean; output?: string } | undefined;
 		expect(finished("same-batch-read")?.ok).toBe(true);
 		expect(finished("same-batch-search")?.ok).toBe(true);
-		for (const callId of ["post-reminder-a", "post-reminder-b", "post-reminder-c", "probe-7", "probe-8"]) {
-			expect(finished(callId)?.ok).toBe(false);
-			expect(finished(callId)?.output).toContain("Refused by informed.replan");
-			expect(finished(callId)?.output).not.toContain("Stopped by informed.replan");
+		for (const callId of ["post-reminder-a", "post-reminder-b", "post-reminder-c", "probe-7", "probe-8", "probe-9"]) {
+			expect(finished(callId)?.output ?? "").not.toContain("Refused by informed.replan");
+			expect(finished(callId)?.output ?? "").not.toContain("Stopped by informed.replan");
 		}
-		expect(finished("probe-9")?.output).toContain("Stopped by informed.replan");
-		expect(outcome.status).toBe("paused");
-		expect(outcome.reason).toContain("informed.replan ignored");
+		expect(outcome.reason ?? "").not.toContain("informed.replan ignored");
 	});
 
 	it("informed replan: read-only runs never get the replan note — there is nothing to implement", async () => {
@@ -913,7 +949,7 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		const levels = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e.type === "loop.verdict" ? e.level : ""));
 		expect(levels).toEqual(["warn", "block", "strip"]);
 		const blocked = loop.projection.messages.find((m) => m.kind === "tool" && m.callId === "r4");
-		expect(blocked).toMatchObject({ ok: false });
+		expect(((blocked as { output?: string } | undefined)?.output ?? "")).toMatch(/^Not re-run|^Blocked/);
 	});
 
 	it("flag-drift does not escape repeat detection — grep -r foo and grep foo -r are the same attempt", async () => {
@@ -961,10 +997,39 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		const events = await log.read();
 		const reads = events.filter((e) => e.type === "tool.finished" && e.name === "read_file");
 		expect(reads.length).toBe(7);
-		// The first two reads execute unflagged; every flagged one is refused.
-		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(5);
-		expect(reads.filter((e) => e.type === "tool.finished" && !e.ok && e.output.includes("Blocked")).length).toBe(2);
+		// The first two reads execute unflagged; every flagged one returns the held result with a "Not re-run" note.
+		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(7);
+		expect(reads.filter((e) => e.type === "tool.finished" && e.output.includes("Not re-run")).length).toBe(2);
 		expect(events.filter((e) => e.type === "run.status" && (e.status === "paused" || e.status === "failed")).length).toBe(0);
+	});
+
+	it("a read loop never strips the write tools — three blocked re-reads still offer write_file and run_command (R6)", async () => {
+		// Live R6 shape: qwen re-read the same test file; the third blocked read made strikes reach
+		// the strip count, and the next turn offered only read tools — so the edit the harness was
+		// demanding was refused as "never offered" five times.
+		const readSpec: ToolSpec = { name: "read_file", description: "", inputSchema: {} };
+		const writeSpec: ToolSpec = { name: "write_file", description: "", inputSchema: {} };
+		const cmdSpec: ToolSpec = { name: "run_command", description: "", inputSchema: {} };
+		const reads = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => acting(call(`r${i}`, "read_file", { path: "a" })));
+		const { loop, log, scripted } = harness({
+			verifier: passingVerifier,
+			tools: fakeTools([readSpec, writeSpec, cmdSpec]),
+			loop: loopCfg,
+			script: [...reads, acting(call("w1", "write_file", { path: "a", content: "x" })), finish("done")],
+		});
+		await loop.run("x");
+		const events = await log.read();
+		const blocks = events.filter((e) => e.type === "loop.verdict" && e.level === "block");
+		expect(blocks.length).toBeGreaterThanOrEqual(3);
+		expect(events.some((e) => e.type === "loop.verdict" && (e.level === "strip" || e.level === "pause"))).toBe(false);
+		// Every request after the first offers the write and command tools.
+		for (const request of scripted.requests) {
+			const names = request.tools.map((t) => t.name);
+			expect(names).toContain("write_file");
+			expect(names).toContain("run_command");
+		}
+		const write = events.find((e) => e.type === "tool.finished" && e.callId === "w1");
+		expect(write).toMatchObject({ ok: true });
 	});
 
 	it("read-only repeats keep the warn ladder when the content actually changes between reads", async () => {
@@ -1053,7 +1118,11 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		expect(created).toBeTruthy();
 		if (created?.type === "task.created") expect(created.task.origin).toBe("divergence");
 		const updates = events.filter((e) => e.type === "task.updated" && e.id === "x1").map((e) => (e.type === "task.updated" ? e.to : ""));
-		expect(updates).toEqual(["in_progress", "done"]);
+		// Episodes close STALE, never done: the episode ending certifies nothing
+		// about the unplanned work — done would assert a success nothing verified
+		// (measured live qwen r10: compile failure inside the episode, then
+		// "Task x1 is done" on the board). stale is the honest terminal-history state.
+		expect(updates).toEqual(["in_progress", "stale"]);
 	});
 
 	it("notes divergence-to-plan reconciliation when an off-plan call soft-matches an open step", async () => {
@@ -1825,21 +1894,20 @@ describe("HarnessLoop: implementation-start control", () => {
 		const events = await log.read();
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.start")).toBe(true);
 		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r6") as { ok?: boolean; output?: string } | undefined;
-		expect(refused?.ok).toBe(false);
-		expect(refused?.output).toContain("Refused by implementation.start");
-		expect(refused?.output).toContain("smallest compiling increment");
+		// Note only: the read is answered, never refused.
+		expect(refused?.ok).toBe(true);
+		expect(refused?.output).not.toContain("Refused by implementation.start");
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string; text?: string }).rule === "implementation.start" && /smallest compiling increment/.test((e as { text?: string }).text ?? ""))).toBe(true);
 		const compile = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "compile-before-write") as { ok?: boolean; output?: string } | undefined;
-		expect(compile?.ok).toBe(false);
-		expect(compile?.output).toContain("Verification and further shell/API inspection unlock");
+		expect(compile?.output ?? "").not.toContain("Refused by");
 		const write = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w1") as { ok?: boolean } | undefined;
 		expect(write?.ok).toBe(true);
 		const lockedRequests = model.requests.filter((request) =>
 			request.tools.some((tool) => tool.name === "write_file") &&
 			!request.tools.some((tool) => tool.name === "read_file" || tool.name === "run_command"),
 		);
-		expect(lockedRequests.length).toBeGreaterThan(0);
-		expect(lockedRequests[0]?.tools.map((tool) => tool.name)).toContain("task_replace");
-		expect(lockedRequests[0]?.tools.map((tool) => tool.name)).toContain("ask_user");
+		// Reads are never hidden: the investigation budget is a note, so no request is narrowed to writes.
+		expect(lockedRequests.length).toBe(0);
 	});
 
 	it("counts a batched reconstruction turn as one decision turn rather than three", async () => {
@@ -1974,9 +2042,8 @@ describe("HarnessLoop: implementation-start control", () => {
 		for (const id of ["r1", "r2", "r3"]) {
 			expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === id) as { ok?: boolean } | undefined)?.ok, id).toBe(true);
 		}
-		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r7") as { ok?: boolean; output?: string } | undefined;
-		expect(refused?.ok).toBe(false);
-		expect(refused?.output).toContain("Refused by implementation.start");
+		const answered = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r7") as { ok?: boolean; output?: string } | undefined;
+		expect(answered?.output ?? "").not.toContain("Refused by implementation.start");
 		// The write exit stays open throughout — the gate never deadlocks implementation.
 		expect((events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "w2") as { ok?: boolean } | undefined)?.ok).toBe(true);
 	});
@@ -2095,7 +2162,7 @@ describe("HarnessLoop: implementation-start control", () => {
 		expect(outcome.status).toBe("completed");
 		const events = await log.read();
 		const refused = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "r6") as { ok?: boolean; output?: string } | undefined;
-		expect(refused?.ok).toBe(false);
-		expect(refused?.output).toContain("Refused by implementation.start");
+		expect(refused?.ok).toBe(true);
+		expect(refused?.output).not.toContain("Refused by implementation.start");
 	});
 });

@@ -91,12 +91,57 @@ const isBinaryNoise = (raw: string): boolean => {
 	return (replacements + controls) / sample.length > 0.05 && replacements > 4;
 };
 
-export function normalizeOutput(raw: string): NormalizedOutput {
+/**
+ * Collapses NON-consecutive repetition: build tools repeat the same diagnostic
+ * line once per failing artifact (measured: maven printed "Unhandled exception
+ * type X" 71 times in one output — each repetition inside a different test
+ * block, so consecutive-run dedup can't see it). A line repeated 4+ times
+ * carries its full information in the first occurrence. Only for shell-shaped
+ * output: file contents must stay verbatim, so callers opt in per tool.
+ * Short lines are exempt — structural lines (braces, separators) repeat
+ * legitimately and carry positional meaning.
+ */
+const collapseFrequentLines = (text: string): string => {
+	const lines = text.split("\n");
+	const counts = new Map<string, number>();
+	for (const line of lines) {
+		if (line.trim().length >= 12 && line.length <= 500) counts.set(line, (counts.get(line) ?? 0) + 1);
+	}
+	const repeated = new Map([...counts].filter(([, n]) => n >= 4));
+	if (!repeated.size) return text;
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const line of lines) {
+		const total = repeated.get(line);
+		if (total === undefined) {
+			out.push(line);
+			continue;
+		}
+		if (seen.has(line)) continue;
+		seen.add(line);
+		out.push(`${line}  [× ${total} occurrences in output]`);
+	}
+	return out.join("\n");
+};
+
+export function normalizeOutput(raw: string, opts: { frequentLines?: boolean } = {}): NormalizedOutput {
 	if (!raw) return { text: raw, preChars: 0, postChars: 0, binary: false };
 	if (isBinaryNoise(raw)) {
 		const stub = `[binary output, ${raw.length} chars — not text]`;
 		return { text: stub, preChars: raw.length, postChars: stub.length, binary: true };
 	}
-	const text = collapseDuplicates(collapseRedraws(stripControl(stripAnsi(raw))));
+	let text = collapseDuplicates(collapseRedraws(stripControl(stripAnsi(raw))));
+	if (opts.frequentLines) text = collapseFrequentLines(text);
+	text = withStaleBuildFact(text);
 	return { text, preChars: raw.length, postChars: text.length, binary: false };
+}
+
+/** The IDE's Eclipse-compiler language server writes classes into target/ with
+ *  "Unresolved compilation problems" stubs when it built them mid-edit; Maven then
+ *  reports "Nothing to compile" and runs those stale classes (measured r4: the
+ *  model blamed its own write for what was a stale test class). A fact, not advice
+ *  about the code: the model cannot discover this from the test output alone. */
+export function withStaleBuildFact(text: string): string {
+	if (!/Unresolved compilation problems?/.test(text) || !/Nothing to compile/.test(text)) return text;
+	return `${text}\n[harness fact: these classes were compiled by the IDE's Eclipse compiler earlier, with the errors above baked in — Maven reused them ("Nothing to compile"). The errors may be stale, not from your latest edit. Re-run with a clean build (e.g. mvn clean test) to see the real result.]`;
 }

@@ -15,6 +15,8 @@ import type { VerifierPort } from "./core/contracts";
 import type { ExecutionStateStore } from "../context/contracts/ports";
 import type { EmbeddingProvider, KnowledgeRecord, KnowledgeStore } from "../context/knowledge/record";
 import type { HarnessLoop, RunOutcome } from "./core/loop";
+import { createWebResearchProvider } from "./core/policies/research";
+import { findSpecTestFiles } from "./tools/specFiles";
 import { runHarness } from "./core/runner";
 import { assembleHarnessRun } from "./assemble";
 import type { RunSearch } from "./tools/recall";
@@ -124,6 +126,11 @@ export interface HarnessAgentEngineOptions {
 	knowledgeScope?: KnowledgeRecord["scope"];
 	knowledgeEmbedder?: EmbeddingProvider;
 	executionStateStore?: ExecutionStateStore;
+	/** Host/build facts echoed into durable run control (worker release, eval
+	 *  driver metadata) — the harness.control event is the audit anchor. */
+	provenance?: Partial<import("./control/types").RunControl["provenance"]>;
+	/** Steering rule set source (the cloud worker passes the Mongo-backed source). */
+	ruleSets?: import("./rules/ruleSet").RuleSetSource;
 }
 
 export class HarnessAgentEngine implements AgentEngine {
@@ -333,7 +340,9 @@ export class HarnessAgentEngine implements AgentEngine {
 			log: this.opts.log,
 			assembled,
 			resume: control.resume,
+			...(this.opts.provenance ? { provenance: this.opts.provenance } : {}),
 			seams: {
+				...(this.opts.ruleSets ? { ruleSets: this.opts.ruleSets } : {}),
 				confirm: (name, input, callId) => this.opts.host.approvals?.confirm(name, input, callId) ?? Promise.resolve(false),
 				check: async (name, input, callId) => {
 					const verdict = await assembled.pipeline.runPre({ name, input, callId });
@@ -364,6 +373,10 @@ export class HarnessAgentEngine implements AgentEngine {
 		if (!this.seededLegacyState && this.stateNote) contextParts.push(this.stateNote);
 		this.seededLegacyState = true;
 		this.stateNote = undefined;
+		// Spec-file snapshot BEFORE the run starts: pre-existing test files are
+		// the specification — the write.spec-protection steering rule refuses
+		// edits to them. Must scan before any model write lands.
+		const specFiles = this.opts.host.workspaceRoot ? await findSpecTestFiles(this.opts.host.workspaceRoot) : undefined;
 		const outcome = await runHarness(
 			{
 				runId: control.runId,
@@ -374,6 +387,9 @@ export class HarnessAgentEngine implements AgentEngine {
 				...(this.opts.host.checkpoint ? { checkpoint: this.opts.host.checkpoint } : {}),
 				...(this.opts.host.referenceProbe ? { referenceProbe: this.opts.host.referenceProbe } : {}),
 				...(this.opts.host.symbolProbe ? { symbolProbe: this.opts.host.symbolProbe } : {}),
+				...(this.opts.host.workspaceObserver ? { workspaceObserver: this.opts.host.workspaceObserver } : {}),
+				...(specFiles?.length ? { specFiles } : {}),
+				research: this.opts.host.research ?? createWebResearchProvider(),
 				workspaceRoot: this.opts.host.workspaceRoot,
 				tools: assembly.toolPort,
 				verifier: this.opts.verifier ?? assembly.verifier,

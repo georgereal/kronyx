@@ -93,7 +93,19 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	const isCommand = next.startsWith("run_command:");
 	const editedTarget = readTargetOf(next);
 	const lastWriteIn = (match: (fp: string) => boolean) => recent.map((r, i) => (match(r.fingerprint) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
-	const lastWrite = isCommand ? lastWriteIn((fp) => fingerprintWritesPath(fp)) : editedTarget ? lastWriteIn((fp) => fingerprintWritesPath(fp, editedTarget)) : -1;
+	const writesFile = fingerprintWritesPath(next);
+	// An identical write repeats only when nothing has written its target since the earlier identical
+	// call: the same input against the same file state. Identity is the full canonical input, not a
+	// result hash — a different write to the same file in between changes what this one would do
+	// (R8: the model re-sent an edit after a different edit to the same file had landed).
+	const writeTarget = writesFile ? (next.match(/"(?:path|file)":"([^"]+)"/)?.[1]) : undefined;
+	const lastWrite = isCommand
+		? lastWriteIn((fp) => fingerprintWritesPath(fp))
+		: editedTarget
+			? lastWriteIn((fp) => fingerprintWritesPath(fp, editedTarget))
+			: writeTarget
+				? recent.map((r, i) => (r.fingerprint !== next && r.resultHash !== undefined && r.failSig === undefined && !r.refused && fingerprintWritesPath(r.fingerprint, writeTarget) ? i : -1)).reduce((a, b) => Math.max(a, b), -1)
+				: -1;
 	const sinceWrite = recent.slice(lastWrite + 1);
 	const sameCalls = sinceWrite.filter((r) => r.fingerprint === next);
 	if (sameCalls.length + 1 >= cfg.repeatThreshold) return "repeat";
@@ -118,9 +130,14 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	let sig: string | undefined;
 	for (let i = history.length - 1; i >= 0; i--) {
 		const r = history[i]!;
+		// A successful write changes the state a command runs against: re-running after it is a new
+		// experiment, the same rule the repeat detector applies above.
+		if (isCommand && r.resultHash !== undefined && r.failSig === undefined && fingerprintWritesPath(r.fingerprint)) break;
 		if (r.fingerprint.slice(0, r.fingerprint.indexOf(":")) !== tool) continue;
+		if (r.refused) continue; // never ran — the harness answered it
 		if (r.resultHash === undefined) continue; // still in flight — no verdict yet
 		if (r.failSig === undefined) break; // a real success breaks the streak
+		if (r.refreshed) break; // fresh file content since: the state the next attempt runs against changed
 		if (sig === undefined) sig = r.failSig;
 		if (r.failSig !== sig) break; // a different error is progress, not looping
 		streak++;

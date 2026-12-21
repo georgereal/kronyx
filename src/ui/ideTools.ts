@@ -1,4 +1,6 @@
 import { promises as fs } from "node:fs";
+import { completionLabelText, noSymbolMatchText, parameterLabelText } from "../tools/ideLabels";
+import { cleanHoverMarkdown } from "../context/ingest/apiLookupFacts";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { AgentTool } from "@cline/shared";
@@ -117,7 +119,7 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 
 	const hoverText = (h: vscode.Hover): string =>
 		h.contents
-			.map((c) => (typeof c === "string" ? c : "value" in c ? c.value : ""))
+			.map((c) => cleanHoverMarkdown(typeof c === "string" ? c : "value" in c ? c.value : ""))
 			.join("\n")
 			.trim()
 			.slice(0, MAX_HOVER_CHARS);
@@ -187,9 +189,18 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 			},
 			async execute(input: { query?: string }) {
 				const t0 = Date.now();
-				const syms = await exec<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", String(input.query ?? ""));
-				options.report?.({ op: "ide_context", tool: "search_symbols", results: syms?.length ?? 0, tookMs: Date.now() - t0 });
-				if (!syms?.length) return "No matching symbols (or no workspace-symbol provider for this language).";
+				// Language servers match ONE name fragment per query (jdtls: prefix/camel-case) — a
+				// multi-word query like "XSSFReader SheetHandler" matches nothing, ever. Query each
+				// term separately and merge, so the model's natural phrasing still finds facts.
+				const terms = [...new Set(String(input.query ?? "").split(/[\s,;|]+/).filter(Boolean))].slice(0, 4);
+				const batches = await Promise.all((terms.length ? terms : [""]).map((q) => exec<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", q)));
+				const seen = new Set<string>();
+				const syms = batches.flatMap((b) => b ?? []).filter((s) => {
+					const k = `${s.name}|${s.containerName}|${s.location.uri.toString()}`;
+					return seen.has(k) ? false : (seen.add(k), true);
+				});
+				options.report?.({ op: "ide_context", tool: "search_symbols", results: syms.length, tookMs: Date.now() - t0 });
+				if (!syms.length) return noSymbolMatchText(terms);
 				return syms
 					.slice(0, MAX_SYMBOLS)
 					.map((s) => `${s.name}  ${vscode.SymbolKind[s.kind].toLowerCase()}${s.containerName ? `  in ${s.containerName}` : ""}  ${fmtLoc(s.location)}`)
@@ -602,7 +613,7 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 				if (!items.length) return "No completions at this position.";
 				return items
 					.slice(0, MAX_SYMBOLS)
-					.map((i) => `${i.label}${i.detail ? `  ${i.detail}` : ""}${i.kind !== undefined ? `  [${vscode.CompletionItemKind[i.kind].toLowerCase()}]` : ""}`)
+					.map((i) => `${completionLabelText(i.label)}${i.detail ? `  ${i.detail}` : ""}${i.kind !== undefined ? `  [${vscode.CompletionItemKind[i.kind].toLowerCase()}]` : ""}`)
 					.join("\n");
 			},
 		},
@@ -633,7 +644,7 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 				return help.signatures
 					.map((s, i) => {
 						const marker = i === active ? "> " : "  ";
-						const params = s.parameters?.map((p) => p.label).join(", ") ?? "";
+						const params = s.parameters?.map((p) => parameterLabelText(p.label, s.label)).join(", ") ?? "";
 						return `${marker}${s.label}${params ? ` — params: ${params}` : ""}`;
 					})
 					.join("\n");
@@ -716,7 +727,7 @@ export function createIdeTools(options: IdeToolOptions): AgentTool<any, string>[
 					sections.push(`Signature:\n${help.signatures.map((s) => `  ${s.label}`).join("\n")}`);
 				}
 				const items = Array.isArray(completions) ? completions : (completions?.items ?? []);
-				if (items.length) sections.push(`Completions:\n${items.slice(0, 10).map((i) => `  ${i.label}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}`);
+				if (items.length) sections.push(`Completions:\n${items.slice(0, 10).map((i) => `  ${completionLabelText(i.label)}${i.detail ? ` — ${i.detail}` : ""}`).join("\n")}`);
 				if (nearDiags.length) {
 					sections.push(`Nearby diagnostics:\n${nearDiags.map((d) => `  ${rel(uri)}:${d.range.start.line + 1}:${d.range.start.character + 1} [${SEVERITY[d.severity]}] ${d.message.split("\n")[0]}`).join("\n")}`);
 				}

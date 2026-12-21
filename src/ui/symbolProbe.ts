@@ -26,6 +26,7 @@ export function createIdeSymbolProbe(workspaceRoot: string): SymbolProbe {
 			const out: {
 				packageMembers?: { pkg: string; members: string[] };
 				receiverMembers?: { receiver: string; members: string[] };
+				staticImports?: { name: string; qualifier: string }[];
 				matches?: { name: string; container?: string; kind?: string }[];
 			} = {};
 			const lineText = doc.lineAt(Math.min(Math.max(0, line - 1), doc.lineCount - 1)).text;
@@ -48,6 +49,15 @@ export function createIdeSymbolProbe(workspaceRoot: string): SymbolProbe {
 						.sort()
 						.slice(0, 60);
 					if (members.length) out.receiverMembers = { receiver: locationClass, members };
+					// Static members offered from another class carry their qualifier on the item
+					// (`labelDetails.description` or `detail`). The qualifier names the import to add.
+					const statics = (list?.items ?? []).flatMap((i) => {
+						const name = typeof i.label === "string" ? i.label : i.label.label;
+						const details = (i as { labelDetails?: { description?: string } }).labelDetails?.description;
+						const raw = (details ?? i.detail ?? "").replace(/^\(|\)$/g, "").trim();
+						return name === symbol && i.kind === vscode.CompletionItemKind.Method && /^[\w.$]+$/.test(raw) ? [{ name, qualifier: raw }] : [];
+					});
+					if (statics.length) out.staticImports = [...new Map(statics.map((s) => [s.qualifier, s])).values()].slice(0, 3);
 				}
 			}
 			const query = parseSymbolLine(lineText);
@@ -63,18 +73,31 @@ export function createIdeSymbolProbe(workspaceRoot: string): SymbolProbe {
 					.slice(0, 60);
 				if (members.length) out.packageMembers = { pkg: query.pkg, members };
 			}
-			if (symbol) {
+			// The name to search the workspace for. javac's "package X does not
+			// exist" extraction yields the dotted package as `symbol`, which
+			// symbol search can never hit — but the import line itself carries
+			// the simple class name (`import org.openxml4j.exceptions.InvalidFormatException`
+			// — solar dropping the org.apache.poi prefix; measured in run 03-55,
+			// 10/10 probes empty). Prefer the simple capitalized trailing segment.
+			const importMatch = /^\s*import\s+(?:static\s+)?([\w.]+)/.exec(lineText);
+			const simpleName = (() => {
+				const fq = importMatch?.[1];
+				const tail = fq?.split(".").pop();
+				if (tail && /^[A-Z]/.test(tail)) return tail;
+				return symbol;
+			})();
+			if (simpleName) {
 				const hits = await withTimeout(
-					vscode.commands.executeCommand<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", symbol),
+					vscode.commands.executeCommand<vscode.SymbolInformation[]>("vscode.executeWorkspaceSymbolProvider", simpleName),
 					TIMEOUT_MS,
 				);
 				const matches = (hits ?? [])
-					.filter((h) => h.name === symbol || h.name.endsWith(`.${symbol}`) || h.name.startsWith(symbol))
+					.filter((h) => h.name === simpleName || h.name.endsWith(`.${simpleName}`) || h.name.startsWith(simpleName))
 					.slice(0, 10)
 					.map((h) => ({ name: h.name, ...(h.containerName ? { container: h.containerName } : {}), kind: vscode.SymbolKind[h.kind] }));
 				if (matches.length) out.matches = matches;
 			}
-			return out.packageMembers || out.receiverMembers || out.matches ? out : undefined;
+			return out.packageMembers || out.receiverMembers || out.staticImports || out.matches ? out : undefined;
 		},
 	};
 }

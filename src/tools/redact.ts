@@ -30,3 +30,48 @@ export function redactForModel(text: string, known: Iterable<string> = []): stri
 	for (const re of SHAPES) out = out.replace(re, MASK);
 	return out;
 }
+
+const SECRET_KEY = /^(api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|client[-_]?secret|secret|password|authorization|auth)$/i;
+
+/**
+ * Recursively redact credential carriers from artifacts intended for durable
+ * eval/report output. This is deliberately broader than model-facing redaction:
+ * a field explicitly named apiKey/password/token is sensitive even when the
+ * value does not match a provider's documented key shape. Object identity is
+ * not preserved; the result is a redacted deep copy.
+ */
+export function redactArtifact<T>(value: T, knownSecrets: Iterable<string> = []): T {
+	const known = [...knownSecrets];
+	const walk = (v: unknown, key?: string): unknown => {
+		if (typeof v === "string") return key && SECRET_KEY.test(key) ? MASK : redactForModel(v, known);
+		if (Array.isArray(v)) return v.map((x) => walk(x));
+		if (v && typeof v === "object") {
+			return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x, k)]));
+		}
+		return v;
+	};
+	return walk(value) as T;
+}
+
+/** Human-readable secret findings in an artifact, for regression scans. */
+export function artifactSecretFindings(value: unknown, knownSecrets: Iterable<string> = [], path = "$"): string[] {
+	const known = [...new Set(knownSecrets)].filter((v) => v.length >= MIN_KNOWN_LENGTH);
+	const findings: string[] = [];
+	const walk = (v: unknown, at: string, key?: string): void => {
+		if (typeof v === "string") {
+			if (key && SECRET_KEY.test(key) && v && v !== MASK) findings.push(`${at}: secret-bearing field ${key}`);
+			if (known.some((secret) => v.includes(secret))) findings.push(`${at}: known secret value`);
+			if (redactForModel(v) !== v) findings.push(`${at}: credential-shaped string`);
+			return;
+		}
+		if (Array.isArray(v)) {
+			v.forEach((x, i) => walk(x, `${at}[${i}]`));
+			return;
+		}
+		if (v && typeof v === "object") {
+			for (const [k, x] of Object.entries(v as Record<string, unknown>)) walk(x, `${at}.${k}`, k);
+		}
+	};
+	walk(value, path);
+	return [...new Set(findings)];
+}

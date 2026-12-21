@@ -81,3 +81,44 @@ describe("normalizeOutput", () => {
 		expect(out.postChars).toBeLessThan(out.preChars);
 	});
 });
+
+describe("normalizeOutput frequent-lines (shell opt-in)", () => {
+	it("collapses non-consecutive repeated diagnostic lines, keeping the first with a count", () => {
+		// Measured shape: maven repeats "Unhandled exception type X" once per
+		// failing test block — 71 repetitions in one qwen-run output, invisible
+		// to consecutive-run dedup because each sits inside a unique test header.
+		const err = "\tUnhandled exception type InvalidFormatException";
+		const blocks = Array.from({ length: 6 }, (_, i) => `[ERROR]   ExcelReaderTest.testCase${i}:91 »  Unresolved compilation problems: \n${err}\n\tUnhandled exception type SAXException`).join("\n");
+		const out = normalizeOutput(blocks, { frequentLines: true }).text;
+		expect(out.match(/Unhandled exception type InvalidFormatException/g)?.length).toBe(1);
+		expect(out).toContain("[× 6 occurrences in output]");
+		// Unique per-test headers survive — they are the structure.
+		expect(out).toContain("testCase0");
+		expect(out).toContain("testCase5");
+	});
+
+	it("does not collapse without the opt-in (file contents stay verbatim)", () => {
+		// Non-consecutive repetition — the existing consecutive-run dedup must
+		// not fire either, isolating the frequent-lines pass as the only difference.
+		const repeated = "    return null; // no value present here";
+		const text = Array.from({ length: 6 }, (_, i) => `unique line number ${i}\n${repeated}`).join("\n");
+		expect(normalizeOutput(text).text).toBe(text);
+		expect(normalizeOutput(text, { frequentLines: true }).text).not.toBe(text);
+	});
+
+	it("exempts short structural lines even when frequent", () => {
+		const text = Array.from({ length: 8 }, (_, i) => `line${i}\n};`).join("\n");
+		const out = normalizeOutput(text, { frequentLines: true }).text;
+		expect(out).toBe(text);
+	});
+});
+
+describe("withStaleBuildFact", () => {
+	it("flags Maven reusing IDE-compiled classes with baked-in errors, and nothing else", async () => {
+		const { withStaleBuildFact } = await import("../../src/context/ingest/normalizeOutput");
+		const stale = "[INFO] Nothing to compile - all classes are up to date.\njava.lang.Error: \nUnresolved compilation problems: \n\tThe method read(InputStream)";
+		expect(withStaleBuildFact(stale)).toContain("mvn clean test");
+		expect(withStaleBuildFact("Unresolved compilation problems: x")).toBe("Unresolved compilation problems: x");
+		expect(withStaleBuildFact("BUILD SUCCESS")).toBe("BUILD SUCCESS");
+	});
+});

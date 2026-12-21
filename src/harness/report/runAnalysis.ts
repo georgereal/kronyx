@@ -217,7 +217,9 @@ export function analyze(run: AnalyzeInput): Analysis {
 	// The reuse short-circuit is a legitimate no-board outcome: the planner
 	// declared a saved plan covers the ask, so no board ever exists by design.
 	const reuseDeclared = events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.reuse");
-	const createdBeforeFirstTurn = reuseDeclared || events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
+	// Tiers that declare no bootstrap board (l3, lean) own planning in the model: no planner board is the contract, not a failure.
+	const noBootstrap = events.some((e) => e.type === "harness.control" && (e as { control?: { planning?: { bootstrapBoard?: boolean } } }).control?.planning?.bootstrapBoard === false);
+	const createdBeforeFirstTurn = reuseDeclared || noBootstrap || events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
 	const stepCloseLags: number[] = [];
 	const finishSeqByCallId = new Map<string, number>();
 	for (const e of events) if (e.type === "tool.finished") finishSeqByCallId.set((e as { callId: string }).callId, e.seq);

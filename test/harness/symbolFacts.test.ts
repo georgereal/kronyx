@@ -161,7 +161,7 @@ describe("language-intel exemption from verify-before-reconstruction", () => {
 	it("get_symbol_context is allowed post-write while read_file stays refused", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
-		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2))).toMatchObject({ kind: "deny" });
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2))).toMatchObject({ kind: "note" });
 		for (const intel of ["get_symbol_context", "search_symbols", "get_completions", "get_file_structure", "get_diagnostics", "get_signature_help"])
 			expect(await before.decide(beforeCtx(intel, { path: "src/A.java", line: 1 }, 2)), intel).toEqual({ kind: "allow" });
 	});
@@ -182,7 +182,7 @@ describe("language-intel exemption from verify-before-reconstruction", () => {
 		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 11));
 		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 12))).toEqual({ kind: "allow" });
 		await after.decide(afterCtx("read_file", { path: "src/A.java" }, true, 12));
-		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 13))).toMatchObject({ kind: "deny" });
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 13))).toMatchObject({ kind: "note" });
 	});
 });
 
