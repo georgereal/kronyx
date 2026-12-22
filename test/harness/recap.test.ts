@@ -112,23 +112,18 @@ describe("recap compaction (step 6, manual only)", () => {
 		expect(ctx.messages[2]).toMatchObject({ kind: "assistant", text: "a15" });
 	});
 
-	it("a task-closeout recap supersedes prior user inputs — cross-task context stays compact", () => {
+	it("a pressure recap spanning several runs keeps every run's user inputs", () => {
 		const messages = [
-			{ kind: "user" as const, text: "finished task objective", seq: 1 },
+			{ kind: "user" as const, text: "first run objective", seq: 1 },
 			...Array.from({ length: 28 }, (_, i) => ({ kind: "assistant" as const, text: `a${i}`, toolCalls: [], seq: i + 2 })),
 			{ kind: "user" as const, text: "new objective", seq: 31 },
 		];
-		const state = {
-			...initialState(),
-			messages,
-			recap: { covers: 29, text: "R", scope: "task_closeout" as const },
-			closeoutCovers: 29,
-		};
-		const ctx = buildContext(state, []);
-		expect(ctx.messages[0]).toMatchObject({ kind: "system", text: expect.stringContaining("R") });
-		// The finished task's objective stays compacted; the uncovered tail begins with the new objective.
-		expect(ctx.messages.some((m) => m.kind === "user" && m.text === "finished task objective")).toBe(false);
-		expect(ctx.messages[1]).toMatchObject({ kind: "user", text: "new objective" });
+		const ctx = buildContext({ ...initialState(), messages, recap: { covers: 29, text: "R", scope: "interaction_history" as const } }, []);
+		expect(ctx.messages.slice(0, 3)).toMatchObject([
+			{ kind: "system", text: expect.stringContaining("R") },
+			{ kind: "user", text: "first run objective" },
+			{ kind: "user", text: "new objective" },
+		]);
 	});
 });
 

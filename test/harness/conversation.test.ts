@@ -147,21 +147,21 @@ describe("HarnessLoop: conversation mode", () => {
 		expect(textOf(requests[1]!.messages)).toEqual(["go", "again"]);
 	});
 
-	it("task closeout rebinds the next run from the compact projection instead of carrying raw history", async () => {
+	it("a finished run keeps the server conversation: the next run sends only its own delta", async () => {
 		const log = new MemoryEventLog(() => 1);
 		const first = conversationalModel([act({ callId: "c1", name: "noop", input: {} }), finish()]);
 		await new HarnessLoop({ runId: "run-one", log, model: first.port, tools: tools() }).run("do work");
-		expect((await log.read()).some((e) => e.type === "context.compaction" && e.record.scope === "task_closeout")).toBe(true);
+		expect((await log.read()).some((e) => e.type === "context.closeout")).toBe(true);
 
 		const second = conversationalModel([finish("next")]);
 		const loop = new HarnessLoop({ runId: "run-two", log, model: second.port, tools: tools() });
 		await loop.recover();
-		expect(loop.projection.conversation).toBeUndefined();
 		await loop.run("next task");
-		expect(second.created).toEqual(["conv_1"]);
+		expect(second.created).toEqual([]);
+		expect(second.requests[0]!.conversation?.id).toBe("conv_1");
 		const text = JSON.stringify(second.requests[0]!.messages);
-		expect(text).toContain("Closeout of prior run");
-		expect(text).not.toContain('"output":"ok"');
+		expect(text).toContain("next task");
+		expect(text).not.toContain("do work");
 	});
 
 	it("stateless models never log conversation events", async () => {

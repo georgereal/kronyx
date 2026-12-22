@@ -12,6 +12,7 @@ import { stripBoardEchoes } from "../../harness/core/runner";
 import { SHELL_TOOL_NAMES } from "../../harness/tools/readOnly";
 import { isVerificationCommand } from "../../harness/tools/verification";
 import type { CompactionRecord } from "../contracts/compaction";
+import { countTokens } from "../budget/tokenCounter";
 import { PRESSURE_SHARE } from "./harnessProjection";
 import { zeroComponentVersions } from "../contracts/execution";
 
@@ -27,8 +28,12 @@ export const RECAP_SYSTEM = [
 ].join(" ");
 
 const LINE_CAP = 1500;
+/** Tighter per-result caps tried in order when the transcript would not fit the recap call itself. */
+const LINE_CAPS = [LINE_CAP, 600, 200, 80] as const;
+/** Share of the input budget the recap transcript may use; the rest covers its system prompt and the reply. */
+const TRANSCRIPT_SHARE = 0.8;
 
-export function transcriptOf(prior: string | undefined, chunk: readonly Message[]): string {
+export function transcriptOf(prior: string | undefined, chunk: readonly Message[], lineCap: number = LINE_CAP): string {
 	const lines = chunk.map((m) => {
 		switch (m.kind) {
 			case "user":
@@ -41,13 +46,26 @@ export function transcriptOf(prior: string | undefined, chunk: readonly Message[
 				// fact. Name the rule and mark it transient; the body is noise.
 				const refusal = /^Refused by ([^:]+):/.exec(m.output);
 				if (!m.ok && refusal) return `tool ${m.name} refused by harness rule ${refusal[1]} (seq ${m.seq}) — transient, not a capability limit`;
-				return `tool ${m.name} ${m.ok ? "ok" : "failed"} (seq ${m.seq}): ${m.output.slice(0, LINE_CAP)}`;
+				return `tool ${m.name} ${m.ok ? "ok" : "failed"} (seq ${m.seq}): ${m.output.slice(0, lineCap)}`;
 			}
 			case "system":
 				return `system: ${m.text}`;
 		}
 	});
 	return [prior ? `Earlier recap:\n${prior}` : "", ...lines].filter(Boolean).join("\n");
+}
+
+/**
+ * The largest chunk, at the loosest cap, whose transcript fits `maxTokens`. The projection shows older
+ * results as pointers but the transcript quotes them, so a session spanning many runs can need far more
+ * tokens here than the request that triggered the recap. When even the tightest cap is too big, the
+ * oldest half is recapped first and the next turn's pressure check covers the rest.
+ */
+export function fitTranscript(prior: string | undefined, chunk: readonly Message[], maxTokens: number): { chunk: readonly Message[]; lineCap: number } {
+	for (let part = chunk; ; part = part.slice(0, Math.ceil(part.length / 2))) {
+		for (const lineCap of LINE_CAPS) if (countTokens(transcriptOf(prior, part, lineCap)) <= maxTokens) return { chunk: part, lineCap };
+		if (part.length <= 1) return { chunk: part, lineCap: LINE_CAPS[LINE_CAPS.length - 1]! };
+	}
 }
 
 /** One model call (no tools) that returns the brief. Undefined when the model returns nothing. */
@@ -110,10 +128,11 @@ export async function makeRecap(
 	onRequest?: (request: { system: string; messages: { kind: "user"; text: string; seq: number }[] }) => Promise<void>,
 	state?: HarnessState,
 	onResponse?: (response: ModelResponse) => Promise<void>,
+	lineCap?: number,
 ): Promise<{ text: string; usage?: Usage; modelGenerated: boolean } | undefined> {
 	const request = {
 		system: RECAP_SYSTEM,
-		messages: [{ kind: "user" as const, text: transcriptOf(prior, chunk), seq: 0 }],
+		messages: [{ kind: "user" as const, text: transcriptOf(prior, chunk, lineCap), seq: 0 }],
 	};
 	await onRequest?.(request);
 	const response = await model.complete({
@@ -160,13 +179,14 @@ export async function maybeHarnessRecap(ctx: RecapCtx): Promise<void> {
 	if (ctx.recapEnabled === false && !ctx.forced) return;
 	const pressured = ctx.lastInputTokens >= ctx.context.budgetTokens * PRESSURE_SHARE;
 	if (!ctx.forced && !pressured) return;
-	const boundary = Math.max(0, ctx.state.messages.length - ctx.context.keepRecentMessages);
+	const target = Math.max(0, ctx.state.messages.length - ctx.context.keepRecentMessages);
 	const covered = ctx.state.recap?.covers ?? 0;
-	if (boundary <= covered) return;
-	const chunk = ctx.state.messages.slice(covered, boundary);
+	if (target <= covered) return;
+	const { chunk, lineCap } = fitTranscript(ctx.state.recap?.text, ctx.state.messages.slice(covered, target), ctx.context.budgetTokens * TRANSCRIPT_SHARE);
+	const boundary = covered + chunk.length;
 	let recap: Awaited<ReturnType<typeof makeRecap>>;
 	try {
-		recap = await makeRecap(ctx.model, ctx.state.recap?.text, chunk, ctx.signal, ctx.onModelRequest, ctx.state, ctx.onModelResponse);
+		recap = await makeRecap(ctx.model, ctx.state.recap?.text, chunk, ctx.signal, ctx.onModelRequest, ctx.state, ctx.onModelResponse, lineCap);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		await ctx.emit({ type: "steer.note", rule: "context.recap", text: `compaction failed — continuing without it (${message})` });

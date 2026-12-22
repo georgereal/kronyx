@@ -10,7 +10,8 @@ import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
 
 export type Message =
-	| { kind: "user"; text: string; seq: number; images?: ImageInput[] }
+	/** `prompt`: the user's own words, set while `text` also carries that run's injected context. `history`: a harness-pushed run index. */
+	| { kind: "user"; text: string; seq: number; images?: ImageInput[]; prompt?: string; history?: true }
 	| { kind: "assistant"; text: string; toolCalls: ToolCall[]; seq: number; providerItems?: ProviderItems }
 	| { kind: "tool"; callId: string; name: string; ok: boolean; output: string; seq: number; envelope?: import("../../context").ToolResultEnvelope }
 	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none.
@@ -96,8 +97,6 @@ export interface HarnessState {
 	callShapes: Record<string, "write" | "command">;
 	/** Model-written recap of the first `covers` messages; the messages themselves stay in the log. */
 	recap?: { covers: number; text: string; scope?: "interaction_history" | "task_closeout" };
-	/** Highest message index any task-closeout recap has covered. User inputs at or after this boundary belong to the active task and are never compacted away. */
-	closeoutCovers: number;
 	/** Consecutive interaction-history compaction failures — resets on any successful recap. */
 	compactionFailures: number;
 	/** The harness's own acceptance-check results, in log order. */
@@ -141,7 +140,6 @@ export const initialState = (): HarnessState => ({
 	contextManifests: [],
 	compactions: [],
 	closeouts: [],
-	closeoutCovers: 0,
 	compactionFailures: 0,
 	lastSeq: 0,
 });
@@ -189,7 +187,6 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let prevVerdictClean = state.prevVerdictClean;
 	let stripNext = state.stripNext;
 	let recap = state.recap;
-	let closeoutCovers = state.closeoutCovers;
 	let compactionFailures = state.compactionFailures;
 	let conversation = state.conversation;
 	let fileChanges = state.fileChanges;
@@ -209,11 +206,22 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			}
 			break;
 		}
-		case "user.input":
-			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}) });
+		case "user.input": {
+			// Injected context (AGENTS.md, memory, IDE state) is current only for the newest run. Once a later run
+			// brings its own, earlier inputs shrink to what the user typed, so a long session never replays N copies.
+			const injected = event.prompt !== undefined && event.prompt !== event.text;
+			if (injected) messages = messages.map((m) => {
+				if (m.kind !== "user" || m.prompt === undefined) return m;
+				const { prompt, ...rest } = m;
+				return { ...rest, text: prompt };
+			});
+			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}), ...(injected ? { prompt: event.prompt } : {}) });
 			break;
+		}
 		case "run.history":
-			push({ kind: "user", text: event.text, seq: event.seq });
+			// Replaced in place, never removed: a recap's `covers` is an index into this array.
+			messages = messages.map((m) => (m.kind === "user" && m.history ? { ...m, text: "[earlier run index — a newer one follows]" } : m));
+			push({ kind: "user", text: event.text, seq: event.seq, history: true });
 			break;
 		case "model.response":
 			counters.turns++;
@@ -331,9 +339,13 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			compactionFailures++;
 			break;
 		case "context.recap":
-			compactionFailures = 0;
-			recap = { covers: event.covers, text: event.text, ...(event.scope ? { scope: event.scope } : {}) };
-			if (event.scope === "task_closeout") closeoutCovers = Math.max(closeoutCovers, event.covers);
+			// Logs written before runs stopped compacting on completion hold a task-closeout recap per run. It
+			// replaced the whole conversation with a 2,200-char summary; the messages are still in the log, so
+			// ignoring it gives those sessions their history back.
+			if (event.scope !== "task_closeout") {
+				compactionFailures = 0;
+				recap = { covers: event.covers, text: event.text, ...(event.scope ? { scope: event.scope } : {}) };
+			}
 			// A recap call is a real model call: its tokens count against the session budget.
 			counters.inputTokens += event.usage?.inputTokens ?? 0;
 			counters.outputTokens += event.usage?.outputTokens ?? 0;
@@ -356,13 +368,16 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			strikes = 0;
 			prevVerdictClean = false;
 			stripNext = false;
-			// A task-closeout compaction is a rebind boundary for server-side
-			// conversations too: the next request bootstraps from the compact
-			// projection instead of carrying the completed task's raw tail forward.
+			// Pre-change logs only: the server conversation was rebound after a closeout compaction.
 			if (event.record.scope === "task_closeout") conversation = undefined;
 			break;
 		case "context.closeout":
 			closeouts = [...closeouts, event.record].slice(-100);
+			// The next run starts with clean loop control: repeating a command an earlier run ran is not a loop.
+			history = [];
+			strikes = 0;
+			prevVerdictClean = false;
+			stripNext = false;
 			break;
 		case "execution.state_snapshotted":
 		case "model.request":
@@ -404,7 +419,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, callShapes, recap, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), lastSeq: event.seq };
 }
 
 /** Paths a call was observed to create or modify on disk (`workspace.changed` attributed to it).

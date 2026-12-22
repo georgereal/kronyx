@@ -977,7 +977,8 @@ export class HarnessLoop {
 		this.deps.onState?.(this.state, event);
 	}
 
-	/** End-of-task closeout: future runs inherit the compact durable handoff, not the completed run's bulky interaction tail. */
+	/** End-of-run closeout: a durable record for cross-session memory, reports and search. It never compacts the
+	 *  session: the next message continues this conversation, and only context pressure (RecapPolicy) may shorten it. */
 	private async closeoutRun(outcome: "completed" | "failed"): Promise<void> {
 		const closeout = buildRunCloseout({
 			events: await this.deps.log.read(),
@@ -988,10 +989,6 @@ export class HarnessLoop {
 		});
 		if (!closeout) return;
 		await this.emit({ type: "context.closeout", record: closeout.record });
-		const covers = this.state.messages.length;
-		const recapSeq = this.state.lastSeq + 1;
-		await this.emit({ type: "context.recap", covers, text: closeout.recapText, scope: "task_closeout" });
-		await this.emit({ type: "context.compaction", record: { ...closeout.compaction, summaryRef: `execution://seq/${recapSeq}` } });
 	}
 
 	/** Durable snapshot metadata at a run boundary. The full canonical state is derivable from the ledger; the hash makes drift/corruption detectable. */

@@ -25,8 +25,8 @@ describe("buildRunCloseout objective", () => {
 		const closeout = buildRunCloseout({ events, sessionId: "s", runId: "r1", outcome: "completed", version: 1 });
 		expect(closeout).toBeDefined();
 		expect(closeout!.record.objective).toBe("implement the login form");
-		expect(closeout!.recapText).not.toContain("IDE state");
-		expect(closeout!.recapText).not.toContain("Earlier runs");
+		expect(closeout!.record.summary).not.toContain("IDE state");
+		expect(closeout!.record.summary).not.toContain("Earlier runs");
 	});
 
 	it("legacy logs without a prompt field fall back to the tail paragraph, not the full composed text", () => {

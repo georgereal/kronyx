@@ -78,15 +78,13 @@ describe("context pipeline integration", () => {
 		expect(planner?.type === "context.manifest" && planner.manifest.tokenBreakdown.totalInput).toBeGreaterThan(0);
 	});
 
-	it("closes out a completed work run and the next run inherits the compact handoff", async () => {
+	it("closes out a completed work run as a record and the next run continues the full conversation", async () => {
 		const log = new MemoryEventLog(() => 1);
 		await new HarnessLoop({ runId: "run-one", sessionId: "session-a", log, model: model(), tools }).run("implement the thing");
 		const events = await log.read();
 		const closeout = events.find((e) => e.type === "context.closeout");
 		expect(closeout).toMatchObject({ record: { outcome: "completed", runId: "run-one", validation: { status: "not-run" } } });
-		const recap = events.find((e) => e.type === "context.recap");
-		expect(recap?.type === "context.recap" && recap.text).toContain("Closeout of prior run");
-		expect(events.some((e) => e.type === "context.compaction" && e.record.scope === "task_closeout")).toBe(true);
+		expect(events.some((e) => e.type === "context.recap" || e.type === "context.compaction")).toBe(false);
 
 		let firstRequest: readonly unknown[] = [];
 		const secondModel: ModelPort = {
@@ -99,8 +97,8 @@ describe("context pipeline integration", () => {
 		await second.recover();
 		await second.run("do the next thing");
 		const text = JSON.stringify(firstRequest);
-		expect(text).toContain("Closeout of prior run");
-		expect(text).not.toContain("exit 0\nall good");
+		expect(text).toContain("implement the thing");
+		expect(text).not.toContain("Closeout of prior run");
 	});
 
 	it("closes out a failed work run as reusable debugging knowledge", async () => {
