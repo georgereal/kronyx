@@ -1397,15 +1397,14 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		}
 		const compacted = compactHistory(digested);
 		// Messages covered by a recap are replaced by it; the recap boundary sits on a chunk edge, so the prefix stays stable.
-		// User inputs of the active task are never compacted away (retention matrix: canonical user
-		// requirements always retained) — anything a task-closeout recap covered belongs to a finished
-		// task and stays compacted, but a pressure recap must not swallow the active objective or
-		// steering constraints. They are re-injected verbatim right after the recap.
+		// User inputs are never compacted away, whichever run they belong to (retention matrix: canonical
+		// user requirements always retained). A paused or earlier run's constraint still binds the next
+		// message, so they are re-injected verbatim right after the recap.
 		let messages: Message[];
 		if (state.recap) {
 			const retained = compacted
 				.slice(0, state.recap.covers)
-				.filter((m, i) => m.kind === "user" && i >= state.closeoutCovers);
+				.filter((m) => m.kind === "user");
 			messages = [
 				{ kind: "system", text: `Recap of earlier work in this session:\n${state.recap.text}` },
 				...retained,

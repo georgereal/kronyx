@@ -34,7 +34,7 @@ describe("system prompt and per-run context (step 3)", () => {
 		expect(c.requests[0]?.system).toBe(SYSTEM_INSTRUCTIONS);
 	});
 
-	it("puts per-run context once, at the start of that run's user message, and keeps the system prompt fixed", async () => {
+	it("puts per-run context at the start of the newest run's user message only, and keeps the system prompt fixed", async () => {
 		const c = capture();
 		const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model: c.model, tools, system: "SYS" });
 		await loop.run("do it", "MEMORY BLOCK");
@@ -43,7 +43,7 @@ describe("system prompt and per-run context (step 3)", () => {
 
 		await loop.run("next", "OTHER BLOCK");
 		const second = c.requests[1]!.messages.flatMap((m) => (m.kind === "user" ? [m.text] : []));
-		expect(second).toEqual(["MEMORY BLOCK\n\ndo it", "OTHER BLOCK\n\nnext"]);
+		expect(second).toEqual(["do it", "OTHER BLOCK\n\nnext"]);
 		expect(c.requests[1]!.system).toBe(c.requests[0]!.system);
 	});
 });

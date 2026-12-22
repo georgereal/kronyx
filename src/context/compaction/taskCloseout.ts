@@ -1,7 +1,7 @@
 /** Deterministic end-of-run closeout extraction. Raw events remain authoritative; this is the durable compact handoff into later tasks. */
 
 import type { SessionEvent } from "../../harness/core/contracts";
-import type { CompactionRecord, TaskCloseoutRecord } from "../contracts/compaction";
+import type { TaskCloseoutRecord } from "../contracts/compaction";
 import { zeroComponentVersions, type ComponentVersions } from "../contracts/execution";
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, Math.max(0, max - 80))}\n[… ${text.length - max + 80} chars elided; recover detail from the execution ledger]`);
@@ -29,8 +29,6 @@ function versionsFor(events: readonly SessionEvent[], compactionVersion: number)
 
 export interface RunCloseout {
 	record: TaskCloseoutRecord;
-	recapText: string;
-	compaction: Omit<CompactionRecord, "summaryRef">;
 }
 
 /** Builds a compact, deterministic closeout for one run's events. */
@@ -122,7 +120,7 @@ export function buildRunCloseout(input: {
 		`Evidence range: seq ${first}-${last}; use log_slice/recall_context for full outputs instead of re-deriving them.`,
 		priorCloseouts.length ? `Earlier closeouts still relevant: ${priorCloseouts.join(" | ")}` : "",
 	].filter(Boolean);
-	const recapText = clip(summaryLines.join("\n"), 2200);
+	const summary = clip(summaryLines.join("\n"), 2200);
 	const record: TaskCloseoutRecord = {
 		schemaVersion: 1,
 		closeoutId,
@@ -131,7 +129,7 @@ export function buildRunCloseout(input: {
 		sourceEventRange: { fromSeq: first, toSeq: last },
 		objective,
 		outcome: input.outcome,
-		summary: recapText,
+		summary,
 		decisions: [],
 		filesModified: [...files.values()].map((f) => ({ path: f.path, ...(f.evidenceRef ? { evidenceRef: f.evidenceRef } : {}) })),
 		validation: {
@@ -147,16 +145,5 @@ export function buildRunCloseout(input: {
 		version: input.version,
 		createdAt,
 	};
-	const compaction: Omit<CompactionRecord, "summaryRef"> = {
-		schemaVersion: 1,
-		compactionId: `cmp-closeout-${input.runId}-${last}`,
-		scope: "task_closeout",
-		sourceEventRange: { from: first, to: last },
-		preservedReferences: record.preservedEvidenceRefs,
-		createdAt,
-		version: input.version,
-		componentVersions,
-		modelGenerated: false,
-	};
-	return { record, recapText, compaction };
+	return { record };
 }
