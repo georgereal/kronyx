@@ -1,0 +1,190 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Command-line entry point: reads one or more CSV/XLSX inputs, merges and de-duplicates
+ * them, then prints a report (optionally sorted/trimmed/formated).
+ */
+public final class ThreadEstimator {
+
+    private static final String DEFAULT_FORMAT = "human";
+    private static final String DEFAULT_SORT = "input";
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        System.exit(exitCode);
+    }
+
+    /** Runs the tool; returns the process exit code (0 ok, 1 usage/IO error, 2 no rows printed). */
+    public static int run(String[] args) {
+        List<String> paths = new ArrayList<>();
+        String sort = DEFAULT_SORT;
+        String format = DEFAULT_FORMAT;
+        Integer top = null;
+
+        for (String arg : args) {
+            if (arg.equals("--sort=size")) {
+                sort = "size";
+            } else if (arg.equals("--sort=name")) {
+                sort = "name";
+            } else if (arg.startsWith("--sort=")) {
+                System.err.println("Unknown --sort value: " + arg + " (expected --sort=size or --sort=name)");
+                return 1;
+            } else if (arg.equals("--format=csv")) {
+                format = "csv";
+            } else if (arg.equals("--format=human")) {
+                format = "human";
+            } else if (arg.startsWith("--format=")) {
+                System.err.println("Unknown --format value: " + arg + " (expected --format=csv or --format=human)");
+                return 1;
+            } else if (arg.equals("--help") || arg.equals("-h")) {
+                printUsage(System.out);
+                return 0;
+            } else if (arg.startsWith("--top=")) {
+                try {
+                    top = Integer.parseInt(arg.substring("--top=".length()));
+                    if (top < 0) throw new NumberFormatException("negative");
+                } catch (NumberFormatException e) {
+                    System.err.println("Invalid --top value: " + arg + " (expected a non-negative integer)");
+                    return 1;
+                }
+            } else if (arg.startsWith("-") && !arg.equals("-")) {
+                System.err.println("Unknown option: " + arg);
+                printUsage(System.err);
+                return 1;
+            } else {
+                paths.add(arg);
+            }
+        }
+
+        if (paths.isEmpty()) {
+            paths.add(Config.DEFAULT_INPUT);
+        }
+
+        List<Repo> merged = new ArrayList<>();
+        Map<String, Repo> seen = new LinkedHashMap<>();
+        int duplicates = 0;
+
+        for (String path : paths) {
+            Path input = Path.of(path);
+            String extension = extensionOf(input);
+            if (!extension.equals(".csv") && !extension.equals(".xlsx")) {
+                System.err.println("Unsupported input file type: " + path + " (expected .csv or .xlsx)");
+                return 1;
+            }
+            if (!Files.exists(input)) {
+                System.err.println("Input file not found: " + path);
+                return 1;
+            }
+            try {
+                List<Repo> rows = readRows(input, extension);
+                for (Repo repo : rows) {
+                    if (!seen.containsKey(repo.getUrl())) {
+                        seen.put(repo.getUrl(), repo);
+                        merged.add(repo);
+                    } else {
+                        duplicates++;
+                    }
+                }
+            } catch (IOException e) {
+                System.err.println("Error reading " + path + ": " + e.getMessage());
+                return 1;
+            }
+        }
+
+        if (duplicates > 0) {
+            System.err.println("Dropped " + duplicates + " duplicate " + (duplicates == 1 ? "row" : "rows") + ".");
+        }
+
+        applySort(merged, sort);
+        if (top != null && top < merged.size()) {
+            merged.subList(top, merged.size()).clear();
+        }
+
+        if (format.equals("csv")) {
+            System.out.println("githuburl,reponame,filesize");
+        }
+        int printed = 0;
+        double totalBytes = 0;
+        for (Repo repo : merged) {
+            if (format.equals("csv")) {
+                System.out.println(toCsv(repo.getUrl()) + "," + toCsv(repo.getName()) + "," + toPlainBytes(repo.getSizeInBytes()));
+            } else {
+                System.out.printf("[%s](%s),%s,%s%n", repo.getName(), repo.getUrl(), repo.getName(), FileSizes.formatBytes(repo.getSizeInBytes()));
+            }
+            printed++;
+            totalBytes += repo.getSizeInBytes();
+        }
+
+        if (printed == 0) {
+            return 2;
+        }
+
+        if (format.equals("human")) {
+            System.out.println("Processed " + printed + " repos, total size " + FileSizes.formatBytes(totalBytes));
+        }
+        return 0;
+    }
+
+    private static List<Repo> readRows(Path input, String extension) throws IOException {
+        List<Repo> rows = new ArrayList<>();
+        if (extension.equals(".csv")) {
+            List<String> lines = Files.readAllLines(input, StandardCharsets.UTF_8);
+            CsvReader.read(input, lines, rows);
+            return rows;
+        }
+        ExcelReader excelReader = new ExcelReader(input.toString());
+        excelReader.read();
+        return rows;
+    }
+
+    private static String extensionOf(Path path) {
+        String name = path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return "";
+        return name.substring(dot).toLowerCase(Locale.ROOT);
+    }
+
+    private static void applySort(List<Repo> repos, String sort) {
+        switch (sort) {
+            case "size":
+                repos.sort((a, b) -> Double.compare(b.getSizeInBytes(), a.getSizeInBytes()));
+                break;
+            case "name":
+                repos.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+                break;
+            default:
+                break; // keep input order
+        }
+    }
+
+    private static String toPlainBytes(double bytes) {
+        return String.valueOf((long) bytes);
+    }
+
+    private static String toCsv(String value) {
+        if (value.indexOf(',') < 0 && value.indexOf('"') < 0 && value.indexOf('\n') < 0) {
+            return value;
+        }
+        return "\"" + value.replace("\"", "\"\"") + "\"";
+    }
+
+    private static void printUsage(java.io.PrintStream out) {
+        out.println("Usage: ThreadEstimator [options] <input.csv> [<input.xlsx> ...]");
+        out.println("  --sort=size   sort by size descending (default: input order)");
+        out.println("  --sort=name   sort by repository name, case-insensitive");
+        out.println("  --top=N       keep only the first N rows after sorting");
+        out.println("  --format=csv  print a CSV header and plain byte sizes instead of the human-readable report");
+        out.println("  -h, --help    show this help");
+    }
+}

@@ -1,0 +1,65 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        String filePath;
+
+        // Accept optional input path as first CLI argument
+        if (args.length > 0) {
+            filePath = args[0];
+        } else {
+            filePath = Config.DEFAULT_INPUT;
+        }
+
+        // Choose reading path based on file extension
+        String ext = getFileExtension(filePath);
+        switch (ext) {
+            case "csv":
+                // CSV path
+                try {
+                    CSVReader csvReader = new CSVReader(filePath);
+                    csvReader.read();
+                } catch (IOException e) {
+                    System.err.println("Error reading the CSV file: " + e.getMessage());
+                }
+                break;
+            case "xlsx":
+                // XLSX path (unchanged)
+                try {
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read();
+                } catch (IOException e) {
+                    System.err.println("Error reading the Excel file: " + e.getMessage());
+                }
+                break;
+            default:
+                System.err.println(filePath + ": " + ext + " is not supported. Please use .csv or .xlsx.");
+                System.exit(1);
+                break;
+        }
+    }
+
+    private static String getFileExtension(String filePath) {
+        if (filePath == null || filePath.isEmpty()) {
+            return "";
+        }
+        int lastDot = filePath.lastIndexOf('.');
+        if (lastDot > 0 && lastDot < filePath.length() - 1) {
+            return filePath.substring(lastDot + 1).toLowerCase();
+        }
+        return "";
+    }
+}

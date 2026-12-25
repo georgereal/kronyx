@@ -4,13 +4,15 @@
  */
 
 import type { ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
+import type { ExampleSite } from "./contracts/events";
 import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
 
 export type Message =
-	| { kind: "user"; text: string; seq: number; images?: ImageInput[] }
+	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */
+	| { kind: "user"; text: string; seq: number; images?: ImageInput[]; factsFiles?: Array<{ path: string; block: string }> }
 	| { kind: "assistant"; text: string; toolCalls: ToolCall[]; seq: number; providerItems?: ProviderItems }
 	| { kind: "tool"; callId: string; name: string; ok: boolean; output: string; seq: number; envelope?: import("../../context").ToolResultEnvelope }
 	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none.
@@ -90,6 +92,9 @@ export interface HarnessState {
 	 *  command tools. Read-only repeats cap at block, so a read loop never sets this — strikes
 	 *  alone used to strip, which removed write tools from a model that was re-reading (R6). */
 	stripNext: boolean;
+	/** The tool whose repeat earned the strip verdict (from its fingerprint): a repeated text-matching edit keeps
+	 *  line-number editing, the different approach the next move asks for. Read only while stripNext holds. */
+	stripTool?: string;
 	/** Mutating-evidence shape of each requested call, by callId — "write" or
 	 *  "command". Counted into counters at successful finish; entries for answered
 	 *  calls are inert. Powers the write-evidence finish check. */
@@ -109,7 +114,44 @@ export interface HarnessState {
 	/** Observed on-disk file changes (`workspace.changed`), in log order. Facts about the tree, consumed
 	 *  by the Working-files projection and staleness checks instead of guessing from command text. */
 	fileChanges?: FileChangeRecord[];
+	/** Builds the harness ran itself after edits (`harness.check` with a verdict). They are the current state of the
+	 *  code as much as the model's own builds: r7 showed "Not compiled or tested yet" after a failed harness build. */
+	harnessBuilds?: Array<{ seq: number; ok: boolean; command: string; output: string }>;
+	/** compile.hints excerpts (numbered source lines the errors touch) by the failing build's seq (the last 20). */
+	compileExcerpts?: Record<number, Array<{ path: string; from: number; lines: string[] }>>;
+	/** compile.hints by the failing build's seq (the last 20). */
+	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>>;
+	/** Progress from checks (`progress.checked`), for the run that recorded them. */
+	progress?: ProgressState;
+	/** The request's locked requirements (`requirements.set`) and their latest evidence-judged status. */
+	requirements?: RequirementsState;
 	lastSeq: number;
+}
+
+export interface RequirementsState {
+	runId?: string;
+	items: import("./contracts").RequirementRecord[];
+	status: Record<string, { status: "open" | "met" | "unmet"; reason: string; seq: number }>;
+	/** Judged by covering tasks' checks (PLAN-026): every requirement is shown with its id and status. */
+	keyed?: boolean;
+	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
+	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string }>;
+	/** The latest run of the request's own example (example.result). */
+	example?: { seq: number; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite };
+}
+
+/** Where a run's checks stand: the best rank per check, and the point the stall meter counts from — the last
+ *  improvement, or the user's last reply (a "Continue" is a fresh go-ahead). */
+export interface ProgressState {
+	runId?: string;
+	bests: Record<string, [number, number]>;
+	/** The latest check that improved on everything before it. */
+	lastImproved?: { key: string; rank: [number, number]; seq: number };
+	/** Session input tokens and seq the stall meter starts from. */
+	sinceTokens: number;
+	sinceSeq: number;
+	/** Checks run since then, none better. */
+	checksSince: number;
 }
 
 export interface FileChangeRecord {
@@ -159,7 +201,7 @@ const markTaskStart = (ledger: Ledger, taskId: string, seq: number): Ledger => {
  *  board is not implementation evidence. Conservative by design: undercounting
  *  costs one extra finish challenge, overcounting would hide hollow completions. */
 export function classifyCallShape(name: string, input: unknown): "write" | "command" | undefined {
-	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines") return "write";
+	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines" || name === "replace_lines") return "write";
 	if (name === "file_editor") {
 		const command = (input as { command?: unknown } | undefined)?.command;
 		return typeof command === "string" && !["view", "symbols"].includes(command) ? "write" : undefined;
@@ -188,11 +230,17 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let strikes = state.strikes;
 	let prevVerdictClean = state.prevVerdictClean;
 	let stripNext = state.stripNext;
+	let stripTool = state.stripTool;
 	let recap = state.recap;
 	let closeoutCovers = state.closeoutCovers;
 	let compactionFailures = state.compactionFailures;
 	let conversation = state.conversation;
 	let fileChanges = state.fileChanges;
+	let harnessBuilds = state.harnessBuilds;
+	let compileHints = state.compileHints;
+	let compileExcerpts = state.compileExcerpts;
+	let progress = state.progress;
+	let requirements = state.requirements;
 	const push = (message: Message) => {
 		messages = [...messages, message];
 	};
@@ -211,9 +259,16 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		}
 		case "user.input":
 			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}) });
+			// A reply from the user restarts the stall meter; what the checks reached so far still stands.
+			progress = { ...(progress ?? { bests: {}, checksSince: 0 }), sinceTokens: counters.inputTokens, sinceSeq: event.seq, checksSince: 0 };
+			// Another run's request has its own requirements (or none): the last one's list no longer applies.
+			if (requirements && requirements.runId !== event.runId) requirements = undefined;
 			break;
 		case "run.history":
 			push({ kind: "user", text: event.text, seq: event.seq });
+			break;
+		case "run.facts":
+			push({ kind: "user", text: event.text, seq: event.seq, ...(event.files?.length ? { factsFiles: event.files } : {}) });
 			break;
 		case "model.response":
 			counters.turns++;
@@ -243,7 +298,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			outcomes = { ...outcomes, [event.callId]: event.ok };
 			history = history.map((r) =>
 				r.callId === event.callId
-					? { ...r, resultHash: hashText(event.output), ...(event.ok ? {} : { failSig: failureSignature(event.output) }), ...(!event.ok && (event.refused || /^(Refused by|Blocked:|Refused:)/.test(event.output)) ? { refused: true } : {}), ...(!event.ok && /The current content of .+ is below, exactly as it is now/.test(event.output) ? { refreshed: true } : {}) }
+					? { ...r, resultHash: hashText(event.output), ...(event.ok ? {} : { failSig: failureSignature(event.output) }), ...(!event.ok && (event.refused || /^(Refused by|Blocked:|Refused:)/.test(event.output)) ? { refused: true } : {}), ...(!event.ok && /The current content of .+ is below, exactly as it is now|The most similar text \(\d+% similar\) is lines \d+-\d+ of the current file/.test(event.output) ? { refreshed: true } : {}) }
 					: r,
 			);
 			push({ kind: "tool", callId: event.callId, name: event.name, ok: event.ok, output: event.output, seq: event.seq, ...(event.envelope ? { envelope: event.envelope } : {}) });
@@ -313,6 +368,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			// scaffolding tier without participating in the enforcement ladder.
 			if (event.enforce === false) break;
 			stripNext = event.level === "strip";
+			if (stripNext) stripTool = String((event as { fingerprint?: unknown }).fingerprint ?? "").split(":")[0] || undefined;
 			// Decay requires consecutive clean calls: a strike erodes only when the
 			// previous verdict was ALSO clean. The production escape hatch was
 			// alternation laundering — loop once, do one unrelated clean call, loop
@@ -369,11 +425,42 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "symbol.probe":
 			// Observability-only capture — never projected into model-facing state.
 			break;
+		case "harness.check":
+			// A build verdict is state (Current state reads it); skipped checks prove nothing.
+			if (event.check === "build" && typeof event.ok === "boolean") harnessBuilds = [...(harnessBuilds ?? []), { seq: event.seq, ok: event.ok, command: event.command ?? "the build", output: event.output ?? "" }].slice(-20);
+			break;
+		case "progress.checked": {
+			// A new run's checks start from nothing: the last task's green suite says nothing about this one.
+			const base: ProgressState = progress && progress.runId === event.runId ? progress : { runId: event.runId, bests: {}, sinceTokens: progress?.sinceTokens ?? 0, sinceSeq: progress?.sinceSeq ?? 0, checksSince: 0 };
+			progress = event.improved
+				? { ...base, bests: { ...base.bests, [event.key]: event.rank }, lastImproved: { key: event.key, rank: event.rank, seq: event.seq }, sinceTokens: event.inputTokens, sinceSeq: event.seq, checksSince: 0 }
+				: { ...base, checksSince: base.checksSince + 1 };
+			break;
+		}
+		case "requirements.set":
+			requirements = { runId: event.runId, items: event.requirements, status: {}, ...(event.keyed ? { keyed: true } : {}) };
+			break;
+		case "requirement.status":
+			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } } };
+			break;
+		case "compile.hints": {
+			const kept = Object.entries(compileHints ?? {}).slice(-19);
+			compileHints = { ...Object.fromEntries(kept), [event.forSeq]: event.hints };
+			if (event.excerpts?.length) compileExcerpts = { ...Object.fromEntries(Object.entries(compileExcerpts ?? {}).slice(-19)), [event.forSeq]: event.excerpts };
+			break;
+		}
+		case "example.result":
+			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.site ? { site: event.site } : {}) } };
+			break;
+		case "check.result":
+			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } } };
+			break;
 		case "workspace.changed":
 			fileChanges = [...(fileChanges ?? []), { seq: event.seq, ...(event.callId ? { callId: event.callId } : {}), changes: event.changes }];
 			// A change no call of the run explains is news the model cannot have: say so in one line.
 			// Changes its own calls made are silent state corrections (Working files re-pins them).
-			if (!event.callId && event.changes.length) {
+			// The harness's own restore (build.rollback) is told by its note, not as news from outside.
+			if (!event.callId && event.by !== "harness" && event.changes.length) {
 				const list = event.changes.slice(0, 8).map((c) => `${c.path} (${c.kind}${c.unsaved ? ", unsaved in the editor" : ""})`).join(", ");
 				const more = event.changes.length > 8 ? ` and ${event.changes.length - 8} more` : "";
 				push({ kind: "system", rule: "workspace.external-change", seq: event.seq, text: `Changed on disk by something other than your calls (the editor or another process): ${list}${more}. Your earlier view of these files is stale.` });
@@ -382,6 +469,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "context.cleared":
 			// Clear context drops what the model sees; the ledger, counters and the log stay. The server copy goes with it.
 			fileChanges = undefined;
+			harnessBuilds = undefined;
+			compileHints = undefined;
+			compileExcerpts = undefined;
 			messages = [];
 			recap = undefined;
 			contextManifests = [];
@@ -404,7 +494,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), lastSeq: event.seq };
 }
 
 /** Paths a call was observed to create or modify on disk (`workspace.changed` attributed to it).
@@ -465,16 +555,11 @@ export function groupToolResults(messages: readonly Message[], opts: { serverSid
 			}
 		}
 	}
-	if (opts.serverSideHistory) return out;
-	if (opts.preserveActiveChain) {
-		const start = Math.max(0, out.map((m) => m.kind).lastIndexOf("user"));
-		return [...collapseOldWrites(out.slice(0, start)), ...out.slice(start)];
-	}
-	return collapseOldWrites(out);
+	return out;
 }
 
 /** Tools whose call arguments carry whole-file/hunk text the file itself now holds. */
-const BULKY_INPUT_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "file_editor", "apply_patch", "multi_edit"]);
+const BULKY_INPUT_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "file_editor", "apply_patch", "multi_edit"]);
 /** Assistant turns (from the end) whose call arguments stay verbatim. */
 export const KEEP_RECENT_CALL_TURNS = 2;
 /** Marks a replayed write argument the harness elided. Models imitate their own history: measured
@@ -496,49 +581,21 @@ function elideStrings(v: unknown): unknown {
 }
 
 /**
- * Older write/edit calls leave history as calls. Each one (and its result) becomes a short line in its
- * turn's text — "[earlier: write_file src/R.java — 179 lines, ok]" — and the current file content lives in
- * Working files. Measured 2026-12-16 (qwen, 4 times in one run): with placeholder-filled write calls in
- * history the model imitated their shape and sent the placeholder itself as the new file content. With no
- * such calls left to copy, there is nothing to imitate. The newest KEEP_RECENT_CALL_TURNS turns stay
- * verbatim; removing a call together with its result keeps tool pairing intact. The turn's provider
- * items are dropped so the responses slice rebuilds it from the shortened text instead of replaying it.
+ * The model's replies are never rewritten with harness text. An earlier version replaced old write calls with an
+ * "[earlier: edit_file X — 1 edit(s), ok]" line inside the model's own message; the model learned that writing the
+ * line IS editing (solar v21-r1: 12 replies carried it, one real edit was made between seq 240 and 404, and each
+ * rebuild failed on the unchanged file). Older calls stay real calls (compactHistory elides their arguments past
+ * the full-turn window). Such a line in a reply is therefore always the model's own text, and it claims a call
+ * that never happened: these helpers find it (for the loop's note) and strip it from replayed history.
  */
-export function collapseOldWrites(messages: Message[]): Message[] {
-	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
-	const cutoff = assistantIdx.length > KEEP_RECENT_CALL_TURNS ? assistantIdx[assistantIdx.length - KEEP_RECENT_CALL_TURNS]! : -1;
-	if (cutoff < 0) return messages;
-	const results = new Map<string, Extract<Message, { kind: "tool" }>>();
-	for (const m of messages) if (m.kind === "tool") results.set(m.callId, m);
-	const removed = new Set<string>();
-	const out: Message[] = [];
-	messages.forEach((m, i) => {
-		if (m.kind === "tool") {
-			if (!removed.has(m.callId)) out.push(m);
-			return;
-		}
-		if (m.kind !== "assistant" || i >= cutoff || !m.toolCalls.some((c) => BULKY_INPUT_TOOLS.has(c.name))) {
-			out.push(m);
-			return;
-		}
-		const lines: string[] = [];
-		const kept: ToolCall[] = [];
-		for (const c of m.toolCalls) {
-			if (!BULKY_INPUT_TOOLS.has(c.name)) {
-				kept.push(c);
-				continue;
-			}
-			removed.add(c.callId);
-			const input = (c.input ?? {}) as { path?: unknown; content?: unknown; edits?: unknown };
-			const what = typeof input.content === "string" ? `${input.content.split("\n").length} lines` : Array.isArray(input.edits) ? `${input.edits.length} edit(s)` : "change";
-			const r = results.get(c.callId);
-			const outcome = !r ? "no result" : r.ok ? "ok" : `failed: ${r.output.split("\n")[0]!.slice(0, 120)}`;
-			lines.push(`[earlier: ${c.name} ${typeof input.path === "string" ? input.path : ""} — ${what}, ${outcome}]`.replace(/  +/g, " "));
-		}
-		const { providerItems: _dropped, ...rest } = m;
-		out.push({ ...rest, text: [m.text, ...lines].filter(Boolean).join("\n"), toolCalls: kept });
-	});
-	return out;
+const FABRICATED_CALL = /\[earlier: ([a-z_]+)\s*([^\s\]—]*)[^\]]*\]/g;
+
+export function fabricatedCallLines(text: string): Array<{ line: string; tool: string; path?: string }> {
+	return [...text.matchAll(FABRICATED_CALL)].map((m) => ({ line: m[0], tool: m[1]!, ...(m[2] && !m[2].startsWith("`") ? { path: m[2] } : {}) }));
+}
+
+export function stripFabricatedCallLines(text: string): string {
+	return text.includes("[earlier: ") ? text.replace(FABRICATED_CALL, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() : text;
 }
 
 /**

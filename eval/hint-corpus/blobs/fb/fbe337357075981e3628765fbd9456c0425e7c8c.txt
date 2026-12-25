@@ -1,0 +1,51 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        String filePath = Config.DEFAULT_INPUT;
+
+        // Determine input file from CLI argument or default
+        if (args.length > 0) {
+            String arg = args[0];
+            String ext = arg.substring(arg.lastIndexOf('.')).toLowerCase();
+            switch (ext) {
+                case ".csv":
+                    try {
+                        CSVReader csvReader = new CSVReader(arg);
+                        csvReader.read();
+                        return;
+                    } catch (IOException e) {
+                        System.err.println("Error reading the CSV file: " + e.getMessage());
+                        System.exit(1);
+                    }
+                case ".xlsx":
+                    filePath = arg;
+                    break;
+                default:
+                    System.err.println("Error: Unsupported file extension. Use .csv or .xlsx");
+                    System.exit(1);
+            }
+        }
+
+        // Load excel file (or use previously determined path)
+        try {
+            ExcelReader excelReader = new ExcelReader(filePath);
+            excelReader.read();
+        } catch (IOException e) {
+            System.err.println("Error reading the Excel file: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

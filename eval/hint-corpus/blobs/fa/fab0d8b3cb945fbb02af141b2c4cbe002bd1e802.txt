@@ -1,0 +1,16 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        StreamingExcelReader streamingReader = new StreamingExcelReader(filePath);
+        streamingReader.processRows(null);
+    }
+}

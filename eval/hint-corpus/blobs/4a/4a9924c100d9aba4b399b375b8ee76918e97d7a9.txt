@@ -1,0 +1,103 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CSVReaderTest {
+
+    @Test
+    void testMultiRowInput() throws IOException {
+        String csvContent = "githuburl,reponame,filesize\n" +
+                "https://github.com/octocat/Hello-World,Hello-World,1024\n" +
+                "https://github.com/octocat/Atom,Atom,2048\n";
+
+        CSVReader reader = new CSVReader(csvContent);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(out));
+        reader.read();
+        System.setOut(originalOut);
+
+        String output = out.toString();
+        assertTrue(output.contains("[Hello-World](https://github.com/octocat/Hello-World),Hello-World,1024"));
+        assertTrue(output.contains("[Atom](https://github.com/octocat/Atom),Atom,2048"));
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        String csvContent = "GITHUBURL,REPONAME,FILESIZE\n" +
+                "https://github.com/octocat/Hello-World,Hello-World,1024\n";
+
+        CSVReader reader = new CSVReader(csvContent);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(out));
+        reader.read();
+        System.setOut(originalOut);
+
+        String output = out.toString();
+        assertTrue(output.contains("[Hello-World](https://github.com/octocat/Hello-World),Hello-World,1024"));
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws IOException {
+        String csvContent = "githuburl,reponame,filesize\n" +
+                "https://github.com/octocat/Hello-World,Hello-World,1.5 KB\n" +
+                "https://github.com/octocat/Atom,Atom,500MB\n" +
+                "https://github.com/octocat/Universe,Universe,2 GB\n";
+
+        CSVReader reader = new CSVReader(csvContent);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(out));
+        reader.read();
+        System.setOut(originalOut);
+
+        String output = out.toString();
+        assertTrue(output.contains("[Hello-World](https://github.com/octocat/Hello-World),Hello-World,1.50 KB"));
+        assertTrue(output.contains("[Atom](https://github.com/octocat/Atom),Atom,500.00 MB"));
+        assertTrue(output.contains("[Universe](https://github.com/octocat/Universe),Universe,2.00 GB"));
+    }
+
+    @Test
+    void testSkipRowsWithMissingValues() throws IOException {
+        String csvContent = "githuburl,reponame,filesize\n" +
+                ",RepoWithoutURL,1024\n" +
+                "https://github.com/withurl/Repo,RepoWithoutSize,\n" +
+                "https://github.com/GoodRepo/Repo,GoodRepo,512\n";
+
+        CSVReader reader = new CSVReader(csvContent);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(out));
+        reader.read();
+        System.setOut(originalOut);
+
+        String output = out.toString();
+        assertTrue(output.contains("[GoodRepo](https://github.com/GoodRepo/Repo),GoodRepo,512"));
+        assertFalse(output.contains("RepoWithoutURL"));
+        assertFalse(output.contains("RepoWithoutSize"));
+    }
+
+    @Test
+    void testEmptyCsv() throws IOException {
+        String csvContent = "githuburl,reponame,filesize\n";
+
+        CSVReader reader = new CSVReader(csvContent);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(out));
+        reader.read();
+        System.setOut(originalOut);
+
+        String output = out.toString();
+        assertTrue(output.isEmpty());
+    }
+}

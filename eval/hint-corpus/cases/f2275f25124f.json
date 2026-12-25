@@ -1,0 +1,21 @@
+{
+ "id": "f2275f25124f",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 545,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | grep -E \"(ERROR|BUILD)\" | head -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ThreadEstimator.java:[29,29] unreported exception java.io.IOException; must be caught or declared to be thrown\n[INFO] BUILD FAILURE\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ThreadEstimator.java:[29,29] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 29,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "701c23c203320ffec809bba388b22e44cbca926e",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "9c58af9b7ad806fa248a785f03a317ef29e66813"
+ }
+}

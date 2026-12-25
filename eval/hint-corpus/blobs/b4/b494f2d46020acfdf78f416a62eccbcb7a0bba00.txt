@@ -1,0 +1,110 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Reads a .csv with headers githuburl,reponame,filesize. Malformed sizes are reported on stderr. */
+public final class CsvReader {
+
+    private static final Pattern SIZE_WITH_SUFFIX = Pattern.compile(
+            "^\\s*([+-]?[0-9]*\\.?[0-9]+)\\s*([kKmMgGtT]?)[bB]?\\s*$");
+
+    private CsvReader() { }
+
+    public static List<RowSource.Row> read(String path) throws IOException {
+        List<RowSource.Row> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new FileReader(path))) {
+            String line = reader.readLine();
+            if (line == null) return rows;
+            List<String> cols = splitCsv(line);
+            int githuburlIdx = -1, reponameIdx = -1, sizeIdx = -1;
+            for (int i = 0; i < cols.size(); i++) {
+                String name = cols.get(i).toLowerCase();
+                if (name.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                else if (name.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                else if (name.equals(Config.COL_FILE_SIZE)) sizeIdx = i;
+            }
+            if (githuburlIdx < 0 || reponameIdx < 0 || sizeIdx < 0) {
+                System.err.println("CSV is missing required header column(s) in " + path
+                        + ": expected githuburl,reponame,filesize.");
+                return rows;
+            }
+
+            int lineNumber = 1;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                List<String> cells = splitCsv(line);
+                String githuburl = cell(cells, githuburlIdx);
+                String reponame = cell(cells, reponameIdx);
+                if (githuburl.isEmpty() || reponame.isEmpty()) continue;
+                String rawSize = cell(cells, sizeIdx);
+                Long bytes = parseSize(rawSize);
+                if (bytes == null) {
+                    System.err.println("Skipping row " + lineNumber + " in " + path
+                            + ": cannot parse filesize '" + rawSize + "'");
+                    continue;
+                }
+                rows.add(new RowSource.Row(githuburl, reponame, bytes, path, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    /** Split a CSV line on commas, honouring double quotes around fields. */
+    private static List<String> splitCsv(String line) {
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c == '"') {
+                if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    sb.append('"');
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (c == ',' && !inQuotes) {
+                out.add(sb.toString());
+                sb.setLength(0);
+            } else {
+                sb.append(c);
+            }
+        }
+        out.add(sb.toString());
+        return out;
+    }
+
+    private static String cell(List<String> cells, int index) {
+        return index >= 0 && index < cells.size() ? cells.get(index).trim() : "";
+    }
+
+    /** Parse a size; returns null when the value is not a number. */
+    private static Long parseSize(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        Matcher m = SIZE_WITH_SUFFIX.matcher(text);
+        if (!m.matches()) return null;
+        double value;
+        try {
+            value = Double.parseDouble(m.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) return null;
+        String suffix = m.group(2).toUpperCase();
+        switch (suffix) {
+            case "K": return (long) (value * 1024);
+            case "M": return (long) (value * 1024 * 1024);
+            case "G": return (long) (value * 1024 * 1024 * 1024);
+            case "T": return (long) (value * 1024 * 1024 * 1024 * 1024);
+            default:  return (long) value;
+        }
+    }
+}

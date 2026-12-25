@@ -1,0 +1,184 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** One input row: a repository URL, its name and its size in bytes. */
+public final class RepoRow {
+
+    private final String githuburl;
+    private final String reponame;
+    private final double filesize;
+
+    RepoRow(String githuburl, String reponame, double filesize) {
+        this.githuburl = githuburl;
+        this.reponame = reponame;
+        this.filesize = filesize;
+    }
+
+    public String getGithuburl() { return githuburl; }
+    public String getReponame()  { return reponame; }
+    public double getFilesize()  { return filesize; }
+}
+
+/** Thrown when a filesize cell cannot be parsed; carries the source location and bad value. */
+public class InvalidSizeException extends Exception {
+
+    private final String source;
+    private final long lineNumber;
+    private final String value;
+
+    public InvalidSizeException(String source, long lineNumber, String value) {
+        super("unparseable filesize '" + value + "' in " + source + " at line " + lineNumber);
+        this.source = source;
+        this.lineNumber = lineNumber;
+        this.value = value;
+    }
+
+    public String getSource()     { return source; }
+    public long getLineNumber()   { return lineNumber; }
+    public String getValue()      { return value; }
+}
+
+/** Parses the report inputs (.csv via CSVReader, .xlsx via ExcelReader) into {@link RepoRow}s. */
+public class RowParser {
+
+    private final String path;
+    private final String label;
+    private final long lineOffset; // 1-based line of the first data row (1 if no header)
+
+    private int columnGithuburl = -1;
+    private int columnReponame = -1;
+    private int columnFilesize = -1;
+
+    private final List<RepoRow> rows = new ArrayList<>();
+    private final List<String> errors = new ArrayList<>();
+
+    public RowParser(String path) throws IOException {
+        this.path = path;
+        this.label = path;
+        if (path.toLowerCase().endsWith(".csv")) {
+            this.lineOffset = 2; // header is line 1
+            List<String> lines = Files.readAllLines(Path.of(path), StandardCharsets.UTF_8);
+            if (lines.isEmpty()) {
+                this.columnGithuburl = this.columnReponame = this.columnFilesize = -1;
+                return;
+            }
+            String[] header = splitCsvLine(lines.get(0));
+            this.columnGithuburl = indexOfIgnoreCase(header, Config.COL_GITHUB_URL);
+            this.columnReponame = indexOfIgnoreCase(header, Config.COL_REPO_NAME);
+            this.columnFilesize = indexOfIgnoreCase(header, Config.COL_FILE_SIZE);
+            if (columnGithuburl < 0 || columnReponame < 0 || columnFilesize < 0) {
+                throw new IOException("Header columns not found in " + path + ". Please check the CSV file.");
+            }
+            for (int i = 1; i < lines.size(); i++) {
+                String line = lines.get(i);
+                if (line.isBlank()) continue;
+                parseLine(line, i + 1);
+            }
+        } else {
+            throw new IOException("Unsupported input format for " + path + "; expected .csv or .xlsx");
+        }
+    }
+
+    public List<RepoRow> getRows()   { return rows; }
+    public List<String> getErrors()  { return errors; }
+
+    public void parseLine(String line, long lineNumber) {
+        String[] cols = splitCsvLine(line);
+        if (columnGithuburl < 0 || columnReponame < 0 || columnFilesize < 0) {
+            errors.add("Skipping " + label + " line " + lineNumber + ": required column missing.");
+            return;
+        }
+        if (cols.length <= Math.max(columnGithuburl, Math.max(columnReponame, columnFilesize))) {
+            errors.add("Skipping " + label + " line " + lineNumber + ": row has too few columns.");
+            return;
+        }
+        String githuburl = cols[columnGithuburl].trim();
+        String reponame = cols[columnReponame].trim();
+        String rawSize = cols[columnFilesize].trim();
+        if (githuburl.isEmpty() || reponame.isEmpty()) return;
+        if (rawSize.isEmpty()) {
+            errors.add("Skipping " + label + " line " + lineNumber + ": bad filesize value ''.");
+            return;
+        }
+        double bytes;
+        try {
+            bytes = parseSize(rawSize);
+        } catch (NumberFormatException e) {
+            errors.add("Skipping " + label + " line " + lineNumber + ": bad filesize value '" + rawSize + "'.");
+            return;
+        }
+        rows.add(new RepoRow(githuburl, reponame, bytes));
+    }
+
+    private static int indexOfIgnoreCase(String[] header, String name) {
+        for (int i = 0; i < header.length; i++) {
+            if (header[i].trim().equalsIgnoreCase(name)) return i;
+        }
+        return -1;
+    }
+
+    /** Minimal RFC-4180-ish split supporting quoted fields and escaped quotes. */
+    static String[] splitCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    /** Parse a size such as "1024", "1.5 MB", "500KB", "2GB". Throws NumberFormatException if unparseable. */
+    public static double parseSize(String text) {
+        String t = text.trim();
+        if (t.isEmpty()) throw new NumberFormatException("empty size");
+        String upper = t.toUpperCase();
+        Double value = null;
+        String unit = "";
+        // Split trailing alphabetic/space unit from leading numeric part.
+        int i = 0;
+        while (i < t.length() && (Character.isDigit(t.charAt(i)) || t.charAt(i) == '.' || t.charAt(i) == '+' || t.charAt(i) == '-')) i++;
+        if (i == 0) throw new NumberFormatException("not a size: " + text);
+        String number = t.substring(0, i).trim();
+        unit = t.substring(i).trim().toUpperCase();
+        value = Double.parseDouble(number);
+        switch (unit) {
+            case "":
+            case "B": return value;
+            case "K": case "KB": case "KIB": return value * 1024;
+            case "M": case "MB": case "MIB": return value * 1024 * 1024;
+            case "G": case "GB": case "GIB": return value * 1024 * 1024 * 1024;
+            case "T": case "TB": case "TIB": return value * 1024 * 1024 * 1024 * 1024;
+            default:
+                throw new NumberFormatException("unknown size unit: " + text);
+        }
+    }
+
+    public long getLineOffset() { return lineOffset; }
+}

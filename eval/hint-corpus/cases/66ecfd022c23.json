@@ -1,0 +1,30 @@
+{
+ "id": "66ecfd022c23",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 248,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | grep -A 3 \"ERROR\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[82,61] cannot find symbol\n  symbol:   variable Pattern\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[200,19] incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles\n[INFO] 2 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[82,61] cannot find symbol\n[ERROR]   symbol:   variable Pattern\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[200,19] incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 82,
+   "column": 61,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Pattern",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 200,
+   "column": 19,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "498c320a02a0db6fe855332bc1a5a0b1f1c5f6d5"
+ }
+}

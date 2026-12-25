@@ -1,0 +1,112 @@
+package com.threadestimator;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Parsed command line: input paths plus optional --sort/--top/--format flags. */
+public final class Options {
+
+    public enum Format {
+        DEFAULT,
+        CSV
+    }
+
+    public enum Sort {
+        INPUT,
+        SIZE,
+        NAME
+    }
+
+    public final List<String> inputs = new ArrayList<>();
+    public Sort sort = Sort.INPUT;
+    public int top = 0;
+    public Format format = Format.DEFAULT;
+
+    public static Options parse(String[] args) throws IllegalArgumentException {
+        Options options = new Options();
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if ("--sort".equals(arg)) {
+                options.sort = parseSort(argValue(args, i));
+            } else if (arg.startsWith("--sort=")) {
+                options.sort = parseSort(arg.substring("--sort=".length()));
+            } else if ("--top".equals(arg)) {
+                options.top = parseTop(argValue(args, i));
+            } else if (arg.startsWith("--top=")) {
+                options.top = parseTop(arg.substring("--top=".length()));
+            } else if ("--format".equals(arg)) {
+                options.format = parseFormat(argValue(args, i));
+            } else if (arg.startsWith("--format=")) {
+                options.format = parseFormat(arg.substring("--format=".length()));
+            } else if ("-h".equals(arg) || "--help".equals(arg)) {
+                options.inputs.add("--help");
+            } else if (arg.startsWith("-")) {
+                throw new IllegalArgumentException("Unknown option: " + arg);
+            } else {
+                options.inputs.add(arg);
+            }
+        }
+        if (options.inputs.isEmpty()) {
+            options.inputs.add(Config.DEFAULT_INPUT);
+        }
+        for (String input : options.inputs) {
+            if ("--help".equals(input)) continue;
+            String lower = input.toLowerCase();
+            if (!lower.endsWith(".csv") && !lower.endsWith(".xlsx")) {
+                throw new IllegalArgumentException("Unsupported input type for '" + input
+                        + "': only .csv and .xlsx files are supported.");
+            }
+        }
+        return options;
+    }
+
+    private static String argValue(String[] args, int index) {
+        if (index + 1 >= args.length) {
+            throw new IllegalArgumentException("Missing value for " + args[index]);
+        }
+        return args[index + 1];
+    }
+
+    private static Sort parseSort(String value) {
+        switch (value.toLowerCase()) {
+            case "size":
+                return Sort.SIZE;
+            case "name":
+                return Sort.NAME;
+            default:
+                throw new IllegalArgumentException("Invalid --sort value '" + value
+                        + "': expected 'size' or 'name'.");
+        }
+    }
+
+    private static int parseTop(String value) {
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < 0) {
+                throw new IllegalArgumentException("--top must be non-negative");
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid --top value '" + value + "': expected a non-negative integer.");
+        }
+    }
+
+    private static Format parseFormat(String value) {
+        switch (value.toLowerCase()) {
+            case "csv":
+                return Format.CSV;
+            default:
+                throw new IllegalArgumentException("Invalid --format value '" + value
+                        + "': expected 'csv'.");
+        }
+    }
+
+    public static void usage() {
+        System.out.println("Usage: ThreadEstimator [options] [input.csv ... | input.xlsx ...]");
+        System.out.println("  With no input paths, Config.DEFAULT_INPUT is used.");
+        System.out.println("  --sort=size | --sort=name   sort rows (default: input order)");
+        System.out.println("  --top=N                     keep only the first N rows");
+        System.out.println("  --format=csv                print githuburl,reponame,filesize header + plain byte sizes");
+    }
+}

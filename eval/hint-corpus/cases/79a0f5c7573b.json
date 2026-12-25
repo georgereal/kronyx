@@ -1,0 +1,28 @@
+{
+ "id": "79a0f5c7573b",
+ "run": "results/ide-matrix/adv-solar-v18-r3/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 181,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[121,19] method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[175,21] incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[121,19] method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[175,21] incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 121,
+   "column": 19,
+   "message": "method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 175,
+   "column": 21,
+   "message": "incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "75896b73dd8029806db8fc71cb88515f0706ff54",
+  "src/main/java/com/threadestimator/ExcelReader.java": "49953d729dd7cecfbd66622400f6ebe3b3c5c31c"
+ }
+}

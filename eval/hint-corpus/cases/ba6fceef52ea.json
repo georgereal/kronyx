@@ -1,0 +1,90 @@
+{
+ "id": "ba6fceef52ea",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 184,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[212,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[212,25] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[212,33] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[225,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[225,24] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[225,33] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[228,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[228,20] invalid method declaration; return type required\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[228,36] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[228,41] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[228,51] <identifier> expected\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on pro",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 212,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 212,
+   "column": 25,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 212,
+   "column": 33,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 225,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 225,
+   "column": 24,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 225,
+   "column": 33,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 228,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 228,
+   "column": 20,
+   "message": "invalid method declaration; return type required",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 228,
+   "column": 36,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 228,
+   "column": 41,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 228,
+   "column": 51,
+   "message": "<identifier> expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "4480a6f3d049c318a15fab7e1628cff386c60ee7"
+ }
+}

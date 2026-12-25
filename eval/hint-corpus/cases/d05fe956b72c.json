@@ -1,0 +1,26 @@
+{
+ "id": "d05fe956b72c",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 244,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/ThreadEstimator.java:[34,43] constructor CSVReader in class com.threadestimator.CSVReader cannot be applied to given types;\n  required: no arguments\n  found:    java.lang.String\n  reason: actual and formal argument lists differ in length\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/ThreadEstimator.java:[34,43] constructor CSVReader in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR]   required: no arguments\n[ERROR]   found:    java.lang.String\n[ERROR]   reason: actual and formal argument lists differ in length\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 34,
+   "column": 43,
+   "message": "constructor CSVReader in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "java.lang.String",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "87e7505ff33d2fe1d929f4f25b029ab0e3186198",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "9bc41a2e1dddac910ae2113dcdbbcf46c8e21e8b"
+ }
+}

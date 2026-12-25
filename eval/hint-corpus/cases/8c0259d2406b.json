@@ -1,0 +1,29 @@
+{
+ "id": "8c0259d2406b",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 703,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/ExcelReader.java:[96,26] cannot find symbol\n  symbol:   method toMarkdownLine()\n  location: variable row of type com.threadestimator.RepoRow\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/ExcelReader.java:[96,26] cannot find symbol\n[ERROR]   symbol:   method toMarkdownLine()\n[ERROR]   location: variable row of type com.threadestimator.RepoRow\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 96,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method toMarkdownLine()",
+    "location": "variable row of type com.threadestimator.RepoRow"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "16240314f199305260af8fb4e208b8871dddf717",
+  "src/main/java/com/threadestimator/InputReader.java": "f57ae111a332b7d84e9b4f7014e9d961b55686d2",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8cb7d2aeae718e608c7d778ff18375c6ca8f6cda",
+  "src/main/java/com/threadestimator/ExcelReader.java": "bcce5ab27becddec6359edf28edfed4f3dca25e2",
+  "src/main/java/com/threadestimator/OutputWriter.java": "43dcb3cc59593c6ff722357a8fc68d5950a98e31",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "759df5ddd63ad0dcb226e9d67bd6570d0619228d"
+ }
+}

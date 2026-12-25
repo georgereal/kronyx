@@ -1,0 +1,45 @@
+{
+ "id": "de71439433e0",
+ "run": "results/ide-matrix/csv-nemotron-r23/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 140,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG && mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[298,34] cannot find symbol\n  symbol:   method readWithOutput()\n  location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[317,34] cannot find symbol\n  symbol:   method readWithOutput()\n  location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[336,34] cannot find symbol\n  symbol:   method readWithOutput()\n  location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[298,34] cannot find symbol\n[ERROR]   symbol:   method readWithOutput()\n[ERROR]   location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[317,34] cannot find symbol\n[ERROR]   symbol:   method readWithOutput()\n[ERROR]   location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8hggXG/src/test/java/com/threadestimator/ExcelReaderTest.java:[336,34] cannot find symbol\n[ERROR]   symbol:   method readWithOutput()\n[ERROR]   location: variable csvReader of type com.threadestimator.CSVReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 298,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readWithOutput()",
+    "location": "variable csvReader of type com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 317,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readWithOutput()",
+    "location": "variable csvReader of type com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 336,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readWithOutput()",
+    "location": "variable csvReader of type com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f87a64a9082613d17c6dc3f2821e75c4de21ed56",
+  "src/main/java/com/threadestimator/CSVReader.java": "ef07d0564e4c7e7cbef199c3383c5a79592e7a30",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "ca662e3169cfa985949b4593a6399dff19dd7d09"
+ }
+}

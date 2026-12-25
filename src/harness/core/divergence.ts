@@ -17,7 +17,7 @@ import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
 import { TASK_TOOL_SET, plausibleSignalHits, tasksOfRun, type Ledger } from "./taskLedger";
 
 /** Write/run tools that count as work for divergence purposes — reads never do. */
-export const DIVERGENCE_WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "rename_symbol", "apply_code_action", "format_document", "run_command", "start_process"]);
+export const DIVERGENCE_WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch", "rename_symbol", "apply_code_action", "format_document", "run_command", "start_process"]);
 
 const normalizePath = (path: string): string => path.replace(/\\/g, "/").replace(/^\.\//, "");
 

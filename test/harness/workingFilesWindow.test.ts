@@ -11,7 +11,7 @@ describe("working-files cap follows the model's window", () => {
 
 	it("lifts the cap for a window that holds the whole working set", () => {
 		const b = resolveBehaviorProfile({ ...base, contextWindow: 524_288 });
-		expect(b.workingFiles?.maxFiles).toBe(12);
+		expect(b.workingFiles?.maxFiles).toBe(24);
 		expect(b.workingFiles?.maxChars).toBe(200_000);
 		expect(b.workingFiles?.maxFileChars).toBe(60_000);
 	});

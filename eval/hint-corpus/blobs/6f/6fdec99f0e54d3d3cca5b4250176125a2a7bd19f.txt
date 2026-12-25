@@ -1,0 +1,48 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Read a CSV file with columns: githuburl, reponame, filesize. */
+public class CsvReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse the CSV file and pass each row to the given processor. */
+    public void read(RowProcessor processor) throws IOException {
+        try (BufferedReader br = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            boolean header = true;
+            int lineNumber = 0;
+            while ((line = br.readLine()) != null) {
+                lineNumber++;
+                if (header) {
+                    header = false;
+                    continue; // skip header
+                }
+                if (line.trim().isEmpty()) continue;
+                String[] parts = line.split(",", -1);
+                if (parts.length < 3) {
+                    processor.process(null, null, null, filePath, lineNumber);
+                    continue;
+                }
+                String githuburl = parts[0].trim();
+                String reponame = parts[1].trim();
+                String filesizeStr = parts[2].trim();
+                processor.process(githuburl, reponame, filesizeStr, filePath, lineNumber);
+            }
+        }
+    }
+
+    @FunctionalInterface
+    public interface RowProcessor {
+        void process(String githuburl, String reponame, String filesizeStr, String filePath, int lineNumber);
+    }
+}

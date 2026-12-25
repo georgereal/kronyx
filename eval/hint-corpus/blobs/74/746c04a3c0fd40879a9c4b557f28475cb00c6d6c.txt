@@ -1,0 +1,188 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads a CSV input file whose header row contains {@code githuburl}, {@code reponame} and
+ * {@code filesize} columns (matched by name, case-insensitively; extra columns ignored) and
+ * prints one {@code [reponame](githuburl),reponame,size} line per valid row.
+ *
+ * <p>Behaviour mirrors {@link ExcelReader}: rows missing any of the three required values are
+ * skipped, and file sizes support plain byte numbers plus KB/MB/GB suffixed strings.
+ */
+public class CSVReader {
+
+    private static final char DEFAULT_DELIMITER = ',';
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse a file size cell: plain bytes, or a value with a KB/MB/GB suffix (Excel-compatible). */
+    public static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        String suffix = upper.replaceAll("[0-9.,\\s]", "");
+        if (!suffix.isEmpty() && !suffix.matches("KB|MB|GB")) {
+            // Garbage such as "not_a_number" must not accidentally match a suffix.
+            return 0.0;
+        }
+        if (suffix.isEmpty()) {
+            try {
+                return Double.parseDouble(trimmed);
+            } catch (NumberFormatException e) {
+                return 0.0;
+            }
+        }
+
+        String numberPart = upper.replaceAll("[^0-9.,]", "").replace(',', '.');
+        try {
+            double value = Double.parseDouble(numberPart);
+            switch (suffix) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value;
+            }
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
+
+    /** Format a size in bytes to a human-readable string (B, KB, MB, GB) — shared with ExcelReader. */
+    public static String formatFileSize(double bytes) {
+        double kb = bytes / 1024.0;
+        double mb = bytes / (1024.0 * 1024.0);
+        double gb = bytes / (1024.0 * 1024.0 * 1024.0);
+        if (gb >= 1) return String.format(Locale.ROOT, "%.2f GB", gb);
+        if (mb >= 1) return String.format(Locale.ROOT, "%.2f MB", mb);
+        if (kb >= 1) return String.format(Locale.ROOT, "%.2f KB", kb);
+        return Math.round(bytes) + " B";
+    }
+
+    /** Read the file and print one output line per valid row. Missing headers print an error and stop. */
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath, StandardCharsets.UTF_8))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            String[] header = parseLine(headerLine, DEFAULT_DELIMITER);
+            for (int i = 0; i < header.length; i++) {
+                String col = header[i] == null ? "" : header[i].trim().toLowerCase(Locale.ROOT);
+                if (col.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (col.equals(Config.COL_REPO_NAME))  reponameIdx = i;
+                if (col.equals(Config.COL_FILE_SIZE))  filesizeIdx = i;
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            // Detect a header line that is not real data (e.g. a UTF-8 BOM or trailing separator)
+            // so plain column names still match case-insensitively.
+            header[githuburlIdx] = header[githuburlIdx] == null ? "" : header[githuburlIdx];
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] columns = parseLine(line, DEFAULT_DELIMITER);
+                if (columns == null || columns.length == 0) continue;
+
+                String githuburl = column(columns, githuburlIdx).trim();
+                String reponame  = column(columns, reponameIdx).trim();
+                String filesizeText = column(columns, filesizeIdx).trim();
+
+                if (filesize.isEmpty() || reponame.isEmpty() || githuburl.isEmpty()) continue;
+                double filesize = parseFileSize(filesizeText);
+                // Rows with an unparseable size are skipped, matching the Excel path's blank handling.
+                if (filesize <= 0) continue;
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formatFileSize(filesize));
+            }
+        }
+    }
+
+    /**
+     * Validate a user-supplied input path for {@link ThreadEstimator.main}.
+     * Returns {@code null} when the file can be read, otherwise an error message to print.
+     */
+    public static String supportedInputError(String path) {
+        if (path == null || path.isEmpty()) return "Error: no input file specified.";
+        String ext = extension(path);
+        if (ext == null) return "Error: unsupported input file type. Use a .csv or .xlsx file.";
+        switch (ext) {
+            case ".csv":
+            case ".xlsx":
+                return Files.isRegularFile(Path.of(path)) && Files.isReadable(Path.of(path))
+                        ? null
+                        : "Error: input file not found or not readable: " + path;
+            default:
+                return "Error: unsupported input file type '" + ext
+                        + "'. Supported formats: .csv and .xlsx.";
+        }
+    }
+
+    /** Lower-cased extension including the dot (e.g. ".csv"), or null when there is none. */
+    public static String extension(String path) {
+        if (path == null) return null;
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash) return null;
+        return path.substring(dot).toLowerCase(Locale.ROOT);
+    }
+
+    /** Return the trimmed value of {@code columns[idx]}, or empty string when out of range. */
+    private static String column(String[] columns, int idx) {
+        if (idx < 0 || idx >= columns.length) return "";
+        String value = columns[idx];
+        return value == null ? "" : value;
+    }
+
+    /**
+     * Split a CSV line on {@code delimiter}, honouring double-quoted fields (which may contain
+     * the delimiter or escaped quotes) and returning an empty array for a blank line.
+     */
+    private static String[] parseLine(String line, char delimiter) {
+        if (line.isEmpty()) return new String[0];
+
+        StringBuilder current = new StringBuilder();
+        List<String> fields = new java.util.ArrayList<>();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == delimiter) {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+}

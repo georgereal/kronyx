@@ -1,0 +1,42 @@
+package com.threadestimator;
+
+/**
+ * Represents a parsed row from input files (CSV or Excel).
+ * Holds githuburl, reponame, and filesize in bytes.
+ */
+public class ReportRow {
+    private final String githuburl;
+    private final String reponame;
+    private final long filesizeBytes;
+
+    public ReportRow(String githuburl, String reponame, long filesizeBytes) {
+        this.githuburl = githuburl;
+        this.reponame = reponame;
+        this.filesizeBytes = filesizeBytes;
+    }
+
+    public String getGithuburl() {
+        return githuburl;
+    }
+
+    public String getReponame() {
+        return reponame;
+    }
+
+    public long getFilesizeBytes() {
+        return filesizeBytes;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (o == null || getClass() != o.getClass()) return false;
+        ReportRow that = (ReportRow) o;
+        return githuburl.equals(that.githuburl);
+    }
+
+    @Override
+    public int hashCode() {
+        return githuburl.hashCode();
+    }
+}

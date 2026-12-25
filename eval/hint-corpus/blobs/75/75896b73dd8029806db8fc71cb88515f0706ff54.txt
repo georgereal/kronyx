@@ -1,0 +1,7 @@
+package com.threadestimator;
+
+/**
+ * A single input row: repository metadata plus the file size parsed from its cell.
+ */
+public record RepoRow(String githubUrl, String repoName, long sizeBytes, long lineNumber) {
+}

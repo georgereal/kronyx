@@ -25,7 +25,9 @@ function workingFilesFor(budget: false | WorkingFilesBudget, windowTokens: numbe
 	const large = budget.largeWindow;
 	if (large && windowTokens >= large.minTokens) {
 		const { largeWindow: _large, ...base } = budget;
-		return { ...base, maxFiles: large.maxFiles, maxChars: large.maxChars, maxFileChars: large.maxFileChars };
+		// A large window may also pin the read files it holds (scope from the caps): the reference files a repair
+		// depends on are then in Working files instead of compressed into pointers (csv-solar-v18: re-reads).
+		return { ...base, maxFiles: large.maxFiles, maxChars: large.maxChars, maxFileChars: large.maxFileChars, ...(large.scope ? { scope: large.scope } : {}) };
 	}
 	const { largeWindow: _large, ...base } = budget;
 	return { ...base };
@@ -62,6 +64,10 @@ export interface ModelDescriptor {
 	autonomySource?: AutonomySource;
 	/** Host/build facts echoed into the durable harness.control event. */
 	provenance?: Partial<RunControl["provenance"]>;
+	/** Per-run context-scope override (eval jobs): wins over the matched profile's trait. */
+	contextScope?: "task";
+	/** A/B experiment arm; see harness/core/arms.ts. */
+	arm?: "minimal";
 	/** Explicit planning/steering mode override (PLAN-025) — wins over whatever
 	 *  a matched profile would otherwise set for `planner`/`steering`, so any
 	 *  model can be A/B tested in either mode:
@@ -161,6 +167,8 @@ export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBeha
 	if (control.contextAids.recapMode === "manual") resolved.recapEnabled = false;
 	if (!control.toolAdaptation.textToolCallRecovery) resolved.textToolCalls = undefined;
 
+	if (descriptor.contextScope) resolved.contextScope = descriptor.contextScope;
+	if (descriptor.arm) resolved.experimentArm = descriptor.arm;
 	if (resolved.workingFiles || resolved.contextScope) resolved.context = makeContextPolicy(budget, resolved.workingFiles, resolved.contextScope ? { mode: resolved.contextScope } : undefined);
 	resolved.contextWindow = {
 		tokens: effectiveWindow(descriptor.contextWindow),

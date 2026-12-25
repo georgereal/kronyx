@@ -1,0 +1,188 @@
+package com.threadestimator;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PushbackInputStream;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import org.apache.poi.ss.util.CellReference;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.util.XMLHelper;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.apache.poi.xssf.model.StylesTable;
+import org.apache.poi.xssf.usermodel.XSSFComment;
+import org.xml.sax.XMLReader;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import javax.xml.parsers.ParserConfigurationException;
+
+/**
+ * Streams the first sheet of an .xlsx workbook row-by-row and prints the
+ * githuburl/reponame/filesize rows as markdown links.
+ *
+ * <p>Uses the XSSF SAX event reader (XSSFReader + XSSFSheetXMLHandler) so that a
+ * large workbook is never materialized as a full XSSFWorkbook: each sheet is
+ * parsed as a stream and rows are consumed, printed and dropped as they arrive.</p>
+ *
+ * <p>Formula cells are dispatched with their cached/evaluated result (never the
+ * formula text), which is what an author last saw in Excel.</p>
+ */
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse a file size cell value: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(String value) {
+        if (value == null) return 0.0;
+        String text = value.trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase(Locale.ROOT);
+        double size;
+        try {
+            size = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return size * 1024;
+            case "MB": return size * 1024 * 1024;
+            case "GB": return size * 1024 * 1024 * 1024;
+            default:   return size; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(new File(filePath))) {
+            XSSFReader xssfReader = new XSSFReader(pkg);
+            // Use a plain SharedStrings table (not the read-only variant) so that
+            // inline/dedicated string tables and rich text resolve reliably.
+            xssfReader.setUseReadOnlySharedStringsTable(false);
+            SharedStrings sharedStrings = xssfReader.getSharedStringsTable();
+            StylesTable styles = xssfReader.getStylesTable();
+
+            // For each sheet in order: parse it through SAX, dispatching rows to a
+            // single-row handler that maps columns by header and prints immediately.
+            Iterator<InputStream> sheetIter = xssfReader.getSheetsData();
+            while (sheetIter.hasNext()) {
+                InputStream sheetStream = sheetIter.next();
+            try (InputStream in = sheetStream) {
+                processSheet(in, sharedStrings, styles);
+            }
+            }
+        }
+    }
+
+    /**
+     * Parses one sheet's XML with SAX and returns rows as they are closed, so memory
+     * stays proportional to a single row rather than the whole sheet.
+     */
+    private void processSheet(InputStream sheetStream, SharedStrings sharedStrings,
+                               StylesTable styles) throws IOException {
+        RowHandler handler = new RowHandler();
+        XSSFSheetXMLHandler sheetHandler =
+                new XSSFSheetXMLHandler(sharedStrings, styles, handler, true);
+        try {
+            XMLReader reader = XMLHelper.newXMLReader();
+            sheetHandler.setXMLReader(reader);
+            reader.parse(new InputSource(sheetStream));
+        } catch (SAXException | ParserConfigurationException e) {
+            throw new IOException("Error reading sheet: " + e.getMessage(), e);
+        }
+    }
+
+    /** Per-row, stateless-by-column mapping that prints each completed data row. */
+    private final class RowHandler implements XSSFSheetXMLHandler.SheetContentsHandler {
+        private Map<Integer, String> columns = new HashMap<>();
+        private Map<Integer, String> rowCells = new HashMap<>();
+
+        @Override
+        public void startRow(int rowNum) {
+            rowCells.clear();
+        }
+
+        @Override
+        public void endRow(int rowNum) {
+            if (rowNum == 0) {
+                // header row: map each column index to its (lowercased) header name
+                Map<Integer, String> headerByName = new HashMap<>();
+                for (Map.Entry<Integer, String> entry : rowCells.entrySet()) {
+                    if (entry.getValue() != null) {
+                        headerByName.put(entry.getKey(), entry.getValue().toLowerCase(Locale.ROOT).trim());
+                    }
+                }
+                columns = headerByName;
+                rowCells.clear();
+                return;
+            }
+            printRow(rowCells);
+            rowCells.clear();
+        }
+
+        @Override
+        public void cell(String cellReference, String formattedValue, XSSFComment comment) {
+            int column = cellReferenceToColumn(cellReference);
+            // The dispatched value is the cached/evaluated cell content:
+            // formulas arrive as their last calculated result, never formula text.
+            rowCells.put(column, formattedValue == null ? "" : formattedValue);
+        }
+
+        private static int cellReferenceToColumn(String cellReference) {
+            int letterEnd = 0;
+            while (letterEnd < cellReference.length() && Character.isLetter(cellReference.charAt(letterEnd))) {
+                letterEnd++;
+            }
+            return CellReference.convertCellReferenceToColumn(cellReference.substring(0, letterEnd));
+        }
+
+        private void printRow(Map<Integer, String> cells) {
+            String githubUrl = getColumnValue(cells, "githuburl");
+            String repoName = getColumnValue(cells, "reponame");
+            String fileSize = getColumnValue(cells, "filesize");
+            if (githubUrl == null || repoName == null || fileSize == null) {
+                return;
+            }
+            if (githubUrl.isEmpty() || repoName.isEmpty() || fileSize.isEmpty()) {
+                return;
+            }
+            double size = parseFileSize(fileSize);
+            String formattedSize = formatFilesize(size);
+            System.out.printf("[%s](%s),%s,%s%n", repoName, githubUrl, repoName, formattedSize);
+        }
+
+        private String getColumnValue(Map<Integer, String> cells, String headerName) {
+            for (Map.Entry<Integer, String> entry : columns.entrySet()) {
+                if (entry.getValue().equals(headerName)) {
+                    return cells.get(entry.getKey());
+                }
+            }
+            return null;
+        }
+
+        }
+}

@@ -1,0 +1,43 @@
+{
+ "id": "2c7610f91bb2",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r21/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 56,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[93,20] cannot find symbol\n  symbol:   variable rawFilesize\n  location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[95,58] cannot find symbol\n  symbol:   variable rawFilesize\n  location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[243,125] cannot find symbol\n  symbol:   variable rawFilesize\n  location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[93,20] cannot find symbol\n[ERROR]   symbol:   variable rawFilesize\n[ERROR]   location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[95,58] cannot find symbol\n[ERROR]   symbol:   variable rawFilesize\n[ERROR]   location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[243,125] cannot find symbol\n[ERROR]   symbol:   variable rawFilesize\n[ERROR]   location: variable row of type com.threadestimator.ThreadEstimator.RowData\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trac",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 93,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable rawFilesize",
+    "location": "variable row of type com.threadestimator.ThreadEstimator.RowData"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 95,
+   "column": 58,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable rawFilesize",
+    "location": "variable row of type com.threadestimator.ThreadEstimator.RowData"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 243,
+   "column": 125,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable rawFilesize",
+    "location": "variable row of type com.threadestimator.ThreadEstimator.RowData"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "dec1c41deb22cef816346cce5097ffe67d245372"
+ }
+}

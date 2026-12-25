@@ -1,0 +1,50 @@
+{
+ "id": "c8890fe0f136",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 120,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[104,64] cannot find symbol\n  symbol:   class RowSink\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[45,39] constructor ExcelRowCollector in class com.threadestimator.InputReader.ExcelRowCollector cannot be applied to given types;\n  required: no arguments\n  found:    java.nio.file.Path\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[46,25] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[107,9] method does not override or implement a method from a supertype\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[104,64] cannot find symbol\n[ERROR]   symbol:   class RowSink\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[45,39] constructor ExcelRowCollector in class com.threadestimator.InputReader.ExcelRowCollector cannot be applied to given types;\n[ERROR]   required: no arguments\n[ERROR]   found:    java.nio.file.Path\n[ERROR]   reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 104,
+   "column": 64,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RowSink",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 45,
+   "column": 39,
+   "message": "constructor ExcelRowCollector in class com.threadestimator.InputReader.ExcelRowCollector cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "java.nio.file.Path",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 46,
+   "column": 25,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 107,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "5a60f0d4fcdcb5af012f866d5dda5f625fbb6cf7",
+  "src/main/java/com/threadestimator/InputReader.java": "3289062cd82df365fb0c90b2442b1ab493b03aec"
+ }
+}

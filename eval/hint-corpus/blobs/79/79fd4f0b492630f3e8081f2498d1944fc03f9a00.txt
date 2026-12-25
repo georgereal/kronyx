@@ -1,0 +1,133 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Unit tests for CSVReader covering:
+ *   • Multi-row input
+ *   • Case-insensitive header matching
+ *   • Suffix-based file size parsing (KB/MB/GB)
+ *   • Blank/row skipping
+ */
+class CSVReaderTest {
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    /** Capture System.out during a lambda run. */
+    private static String captureStdout(Runnable runnable) {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos, true, StandardCharsets.UTF_8));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void testMultiRowInput() {
+        String csv = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,repo1,1024\n" +
+            "https://github.com/org/repo2,repo2,2048\n";
+        CSVReader reader = new CSVReader(csv);
+        String output = captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertTrue(output.contains("[repo1]("), "first row should print");
+        assertTrue(output.contains("[repo2]("), "second row should print");
+        assertTrue(output.contains("1.00 KB"), "1024 bytes should be 1.00 KB");
+        assertTrue(output.contains("2.00 KB"), "2048 bytes should be 2.00 KB");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() {
+        String csv = "GithubUrl,REPONAME,FileSize\n" +
+            "https://github.com/org/repo1,repo1,500KB\n";
+        CSVReader reader = new CSVReader(csv);
+        String output = captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertTrue(output.contains("[repo1]("), "case-insensitive header matching should work");
+        assertTrue(output.contains("500 KB"), "500KB should be parsed as 500 KB");
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() {
+        String csv = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repoA,repoA,500KB\n" +
+            "https://github.com/org/repoB,repoB,1.5 MB\n" +
+            "https://github.com/org/repoC,repoC,2 GB\n";
+        CSVReader reader = new CSVReader(csv);
+        String output = captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertTrue(output.contains("repoA"), "repoA should appear in output");
+        assertTrue(output.contains("repoB"), "repoB should appear in output");
+        assertTrue(output.contains("repoC"), "repoC should appear in output");
+        // Check that suffix-based sizes are recognized and formatted
+        assertTrue(output.contains("KB") || output.contains("MB") || output.contains("GB"),
+            "suffix-based file sizes should be represented in output");
+    }
+
+    @Test
+    void testBlankRequiredValuesSkipped() {
+        String csv = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,,\n" +  // blank reponame
+            "https://github.com/org/repo2,repo2,\n";  // blank filesize
+        CSVReader reader = new CSVReader(csv);
+        String output = captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertFalse(output.contains("repo1"), "row with blank reponame should be skipped");
+        assertFalse(output.contains("repo2"), "row with blank filesize should be skipped");
+    }
+
+    @Test
+    void testMissingHeaderColumnsSkipsAllRows() {
+        String csv = "githuburl,filesize\n" +  // missing reponame column
+            "https://github.com/org/repo1,1024\n";
+        CSVReader reader = new CSVReader(csv);
+        String output = captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertFalse(output.contains("repo1"), "rows should be skipped when required header is missing");
+    }
+}

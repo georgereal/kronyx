@@ -1,0 +1,40 @@
+{
+ "id": "290f999311ee",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 267,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,25] cannot find symbol\n  symbol:   method read()\n  location: variable reader of type com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/test/java/com/threadestimator/ExcelReaderTest.java:[282,41] invalid method reference\n  cannot find symbol\n    symbol:   method read()\n    location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,25] cannot find symbol\n[ERROR]   symbol:   method read()\n[ERROR]   location: variable reader of type com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/test/java/com/threadestimator/ExcelReaderTest.java:[282,41] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method read()\n[ERROR]     location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 92,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method read()",
+    "location": "variable reader of type com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 282,
+   "column": 41,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method read()",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "16240314f199305260af8fb4e208b8871dddf717",
+  "src/main/java/com/threadestimator/InputReader.java": "8d2c6d38904b52869cc4d8447b389fa1ae15152a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8cb7d2aeae718e608c7d778ff18375c6ca8f6cda",
+  "src/main/java/com/threadestimator/ExcelReader.java": "6d3bc826a8d2b56dcb7dfccfdbea5fa4f87f87a9",
+  "src/main/java/com/threadestimator/OutputWriter.java": "c60dab8e04238a53c69c8429f5bfcf3822bc1216",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "20a59a2a9f72eb6c13d87bc9305886ce10f2671e"
+ }
+}

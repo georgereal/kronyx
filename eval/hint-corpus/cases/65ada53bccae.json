@@ -1,0 +1,92 @@
+{
+ "id": "65ada53bccae",
+ "run": "results/ide-matrix/adv-nemotron-v9-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 193,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[125,25] cannot find symbol\n  symbol:   class Row  [× 8 occurrences in output]\n  location: class com.threadestimator.ThreadEstimator  [× 9 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[139,25] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[31,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[38,22] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[39,22] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[88,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[101,37] cannot find symbol\n  symbol:   method formatFilesize(long)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[131,26] cannot find symbol\n  symbol:   method readRows()\n  location: variable reader of type com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[140,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[201,26] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[125,25] cannot find symbol\n[ERROR]   symbol:   class Row  [× 8 occurrences in output]\n[ERROR]   location: class com.threadestimator.ThreadEstimator  [× 9 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[139,25] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[31,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[38,22] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[39,22] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[88,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[101,37] cannot find symbol\n[ERROR]   symbol:   method formatFilesize(long)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[131,26] cannot find symbol\n[ERROR]   symbol:   method readRows()\n[ERROR]   location: variable reader of type com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[140,14] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UwizBT/src/main/java/com/threadestimator/ThreadEstimator.java:[201,26] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 125,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Row",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 139,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 31,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 38,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 39,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 88,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 101,
+   "column": 37,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method formatFilesize(long)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 131,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readRows()",
+    "location": "variable reader of type com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 140,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 201,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "17560efbdb567e6242bbcab75f0385519e9a16e7",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c3af40eb95beba5de6146e224f2f772250e7daff"
+ }
+}

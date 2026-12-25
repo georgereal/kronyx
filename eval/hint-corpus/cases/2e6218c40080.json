@@ -1,0 +1,26 @@
+{
+ "id": "2e6218c40080",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 349,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/ExcelReader.java:[106,15] 'catch' without 'try'\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/ExcelReader.java:[106,15] 'catch' without 'try'\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 106,
+   "column": 15,
+   "message": "'catch' without 'try'",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "16240314f199305260af8fb4e208b8871dddf717",
+  "src/main/java/com/threadestimator/InputReader.java": "8d2c6d38904b52869cc4d8447b389fa1ae15152a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8cb7d2aeae718e608c7d778ff18375c6ca8f6cda",
+  "src/main/java/com/threadestimator/ExcelReader.java": "83fd1e32ef02c25bd1ad83e9f47f9c1a4b7964a5",
+  "src/main/java/com/threadestimator/OutputWriter.java": "c60dab8e04238a53c69c8429f5bfcf3822bc1216",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "759df5ddd63ad0dcb226e9d67bd6570d0619228d"
+ }
+}

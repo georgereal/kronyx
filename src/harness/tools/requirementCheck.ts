@@ -29,7 +29,9 @@ const MAX_FILE_BYTES = 1_000_000;
  *  red, so the model never saw its build succeed and repair-gates refused its reads and reruns. */
 export function runsTests(command: string): boolean {
 	const c = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").split("|")[0]!;
-	return /\b(mvnw?|gradlew?)\b[^;&]*\b(test|verify|install|check)\b/.test(c) || /\b(npm|yarn|pnpm|bun|go|cargo|dotnet)\s+(?:run\s+)?test\b/.test(c) || /\b(pytest|jest|vitest|rspec|phpunit)\b/.test(c);
+	// A whole goal, not part of one: `test-compile` compiles the tests and runs none (nemotron adv-v10-plan-r8: the
+	// harness's `mvn -q test-compile` pass met r7's "mvn test passes").
+	return /\b(mvnw?|gradlew?)\b[^;&]*(?<![\w-])(test|verify|install|check)(?![\w-])/.test(c) || /\b(npm|yarn|pnpm|bun|go|cargo|dotnet)\s+(?:run\s+)?test\b/.test(c) || /\b(pytest|jest|vitest|rspec|phpunit)\b/.test(c);
 }
 
 /** The test command the user's request names as its done-check ("… and mvn test passes" → "mvn test"),

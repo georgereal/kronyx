@@ -1,0 +1,261 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath)) {
+            // Use streaming XSSF reader for memory efficiency
+            OPCPackage pkg = OPCPackage.open(fis);
+            XSSFReader reader = new XSSFReader(pkg);
+            
+            // Get shared strings table for looking up shared strings
+            SharedStringsTable sst = reader.getSharedStringsTable();
+            
+            // Get the first sheet's input stream
+            InputStream sheetStream = reader.getSheet("sheet1");
+            
+            // Create SAX parser
+            SAXParserFactory factory = SAXParserFactory.newInstance();
+            factory.setNamespaceAware(false);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            
+            SAXParser saxParser = factory.newSAXParser();
+            
+            // Create handler to process rows
+            StreamingSheetHandler handler = new StreamingSheetHandler(sst);
+            
+            // Parse the sheet
+            saxParser.parse(new InputSource(sheetStream), handler);
+            
+            // Process results
+            handler.processResults();
+        }
+    }
+
+    /**
+     * SAX handler for processing XLSX sheets row by row.
+     * Handles formula cells by extracting the cached/evaluated value.
+     */
+    private static class StreamingSheetHandler extends DefaultHandler {
+        private final SharedStringsTable sst;
+        private final List<String> headers = new ArrayList<>();
+        private final List<String[]> dataRows = new ArrayList<>();
+        private final List<String> currentRow = new ArrayList<>();
+        
+        private String currentValue = "";
+        private String cellType = "";
+        private boolean isHeaderRow = true;
+        private boolean headerParsed = false;
+        
+        // Cell context
+        private boolean inCell = false;
+        private boolean inCellValue = false;
+        private boolean inFormula = false;
+        private int currentColIndex = 0;
+        private int currentRowIndex = -1;
+
+        public StreamingSheetHandler(SharedStringsTable sst) {
+            this.sst = sst;
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) throws SAXException {
+            if ("row".equals(qName)) {
+                String rowIndex = attributes.getValue("r");
+                if (rowIndex != null) {
+                    currentRowIndex = Integer.parseInt(rowIndex) - 1;
+                } else {
+                    currentRowIndex++;
+                }
+                currentRow.clear();
+                currentColIndex = 0;
+                isHeaderRow = !headerParsed && currentRowIndex == 0;
+            } else if ("c".equals(qName)) {
+                inCell = true;
+                cellType = attributes.getValue("t"); // "s" for shared string, "str" for string, "n" for numeric
+                
+                // Check if this is a formula cell
+                String cellStyle = attributes.getValue("s");
+                if (cellStyle != null) {
+                    // Cell has styling - could be formula
+                }
+            } else if ("f".equals(qName)) {
+                inFormula = true;
+                currentValue = "";
+            } else if ("v".equals(qName) || "t".equals(qName)) {
+                inCellValue = true;
+                currentValue = "";
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String qName) throws SAXException {
+            if ("row".equals(qName)) {
+                // End of row - add to data
+                if (!currentRow.isEmpty()) {
+                    dataRows.add(currentRow.toArray(new String[0]));
+                }
+            } else if ("c".equals(qName)) {
+                inCell = false;
+                // Add current value to row
+                currentRow.add(currentValue.trim());
+                currentColIndex++;
+            } else if ("f".equals(qName)) {
+                inFormula = false;
+            } else if ("v".equals(qName) || "t".equals(qName)) {
+                inCellValue = false;
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            if (inCellValue || inFormula) {
+                currentValue += new String(ch, start, length);
+            }
+        }
+
+        public void processResults() throws IOException {
+            if (dataRows.isEmpty()) {
+                return;
+            }
+
+            // Extract headers - position independent
+            int githuburlIdx = -1;
+            int reponameIdx = -1;
+            int filesizeIdx = -1;
+
+            String[] headers = dataRows.get(0);
+            for (int i = 0; i < headers.length; i++) {
+                String header = headers[i].toLowerCase();
+                if (header.contains("githuburl") || header.contains("github_url")) {
+                    githuburlIdx = i;
+                } else if (header.contains("reponame") || header.contains("repo_name")) {
+                    reponameIdx = i;
+                } else if (header.contains("filesize") || header.contains("file_size")) {
+                    filesizeIdx = i;
+                }
+            }
+
+            // Process data rows (skip header at index 0)
+            for (int i = 1; i < dataRows.size(); i++) {
+                String[] row = dataRows.get(i);
+
+                String githuburl = getCellString(row, githuburlIdx);
+                String reponame = getCellString(row, reponameIdx);
+                double filesize = parseFileSize(row, filesizeIdx);
+
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+
+        private String getCellString(String[] row, int index) {
+            if (index < 0 || index >= row.length) return "";
+            String val = row[index];
+            return val != null ? val.trim() : "";
+        }
+
+        private double parseFileSize(String[] row, int index) {
+            if (index < 0 || index >= row.length) return 0.0;
+            String val = row[index].trim();
+            if (val.isEmpty()) return 0.0;
+            try {
+                // Try parsing as number directly (bytes)
+                return Double.parseDouble(val);
+            } catch (NumberFormatException e) {
+                // Try parsing with suffixes
+                String upper = val.toUpperCase();
+                double value;
+                try {
+                    value = Double.parseDouble(val.replaceAll("[A-Za-z\\s]", ""));
+                } catch (NumberFormatException ex) {
+                    return 0.0;
+                }
+                switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+                    case "KB": return value * 1024;
+                    case "MB": return value * 1024 * 1024;
+                    case "GB": return value * 1024 * 1024 * 1024;
+                    default:   return value;
+                }
+            }
+        }
+    }
+}

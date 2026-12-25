@@ -1,0 +1,24 @@
+{
+ "id": "ec64ffbb3103",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 282,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/test/java/com/threadestimator/ReportToolTest.java:[64,20] cannot find symbol\n  symbol:   variable ReportToolRunner\n  location: class com.threadestimator.ReportToolTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/test/java/com/threadestimator/ReportToolTest.java:[64,20] cannot find symbol\n[ERROR]   symbol:   variable ReportToolRunner\n[ERROR]   location: class com.threadestimator.ReportToolTest\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ReportToolTest.java",
+   "line": 64,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable ReportToolRunner",
+    "location": "class com.threadestimator.ReportToolTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "0e81ade4720225a539f0d1fd5f2ce3d7c516d6f8",
+  "src/test/java/com/threadestimator/ReportToolTest.java": "1cb1d44e85ac14594f1d07d1dc75a0b9d163a734"
+ }
+}

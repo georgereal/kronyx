@@ -1,0 +1,30 @@
+{
+ "id": "7c8f7aab990a",
+ "run": "results/ide-matrix/2026-12-161023-excel-streaming-r4/moonshotai_kimi-k2.7-code/measured/session.jsonl",
+ "seq": 74,
+ "by": "model",
+ "command": "mvn compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-6cDXjl/src/main/java/com/threadestimator/StreamingExcelReader.java:[38,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-6cDXjl/src/main/java/com/threadestimator/StreamingExcelReader.java:[140,77] cannot find symbol\n  symbol:   method getEntryAt(int)\n  location: variable sharedStrings of type org.apache.poi.xssf.model.SharedStringsTable\n[INFO] 2 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-6cDXjl/src/main/java/com/threadestimator/StreamingExcelReader.java:[38,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-6cDXjl/src/main/java/com/threadestimator/StreamingExcelReader.java:[140,77] cannot find symbol\n[ERROR]   symbol:   method getEntryAt(int)\n[ERROR]   location: variable sharedStrings of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 38,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 140,
+   "column": 77,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntryAt(int)",
+    "location": "variable sharedStrings of type org.apache.poi.xssf.model.SharedStringsTable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "7527c2c6ba1342054cc0587747a76596edaa8798"
+ }
+}

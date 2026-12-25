@@ -1,0 +1,28 @@
+{
+ "id": "0060f4d4f208",
+ "run": "results/ide-matrix/adv-solar-v15-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 109,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ThreadEstimator.java:[169,37] unclosed character literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ThreadEstimator.java:[169,40] unclosed character literal\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ThreadEstimator.java:[169,37] unclosed character literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ThreadEstimator.java:[169,40] unclosed character literal\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 169,
+   "column": 37,
+   "message": "unclosed character literal",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 169,
+   "column": 40,
+   "message": "unclosed character literal",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "104746016973a328c9eb48d0d8f295f7b8059b3a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "0daccabf64a152c3b06ec6fa7fbc3a67f4b56626"
+ }
+}

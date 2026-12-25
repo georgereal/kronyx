@@ -1,0 +1,153 @@
+{
+ "id": "b57eb9deaf61",
+ "run": "results/ide-matrix/2026-12-161023-excel-streaming-r4/upstage_solar-mini-4-5/measured/session.jsonl",
+ "seq": 103,
+ "by": "model",
+ "command": "mvn -q compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[9,62] cannot find symbol\n  symbol:   class Sheet\n  location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[161,26] cannot find symbol\n  symbol:   class Sheet\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[166,26] cannot find symbol\n  symbol:   class Sheet\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[171,26] cannot find symbol\n  symbol:   class Sheet\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[96,25] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[97,74] incompatible types: java.util.Iterator<java.io.InputStream> cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[102,49] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/sr\n…[2474 chars elided]…\nmaven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[9,62] cannot find symbol\n[ERROR]   symbol:   class Sheet\n[ERROR]   location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[161,26] cannot find symbol\n[ERROR]   symbol:   class Sheet\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[166,26] cannot find symbol\n[ERROR]   symbol:   class Sheet\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[171,26] cannot find symbol\n[ERROR]   symbol:   class Sheet\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[96,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[97,74] incompatible types: java.util.Iterator<java.io.InputStream> cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[102,49] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[120,13] com.threadestimator.ExcelReader.RowHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[160,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[162,41] incompatible types: short cannot be converted to java.lang.Integer\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[165,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[167,41] incompatible types: short cannot be converted to java.lang.Integer\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[170,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[172,41] incompatible types: short cannot be converted to java.lang.Integer\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[175,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[177,41] incompatible types: short cannot be converted to java.lang.Integer\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[180,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt/src/main/java/com/threadestimator/ExcelReader.java:[185,9] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 9,
+   "column": 62,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet",
+    "location": "class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 161,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 166,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 171,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 96,
+   "column": 25,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 97,
+   "column": 74,
+   "message": "incompatible types: java.util.Iterator<java.io.InputStream> cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 102,
+   "column": 49,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 120,
+   "column": 13,
+   "message": "com.threadestimator.ExcelReader.RowHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 160,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 162,
+   "column": 41,
+   "message": "incompatible types: short cannot be converted to java.lang.Integer",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 165,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 167,
+   "column": 41,
+   "message": "incompatible types: short cannot be converted to java.lang.Integer",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 170,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 172,
+   "column": 41,
+   "message": "incompatible types: short cannot be converted to java.lang.Integer",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 175,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 177,
+   "column": 41,
+   "message": "incompatible types: short cannot be converted to java.lang.Integer",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 180,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 185,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "18a4305fc81eac1d7d03e22614573c97764d5563"
+ }
+}

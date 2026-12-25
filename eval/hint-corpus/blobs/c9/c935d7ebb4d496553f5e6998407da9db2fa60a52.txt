@@ -1,0 +1,48 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    /** Suffix used for CSV input files. */
+    private static final String CSV_EXTENSION = ".csv";
+    private static final String XLSX_EXTENSION = ".xlsx";
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        // First CLI argument overrides the default input path; otherwise use the default.
+        String filePath = (args.length > 0 && !args[0].isBlank()) ? args[0] : Config.DEFAULT_INPUT;
+        String extension = filePath.substring(filePath.lastIndexOf('.')).toLowerCase();
+
+        if (!extension.equals(CSV_EXTENSION) && !extension.equals(XLSX_EXTENSION)) {
+            System.err.println("Unsupported input format \"" + extension + "\". Only .csv and .xlsx files are supported.");
+            System.exit(1);
+            return;
+        }
+
+        try {
+            if (extension.equals(CSV_EXTENSION)) {
+                CSVReader csvReader = new CSVReader(filePath);
+                csvReader.read();
+            } else {
+                ExcelReader excelReader = new ExcelReader(filePath);
+                excelReader.read();
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading " + extension.toUpperCase() + " file \"" + filePath + "\": " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

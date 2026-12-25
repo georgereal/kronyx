@@ -114,6 +114,11 @@ export function isLikelyReconnaissanceCommand(command: string): boolean {
 }
 
 /** True only when every segment of the command is provably read-only. */
+/** Whether one git invocation only reads: its subcommand is on the read list (see GIT_READ). */
+export function isReadOnlyGit(command: string): boolean {
+	return segmentReadOnly(command.trim());
+}
+
 export function isReadOnlyCommand(command: string): boolean {
 	if (!command.trim()) return false;
 	// Command substitution or heredocs can execute arbitrary code.

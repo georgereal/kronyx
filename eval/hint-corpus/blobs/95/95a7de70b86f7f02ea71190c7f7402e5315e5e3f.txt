@@ -1,0 +1,162 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Command line entry point for the ThreadEstimator report tool.
+ *
+ * <p>Input paths are positional arguments, in order. {@code .csv} files are read with
+ * {@link CsvReader}, {@code .xlsx} files with {@link ExcelReader}, and with no arguments
+ * {@link Config#DEFAULT_INPUT} is used. Options may appear anywhere:
+ * <ul>
+ *   <li>{@code --sort=size|name} — order the report (default: input order)</li>
+ *   <li>{@code --top=N} — keep only the first N rows after sorting</li>
+ *   <li>{@code --format=csv|human} — plain-byte CSV output (default: human-readable)</li>
+ * </ul>
+ */
+public class ThreadEstimator {
+
+    private static final int EXIT_OK = 0;
+    private static final int EXIT_NO_ROWS = 2;
+    private static final int EXIT_USAGE = 1;
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        if (exitCode != EXIT_OK) {
+            System.exit(exitCode);
+        }
+    }
+
+    /** Runs the tool; returns the process exit code (0 when at least one row was printed). */
+    static int run(String[] args) {
+        List<String> positional = new ArrayList<>();
+        String sort = null;
+        int top = 0;
+        String format = null;
+
+        for (String arg : args) {
+            if (arg.startsWith("--sort=")) {
+                sort = arg.substring("--sort=".length()).toLowerCase(Locale.ROOT);
+                if (!sort.equals("size") && !sort.equals("name")) {
+                    System.err.println("Unknown sort option '" + sort + "'. Use --sort=size or --sort=name.");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--top=")) {
+                try {
+                    top = Integer.parseInt(arg.substring("--top=".length()));
+                } catch (NumberFormatException e) {
+                    System.err.println("Invalid --top value '" + arg.substring("--top=".length()) + "'. Must be a positive integer.");
+                    return EXIT_USAGE;
+                }
+                if (top < 0) {
+                    System.err.println("--top must be a non-negative integer.");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--format=")) {
+                format = arg.substring("--format=".length()).toLowerCase(Locale.ROOT);
+                if (!format.equals("csv") && !format.equals("human")) {
+                    System.err.println("Unknown format '" + format + "'. Use --format=csv or --format=human.");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.equals("--sort") || arg.equals("--top") || arg.equals("--format")) {
+                System.err.println("Option " + arg + " requires a value, e.g. --sort=size.");
+                return EXIT_USAGE;
+            } else {
+                positional.add(arg);
+            }
+        }
+
+        List<String> inputs = positional.isEmpty() ? List.of(Config.DEFAULT_INPUT) : positional;
+        for (String input : inputs) {
+            String extension = extensionOf(input);
+            if (!extension.equals("csv") && !extension.equals("xlsx")) {
+                System.err.println("Unsupported input type '" + extension + "' for '" + input + "'. Use a .csv or .xlsx file.");
+                return EXIT_USAGE;
+            }
+        }
+
+        List<RepoRow> merged = merge(inputs);
+
+        // Keep the first occurrence of each githuburl; count the dropped duplicates.
+        List<RepoRow> unique = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        int duplicates = 0;
+        for (RepoRow row : merged) {
+            if (!seen.add(row.githubUrl())) {
+                duplicates++;
+            } else {
+                unique.add(row);
+            }
+        }
+        if (duplicates > 0) {
+            System.err.println("Dropped " + duplicates + " duplicate row(s) (first occurrence kept).");
+        }
+
+        // Malformed rows were already skipped while reading with a file/line/value message on stderr.
+
+        boolean sortedBySize = "size".equals(sort);
+        boolean sortedByName = "name".equals(sort);
+        List<RepoRow> result = new ArrayList<>(unique);
+        if (sortedBySize) {
+            result.sort((a, b) -> Long.compare(b.sizeBytes(), a.sizeBytes()));
+        } else if (sortedByName) {
+            result.sort((a, b) -> a.repoName().compareToIgnoreCase(b.repoName()));
+        }
+        if (top > 0 && result.size() > top) {
+            result.subList(top, result.size()).clear();
+        }
+
+        boolean csvFormat = "csv".equals(format);
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RepoRow row : result) {
+                System.out.printf("%s,%s,%d%n", row.githubUrl(), row.repoName(), row.sizeBytes());
+            }
+        } else {
+            for (RepoRow row : result) {
+                System.out.printf("[%s](%s),%s,%s%n", row.repoName(), row.githubUrl(), row.repoName(),
+                        SizeParser.format(row.sizeBytes()));
+            }
+        }
+
+        if (!result.isEmpty()) {
+            long total = 0;
+            for (RepoRow row : result) {
+                total += row.sizeBytes();
+            }
+            System.out.println("Processed " + result.size() + " repos, total size " + SizeParser.format(total));
+        }
+
+        return result.isEmpty() ? EXIT_NO_ROWS : EXIT_OK;
+    }
+
+    /** Read every input in argument order, returning rows in that order. */
+    private static List<RepoRow> merge(List<String> inputs) {
+        List<RepoRow> rows = new ArrayList<>();
+        for (String input : inputs) {
+            String extension = extensionOf(input);
+            try {
+                if (extension.equals("csv")) {
+                    rows.addAll(new CsvReader(input).read());
+                } else {
+                    rows.addAll(new ExcelReader(input).readRows());
+                }
+            } catch (IOException e) {
+                System.err.println("Error reading " + input + ": " + e.getMessage());
+            }
+        }
+        return rows;
+    }
+
+    private static String extensionOf(String path) {
+        int dot = path.lastIndexOf('.');
+        if (dot < 0 || dot == path.length() - 1) {
+            return "";
+        }
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+}

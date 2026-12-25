@@ -1,0 +1,25 @@
+{
+ "id": "0f481727ec5c",
+ "run": "results/ide-matrix/adv-solar-v5-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 92,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/CsvReader.java:[61,29] cannot find symbol\n  symbol:   variable Repo\n  location: class com.threadestimator.CsvReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/CsvReader.java:[61,29] cannot find symbol\n[ERROR]   symbol:   variable Repo\n[ERROR]   location: class com.threadestimator.CsvReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 61,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Repo",
+    "location": "class com.threadestimator.CsvReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "67e0afb4d02434dae1de9c2d64febb168ddcbec1",
+  "src/main/java/com/threadestimator/RepoEntry.java": "869af3cc54147a01843d00e5e7a884d78c776a76",
+  "src/main/java/com/threadestimator/Sizes.java": "69dfb9c063e093f333a94da88094e8e503889201"
+ }
+}

@@ -1,0 +1,27 @@
+package com.threadestimator;
+
+import java.util.List;
+
+/** A repository row read from any input, with its source file and line number. */
+public class RepoEntry {
+
+    private final String githuburl;
+    private final String reponame;
+    private final double filesizeBytes;
+    private final String sourceFile;
+    private final int lineNumber;
+
+    public RepoEntry(String githuburl, String reponame, double filesizeBytes, String sourceFile, int lineNumber) {
+        this.githuburl = githuburl;
+        this.reponame = reponame;
+        this.filesizeBytes = filesizeBytes;
+        this.sourceFile = sourceFile;
+        this.lineNumber = lineNumber;
+    }
+
+    public String getGithuburl() { return githuburl; }
+    public String getReponame() { return reponame; }
+    public double getFilesizeBytes() { return filesizeBytes; }
+    public String getSourceFile() { return sourceFile; }
+    public int getLineNumber() { return lineNumber; }
+}

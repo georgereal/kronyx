@@ -1,0 +1,26 @@
+{
+ "id": "9be86451a346",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 438,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[16,27] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[16,27] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 16,
+   "column": 27,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RowSource.java": "812c2da3b344a70b253ce2c44147494c64449985",
+  "src/main/java/com/threadestimator/CsvReader.java": "b494f2d46020acfdf78f416a62eccbcb7a0bba00",
+  "src/main/java/com/threadestimator/ExcelReader.java": "10ce2f1ab0b6294348ccb6670f9dcb7f814aa6ea",
+  "src/main/java/com/threadestimator/Report.java": "620a03ffdeb3738360fd4cdf590282761253bfbf",
+  "src/main/java/com/threadestimator/Options.java": "400a2d35e3a03df1590303c185ec06904d59e12d",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "73c80ddc7da6dd6774ad93444f5470f381c86be2",
+  "src/main/java/com/threadestimator/Config.java": "3cccac691d42f9207a20ce39bd5ab8f0be88efe8"
+ }
+}

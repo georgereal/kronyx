@@ -1,0 +1,42 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Reads the githuburl,reponame,filesize CSV columns (header optional, column order fixed). */
+public class CsvReader {
+
+    public List<ServerSpecRow> read(String filePath) throws IOException {
+        List<ServerSpecRow> rows = new ArrayList<>();
+        try (BufferedReader reader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
+            String line;
+            int lineNumber = 0;
+            boolean first = true;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (first) {
+                    first = false;
+                    String header = line.trim().toLowerCase();
+                    if (header.contains("githuburl") || header.contains("reponame") || header.contains("filesize")) {
+                        continue; // header row, not data
+                    }
+                }
+                if (line.isBlank()) {
+                    continue;
+                }
+                String[] parts = line.split(",", -1);
+                if (parts.length < 3) {
+                    throw new IOException(filePath + ":" + lineNumber
+                            + ": expected 3 columns (githuburl,reponame,filesize), got " + parts.length);
+                }
+                rows.add(new ServerSpecRow(parts[0].trim(), parts[1].trim(), parts[2].trim(), lineNumber, filePath));
+            }
+        }
+        return rows;
+    }
+}

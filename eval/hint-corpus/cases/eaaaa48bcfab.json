@@ -1,0 +1,21 @@
+{
+ "id": "eaaaa48bcfab",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 349,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[133,2] reached end of file while parsing\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[133,2] reached end of file while parsing\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 133,
+   "column": 2,
+   "message": "reached end of file while parsing",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "6cc77c8bdc666f9cb683611ae8bcf59773c599d5",
+  "src/main/java/com/threadestimator/ExcelReader.java": "f3aa4bf0a11d61502cfe1e9f2b4355c2b1ac667e"
+ }
+}

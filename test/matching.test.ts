@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptIndentation, findMatches, lineNumberAt, mostSimilarRegion } from "../src/tools/matching";
+import { adaptIndentation, findMatches, lineNumberAt, mostSimilarRegion, unescapeBackslashes } from "../src/tools/matching";
 
 describe("findMatches", () => {
 	const content = "function a() {\n    return 1;\n}\n\nfunction b() {\n    return 2;\n}\n";
@@ -46,5 +46,16 @@ describe("mostSimilarRegion", () => {
 		const region = mostSimilarRegion("const a = 1;\nconst bee = 2;\nconst c = 3;", "const be = 2;");
 		expect(region?.startLine).toBe(2);
 		expect(region?.score).toBeGreaterThan(0.7);
+	});
+});
+
+describe("escape-level mismatch (v15: the copied needle is escaped one level too far)", () => {
+	it("finds a doubled-backslash needle at the single-backslash place in the file", () => {
+		const content = String.raw`        .compile("^([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)")`;
+		const needle = String.raw`(?:\\.[0-9]+)?)\\s*`;
+		const matches = findMatches(content, needle);
+		expect(matches).toHaveLength(1);
+		expect(matches[0]!.strategy).toBe("unescaped-backslashes");
+		expect(unescapeBackslashes(String.raw`a\\b`)).toBe(String.raw`a\b`);
 	});
 });

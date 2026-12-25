@@ -1,0 +1,26 @@
+{
+ "id": "91268b239aea",
+ "run": "results/ide-matrix/ab2-full-r2/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 104,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[36,29] constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;\n  required: java.lang.String[]\n  found:    java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]\n  reason: varargs mismatch; java.lang.String[] cannot be converted to java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[36,29] constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;\n[ERROR]   required: java.lang.String[]\n[ERROR]   found:    java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]\n[ERROR]   reason: varargs mismatch; java.lang.String[] cannot be converted to java.lang.String\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 36,
+   "column": 29,
+   "message": "constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String[]",
+    "found": "java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]",
+    "reason": "varargs mismatch; java.lang.String[] cannot be converted to java.lang.String"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "985d275fb9b007a63c4538491da1329d91f58a61",
+  "src/main/java/com/threadestimator/CsvReader.java": "23b24d481c7b396627298f897a0658a1c7975577",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f7758a9b8c44e4b5c7597c7ba1ba2e69e2dcd0bb"
+ }
+}

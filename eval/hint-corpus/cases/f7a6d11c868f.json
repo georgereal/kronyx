@@ -1,0 +1,41 @@
+{
+ "id": "f7a6d11c868f",
+ "run": "results/ide-matrix/adv-nemotron-v6-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 178,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[124,31] non-static method parseFileSize(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[125,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[141,31] non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[242,40] incompatible types: java.util.List<com.threadestimator.ThreadEstimator.RowData> cannot be converted to java.util.List<java.lang.String[]>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[124,31] non-static method parseFileSize(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[125,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[141,31] non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45d",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 124,
+   "column": 31,
+   "message": "non-static method parseFileSize(java.lang.String) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 125,
+   "column": 36,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 141,
+   "column": 31,
+   "message": "non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 242,
+   "column": 40,
+   "message": "incompatible types: java.util.List<com.threadestimator.ThreadEstimator.RowData> cannot be converted to java.util.List<java.lang.String[]>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "43a2595438a9e55c8c5e5f5e3e407ae1dc2d6ac6"
+ }
+}

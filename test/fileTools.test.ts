@@ -135,6 +135,16 @@ describe("edit_file", () => {
 		expect(read("a.ts")).toContain("return a - b;");
 	});
 
+	it("an edit one escape level too far applies, and its replacement is halved the same way", async () => {
+		writeFileSync(path.join(root, "Pat.java"), String.raw`        .compile("^([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)")` + "\n");
+		await run("edit_file", {
+			path: "Pat.java",
+			edits: [{ old_text: String.raw`(?:\.[0-9]+)?)\s*`, new_text: String.raw`(?:\\.[0-9]+)?)\\s*` }],
+		});
+		expect(read("Pat.java")).toContain(String.raw`(?:\\.[0-9]+)?)\\s*`);
+		expect(read("Pat.java")).not.toContain(String.raw`\\\\s*`);
+	});
+
 	it("tolerates wrong indentation and keeps the file's indentation", async () => {
 		await run("edit_file", {
 			path: "a.ts",
@@ -458,5 +468,25 @@ describe("edit_file accepts the original_text alias (measured: qwen, 4 calls in 
 	it("applies {original_text, new_text} edits", async () => {
 		await run("edit_file", { path: "a.ts", edits: [{ original_text: "return a + b;", new_text: "return a - b;" }] });
 		expect(readFileSync(path.join(root, "a.ts"), "utf8")).toContain("return a - b;");
+	});
+});
+
+describe("no-op writes", () => {
+	it("write_file refuses content identical to the file on disk and leaves it alone", async () => {
+		const before = read("a.ts");
+		await expect(run("write_file", { path: "a.ts", content: before })).rejects.toThrow(/already has exactly this content/);
+		expect(read("a.ts")).toBe(before);
+	});
+
+	it("write_file still writes when the content differs", async () => {
+		await run("write_file", { path: "a.ts", content: "export const b = 2;\n" });
+		expect(read("a.ts")).toBe("export const b = 2;\n");
+	});
+
+	it("replace_lines refuses a replacement that leaves the file as it is", async () => {
+		// Show the file first so the line-number guard passes; the replacement matches line 2.
+		await run("read_file", { path: "a.ts" });
+		await expect(run("replace_lines", { path: "a.ts", start_line: 2, end_line: 2, new_text: "  return a + b;" })).rejects.toThrow(/leaves the file exactly as it is/);
+		expect(read("a.ts")).toBe("export function add(a, b) {\n  return a + b;\n}\n");
 	});
 });

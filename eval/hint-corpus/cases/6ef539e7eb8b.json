@@ -1,0 +1,23 @@
+{
+ "id": "6ef539e7eb8b",
+ "run": "results/ide-matrix/cp-off-qwen-or/qwen_qwen3-coder-next/lean/session.jsonl",
+ "seq": 354,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[84,13] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReader\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[84,13] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 84,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "65ec036f6b50d4eef6a0a549f38baa4b17a72d30"
+ }
+}

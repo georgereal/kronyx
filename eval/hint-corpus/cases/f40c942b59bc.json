@@ -1,0 +1,22 @@
+{
+ "id": "f40c942b59bc",
+ "run": "results/ide-matrix/csv-nemotron-r32/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 147,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[35,30] incompatible thrown types java.io.IOException in functional expression\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.641 s\n[INFO] Finished at: 2026-12-20T13:05:49+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[35,30] incompatible thrown types java.io.IOException in functional expression\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 35,
+   "column": 30,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7c824ae6cb1cd18ca9782d2b2d9683fdb8fde0c6",
+  "src/main/java/com/threadestimator/CSVReader.java": "a9f167a8416b4cb360812a2550df3e957f0ca768",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "76e9fedcbc6a2b36c10f0a5ebc65ada678e8b58e"
+ }
+}

@@ -1,0 +1,135 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * Tests for the CSV input path: multi-row input, case-insensitive headers, and
+ * KB/MB/GB/plain-bytes suffix handling.
+ */
+class CSVReaderTest {
+
+    @TempDir
+    Path tempDir;
+
+    private String writeCsv(String content) throws IOException {
+        Path file = Files.createTempFile(tempDir, "input", ".csv");
+        Files.write(file, content.getBytes(StandardCharsets.UTF_8));
+        return file.toString();
+    }
+
+    private List<String> readLines(String csv) throws IOException {
+        CSVReader reader = new CSVReader(writeCsv(csv));
+        ByteArrayCapture capture = new ByteArrayCapture();
+        capture.run(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        return capture.lines();
+    }
+
+    @Test
+    void parsesMultiRowInput() throws IOException {
+        List<String> lines = readLines("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n"
+                + "https://github.com/acme/gamma,Gamma Utils,2 GB\n"
+                + "https://github.com/acme/delta,delta,1024\n");
+
+        assertEquals(List.of(
+                "[alpha](https://github.com/acme/alpha),alpha,512 KB",
+                "[beta](https://github.com/acme/beta),beta,1.50 MB",
+                "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB",
+                "[delta](https://github.com/acme/delta),delta,1024 B"), lines);
+    }
+
+    @Test
+    void headersAreMatchedCaseInsensitively() throws IOException {
+        List<String> lines = readLines("GitHubURL,RepoName,FileSize\n"
+                + "https://github.com/acme/zeta,zeta,1 KB\n");
+
+        assertEquals(List.of("[zeta](https://github.com/acme/zeta),zeta,1.00 KB"), lines);
+    }
+
+    @Test
+    void supportsSuffixBasedFileSizes() throws IOException {
+        List<String> lines = readLines("githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,1,1024\n"
+                + "https://github.com/b/b,2,1024 B\n"
+                + "https://github.com/c/c,3,1.5KB\n"
+                + "https://github.com/d/d,4,1048576\n"
+                + "https://github.com/e/e,5,1.5 MB\n"
+                + "https://github.com/f/f,6,1073741824\n"
+                + "https://github.com/g/g,7,2 GB\n");
+
+        assertEquals(List.of(
+                "[1](https://github.com/a/a),1,1024 B",
+                "[2](https://github.com/b/b),2,1024 B",
+                "[3](https://github.com/c/c),3,1.50 KB",
+                "[4](https://github.com/d/d),4,1024 KB",
+                "[5](https://github.com/e/e),5,1.50 MB",
+                "[6](https://github.com/f/f),6,1024.00 MB",
+                "[7](https://github.com/g/g),7,2.00 GB"), lines);
+    }
+
+    @Test
+    void skipsRowsWithMissingRequiredValues() throws IOException {
+        List<String> lines = readLines("githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,alpha,512KB\n"
+                + ",beta,1 KB\n"
+                + "https://github.com/c/c,,1 KB\n"
+                + "https://github.com/d/d,delta,\n"
+                + "https://github.com/e/e,epsilon\n"
+                + "https://github.com/f/f,zeta,2KB\n");
+
+        assertEquals(List.of(
+                "[alpha](https://github.com/a/a),alpha,512 KB",
+                "[zeta](https://github.com/f/f),zeta,2.00 KB"), lines);
+    }
+
+    @Test
+    void quotedFieldsAreHandled() throws IOException {
+        List<String> lines = readLines("githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,\"Alpha, Inc.\",1 KB\n");
+
+        assertEquals(List.of("[Alpha, Inc.](https://github.com/a/a),Alpha, Inc.,1.00 KB"), lines);
+    }
+
+    private static final class ByteArrayCapture {
+        private final List<String> lines = new ArrayList<>();
+        private final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+
+        void run(Runnable action) {
+            java.io.PrintStream original = System.out;
+            try (PrintStream tee = new PrintStream(buffer, true, StandardCharsets.UTF_8.name())) {
+                System.setOut(tee);
+                action.run();
+            } catch (java.io.UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            } finally {
+                System.setOut(original);
+            }
+        }
+
+        List<String> lines() {
+            String text = buffer.toString(StandardCharsets.UTF_8);
+            List<String> result = new ArrayList<>();
+            for (String line : text.split("\\R", -1)) {
+                if (!line.isEmpty()) result.add(line);
+            }
+            return result;
+        }
+    }
+}

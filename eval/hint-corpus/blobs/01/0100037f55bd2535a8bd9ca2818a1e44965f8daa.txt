@@ -1,0 +1,84 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads an .xlsx report into rows. Behavior (columns, size parsing, human-readable formatting)
+ * is kept aligned with the CSV path via {@link SizeParser} so both inputs report the same sizes.
+ */
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /**
+     * Parse a file size cell: numeric cells are raw bytes, strings go through {@link SizeParser}
+     * (supports "1.5 MB", "500KB", plain numbers). Unparseable text is skipped and reported.
+     */
+    public void read(List<ThreadEstimator.Row> out) throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = new XSSFWorkbook(fis)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            for (Row row : sheet) {
+                if (!headerParsed) {
+                    for (Cell cell : row) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().trim().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    return;
+                }
+
+                Cell githuburlCell = row.getCell(githuburlIdx);
+                Cell reponameCell  = row.getCell(reponameIdx);
+                Cell filesizeCell  = row.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                String rawSize = getCellString(filesizeCell);
+                if (rawSize.isEmpty() && filesizeCell.getCellType() == CellType.BLANK) {
+                    System.err.printf("%s:%d: skipping row: empty filesize%n", filePath, row.getRowNum() + 1);
+                    continue;
+                }
+                try {
+                    double bytes = SizeParser.parse(rawSize);
+                    out.add(new ThreadEstimator.Row(githuburl, reponame, bytes));
+                } catch (IllegalArgumentException e) {
+                    System.err.printf("%s:%d: skipping row: invalid filesize '%s' (%s)%n",
+                            filePath, row.getRowNum() + 1, rawSize, e.getMessage());
+                }
+            }
+        }
+    }
+}

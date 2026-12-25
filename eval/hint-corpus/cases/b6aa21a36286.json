@@ -1,0 +1,77 @@
+{
+ "id": "b6aa21a36286",
+ "run": "results/ide-matrix/csv-nemotron-r10/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 119,
+ "by": "model",
+ "command": "mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[42,9] cannot find symbol\n  symbol:   class File\n  location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[42,20] cannot find symbol\n  symbol:   variable File\n  location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[63,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[76,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[89,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[106,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[122,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[133,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[42,9] cannot find symbol\n[ERROR]   symbol:   class File\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[42,20] cannot find symbol\n[ERROR]   symbol:   variable File\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[63,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[76,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[89,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[106,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[122,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX/src/test/java/com/threadestimator/CSVReaderTest.java:[133,39] incompatible thrown types java.io.IOException in functional expression\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 42,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class File",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 42,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable File",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 63,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 76,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 89,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 106,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 122,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 133,
+   "column": 39,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "2a3763ab0fba35987292a7eee23212846eeca000",
+  "src/main/java/com/threadestimator/CSVReader.java": "663f72aeb1616bf43e0048408c05015dd090865f",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "8315a494c650e88571d8611dac0a77a4f080cbac"
+ }
+}

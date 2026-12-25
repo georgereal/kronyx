@@ -26,6 +26,7 @@ export interface BehaviorTraits {
 	maskedVerifyExit?: "enforce" | "notes";
 	replanGate?: "enforce" | "off";
 	workingFiles?: { maxFiles: number; maxChars: number; maxFileChars: number; smallReads?: boolean };
+	thinking?: HarnessBehavior["thinking"];
 }
 
 export interface BehaviorProfileConfig {
@@ -60,7 +61,8 @@ export interface CompiledBehaviorProfile {
 
 const AUTONOMY_TIERS: readonly string[] = ["l0-supervised", "l1-scaffolded", "l2-guided", "l3-autonomous"];
 const NEGATIVE_LEVELS: readonly string[] = ["enforce", "notes", "off"];
-const TRAIT_KEYS: readonly string[] = ["negativeEvidenceLevel", "steeringCircuitBreaker", "hideRefusedTools", "contextScope", "inputTokenCeiling", "repairLookupTurns", "maskedVerifyExit", "replanGate", "workingFiles"];
+const TRAIT_KEYS: readonly string[] = ["negativeEvidenceLevel", "steeringCircuitBreaker", "hideRefusedTools", "contextScope", "inputTokenCeiling", "repairLookupTurns", "maskedVerifyExit", "replanGate", "workingFiles", "thinking"];
+const EFFORTS: readonly string[] = ["none", "minimal", "low", "medium", "high"];
 
 function fail(profile: string, msg: string): never {
 	throw new Error(`behavior profile ${profile}: ${msg}`);
@@ -102,6 +104,19 @@ function checkTraits(profile: string, raw: unknown): BehaviorTraits {
 	if (t.inputTokenCeiling !== undefined) {
 		if (!Number.isInteger(t.inputTokenCeiling) || (t.inputTokenCeiling as number) < 1) fail(profile, "inputTokenCeiling must be a positive integer");
 		out.inputTokenCeiling = t.inputTokenCeiling as number;
+	}
+	if (t.thinking !== undefined) {
+		if (!t.thinking || typeof t.thinking !== "object" || Array.isArray(t.thinking)) fail(profile, "thinking must be an object");
+		const th = t.thinking as Record<string, unknown>;
+		for (const [k, v] of Object.entries(th)) {
+			if (k === "planOutputTokens") {
+				if (!Number.isInteger(v) || (v as number) < 256) fail(profile, "thinking.planOutputTokens must be an integer of at least 256");
+				continue;
+			}
+			if (!["plan", "firstWrite", "afterEmpty", "default"].includes(k)) fail(profile, `unknown thinking phase ${k}`);
+			if (!EFFORTS.includes(v as string)) fail(profile, `thinking.${k} must be one of ${EFFORTS.join(", ")}`);
+		}
+		out.thinking = th as BehaviorTraits["thinking"];
 	}
 	if (t.repairLookupTurns !== undefined) {
 		if (!Number.isInteger(t.repairLookupTurns) || (t.repairLookupTurns as number) < 0) fail(profile, "repairLookupTurns must be a non-negative integer");

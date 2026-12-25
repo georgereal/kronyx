@@ -393,6 +393,7 @@ export class HarnessAgentEngine implements AgentEngine {
 				workspaceRoot: this.opts.host.workspaceRoot,
 				tools: assembly.toolPort,
 				verifier: this.opts.verifier ?? assembly.verifier,
+				...(assembly.postEditCheck ? { postEditCheck: assembly.postEditCheck } : {}),
 				emit: (e) => {
 					// Legacy cloud/eval surfaces expect the distinct run-paused card;
 					// the harness itself reports paused as a run-finished status.

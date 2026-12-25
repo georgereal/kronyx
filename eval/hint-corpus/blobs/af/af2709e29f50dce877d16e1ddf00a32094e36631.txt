@@ -1,0 +1,109 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Turns a CLI input path into a list of rows, dispatching on the file extension. */
+public final class RowSourceFactory {
+
+    private RowSourceFactory() {
+    }
+
+    /** @throws IOException when the extension is unsupported or the file cannot be read. */
+    public static List<ServerSpecRow> read(String filePath) throws IOException {
+        String extension = extensionOf(filePath);
+        switch (extension) {
+            case "csv":
+                return new CsvReader().read(filePath);
+            case "xlsx":
+                List<ServerSpecRow> rows = new ArrayList<>();
+                new ExcelReaderWithRows(filePath, rows).read();
+                return rows;
+            default:
+                throw new IOException("Unsupported input extension '."
+                        + (extension.isEmpty() ? filePath : extension)
+                        + "' for " + filePath + " (expected .csv or .xlsx)");
+        }
+    }
+
+    private static String extensionOf(String filePath) {
+        String name = Path.of(filePath).getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) {
+            return "";
+        }
+        return name.substring(dot + 1).toLowerCase();
+    }
+
+    /**
+     * Reads an Excel workbook and collects its rows, letting the caller control output
+     * (the CLI prints after dedupe/sort/top, so rows must not be printed twice).
+     */
+    static final class ExcelReaderWithRows extends ExcelReader {
+
+        private final List<ServerSpecRow> rows;
+
+        ExcelReaderWithRows(String filePath, List<ServerSpecRow> rows) {
+            super(filePath);
+            this.rows = rows;
+        }
+
+        @Override
+        public void read() throws IOException {
+            java.io.FileInputStream fis = new java.io.FileInputStream(getPath());
+            try (fis) {
+                org.apache.poi.ss.usermodel.Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(fis);
+                try {
+                    org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+                    int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+                    boolean headerParsed = false;
+                    for (org.apache.poi.ss.usermodel.Row row : sheet) {
+                        if (!headerParsed) {
+                            for (org.apache.poi.ss.usermodel.Cell cell : row) {
+                                if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                                    String val = cell.getStringCellValue().trim().toLowerCase();
+                                    if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                                    if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                                    if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                                }
+                            }
+                            headerParsed = true;
+                            continue;
+                        }
+                        if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                            System.err.println("Header columns not found. Please check the Excel file.");
+                            break;
+                        }
+                        org.apache.poi.ss.usermodel.Cell githuburlCell = row.getCell(githuburlIdx);
+                        org.apache.poi.ss.usermodel.Cell reponameCell = row.getCell(reponameIdx);
+                        org.apache.poi.ss.usermodel.Cell filesizeCell = row.getCell(filesizeIdx);
+                        if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+                        String githuburl = getCellString(githuburlCell);
+                        String reponame = getCellString(reponameCell);
+                        if (githuburl.isBlank() || reponame.isBlank()) continue;
+                        long bytes;
+                        try {
+                            bytes = FileSizeParser.parse(getCellString(filesizeCell), getPath(), row.getRowNum() + 1);
+                        } catch (IOException e) {
+                            System.err.println("Skipping " + e.getMessage());
+                            continue;
+                        }
+                        rows.add(new ServerSpecRow(githuburl, reponame, bytes, row.getRowNum() + 1, getPath()));
+                    }
+                } finally {
+                    workbook.close();
+                }
+            }
+        }
+
+        private String getCellString(org.apache.poi.ss.usermodel.Cell cell) {
+            if (cell == null || cell.getCellType() == org.apache.poi.ss.usermodel.CellType.BLANK) return "";
+            if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                return cell.getStringCellValue().trim();
+            }
+            return String.valueOf(cell.getNumericCellValue());
+        }
+    }
+}

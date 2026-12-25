@@ -1,0 +1,36 @@
+{
+ "id": "03c528adcfda",
+ "run": "results/ide-matrix/csv-nemotron-r12/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 155,
+ "by": "model",
+ "command": "mvn test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[327,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[349,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[369,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.644 s\n[INFO] Finished at: 2026-12-18T18:05:50+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[327,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[349,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[369,40] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 327,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 349,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 369,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "02eafdefab4d050292d61780965f3fbd4fdb36f6",
+  "src/main/java/com/threadestimator/CSVReader.java": "1ce7b3429b062d921b023b22a2ca796bc1a0cd78",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "731f9565ca0eec276985abd1a14f1e565d9b3008"
+ }
+}

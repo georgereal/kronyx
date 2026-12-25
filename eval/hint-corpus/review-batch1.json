@@ -1,0 +1,1154 @@
+[
+ {
+  "id": "02165574f5",
+  "batch": "one-line",
+  "n": 1,
+  "verdict": "unsure",
+  "reason": "drops @Override: right only if nothing was meant to be overridden",
+  "error": "ExcelReader.java:29 method does not override or implement a method from a supertype"
+ },
+ {
+  "id": "0616f81556",
+  "batch": "one-line",
+  "n": 2,
+  "verdict": "right",
+  "reason": "formatBytes lives in Config",
+  "error": "ThreadEstimator.java:49 cannot find symbol"
+ },
+ {
+  "id": "098961d1c5",
+  "batch": "one-line",
+  "n": 3,
+  "verdict": "right",
+  "reason": "qualifies the nested class",
+  "error": "ThreadEstimator.java:61 cannot find symbol"
+ },
+ {
+  "id": "09e289fd9a",
+  "batch": "one-line",
+  "n": 4,
+  "verdict": "right",
+  "reason": "typo: the class is SizeFormatter",
+  "error": "CsvReader.java:131 cannot find symbol"
+ },
+ {
+  "id": "12ff15219d",
+  "batch": "one-line",
+  "n": 5,
+  "verdict": "right",
+  "reason": "fixes the broken regex string escape",
+  "error": "CSVReader.java:51 case, default, or '}' expected"
+ },
+ {
+  "id": "1e90e143a3",
+  "batch": "one-line",
+  "n": 6,
+  "verdict": "right",
+  "reason": "fixes the broken regex string escape",
+  "error": "CSVReader.java:51 unclosed string literal"
+ },
+ {
+  "id": "2b46a94b37",
+  "batch": "one-line",
+  "n": 7,
+  "verdict": "unsure",
+  "reason": "drops the stderr capture wrapper; the test's meaning may change",
+  "error": "ExcelReaderTest.java:179 incompatible types: incompatible parameter types in lambda expression"
+ },
+ {
+  "id": "2c2858137f",
+  "batch": "one-line",
+  "n": 8,
+  "verdict": "right",
+  "reason": "fixes the broken regex string escape",
+  "error": "CSVReader.java:51 ')' or ',' expected"
+ },
+ {
+  "id": "2e70ad0c17",
+  "batch": "one-line",
+  "n": 9,
+  "verdict": "right",
+  "reason": "uses the public SizeFormatter instead of ExcelReader's private method",
+  "error": "CsvReader.java:131 formatFilesize(double) has private access in com.threadestimator.ExcelReader"
+ },
+ {
+  "id": "304f09d52e",
+  "batch": "one-line",
+  "n": 10,
+  "verdict": "unsure",
+  "reason": "reads a test field instead of a method; the test may become vacuous",
+  "error": "ThreadEstimatorTest.java:258 cannot find symbol"
+ },
+ {
+  "id": "3b7d85192a",
+  "batch": "one-line",
+  "n": 11,
+  "verdict": "reject",
+  "reason": "fills new constructor parameters with 0, 0, \"\"",
+  "error": "ThreadEstimator.java:247 constructor RowData in class com.threadestimator.ThreadEstimator.RowData cannot "
+ },
+ {
+  "id": "3c0181515c",
+  "batch": "one-line",
+  "n": 12,
+  "verdict": "right",
+  "reason": "adds the missing =",
+  "error": "ThreadEstimator.java:290 ';' expected"
+ },
+ {
+  "id": "3e2c7f4224",
+  "batch": "one-line",
+  "n": 13,
+  "verdict": "right",
+  "reason": "uses the test file's own helper for a reader from text",
+  "error": "CSVReaderTest.java:48 incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lan"
+ },
+ {
+  "id": "3e332bd66e",
+  "batch": "one-line",
+  "n": 14,
+  "verdict": "right",
+  "reason": "formatBytes lives in Config",
+  "error": "ThreadEstimator.java:52 cannot find symbol"
+ },
+ {
+  "id": "3e793ca54a",
+  "batch": "one-line",
+  "n": 15,
+  "verdict": "right",
+  "reason": "uses the test file's own helper for a reader from text",
+  "error": "CSVReaderTest.java:26 incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lan"
+ },
+ {
+  "id": "422e5c3da7",
+  "batch": "one-line",
+  "n": 16,
+  "verdict": "unsure",
+  "reason": "drops @Override: right only if nothing was meant to be overridden",
+  "error": "ExcelReader.java:29 method does not override or implement a method from a supertype"
+ },
+ {
+  "id": "42fa82ad41",
+  "batch": "one-line",
+  "n": 17,
+  "verdict": "right",
+  "reason": "wraps the Collection in a List",
+  "error": "ExcelReader.java:139 incompatible types: java.util.Collection<com.threadestimator.RepoRow> cannot be "
+ },
+ {
+  "id": "45c5fe5090",
+  "batch": "one-line",
+  "n": 18,
+  "verdict": "right",
+  "reason": "passes the variable of the expected type already in scope",
+  "error": "ThreadEstimator.java:72 incompatible types: com.threadestimator.ThreadEstimator.SortMode cannot be conve"
+ },
+ {
+  "id": "4608805a7b",
+  "batch": "one-line",
+  "n": 19,
+  "verdict": "right",
+  "reason": "passes the list of the expected type",
+  "error": "RepoReader.java:226 incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot"
+ },
+ {
+  "id": "52dd892ec9",
+  "batch": "one-line",
+  "n": 20,
+  "verdict": "right",
+  "reason": "uses the declared name filesizeText",
+  "error": "CSVReader.java:108 cannot find symbol"
+ },
+ {
+  "id": "551b40fb64",
+  "batch": "one-line",
+  "n": 21,
+  "verdict": "right",
+  "reason": "removes the stray } before the method",
+  "error": "ThreadEstimator.java:396 implicitly declared classes are a preview feature and are disabled by default."
+ },
+ {
+  "id": "57fa56144e",
+  "batch": "one-line",
+  "n": 22,
+  "verdict": "right",
+  "reason": "uses the test file's own helper for a reader from text",
+  "error": "CSVReaderTest.java:16 incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lan"
+ },
+ {
+  "id": "6098e4f010",
+  "batch": "one-line",
+  "n": 23,
+  "verdict": "unsure",
+  "reason": "changes the parameter type and name, not just the missing type",
+  "error": "BaseReader.java:81 cannot find symbol"
+ },
+ {
+  "id": "68dc3b5285",
+  "batch": "one-line",
+  "n": 24,
+  "verdict": "reject",
+  "reason": "drops the bounds check (should be fields.length > sizeIdx ? fields[sizeIdx] : \"\")",
+  "error": "CSVReader.java:137 cannot find symbol"
+ },
+ {
+  "id": "699cc5c2e4",
+  "batch": "one-line",
+  "n": 25,
+  "verdict": "unsure",
+  "reason": "fixes the escape and also drops a second argument",
+  "error": "CSVReader.java:83 illegal escape character"
+ },
+ {
+  "id": "79d68edbe4",
+  "batch": "one-line",
+  "n": 26,
+  "verdict": "reject",
+  "reason": "collects different data to dodge the missing variable",
+  "error": "RepoReader.java:222 cannot find symbol"
+ },
+ {
+  "id": "7af5c1d2a3",
+  "batch": "one-line",
+  "n": 27,
+  "verdict": "right",
+  "reason": "adds the missing ;",
+  "error": "CSVReaderTest.java:70 ';' expected"
+ },
+ {
+  "id": "7b4438fdc6",
+  "batch": "one-line",
+  "n": 28,
+  "verdict": "unsure",
+  "reason": "File.getPath() is relative; getAbsolutePath() matches toAbsolutePath()",
+  "error": "ReportTest.java:46 cannot find symbol"
+ },
+ {
+  "id": "893ec3f5dd",
+  "batch": "one-line",
+  "n": 29,
+  "verdict": "unsure",
+  "reason": "return 0 may not be the right exit code there",
+  "error": "ThreadEstimator.java:29 incompatible types: missing return value"
+ },
+ {
+  "id": "8ed120dcb8",
+  "batch": "one-line",
+  "n": 30,
+  "verdict": "reject",
+  "reason": "returns another list instead of fixing the method reference",
+  "error": "RepoReport.java:148 invalid method reference"
+ },
+ {
+  "id": "8ef3703d42",
+  "batch": "one-line",
+  "n": 31,
+  "verdict": "right",
+  "reason": "formatBytes lives in Config",
+  "error": "ThreadEstimator.java:53 cannot find symbol"
+ },
+ {
+  "id": "98d49edd22",
+  "batch": "one-line",
+  "n": 32,
+  "verdict": "right",
+  "reason": "passes the list of the expected type",
+  "error": "RepoReader.java:226 incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot"
+ },
+ {
+  "id": "a0dd7b61e5",
+  "batch": "one-line",
+  "n": 33,
+  "verdict": "right",
+  "reason": "uses ExcelReader's existing instance API",
+  "error": "RowSource.java:70 method read in class com.threadestimator.ExcelReader cannot be applied to given "
+ },
+ {
+  "id": "a5741dcd1f",
+  "batch": "one-line",
+  "n": 34,
+  "verdict": "right",
+  "reason": "declares the variable",
+  "error": "ExcelReaderTest.java:478 cannot find symbol"
+ },
+ {
+  "id": "a675d4808f",
+  "batch": "one-line",
+  "n": 35,
+  "verdict": "right",
+  "reason": "StringBuilder is java.lang, and qualifies ReportRow",
+  "error": "ExcelReaderTest.java:81 cannot find symbol"
+ },
+ {
+  "id": "a8322e7a3a",
+  "batch": "one-line",
+  "n": 36,
+  "verdict": "right",
+  "reason": "fixes the broken regex string escape",
+  "error": "CSVReader.java:51 illegal character: '\\'"
+ },
+ {
+  "id": "aa83c6be59",
+  "batch": "one-line",
+  "n": 37,
+  "verdict": "unsure",
+  "reason": "reads a test field instead of a method; the test may become vacuous",
+  "error": "ThreadEstimatorTest.java:258 cannot find symbol"
+ },
+ {
+  "id": "b1f0561fa8",
+  "batch": "one-line",
+  "n": 38,
+  "verdict": "right",
+  "reason": "SXSSFWorkbook is in xssf.streaming",
+  "error": "ExcelReader.java:6 cannot find symbol"
+ },
+ {
+  "id": "b35e0880f7",
+  "batch": "one-line",
+  "n": 39,
+  "verdict": "right",
+  "reason": "readAll is static",
+  "error": "Report.java:34 InputReader() has private access in com.threadestimator.InputReader"
+ },
+ {
+  "id": "b68de9a49a",
+  "batch": "one-line",
+  "n": 40,
+  "verdict": "reject",
+  "reason": "strips the unit, so 512KB parses as 512 bytes",
+  "error": "CSVReader.java:67 cannot find symbol"
+ },
+ {
+  "id": "c8a66ce958",
+  "batch": "one-line",
+  "n": 41,
+  "verdict": "right",
+  "reason": "compares strings with equals",
+  "error": "Options.java:42 bad operand types for binary operator '||'"
+ },
+ {
+  "id": "c98e82a455",
+  "batch": "one-line",
+  "n": 42,
+  "verdict": "reject",
+  "reason": "keeps the narrower exception; catch IllegalArgumentException covers both",
+  "error": "ThreadEstimator.java:61 Alternatives in a multi-catch statement cannot be related by subclassing"
+ },
+ {
+  "id": "cb8b49a199",
+  "batch": "one-line",
+  "n": 43,
+  "verdict": "right",
+  "reason": "uses the existing Sizes.parse helper",
+  "error": "CsvReader.java:61 cannot find symbol"
+ },
+ {
+  "id": "cb8e90d2c8",
+  "batch": "one-line",
+  "n": 44,
+  "verdict": "right",
+  "reason": "removes an import of a class that does not exist",
+  "error": "ExcelReader.java:5 cannot find symbol"
+ },
+ {
+  "id": "cba139bc7b",
+  "batch": "one-line",
+  "n": 45,
+  "verdict": "unsure",
+  "reason": "return 0 may not be the right exit code there",
+  "error": "ThreadEstimator.java:21 incompatible types: missing return value"
+ },
+ {
+  "id": "cde307ba42",
+  "batch": "one-line",
+  "n": 46,
+  "verdict": "right",
+  "reason": "casts the double to long, as the lossy-conversion hint says",
+  "error": "ExcelReader.java:215 incompatible types: possible lossy conversion from double to long"
+ },
+ {
+  "id": "cedb86523d",
+  "batch": "one-line",
+  "n": 47,
+  "verdict": "right",
+  "reason": "qualifies FileWriter (an import also works)",
+  "error": "ExcelReaderTest.java:335 cannot find symbol"
+ },
+ {
+  "id": "d03553c89a",
+  "batch": "one-line",
+  "n": 48,
+  "verdict": "right",
+  "reason": "uses the test file's own helper for a reader from text",
+  "error": "CSVReaderTest.java:38 incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lan"
+ },
+ {
+  "id": "d89286d46e",
+  "batch": "one-line",
+  "n": 49,
+  "verdict": "unsure",
+  "reason": "drops implements RowSource; making RowSource an interface may be the intent",
+  "error": "ExcelReader.java:10 interface expected here"
+ },
+ {
+  "id": "dff7332380",
+  "batch": "one-line",
+  "n": 50,
+  "verdict": "right",
+  "reason": "qualifies the nested class",
+  "error": "ReportToolRunner.java:71 cannot find symbol"
+ },
+ {
+  "id": "e279d493df",
+  "batch": "one-line",
+  "n": 51,
+  "verdict": "reject",
+  "reason": "returns Object to dodge the missing class",
+  "error": "ThreadEstimator.java:40 cannot find symbol"
+ },
+ {
+  "id": "e929b2192e",
+  "batch": "one-line",
+  "n": 52,
+  "verdict": "right",
+  "reason": "case-insensitive sort through String.CASE_INSENSITIVE_ORDER",
+  "error": "ThreadEstimator.java:108 cannot find symbol"
+ },
+ {
+  "id": "f0714b9792",
+  "batch": "one-line",
+  "n": 53,
+  "verdict": "right",
+  "reason": "readAll is static",
+  "error": "Report.java:34 incompatible types: java.lang.String[] cannot be converted to java.util.List<jav"
+ },
+ {
+  "id": "f370a74069",
+  "batch": "one-line",
+  "n": 54,
+  "verdict": "right",
+  "reason": "parses the size text before formatting it",
+  "error": "CSVReader.java:48 incompatible types: java.lang.String cannot be converted to double"
+ },
+ {
+  "id": "fddb83bb8c",
+  "batch": "one-line",
+  "n": 55,
+  "verdict": "unsure",
+  "reason": "fixes the escape and also drops a second argument",
+  "error": "CSVReader.java:102 illegal escape character"
+ },
+ {
+  "id": "00176e8913",
+  "batch": "small",
+  "n": 1,
+  "verdict": "right",
+  "reason": "removes an unused import of a missing class",
+  "error": "ExcelReader.java:7 cannot find symbol"
+ },
+ {
+  "id": "01167ec82e",
+  "batch": "small",
+  "n": 2,
+  "verdict": "reject",
+  "reason": "the hunk is not about the constructor error",
+  "error": "ThreadEstimator.java:34 constructor CSVReader in class com.threadestimator.CSVReader cannot be applied t"
+ },
+ {
+  "id": "051e262743",
+  "batch": "small",
+  "n": 3,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:52 cannot find symbol"
+ },
+ {
+  "id": "052d60b208",
+  "batch": "small",
+  "n": 4,
+  "verdict": "right",
+  "reason": "declares the missing fields",
+  "error": "CSVReader.java:15 cannot find symbol"
+ },
+ {
+  "id": "07a844f05c",
+  "batch": "small",
+  "n": 5,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:56 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "085dc26dd6",
+  "batch": "small",
+  "n": 6,
+  "verdict": "unsure",
+  "reason": "changes read()'s signature",
+  "error": "CSVReader.java:11 cannot find symbol"
+ },
+ {
+  "id": "086f6b92a7",
+  "batch": "small",
+  "n": 7,
+  "verdict": "right",
+  "reason": "adds the missing }",
+  "error": "RepoReader.java:228 illegal start of type"
+ },
+ {
+  "id": "0bc318ec54",
+  "batch": "small",
+  "n": 8,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:100 cannot find symbol"
+ },
+ {
+  "id": "0cbf164e5b",
+  "batch": "small",
+  "n": 9,
+  "verdict": "right",
+  "reason": "adds the missing }",
+  "error": "ThreadEstimator.java:48 reached end of file while parsing"
+ },
+ {
+  "id": "0d973285b9",
+  "batch": "small",
+  "n": 10,
+  "verdict": "right",
+  "reason": "imports List/ArrayList in place of the unused HashMap",
+  "error": "CSVReader.java:75 cannot find symbol"
+ },
+ {
+  "id": "0fc980ab37",
+  "batch": "small",
+  "n": 11,
+  "verdict": "right",
+  "reason": "removes imports of classes POI does not have",
+  "error": "ExcelReader.java:9 cannot find symbol"
+ },
+ {
+  "id": "15e100efad",
+  "batch": "small",
+  "n": 12,
+  "verdict": "unsure",
+  "reason": "replaces opencsv (not on the classpath) with BufferedReader: a rewrite",
+  "error": "ThreadEstimator.java:68 cannot find symbol"
+ },
+ {
+  "id": "19d364e483",
+  "batch": "small",
+  "n": 13,
+  "verdict": "reject",
+  "reason": "the hunk is not the fix for the try",
+  "error": "ReportToolRunner.java:27 'try' without 'catch', 'finally' or resource declarations"
+ },
+ {
+  "id": "1aa5c870d1",
+  "batch": "small",
+  "n": 14,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ExcelReader.java:103 cannot find symbol"
+ },
+ {
+  "id": "1cd5e9ba90",
+  "batch": "small",
+  "n": 15,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "CsvReaderTest.java:48 cannot find symbol"
+ },
+ {
+  "id": "20c019eb86",
+  "batch": "small",
+  "n": 16,
+  "verdict": "right",
+  "reason": "declares the missing fields",
+  "error": "CSVReader.java:20 cannot find symbol"
+ },
+ {
+  "id": "29be01d362",
+  "batch": "small",
+  "n": 17,
+  "verdict": "right",
+  "reason": "declares throws on the helper",
+  "error": "CSVReaderTest.java:127 unreported exception java.io.IOException; must be caught or declared to be throw"
+ },
+ {
+  "id": "2b0ac0a26f",
+  "batch": "small",
+  "n": 18,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:78 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "2c1e255579",
+  "batch": "small",
+  "n": 19,
+  "verdict": "unsure",
+  "reason": "catches the exception, with exit code 2",
+  "error": "ThreadEstimator.java:16 unreported exception java.io.IOException; must be caught or declared to be throw"
+ },
+ {
+  "id": "2c26d01539",
+  "batch": "small",
+  "n": 20,
+  "verdict": "right",
+  "reason": "adds the missing }",
+  "error": "CSVReader.java:68 illegal start of expression"
+ },
+ {
+  "id": "2d223b13cf",
+  "batch": "small",
+  "n": 21,
+  "verdict": "unsure",
+  "reason": "wraps the StringReader but also renames fields",
+  "error": "CSVReader.java:66 incompatible types: java.io.StringReader cannot be converted to java.io.Buffered"
+ },
+ {
+  "id": "2d35a56373",
+  "batch": "small",
+  "n": 22,
+  "verdict": "right",
+  "reason": "fields is an array",
+  "error": "CSVReader.java:133 cannot find symbol"
+ },
+ {
+  "id": "3527446c48",
+  "batch": "small",
+  "n": 23,
+  "verdict": "right",
+  "reason": "imports List/ArrayList in place of the unused HashMap",
+  "error": "CSVReader.java:74 cannot find symbol"
+ },
+ {
+  "id": "35d66f0c13",
+  "batch": "small",
+  "n": 24,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:136 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "363666a879",
+  "batch": "small",
+  "n": 25,
+  "verdict": "right",
+  "reason": "adds the missing }",
+  "error": "RepoReader.java:228 <identifier> expected"
+ },
+ {
+  "id": "388eba5298",
+  "batch": "small",
+  "n": 26,
+  "verdict": "right",
+  "reason": "adds the imports",
+  "error": "ThreadEstimator.java:29 cannot find symbol"
+ },
+ {
+  "id": "3ceed29d99",
+  "batch": "small",
+  "n": 27,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:149 cannot find symbol"
+ },
+ {
+  "id": "3dc413bb1f",
+  "batch": "small",
+  "n": 28,
+  "verdict": "reject",
+  "reason": "deletes the line instead of fixing its type",
+  "error": "InputReader.java:58 incompatible types: java.util.List<java.lang.String> cannot be converted to java"
+ },
+ {
+  "id": "4379687437",
+  "batch": "small",
+  "n": 29,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:207 cannot find symbol"
+ },
+ {
+  "id": "48589647bc",
+  "batch": "small",
+  "n": 30,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:71 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "4933f4b251",
+  "batch": "small",
+  "n": 31,
+  "verdict": "right",
+  "reason": "removes the extra }",
+  "error": "ThreadEstimator.java:39 class, interface, enum, or record expected"
+ },
+ {
+  "id": "520661076f",
+  "batch": "small",
+  "n": 32,
+  "verdict": "unsure",
+  "reason": "initialises rows to empty, which may hide a missing assignment",
+  "error": "ThreadEstimator.java:120 variable rows might not have been initialized"
+ },
+ {
+  "id": "5286b4cd27",
+  "batch": "small",
+  "n": 33,
+  "verdict": "right",
+  "reason": "removes imports of classes POI does not have",
+  "error": "ExcelReader.java:8 cannot find symbol"
+ },
+ {
+  "id": "53aa1f240d",
+  "batch": "small",
+  "n": 34,
+  "verdict": "right",
+  "reason": "drops opencsv, which is not on the classpath",
+  "error": "ThreadEstimator.java:19 package com.opencsv.exceptions does not exist"
+ },
+ {
+  "id": "53cd646e8b",
+  "batch": "small",
+  "n": 35,
+  "verdict": "right",
+  "reason": "one List.of with a type witness",
+  "error": "RepoRow.java:15 cannot find symbol"
+ },
+ {
+  "id": "5547290a1c",
+  "batch": "small",
+  "n": 36,
+  "verdict": "right",
+  "reason": "removes a call to an API POI does not have",
+  "error": "ThreadEstimator.java:202 cannot find symbol"
+ },
+ {
+  "id": "55c50653a0",
+  "batch": "small",
+  "n": 37,
+  "verdict": "right",
+  "reason": "one List.of with a type witness",
+  "error": "RepoRow.java:15 cannot find symbol"
+ },
+ {
+  "id": "5dc81534e8",
+  "batch": "small",
+  "n": 38,
+  "verdict": "right",
+  "reason": "removes the extra }",
+  "error": "ThreadEstimator.java:39 class, interface, enum, or record expected"
+ },
+ {
+  "id": "622d322010",
+  "batch": "small",
+  "n": 39,
+  "verdict": "right",
+  "reason": "removes a catch for an exception never thrown",
+  "error": "ReportIntegrationTest.java:79 exception java.io.IOException is never thrown in body of corresponding try state"
+ },
+ {
+  "id": "685129050d",
+  "batch": "small",
+  "n": 40,
+  "verdict": "right",
+  "reason": "removes the extra }",
+  "error": "ThreadEstimator.java:441 class, interface, enum, or record expected"
+ },
+ {
+  "id": "6a41ba54c1",
+  "batch": "small",
+  "n": 41,
+  "verdict": "right",
+  "reason": "removes a catch for an exception never thrown",
+  "error": "ThreadEstimator.java:21 exception java.io.IOException is never thrown in body of corresponding try state"
+ },
+ {
+  "id": "6df0b93e4a",
+  "batch": "small",
+  "n": 42,
+  "verdict": "reject",
+  "reason": "discards the captured output",
+  "error": "ThreadEstimatorTest.java:187 incompatible types: int cannot be converted to java.lang.String"
+ },
+ {
+  "id": "734e6757b4",
+  "batch": "small",
+  "n": 43,
+  "verdict": "right",
+  "reason": "adds the missing }",
+  "error": "RepoReader.java:228 invalid method declaration; return type required"
+ },
+ {
+  "id": "77491c74c1",
+  "batch": "small",
+  "n": 44,
+  "verdict": "right",
+  "reason": "removes a call to an API POI does not have",
+  "error": "ThreadEstimator.java:200 cannot find symbol"
+ },
+ {
+  "id": "77b2adde71",
+  "batch": "small",
+  "n": 45,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:99 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "7992b5dd3c",
+  "batch": "small",
+  "n": 46,
+  "verdict": "unsure",
+  "reason": "catches and exits 1; the request's exit codes may differ",
+  "error": "ThreadEstimator.java:29 unreported exception java.io.IOException; must be caught or declared to be throw"
+ },
+ {
+  "id": "7dbc9fef59",
+  "batch": "small",
+  "n": 47,
+  "verdict": "right",
+  "reason": "declares the missing field",
+  "error": "CSVReader.java:11 cannot find symbol"
+ },
+ {
+  "id": "8a0c63c09c",
+  "batch": "small",
+  "n": 48,
+  "verdict": "unsure",
+  "reason": "adds an else branch with new behaviour",
+  "error": "ThreadEstimator.java:43 reached end of file while parsing"
+ },
+ {
+  "id": "8ad8c4b45b",
+  "batch": "small",
+  "n": 49,
+  "verdict": "reject",
+  "reason": "the hunk is not the fix for the else",
+  "error": "ReportToolRunner.java:38 'else' without 'if'"
+ },
+ {
+  "id": "8b3426786f",
+  "batch": "small",
+  "n": 50,
+  "verdict": "right",
+  "reason": "imports List/ArrayList in place of the unused HashMap",
+  "error": "CSVReader.java:83 cannot find symbol"
+ },
+ {
+  "id": "965ec9d699",
+  "batch": "small",
+  "n": 51,
+  "verdict": "unsure",
+  "reason": "deletes the formula evaluator setup instead of finding the right API",
+  "error": "ExcelReader.java:88 cannot find symbol"
+ },
+ {
+  "id": "9b5b5b57b3",
+  "batch": "small",
+  "n": 52,
+  "verdict": "reject",
+  "reason": "deletes the line instead of fixing its type",
+  "error": "InputReader.java:58 incompatible types: java.util.List<java.lang.String> cannot be converted to java"
+ },
+ {
+  "id": "9d6b0b7d87",
+  "batch": "small",
+  "n": 53,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:154 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "9effac5d02",
+  "batch": "small",
+  "n": 54,
+  "verdict": "unsure",
+  "reason": "switches to static parse and a narrower catch",
+  "error": "ReportIntegrationTest.java:74 run(com.threadestimator.Options) has private access in com.threadestimator.Threa"
+ },
+ {
+  "id": "a1bc3c3609",
+  "batch": "small",
+  "n": 55,
+  "verdict": "right",
+  "reason": "removes an import of a class POI does not have",
+  "error": "ExcelReader.java:9 cannot find symbol"
+ },
+ {
+  "id": "a315f6acc8",
+  "batch": "small",
+  "n": 56,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:139 cannot find symbol"
+ },
+ {
+  "id": "a5667196c3",
+  "batch": "small",
+  "n": 57,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:35 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "a75607275f",
+  "batch": "small",
+  "n": 58,
+  "verdict": "right",
+  "reason": "fields is an array",
+  "error": "CSVReader.java:134 cannot find symbol"
+ },
+ {
+  "id": "af56aaad57",
+  "batch": "small",
+  "n": 59,
+  "verdict": "reject",
+  "reason": "deletes the .xlsx branch",
+  "error": "InputReader.java:35 method read in class com.threadestimator.ExcelReader cannot be applied to given "
+ },
+ {
+  "id": "b01f27e469",
+  "batch": "small",
+  "n": 60,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:40 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "b0439a68b0",
+  "batch": "small",
+  "n": 61,
+  "verdict": "right",
+  "reason": "adds the static import",
+  "error": "ThreadEstimatorTest.java:247 cannot find symbol"
+ },
+ {
+  "id": "babc82bb79",
+  "batch": "small",
+  "n": 62,
+  "verdict": "right",
+  "reason": "declares the missing value from the size text",
+  "error": "RepoReader.java:227 cannot find symbol"
+ },
+ {
+  "id": "bfd559ced4",
+  "batch": "small",
+  "n": 63,
+  "verdict": "right",
+  "reason": "getCachedFormulaResultType returns CellType",
+  "error": "ExcelReader.java:89 cannot find symbol"
+ },
+ {
+  "id": "c11d1e66a0",
+  "batch": "small",
+  "n": 64,
+  "verdict": "reject",
+  "reason": "the hunk is not the fix for the exception",
+  "error": "ThreadEstimatorTest.java:255 unreported exception java.lang.Exception; must be caught or declared to be throw"
+ },
+ {
+  "id": "cbbcbd2e8d",
+  "batch": "small",
+  "n": 65,
+  "verdict": "reject",
+  "reason": "the hunk is not about CsvReader",
+  "error": "ThreadEstimator.java:32 cannot find symbol"
+ },
+ {
+  "id": "cd38cc8061",
+  "batch": "small",
+  "n": 66,
+  "verdict": "unsure",
+  "reason": "deletes a duplicate declaration; a reassignment may have been meant",
+  "error": "CSVReaderTest.java:66 variable output is already defined in method testSuffixBasedFileSizes()"
+ },
+ {
+  "id": "cefcdc62f5",
+  "batch": "small",
+  "n": 67,
+  "verdict": "unsure",
+  "reason": "deletes the orphan catch",
+  "error": "ExcelReader.java:106 'catch' without 'try'"
+ },
+ {
+  "id": "cf34b3ad15",
+  "batch": "small",
+  "n": 68,
+  "verdict": "unsure",
+  "reason": "deletes a duplicate declaration; a reassignment may have been meant",
+  "error": "ThreadEstimator.java:245 variable bytes is already defined in method readExcelFile(java.lang.String)"
+ },
+ {
+  "id": "d0a4907cab",
+  "batch": "small",
+  "n": 69,
+  "verdict": "right",
+  "reason": "drops opencsv, which is not on the classpath",
+  "error": "ThreadEstimator.java:18 package com.opencsv does not exist"
+ },
+ {
+  "id": "d1a4de55fa",
+  "batch": "small",
+  "n": 70,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:48 incompatible types: java.lang.String cannot be converted to int"
+ },
+ {
+  "id": "d6b7cb39ef",
+  "batch": "small",
+  "n": 71,
+  "verdict": "right",
+  "reason": "rethrows the checked exception in test code",
+  "error": "ThreadEstimatorTest.java:39 unreported exception java.lang.Exception; must be caught or declared to be throw"
+ },
+ {
+  "id": "da5a91bd5a",
+  "batch": "small",
+  "n": 72,
+  "verdict": "reject",
+  "reason": "deletes the line instead of fixing its type",
+  "error": "InputReader.java:58 incompatible types: java.util.List<java.lang.String> cannot be converted to java"
+ },
+ {
+  "id": "de71c759c8",
+  "batch": "small",
+  "n": 73,
+  "verdict": "right",
+  "reason": "one string concatenation instead of calling concat on void",
+  "error": "ThreadEstimator.java:43 void cannot be dereferenced"
+ },
+ {
+  "id": "df2334954a",
+  "batch": "small",
+  "n": 74,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ExcelReader.java:144 cannot find symbol"
+ },
+ {
+  "id": "e269a3c936",
+  "batch": "small",
+  "n": 75,
+  "verdict": "right",
+  "reason": "Path has no getExtension(); takes the suffix from the string",
+  "error": "ThreadEstimator.java:24 cannot find symbol"
+ },
+ {
+  "id": "e3e2e40927",
+  "batch": "small",
+  "n": 76,
+  "verdict": "right",
+  "reason": "imports ArrayList in place of the unused Arrays",
+  "error": "CSVReader.java:91 cannot find symbol"
+ },
+ {
+  "id": "e5242aab3d",
+  "batch": "small",
+  "n": 77,
+  "verdict": "right",
+  "reason": "no self-reference: a separate bad list",
+  "error": "ExcelReader.java:103 variable rows might not have been initialized"
+ },
+ {
+  "id": "ea3f4c87aa",
+  "batch": "small",
+  "n": 78,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:123 cannot find symbol"
+ },
+ {
+  "id": "eb6dc5e409",
+  "batch": "small",
+  "n": 79,
+  "verdict": "right",
+  "reason": "SXSSFWorkbook gives its XSSFWorkbook for the evaluator",
+  "error": "ExcelReader.java:87 incompatible types: org.apache.poi.xssf.streaming.SXSSFWorkbook cannot be conver"
+ },
+ {
+  "id": "ec53398aef",
+  "batch": "small",
+  "n": 80,
+  "verdict": "right",
+  "reason": "removes the extra }",
+  "error": "ThreadEstimator.java:154 class, interface, enum, or record expected"
+ },
+ {
+  "id": "ee97cc9dde",
+  "batch": "small",
+  "n": 81,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ThreadEstimator.java:201 cannot find symbol"
+ },
+ {
+  "id": "f010ac52bc",
+  "batch": "small",
+  "n": 82,
+  "verdict": "right",
+  "reason": "declares the missing fields",
+  "error": "CSVReader.java:14 cannot find symbol"
+ },
+ {
+  "id": "f25628fa62",
+  "batch": "small",
+  "n": 83,
+  "verdict": "right",
+  "reason": "imports List/ArrayList in place of the unused HashMap",
+  "error": "CSVReader.java:22 cannot find symbol"
+ },
+ {
+  "id": "f9971bb9ff",
+  "batch": "small",
+  "n": 84,
+  "verdict": "right",
+  "reason": "getCachedFormulaResultType returns CellType",
+  "error": "ExcelReader.java:37 cannot find symbol"
+ },
+ {
+  "id": "fb02242f61",
+  "batch": "small",
+  "n": 85,
+  "verdict": "right",
+  "reason": "imports List/ArrayList in place of the unused HashMap",
+  "error": "CSVReader.java:23 cannot find symbol"
+ },
+ {
+  "id": "fb7a454c49",
+  "batch": "small",
+  "n": 86,
+  "verdict": "unsure",
+  "reason": "return 0 may not be the right value",
+  "error": "ThreadEstimator.java:42 missing return statement"
+ },
+ {
+  "id": "fc77b851c9",
+  "batch": "small",
+  "n": 87,
+  "verdict": "right",
+  "reason": "adds the import",
+  "error": "ExcelReader.java:145 cannot find symbol"
+ },
+ {
+  "id": "fd00767603",
+  "batch": "small",
+  "n": 88,
+  "verdict": "unsure",
+  "reason": "catches and exits 1; the request's exit codes may differ",
+  "error": "ThreadEstimator.java:31 unreported exception java.io.IOException; must be caught or declared to be throw"
+ },
+ {
+  "id": "ff775d0c49",
+  "batch": "small",
+  "n": 89,
+  "verdict": "right",
+  "reason": "exit codes are ints",
+  "error": "ThreadEstimator.java:66 incompatible types: java.lang.String cannot be converted to int"
+ }
+]

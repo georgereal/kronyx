@@ -1,0 +1,22 @@
+{
+ "id": "641eb024c071",
+ "run": "results/ide-matrix/l1-ctx-qwen-or-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 120,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[71,53] no suitable method found for create(java.io.FileInputStream,boolean)\n    method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.POIFSFileSystem,java.lang.String) is not applicable\n      (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.POIFSFileSystem)\n    method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.DirectoryNode,java.lang.String) is not applicable\n      (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.DirectoryNode)\n    method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.InputStream,java.lang.String) is not applicable\n      (argument mismatch; boolean cannot be converted to java.lang.String)\n    method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.File,java.lang.String) is not applicable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[71,53] no suitable method found for create(java.io.FileInputStream,boolean)\n[ERROR]     method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.POIFSFileSystem,java.lang.String) is not applicable\n[ERROR]       (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.POIFSFileSystem)\n[ERROR]     method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.DirectoryNode,java.lang.String) is not applicable\n[ERROR]       (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.DirectoryNode)\n[ERROR]     method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.InputStream,java.lang.String) is not applicable\n[ERROR]       (argument mismatch; boolean cannot be converted to java.lang.String)\n[ERROR]     method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.File,java.lang.String) is not applicable",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 71,
+   "column": 53,
+   "message": "no suitable method found for create(java.io.FileInputStream,boolean)",
+   "detail": {
+    "cause": "method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.POIFSFileSystem,java.lang.String) is not applicable (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.POIFSFileSystem) method org.apache.poi.ss.usermodel.WorkbookFactory.create(org.apache.poi.poifs.filesystem.DirectoryNode,java.lang.String) is not applicable (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.poifs.filesystem.DirectoryNode) method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.InputStream,java.lang.String) is not applicable (argument mismatch; boolean cannot be converted to java.lang.String) method org.apache.poi.ss.usermodel.WorkbookFactory.create(java.io.File,java.lang.String) is not applicable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelStreamingReader.java": "cf142156b635679c94c65b477fc8103c5bc79a6c"
+ }
+}

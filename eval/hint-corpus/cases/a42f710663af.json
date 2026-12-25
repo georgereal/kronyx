@@ -1,0 +1,26 @@
+{
+ "id": "a42f710663af",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 569,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/CSVReader.java:[25,63] cannot find symbol\n  symbol:   variable Locale\n  location: class com.threadestimator.CSVReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/CSVReader.java:[25,63] cannot find symbol\n[ERROR]   symbol:   variable Locale\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 25,
+   "column": 63,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Locale",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "521f2fd38452444ee4daf60557f8a8443ad8f588",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c55e6d2d229918f052fd503c6549792d28c2d51a",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "9315d94050f1230daad04b9d9889bb3993d1db39"
+ }
+}

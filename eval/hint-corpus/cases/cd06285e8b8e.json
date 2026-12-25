@@ -1,0 +1,20 @@
+{
+ "id": "cd06285e8b8e",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 154,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1 | head -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[40,92] incompatible types: java.io.InputStream cannot be converted to org.apache.poi.openxml4j.opc.PackagePart\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[40,92] incompatible types: java.io.InputStream cannot be converted to org.apache.poi.openxml4j.opc.PackagePart\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 40,
+   "column": 92,
+   "message": "incompatible types: java.io.InputStream cannot be converted to org.apache.poi.openxml4j.opc.PackagePart",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "a34d7ebdb40a718fe9b55966e19504d9b666e623"
+ }
+}

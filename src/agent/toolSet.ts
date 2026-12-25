@@ -30,7 +30,7 @@ export const READ_ONLY_HIDDEN = new Set([
 	"write_file",
 	"edit_file",
 	"append_file",
-	"insert_lines",
+	"insert_lines", "replace_lines",
 	"file_editor",
 	"run_command",
 	"start_process",

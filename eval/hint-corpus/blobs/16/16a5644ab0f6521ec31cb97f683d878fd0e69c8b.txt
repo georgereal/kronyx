@@ -1,0 +1,17 @@
+package com.threadestimator;
+
+import java.util.List;
+
+/**
+ * A repository row read from a spreadsheet or CSV file.
+ *
+ * @param githubUrl the GitHub repository URL (deduplication key)
+ * @param repoName  the repository name
+ * @param sizeBytes file size in bytes, negative when the value could not be parsed
+ */
+public record RepoRow(String githubUrl, String repoName, long sizeBytes, String sourceFile, long lineNumber) {
+
+    public boolean hasValidSize() {
+        return sizeBytes >= 0;
+    }
+}

@@ -1,0 +1,49 @@
+{
+ "id": "d919f0908403",
+ "run": "results/ide-matrix/adv-solar-v18-r3/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 147,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[121,19] method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[94,20] incompatible types: long cannot be converted to java.lang.Double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[117,16] incompatible types: long cannot be converted to java.lang.Double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[174,21] incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[177,59] incompatible types: java.lang.Double cannot be converted to long\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[121,19] method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[94,20] incompatible types: long cannot be converted to java.lang.Double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[117,16] incompatible types: long cannot be converted to java.lang.Double\n[",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 121,
+   "column": 19,
+   "message": "method formatFilesize(double) is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 94,
+   "column": 20,
+   "message": "incompatible types: long cannot be converted to java.lang.Double",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 117,
+   "column": 16,
+   "message": "incompatible types: long cannot be converted to java.lang.Double",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 174,
+   "column": 21,
+   "message": "incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 177,
+   "column": 59,
+   "message": "incompatible types: java.lang.Double cannot be converted to long",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "75896b73dd8029806db8fc71cb88515f0706ff54",
+  "src/main/java/com/threadestimator/ExcelReader.java": "bbc0d114b156d150ac83e613a55eedcd9a83aaec"
+ }
+}

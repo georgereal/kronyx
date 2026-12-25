@@ -1,0 +1,50 @@
+{
+ "id": "36ec65a9bcc1",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r22/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 61,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[56,22] cannot find symbol\n  symbol:   method isValidFileSize(java.lang.String)\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[86,57] cannot find symbol\n  symbol:   variable fileSizeBytes\n  location: variable r of type java.lang.Object\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[220,78] cannot find symbol\n  symbol:   variable lineNum\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[263,50] incompatible types: possible lossy conversion from double to long\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[56,22] cannot find symbol\n[ERROR]   symbol:   method isValidFileSize(java.lang.String)\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[86,57] cannot find symbol\n[ERROR]   symbol:   variable fileSizeBytes\n[ERROR]   location: variable r of type java.lang.Object\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-F2l1wp/src/main/java/com/threadestimator/ThreadEstimator.java:[220,78] cannot find symbol\n[ERROR]   symbol:   variable lineNum\n[ERROR]   location: clas",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 56,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method isValidFileSize(java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 86,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable fileSizeBytes",
+    "location": "variable r of type java.lang.Object"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 220,
+   "column": 78,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable lineNum",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 263,
+   "column": 50,
+   "message": "incompatible types: possible lossy conversion from double to long",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ab76c1ca43b3e65975c1585c2cefd21b58a0abdf"
+ }
+}

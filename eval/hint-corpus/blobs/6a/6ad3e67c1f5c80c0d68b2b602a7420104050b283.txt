@@ -1,0 +1,217 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public class ThreadEstimator {
+
+    /** A row that survived loading, dedupe and filtering, ready for output. */
+    public static final class Row {
+        private final String githuburl;
+        private final String reponame;
+        private final double bytes;
+
+        Row(String githuburl, String reponame, double bytes) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.bytes = bytes;
+        }
+
+        public String githuburl() { return githuburl; }
+        public String reponame()  { return reponame; }
+        public double bytes()     { return bytes; }
+
+        @Override
+        public String toString() {
+            return String.format("[%s](%s),%s,%s", reponame, githuburl, reponame, SizeParser.format(bytes));
+        }
+    }
+
+    /** Options parsed from the command line. */
+    public static final class Options {
+        private final List<String> inputPaths;
+        private final String sort;          // "none" | "size" | "name"
+        private final int top;              // 0 = no limit
+        private final String format;        // "default" or "csv"
+
+        private Options(List<String> inputPaths, String sort, int top, String format) {
+            this.inputPaths = inputPaths;
+            this.sort = sort;
+            this.top = top;
+            this.format = format;
+        }
+
+        public static Options parse(String[] args) {
+            List<String> paths = new ArrayList<>();
+            String sort = null;
+            int top = 0;
+            String format = "default";
+            for (String arg : args) {
+                if (arg.startsWith("--sort=")) {
+                    String value = arg.substring("--sort=".length());
+                    if (value.equals("size") || value.equals("name") || value.equals("none")) {
+                        sort = value;
+                    } else {
+                        throw new IllegalArgumentException("unknown --sort value: " + value
+                                + " (expected size, name or none)");
+                    }
+                } else if (arg.startsWith("--top=")) {
+                    String value = arg.substring("--top=".length());
+                    try {
+                        top = Integer.parseInt(value);
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("--top requires a non-negative integer, got: " + value);
+                    }
+                    if (top < 0) throw new IllegalArgumentException("--top must be >= 0");
+                } else if (arg.startsWith("--format=")) {
+                    String value = arg.substring("--format=".length());
+                    if (!value.equals("csv")) {
+                        throw new IllegalArgumentException("unknown --format value: " + value
+                                + " (expected csv)");
+                    }
+                    format = "csv";
+                } else if (arg.startsWith("--")) {
+                    throw new IllegalArgumentException("unknown option: " + arg);
+                } else {
+                    paths.add(arg);
+                }
+            }
+            return new Options(paths, sort == null ? "none" : sort, top, format);
+        }
+
+        public List<String> inputPaths() { return inputPaths; }
+        public String sort() { return sort; }
+        public int top() { return top; }
+        public String format() { return format; }
+    }
+
+    public static void main(String[] args) {
+        Options options;
+        try {
+            options = Options.parse(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.err.println("Usage: ThreadEstimator [--sort=size|name] [--top=N] [--format=csv] [file.csv|file.xlsx ...]");
+            System.exit(2);
+            return;
+        }
+        System.exit(run(options));
+    }
+
+    /**
+     * Runs the report and returns the process exit code.
+     *
+     * @return 0 if at least one row was printed, 2 if none did
+     */
+    static int run(Options options) {
+        List<String> paths = new ArrayList<>(options.inputPaths());
+        if (paths.isEmpty()) {
+            paths.add(Config.DEFAULT_INPUT);
+        }
+
+        List<Row> merged = new ArrayList<>();
+        int duplicatesDropped = 0;
+        Map<String, Boolean> seen = new LinkedHashMap<>();
+        for (String pathText : paths) {
+            Path path = Path.of(pathText);
+            if (!Files.isRegularFile(path)) {
+                System.err.printf("Error: input file not found: %s%n", pathText);
+                return 2;
+            }
+            String extension = extensionOf(path);
+            List<Row> rows;
+            switch (extension) {
+                case "csv" -> rows = readCsv(path);
+                case "xlsx" -> rows = readXlsx(path);
+                default -> {
+                    System.err.printf("Error: unsupported input extension '.%s' for '%s' (expected .csv or .xlsx)%n",
+                            extension.isEmpty() ? "" : extension, pathText);
+                    return 2;
+                }
+            }
+            for (Row row : rows) {
+                if (seen.putIfAbsent(row.githuburl(), Boolean.TRUE) != null) {
+                    duplicatesDropped++;
+                } else {
+                    merged.add(row);
+                }
+            }
+        }
+        if (duplicatesDropped > 0) {
+            System.err.printf("Dropped %d duplicate githuburl(s)%n", duplicatesDropped);
+        }
+
+        if ("size".equals(options.sort())) {
+            merged.sort((a, b) -> Double.compare(b.bytes(), a.bytes()));
+        } else if ("name".equals(options.sort())) {
+            merged.sort((a, b) -> a.reponame().compareToIgnoreCase(b.reponame()));
+        }
+
+        int limit = options.top() > 0 ? Math.min(options.top(), merged.size()) : merged.size();
+        List<Row> printed = merged.subList(0, limit);
+
+        for (Row row : printed) {
+            if ("csv".equals(options.format())) {
+                System.out.println(row.githuburl() + "," + row.reponame() + "," + (long) row.bytes());
+            } else {
+                System.out.println(row);
+            }
+        }
+
+        if (printed.isEmpty()) {
+            return 2;
+        }
+        if ("default".equals(options.format())) {
+            long total = 0;
+            for (Row row : printed) total += (long) row.bytes();
+            System.out.printf("Processed %d repos, total size %s%n", printed.size(), SizeParser.format(total));
+        }
+        return 0;
+    }
+
+    private static String extensionOf(Path path) {
+        String name = path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0 || dot == name.length() - 1) return "";
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static List<Row> readCsv(Path path) {
+        List<Row> rows = new ArrayList<>();
+        try {
+            List<CsvReader.Row> parsed = CsvReader.readSkippingBadSizes(path);
+            for (CsvReader.Row r : parsed) {
+                rows.add(new Row(r.githuburl(), r.reponame(), r.bytes()));
+            }
+        } catch (IOException e) {
+            System.err.printf("Error reading '%s': %s%n", path, e.getMessage());
+            System.exit(2);
+        }
+        return rows;
+    }
+
+    private static List<Row> readXlsx(Path path) {
+        ExcelReader excelReader = new ExcelReader(path.toString());
+        List<Row> rows = new ArrayList<>();
+        try {
+            List<ExcelReader.ReportRow> parsed = excelReader.read();
+            for (ExcelReader.ReportRow r : parsed) {
+                rows.add(new Row(r.githuburl(), r.reponame(), r.bytes()));
+            }
+        } catch (IOException e) {
+            System.err.printf("Error reading '%s': %s%n", path, e.getMessage());
+            System.exit(2);
+        }
+        return rows;
+    }
+}

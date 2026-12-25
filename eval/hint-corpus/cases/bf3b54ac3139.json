@@ -1,0 +1,54 @@
+{
+ "id": "bf3b54ac3139",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 213,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[9,14] class RowSourceFactory is public, should be declared in a file named RowSourceFactory.java\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[55,71] cannot find symbol\n  symbol:   method getPath()\n  location: class com.threadestimator.RowSourceFactory.ExcelReaderWithRows\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[88,87] cannot find symbol\n  symbol:   method getPath()\n  location: class com.threadestimator.RowSourceFactory.ExcelReaderWithRows\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[93,101] cannot find symbol\n  symbol:   method getPath()\n  location: class com.threadestimator.RowSourceFactory.ExcelReaderWithRows\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[9,14] class RowSourceFactory is public, should be declared in a file named RowSourceFactory.java\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[55,71] cannot find symbol\n[ERROR]   symbol:   method getPath()\n[ERROR]   location: class com.threadestimator.RowSourceFactory.ExcelReaderWithRows\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[88,87] cannot find symbol\n[ERROR]   symbol:   method getPath()\n[ERROR]   location: class com.thread",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RowSource.java",
+   "line": 9,
+   "column": 14,
+   "message": "class RowSourceFactory is public, should be declared in a file named RowSourceFactory.java",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RowSource.java",
+   "line": 55,
+   "column": 71,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getPath()",
+    "location": "class com.threadestimator.RowSourceFactory.ExcelReaderWithRows"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RowSource.java",
+   "line": 88,
+   "column": 87,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getPath()",
+    "location": "class com.threadestimator.RowSourceFactory.ExcelReaderWithRows"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RowSource.java",
+   "line": 93,
+   "column": 101,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getPath()",
+    "location": "class com.threadestimator.RowSourceFactory.ExcelReaderWithRows"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "a33172a748eb6a6b83ed99661c712640ad70f73a",
+  "src/main/java/com/threadestimator/ServerSpecRow.java": "8803dac83b93aa53eb6f3f0a62a1f9bdaa74e296",
+  "src/main/java/com/threadestimator/FileSizeParser.java": "8da48fb617dd1186e28fad10a35467fbe89ad14c",
+  "src/main/java/com/threadestimator/RowSource.java": "af2709e29f50dce877d16e1ddf00a32094e36631",
+  "src/main/java/com/threadestimator/Report.java": "e86ca7b4ca7c7f74ff3e36dc304c25f31c180e21"
+ }
+}

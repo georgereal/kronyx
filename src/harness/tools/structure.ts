@@ -37,7 +37,7 @@ const C_DECLS = [
 const C_LIKE: LexRules = { line: ["//"], block: [["/*", "*/"]], quotes: ['"', "'"], multiline: [], brackets: true, declarations: C_DECLS, imports: /^\s*(?:import\b|#include\b)/ };
 
 const LANGUAGES: Record<string, LexRules> = {
-	java: { ...C_LIKE, imports: /^\s*import\s/ },
+	java: { ...C_LIKE, multiline: ['"""'], imports: /^\s*import\s/ },
 	kt: { ...C_LIKE, multiline: ['"""'], imports: /^\s*import\s/ },
 	ts: { ...C_LIKE, multiline: ["`"], imports: /^\s*import\s/ },
 	tsx: { ...C_LIKE, multiline: ["`"], imports: /^\s*import\s/ },
@@ -77,6 +77,8 @@ export interface LexFacts {
 	net: { "{": number; "(": number; "[": number };
 	/** A multi-line string or block comment still open at end of file. */
 	unterminated?: string;
+	/** Brackets that never pair: a closer with nothing open, a closer of the wrong kind, or an opener never closed. */
+	unmatched: Array<{ ch: string; line: number }>;
 	declarations: Set<string>;
 	imports: number;
 }
@@ -87,10 +89,15 @@ const PAIRS: Record<string, "{" | "(" | "["> = { "}": "{", ")": "(", "]": "[" };
 /** Lexes a file with the language's rules. Brackets inside strings and comments do not count. */
 export function lexFacts(text: string, rules: LexRules): LexFacts {
 	const net = { "{": 0, "(": 0, "[": 0 };
+	const open: Array<{ ch: string; pos: number }> = [];
+	const unmatched: Array<{ pos: number; ch: string }> = [];
 	let unterminated: string | undefined;
 	let i = 0;
 	const n = text.length;
 	const startsAt = (token: string, at: number): boolean => text.startsWith(token, at);
+	// Comment and string spans, blanked before declarations are read: r7's `// Assuming the ExcelReader class has a read
+	// method` became a declared class `has`, and the model was told its edit "no longer declares has".
+	const skipped: Array<[number, number]> = [];
 	while (i < n) {
 		const ch = text[i]!;
 		const block = rules.block.find(([open]) => startsAt(open, i));
@@ -100,11 +107,13 @@ export function lexFacts(text: string, rules: LexRules): LexFacts {
 				unterminated = `block comment ${block[0]}`;
 				break;
 			}
+			skipped.push([i, end + block[1].length]);
 			i = end + block[1].length;
 			continue;
 		}
 		if (rules.line.some((t) => startsAt(t, i))) {
 			const nl = text.indexOf("\n", i);
+			skipped.push([i, nl < 0 ? n : nl]);
 			i = nl < 0 ? n : nl;
 			continue;
 		}
@@ -115,25 +124,71 @@ export function lexFacts(text: string, rules: LexRules): LexFacts {
 				unterminated = `string ${multi}`;
 				break;
 			}
+			skipped.push([i, end + multi.length]);
 			i = end + multi.length;
 			continue;
 		}
 		if (rules.quotes.includes(ch)) {
 			let j = i + 1;
 			while (j < n && text[j] !== ch && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+			skipped.push([i, Math.min(n, j + 1)]);
 			i = j + 1;
 			continue;
 		}
 		if (rules.brackets) {
-			if (ch === "{" || ch === "(" || ch === "[") net[ch] += 1;
-			else if (PAIRS[ch]) net[PAIRS[ch]] -= 1;
+			if (ch === "{" || ch === "(" || ch === "[") {
+				net[ch] += 1;
+				open.push({ ch, pos: i });
+			} else if (PAIRS[ch]) {
+				net[PAIRS[ch]] -= 1;
+				const top = open[open.length - 1];
+				if (top && top.ch === PAIRS[ch]) open.pop();
+				else unmatched.push({ pos: i, ch });
+			}
 		}
 		i++;
 	}
+	for (const o of open) unmatched.push({ pos: o.pos, ch: o.ch });
 	const declarations = new Set<string>();
-	for (const re of rules.declarations) for (const m of text.matchAll(re)) if (m[1]) declarations.add(m[1]);
+	let code = "";
+	let at = 0;
+	for (const [a, b] of skipped) {
+		code += text.slice(at, a) + text.slice(a, b).replace(/[^\n]/g, " ");
+		at = b;
+	}
+	code += text.slice(at);
+	for (const re of rules.declarations) for (const m of code.matchAll(re)) if (m[1]) declarations.add(m[1]);
 	const imports = text.split("\n").filter((l) => rules.imports.test(l)).length;
-	return { net, ...(unterminated ? { unterminated } : {}), declarations, imports };
+	const lineOf = (pos: number): number => {
+		let line = 1;
+		for (let k = text.indexOf("\n"); k >= 0 && k < pos; k = text.indexOf("\n", k + 1)) line++;
+		return line;
+	};
+	return {
+		net,
+		...(unterminated ? { unterminated } : {}),
+		unmatched: unmatched.sort((a, b) => a.pos - b.pos).map((u) => ({ ch: u.ch, line: lineOf(u.pos) })),
+		declarations,
+		imports,
+	};
+}
+
+/** Syntax problems in a file as it now stands, with line numbers. Whole-file, not a delta: an edit that
+ *  leaves the file unbalanced is reported even when the file was already unbalanced before it. Empty for
+ *  languages without bracket structure. This is a note, never a refusal. */
+export function fileSyntaxIssues(file: string, text: string): string[] {
+	const rules = languageFor(file);
+	if (!rules) return [];
+	const facts = lexFacts(text, rules);
+	const issues: string[] = [];
+	if (rules.brackets) {
+		for (const u of facts.unmatched.slice(0, 4)) {
+			const isOpen = u.ch === "{" || u.ch === "(" || u.ch === "[";
+			issues.push(isOpen ? `line ${u.line}: \`${u.ch}\` is never closed` : `line ${u.line}: \`${u.ch}\` has no matching opener`);
+		}
+	}
+	if (facts.unterminated) issues.push(`a ${facts.unterminated} is never closed`);
+	return issues;
 }
 
 /** What an edit changed about a file's structure, as plain sentences. Empty when nothing changed or

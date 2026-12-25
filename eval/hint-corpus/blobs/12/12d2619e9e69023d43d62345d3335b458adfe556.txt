@@ -1,0 +1,142 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Tests for ExcelReader and CSVReader.
+ *
+ * The test helpers use captureStdout to capture System.out. Each test
+ * writes a temporary file (xlsx or csv), then calls readAndCapture(reader)
+ * to run the reader and capture its printed output.
+ */
+public class ExcelReaderTest {
+
+    /** Capture System.out during the supplied lambda and return the string. */
+    private static String captureStdout(Runnable r) {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream oldOut = System.out;
+        try {
+            System.setOut(new PrintStream(baos));
+            r.run();
+            return baos.toString();
+        } finally {
+            System.setOut(oldOut);
+        }
+    }
+
+    /** Helper: call ExcelReader.read() inside captureStdout without checked-exception problems. */
+    private static String readAndCapture(ExcelReader reader) {
+        return captureStdout(() -> {
+            try { reader.read(); } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    /** Overload for CSVReader (same contract as the ExcelReader version). */
+    private static String readAndCapture(CSVReader reader) {
+        captureStdout(() -> {
+            try { reader.read(); } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    /** Write a CSV file to disk and return its absolute path. */
+    private static String writeCsvFile(String content) throws IOException {
+        File tmp = File.createTempFile("repos", ".csv");
+        try (FileWriter fw = new FileWriter(tmp)) {
+            fw.write(content);
+        }
+        return tmp.getAbsolutePath();
+    }
+
+    /** Write an XLSX file to disk from a list of row strings and return its absolute path. */
+    private static String writeXlsxFile(List<String[]> rows, List<String> headers) throws Exception {
+        File tmp = File.createTempFile("repos", ".xlsx");
+        try (XSSFWorkbook workbook = new XSSFWorkbook()) {
+            Sheet sheet = workbook.createSheet("Sheet1");
+            // Write headers
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers.get(i));
+            }
+            // Write data rows
+            int rowNum = 1;
+            for (String[] row : rows) {
+                Row dataRow = sheet.createRow(rowNum++);
+                for (int i = 0; i < row.length; i++) {
+                    Cell cell = dataRow.createCell(i);
+                    cell.setCellValue(row[i]);
+                }
+            }
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                workbook.write(fos);
+            }
+        }
+        return tmp.getAbsolutePath();
+    }
+
+    /** Test: multi-row CSV input produces three formatted output lines. */
+    @Test
+    public void testMultiRow_csv() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+                + "https://github.com/user/repo1,repo1,100 KB\n"
+                + "https://github.com/user/repo2,repo2,2 MB\n"
+                + "https://github.com/user/repo3,repo3,500 bytes\n";
+        String path = writeCsvFile(csvContent);
+        String output = readAndCapture(new CSVReader(path));
+        assert output.contains("[repo1](https://github.com/user/repo1),repo1,100 KB") : "Expected repo1 line in output: " + output;
+        assert output.contains("[repo2](https://github.com/user/repo2),repo2,2 MB") : "Expected repo2 line in output: " + output;
+        assert output.contains("[repo3](https://github.com/user/repo3),repo3,500 B") : "Expected repo3 line in output: " + output;
+    }
+
+    /** Test: case-insensitive CSV headers work correctly. */
+    @Test
+    public void testCaseInsensitiveHeaders_csv() throws Exception {
+        String csvContent = "GITHUBURL,REPONAME,FILESIZE\n"
+                + "https://github.com/user/repo1,repo1,100\n"
+                + "https://github.com/user/repo2,repo2,200\n";
+        String path = writeCsvFile(csvContent);
+        String output = readAndCapture(new CSVReader(path));
+        assert output.contains("[repo1](https://github.com/user/repo1),repo1,100 B") : "Expected repo1 line in output: " + output;
+        assert output.contains("[repo2](https://github.com/user/repo2),repo2,200 B") : "Expected repo2 line in output: " + output;
+    }
+
+    /** Test: KB/MB/GB suffixes parsed correctly in CSV. */
+    @Test
+    public void testSuffixBasedFileSizes_csv() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+                + "https://github.com/user/repo1,repo1,1.5 MB\n"
+                + "https://github.com/user/repo2,repo2,500 KB\n"
+                + "https://github.com/user/repo3,repo3,2 GB\n";
+        String path = writeCsvFile(csvContent);
+        String output = readAndCapture(new CSVReader(path));
+        assert output.contains("[repo1](https://github.com/user/repo1),repo1,1.50 MB") : "Expected 1.50 MB in output: " + output;
+        assert output.contains("[repo2](https://github.com/user/repo2),repo2,500.00 KB") : "Expected 500.00 KB in output: " + output;
+        assert output.contains("[repo3](https://github.com/user/repo3),repo3,2.00 GB") : "Expected 2.00 GB in output: " + output;
+    }
+
+    /** Test: XLSX path still works (existing test). */
+    @Test
+    public void testXlsx_path_still_works() throws Exception {
+        List<String[]> rows = new ArrayList<>();
+        rows.add(new String[]{"https://github.com/user/repo1", "repo1", "100 KB"});
+        rows.add(new String[]{"https://github.com/user/repo2", "repo2", "2 MB"});
+        List<String> headers = List.of("githuburl", "reponame", "filesize");
+        String path = writeXlsxFile(rows, headers);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assert output.contains("[repo1](https://github.com/user/repo1),repo1,100 KB") : "Expected repo1 line in output: " + output;
+        assert output.contains("[repo2](https://github.com/user/repo2),repo2,2 MB") : "Expected repo2 line in output: " + output;
+    }
+}

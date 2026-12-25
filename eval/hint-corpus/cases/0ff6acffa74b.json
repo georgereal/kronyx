@@ -1,0 +1,42 @@
+{
+ "id": "0ff6acffa74b",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r4/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 288,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[50,44] no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>)\n    constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable\n      (actual and formal argument lists differ in length)\n    constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable\n      (actual and formal argument lists differ in length)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[81,44] no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean)\n    constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable\n      (argument mismatch; com.threadestimator.StreamingExcelReader.RowProcessor cannot be converted to java.util.List<com.threadestimator.StreamingExcelReader.RowData>)\n    constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable\n      (argument mismatch; boolean cannot be converted to boolean[])\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[154,45] cannot find symbol\n  symbol:   variable headerProcessed\n  location: class com.threadestimator.StreamingExcelReader.SheetHandler\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[50,44] no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>)\n[ERROR]     constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR]     constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[81,44] no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean)\n[ERROR]     constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable\n[ERROR]       (argument mismatch; com.threadestimator.StreamingExcelReader.RowProcessor cannot be converted to java.util.List<com.threadestimator.StreamingExcelReader.RowData>)\n[ERROR]     constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable\n[ERROR]       (argument mismatch; boolean cannot be converted to boolean[])\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GLn3vT/src/main/java/com/threadestimator/StreamingExcelReader.java:[154,45] cannot find symbol\n[ERROR]   symbol:   variable headerProcessed\n[ERROR]   location: class com.threadestimator.StreamingExcelReader.SheetHandler\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 50,
+   "column": 44,
+   "message": "no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>)",
+   "detail": {
+    "cause": "constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable (actual and formal argument lists differ in length) constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable (actual and formal argument lists differ in length)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 81,
+   "column": 44,
+   "message": "no suitable constructor found for SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean)",
+   "detail": {
+    "cause": "constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,java.util.List<com.threadestimator.StreamingExcelReader.RowData>,boolean[]) is not applicable (argument mismatch; com.threadestimator.StreamingExcelReader.RowProcessor cannot be converted to java.util.List<com.threadestimator.StreamingExcelReader.RowData>) constructor com.threadestimator.StreamingExcelReader.SheetHandler.SheetHandler(org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable,com.threadestimator.StreamingExcelReader.RowProcessor,boolean[]) is not applicable (argument mismatch; boolean cannot be converted to boolean[])"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 154,
+   "column": 45,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable headerProcessed",
+    "location": "class com.threadestimator.StreamingExcelReader.SheetHandler"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "5c980a13a42151d86e84e50e4c3c7a7b17861bae",
+  "src/main/java/com/threadestimator/ExcelReader.java": "fab0d8b3cb945fbb02af141b2c4cbe002bd1e802"
+ }
+}

@@ -20,6 +20,17 @@ describe("autonomy tier matrix (golden)", () => {
 		}
 	});
 
+	it("requirement-keyed completion is for the harness-driven tiers only (PLAN-026)", () => {
+		expect(AUTONOMY_MATRIX["l0-supervised"].planning.requirementChecks).toBe("enforce");
+		expect(AUTONOMY_MATRIX["l1-scaffolded"].planning.requirementChecks).toBe("enforce");
+		expect(AUTONOMY_MATRIX["l2-guided"].planning.requirementChecks).toBe("off");
+		expect(AUTONOMY_MATRIX["l3-autonomous"].planning.requirementChecks).toBe("off");
+		expect(AUTONOMY_MATRIX["l0-supervised"].planning.factsFirst).toBe("on");
+		expect(AUTONOMY_MATRIX["l1-scaffolded"].planning.factsFirst).toBe("on");
+		expect(AUTONOMY_MATRIX["l2-guided"].planning.factsFirst).toBe("off");
+		expect(AUTONOMY_MATRIX["l3-autonomous"].planning.factsFirst).toBe("off");
+	});
+
 	it("handholding decreases monotonically up the ladder", () => {
 		expect(AUTONOMY_MATRIX["l0-supervised"].planning.owner).toBe("harness");
 		expect(AUTONOMY_MATRIX["l0-supervised"].board.authority).toBe("harness-enforced");

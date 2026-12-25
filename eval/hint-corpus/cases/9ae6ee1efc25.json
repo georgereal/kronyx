@@ -1,0 +1,38 @@
+{
+ "id": "9ae6ee1efc25",
+ "run": "results/ide-matrix/adv-solar-v5-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 134,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/RepoReport.java:[146,74] invalid method reference\n  cannot find symbol\n    symbol:   method toOutput()\n    location: class com.threadestimator.RepoReport.RawRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/RepoReport.java:[148,37] invalid method reference\n  cannot find symbol\n    symbol:   method toOutput()\n    location: class com.threadestimator.RepoReport.RawRow\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/RepoReport.java:[146,74] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method toOutput()\n[ERROR]     location: class com.threadestimator.RepoReport.RawRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-3kYqQU/src/main/java/com/threadestimator/RepoReport.java:[148,37] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method toOutput()\n[ERROR]     location: class com.threadestimator.RepoReport.RawRow\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoReport.java",
+   "line": 146,
+   "column": 74,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method toOutput()",
+    "location": "class com.threadestimator.RepoReport.RawRow"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReport.java",
+   "line": 148,
+   "column": 37,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method toOutput()",
+    "location": "class com.threadestimator.RepoReport.RawRow"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "3f591b833bca08e88f3a805fcb19268c94f8c308",
+  "src/main/java/com/threadestimator/RepoEntry.java": "869af3cc54147a01843d00e5e7a884d78c776a76",
+  "src/main/java/com/threadestimator/Sizes.java": "69dfb9c063e093f333a94da88094e8e503889201",
+  "src/main/java/com/threadestimator/RepoReport.java": "38b9e99c7ed6e44b6d82b34098772778dbe03be0"
+ }
+}

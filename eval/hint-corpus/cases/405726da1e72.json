@@ -1,0 +1,25 @@
+{
+ "id": "405726da1e72",
+ "run": "results/ide-matrix/csv-solar-v6-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 336,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[66,77] cannot find symbol\n  symbol:   variable output\n  location: class com.threadestimator.CSVReaderTest\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[66,77] cannot find symbol\n[ERROR]   symbol:   variable output\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 66,
+   "column": 77,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable output",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "c7e7344530e325df6bf145c8db455020296e0ecf",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c935d7ebb4d496553f5e6998407da9db2fa60a52",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "4a2800612617d72020cf57a063a8dc29de1e0cd9"
+ }
+}

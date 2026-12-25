@@ -1,0 +1,48 @@
+{
+ "id": "3cdc8838fb56",
+ "run": "results/ide-matrix/excel-solar-or-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 346,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[168,46] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[170,33] unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[171,71] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[180,64] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[181,61] unreported exception javax.xml.parsers.ParserConfigurationException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[168,46] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[170,33] unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[171,71] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[180,64] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[181,61] unreported exception javax.xml.parsers.ParserConfigurationException; must be caught or declared to be thrown\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 168,
+   "column": 46,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 170,
+   "column": 33,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 171,
+   "column": 71,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 180,
+   "column": 64,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 181,
+   "column": 61,
+   "message": "unreported exception javax.xml.parsers.ParserConfigurationException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "be12249ae3ef344e3ba08fcb8f0314462e088912"
+ }
+}

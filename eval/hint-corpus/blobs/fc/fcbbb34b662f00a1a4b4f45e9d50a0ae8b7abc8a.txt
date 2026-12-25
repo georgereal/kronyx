@@ -1,0 +1,63 @@
+package com.threadestimator;
+
+import java.util.Locale;
+
+/**
+ * Parses and formats file sizes (bytes, plain numbers, or B/KB/MB/GB suffixed values).
+ */
+public final class Sizes {
+    private Sizes() {
+    }
+
+    /**
+     * Parse a size value. Returns null when the value cannot be interpreted as a size.
+     */
+    public static Double parse(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        String upper = text.toUpperCase(Locale.ROOT);
+        String numberPart = upper.replaceAll("[A-Za-z\\s]", "");
+        double value;
+        try {
+            value = Double.parseDouble(numberPart);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (!Double.isFinite(value)) return null;
+        if (value < 0) return null;
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("\\s", "")) {
+            case "KB":
+                return value * 1024;
+            case "MB":
+                return value * 1024 * 1024;
+            case "GB":
+                return value * 1024 * 1024 * 1024;
+            case "TB":
+                return value * 1024 * 1024 * 1024 * 1024;
+            default:
+                return value; // assume bytes
+        }
+    }
+
+    /** Format a byte count using B/KB/MB/GB (binary units), matching the default human-readable style. */
+    public static String formatHuman(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {Config.SIZE_UNIT_B, Config.SIZE_UNIT_KB, Config.SIZE_UNIT_MB, Config.SIZE_UNIT_GB, "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Format a byte count as a plain integer number of bytes. */
+    public static String formatPlain(double bytes) {
+        return String.valueOf((long) Math.round(bytes));
+    }
+}

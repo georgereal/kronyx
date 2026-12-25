@@ -1,0 +1,143 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads the same repository listing as the Excel path but from a CSV file.
+ * The header row is matched by column name (case-insensitive) and rows
+ * missing required values are skipped, mirroring {@link ExcelReader}.
+ */
+public class CsvReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a CSV cell value as a trimmed string, empty for null/blank. */
+    private static String getCellString(String raw) {
+        return raw == null ? "" : raw.trim();
+    }
+
+    /** Parse a file size: plain bytes or KB/MB/GB-suffixed values (same rules as Excel). */
+    static double parseFileSize(String text) {
+        String trimmed = text == null ? "" : text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(upper.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("\\s", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /**
+     * Parse the CSV, yielding one line per repository in the same
+     * "[reponame](githuburl),reponame,size" format as the Excel path.
+     */
+    public void read() throws IOException {
+        try (BufferedReader reader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            String[] header = splitCsv(headerLine);
+            int githuburlIdx = findIndex(header, Config.COL_GITHUB_URL);
+            int reponameIdx = findIndex(header, Config.COL_REPO_NAME);
+            int filesizeIdx = findIndex(header, Config.COL_FILE_SIZE);
+
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] cells = splitCsv(line);
+                if (cells.length == 0) continue;
+
+                String githuburl = githuburlIdx < cells.length ? getCellString(cells[githuburlIdx]) : "";
+                String reponame  = reponameIdx < cells.length ? getCellString(cells[reponameIdx]) : "";
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                // Skip rows missing required values
+                String filesizeRaw = filesizeIdx < cells.length ? getCellString(cells[filesizeIdx]) : "";
+                if (filesizeRaw.isEmpty()) continue; // skip rows missing required values
+
+                double filesize = parseFileSize(filesizeRaw);
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    private static int findIndex(String[] cells, String header) {
+        String wanted = header.toLowerCase();
+        for (int i = 0; i < cells.length; i++) {
+            if (getCellString(cells[i]).toLowerCase().equals(wanted)) return i;
+        }
+        return -1;
+    }
+
+    /** Minimal CSV splitter supporting double-quoted fields with escaped quotes. */
+    static String[] splitCsv(String line) {
+        List<String> out = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    inQuotes = true;
+                } else if (c == ',') {
+                    out.add(current.toString());
+                    current.setLength(0);
+                } else {
+                    current.append(c);
+                }
+            }
+        }
+        out.add(current.toString());
+        return out.toArray(new String[0]);
+    }
+}

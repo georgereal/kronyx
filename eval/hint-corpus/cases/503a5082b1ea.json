@@ -1,0 +1,57 @@
+{
+ "id": "503a5082b1ea",
+ "run": "results/ide-matrix/l1-se-qwen-or-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 228,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA && mvn compile 2>&1 | grep -A5 \"ERROR\" | head -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[215,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[252,14] cannot find symbol\n  symbol:   class Workbook\n  location: class com.threadestimator.ExcelReader  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[283,36] cannot find symbol\n  symbol:   method getCellString(org.apache.poi.ss.usermodel.Cell)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[284,36] cannot find symbol\n  symbol:   method getCellString(org.apache.poi.ss.usermodel.Cell)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[287,35] cannot find symbol\n  symbol:   method parseFileSize(org.apache.poi.ss.usermodel.Cell)\n[INFO] 5 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[215,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[252,14] cannot find symbol\n[ERROR]   symbol:   class Workbook\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[283,36] cannot find symbol\n[ERROR]   symbol:   method getCellString(org.apache.poi.ss.usermodel.Cell)\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[284,36] cannot find symbol\n[ERROR]   symbol:   method getCellString(org.apache.poi.ss.usermodel.Cell)\n[ERROR]   location: class com.threadestimator.ExcelReader",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 215,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 252,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Workbook",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 283,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellString(org.apache.poi.ss.usermodel.Cell)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 284,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellString(org.apache.poi.ss.usermodel.Cell)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 287,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method parseFileSize(org.apache.poi.ss.usermodel.Cell)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "347f5646ac46a617cb07541da40e46486dd33380"
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "id": "1b983f1567ff",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r14/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 39,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[120,67] incompatible types: bad return type in lambda expression\n    possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[153,67] incompatible types: bad return type in lambda expression\n    possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[190,57] cannot find symbol\n  symbol:   class FileReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[120,67] incompatible types: bad return type in lambda expression\n[ERROR]     possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[153,67] incompatible types: bad return type in lambda expression\n[ERROR]     possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Sj61CD/src/main/java/com/threadestimator/ThreadEstimator.java:[190,57] cannot find symbol\n[ERROR]   symbol:   class FileReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 120,
+   "column": 67,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "possible lossy conversion from double to long"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 153,
+   "column": 67,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "possible lossy conversion from double to long"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 190,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "01353200972a9b7f36bc9a8211f9a382da4cfc3f"
+ }
+}

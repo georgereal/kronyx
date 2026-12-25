@@ -1,0 +1,72 @@
+{
+ "id": "327cdc8a1140",
+ "run": "results/ide-matrix/adv-solar-v1-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 234,
+ "by": "model",
+ "command": "mvn -q test 2>&1 | tail -80",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[41,28] incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to com.threadestimator.ExcelReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[43,38] for-each not applicable to expression type\n  required: array or java.lang.Iterable\n  found:    com.threadestimator.ExcelReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[56,53] cannot find symbol\n  symbol:   method getCell(int)\n  location: variable row of type com.threadestimator.ExcelReader.Row  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[57,53] cannot find symbol\n  symbol:   method getCell(int)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[58,53] cannot find symbol\n  symbol:   method getCell(int)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[66,42] cannot find symbol\n  symbol:   method getRowNum()\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[41,28] incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to com.threadestimator.ExcelReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[43,38] for-each not applicable to expression type\n[ERROR]   required: array or java.lang.Iterable\n[ERROR]   found:    com.threadestimator.ExcelReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[56,53] cannot find symbol\n[ERROR]   symbol:   method getCell(int)\n[ERROR]   location: variable row of type com.threadestimator.ExcelReader.Row  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[57,53] cannot find symbol\n[ERROR]   symbol:   method getCell(int)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[58,53] cannot find symbol\n[ERROR]   symbol:   method getCell(int)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[66,42] cannot find symbol\n[ERROR]   symbol:   method getRowNum()\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 41,
+   "column": 28,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to com.threadestimator.ExcelReader.Row",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 43,
+   "column": 38,
+   "message": "for-each not applicable to expression type",
+   "detail": {
+    "required": "array or java.lang.Iterable",
+    "found": "com.threadestimator.ExcelReader.Row"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 56,
+   "column": 53,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCell(int)",
+    "location": "variable row of type com.threadestimator.ExcelReader.Row"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 57,
+   "column": 53,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCell(int)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 58,
+   "column": 53,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCell(int)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 66,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getRowNum()"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6638c1879c96d3a39a276b4dece488fd39b53598",
+  "src/main/java/com/threadestimator/SizeParser.java": "59129919b9996192af49d28cbfc6e348518f6775",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "0836352d3bd912fe58e8405ee3c269958b1dfd14",
+  "src/main/java/com/threadestimator/ExcelReader.java": "152a7fd45711bac183b413f4aa6fbfb3f8846b37",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "143cf3ccb9bf739c2f4b9570fd9d5300ab8890b2",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f1bce1a0cc1fc9609a5b36eb292f327fce28cc1b"
+ }
+}

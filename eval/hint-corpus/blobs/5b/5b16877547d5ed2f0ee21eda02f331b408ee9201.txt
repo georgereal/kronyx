@@ -1,0 +1,218 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFRichTextString;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
+import org.apache.poi.xssf.usermodel.XSSFComment;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.openxml4j.opc.PackageAccess;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException, org.apache.poi.openxml4j.exceptions.OpenXML4JException, org.xml.sax.SAXException, org.apache.poi.openxml4j.exceptions.InvalidFormatException {
+        try (OPCPackage pkg = OPCPackage.open(filePath, PackageAccess.READ)) {
+            
+            // Create XSSFReader which uses streaming SAX parser internally
+            XSSFReader reader = new XSSFReader(pkg);
+            
+            // Get the shared strings table for string interning
+            // Use getSharedStringsData() to get InputStream and create SharedStringsTable
+            InputStream sstInputStream = reader.getSharedStringsData();
+            SharedStringsTable sst = new SharedStringsTable();
+            sst.readFrom(sstInputStream);
+            sstInputStream.close();
+            
+            // Get the first sheet
+            InputStream sheetInputStream = reader.getSheet("sheet1");
+            
+            // Create handler to process each row
+            SheetHandler handler = new SheetHandler(sst);
+            
+            // Parse the sheet using XSSFSheetXMLHandler with our handler
+            XSSFSheetXMLHandler handlerWrapper = new XSSFSheetXMLHandler(
+                reader.getStylesTable(), sst, handler, false);
+            
+            org.xml.sax.InputSource sheetSource = new org.xml.sax.InputSource(sheetInputStream);
+            org.xml.sax.XMLReader parser = org.xml.sax.helpers.XMLReaderFactory.createXMLReader();
+            parser.setContentHandler(handlerWrapper);
+            parser.parse(sheetSource);
+            
+            // Process the collected rows
+            for (List<String> row : handler.getRows()) {
+                if (row.isEmpty()) continue;
+                
+                int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+                
+                // First row is header
+                for (int i = 0; i < row.size(); i++) {
+                    String val = row.get(i);
+                    if (val != null) {
+                        String lowerVal = val.toLowerCase();
+                        if (lowerVal.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                        if (lowerVal.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                        if (lowerVal.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+                    }
+                }
+                
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    continue;
+                }
+                
+                // Get cell values (handle empty cells)
+                String githuburl = githuburlIdx < row.size() ? row.get(githuburlIdx) : "";
+                String reponame = reponameIdx < row.size() ? row.get(reponameIdx) : "";
+                String filesizeStr = filesizeIdx < row.size() ? row.get(filesizeIdx) : "";
+                
+                if (githuburl == null || githuburl.isBlank() || 
+                    reponame == null || reponame.isBlank()) continue;
+                
+                // Parse file size - handle numeric values and formula-evaluated values
+                double filesize = 0.0;
+                try {
+                    filesize = Double.parseDouble(filesizeStr.trim());
+                } catch (NumberFormatException e) {
+                    // Try parsing as formatted string (e.g., "1.5 MB")
+                    filesize = parseFileSizeFromString(filesizeStr);
+                }
+                
+                String formattedSize = formatFilesize(filesize);
+                
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+    
+    /** Parse file size from a string that may contain formula results. */
+    private double parseFileSizeFromString(String text) {
+        if (text == null || text.trim().isEmpty()) return 0.0;
+        try {
+            // Try direct numeric parse first
+            return Double.parseDouble(text.trim());
+        } catch (NumberFormatException e) {
+            // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+            String upper = text.toUpperCase().trim();
+            double value;
+            try {
+                value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+            } catch (NumberFormatException ex) {
+                return 0.0;
+            }
+            String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+            switch (suffix) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value; // assume bytes
+            }
+        }
+    }
+    
+    /** Sheet handler that collects row data during SAX parsing. * This processes rows one at a time without loading the entire workbook into memory. */
+    private static class SheetHandler extends DefaultHandler implements SheetContentsHandler {
+        private final SharedStringsTable sst;
+        private List<List<String>> rows = new ArrayList<>();
+        private List<String> currentRow;
+        private String lastCachedValue;
+        private boolean isFormulaCell;
+        
+        public SheetHandler(SharedStringsTable sst) {
+            this.sst = sst;
+        }
+        
+        public List<List<String>> getRows() {
+            return rows;
+        }
+        
+        @Override
+        public void startRow(int rowNum) {
+            currentRow = new ArrayList<>();
+        }
+        
+        @Override
+        public void endRow(int rowNum) {
+            if (currentRow != null && !currentRow.isEmpty()) {
+                rows.add(currentRow);
+            }
+        }
+        
+        @Override
+        public void cell(String cellReference, String formattedValue, XSSFComment comment) {
+            // formattedValue contains the cached value of the cell (for formula cells, this is the evaluated result)
+            if (formattedValue != null) {
+                currentRow.add(formattedValue);
+            } else {
+                currentRow.add("");
+            }
+        }
+    }
+}

@@ -22,8 +22,17 @@ import { defaultEvidencePolicy } from "../defaults/evidence";
 import type { RunControl } from "../control/types";
 
 import type { RuleMode } from "../rules/ruleSet";
+import type { ReasoningEffort } from "./contracts/ports";
 
 export interface HarnessBehavior {
+	/** Reasoning effort per phase, for models whose hidden reasoning can fill the output allowance before any call
+	 *  (nemotron adv-v10-plan-r6: 3 of 6 turns hit the 8000-token cap, two with nothing emitted). `plan`: turns while
+	 *  the facts-first plan is owed; `firstWrite`: turns after the plan until the first write lands; `afterEmpty`: the
+	 *  turn after one that emitted nothing at the cap, which also requires a tool call. Absent = the provider default. */
+	thinking?: { plan?: ReasoningEffort; firstWrite?: ReasoningEffort; afterEmpty?: ReasoningEffort; default?: ReasoningEffort; planOutputTokens?: number };
+	// default: every other turn (after the first write). Without it the shape's own default goes out (OpenRouter Responses: medium).
+	// planOutputTokens: the output cap while the plan is owed. A plan names the work, about 1-3k tokens; effort alone
+	// did not bound it (nemotron adv-v10-plan-r9 T1: effort low, the whole 32k on reasoning, nothing sent).
 	/** The externally managed rule set this run uses (rules/ruleSet.ts), resolved at assembly. Absent = every rule as coded. */
 	ruleSet?: { id: string; version: number; hash: string; modes: ReadonlyMap<string, RuleMode> };
 	context: ContextPolicy;
@@ -92,6 +101,8 @@ export interface HarnessBehavior {
 	 *  handoff of facts, older in-task turns as ledger lines, and one "Next step" line last —
 	 *  not the run's whole history. Absent = the full projection (frontier models). */
 	contextScope?: "task";
+	/** A/B experiment arm (eval only). "minimal": the rules in harness/core/arms.ts are off. Absent = the full rule set. */
+	experimentArm?: "minimal";
 	/** Set false to disable model-generated interaction recaps entirely —
 	 *  neither pressure-triggered nor task-closeout-triggered recaps fire;
 	 *  manual Compact (forced) still works. Tool-result digesting, superseded

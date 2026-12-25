@@ -13,7 +13,7 @@ const pathFromInput = (input: unknown): string | undefined => {
 	for (const key of ["path", "file", "filePath", "rel", "target_file"]) if (typeof o[key] === "string") return o[key];
 	return undefined;
 };
-const isWriteTool = (name: string): boolean => /^(write_file|edit_file|append_file|insert_lines|file_editor|apply_patch)/.test(name);
+const isWriteTool = (name: string): boolean => /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|apply_patch)/.test(name);
 const isValidationCommand = (command: string): boolean => /test|spec|jest|vitest|pytest|go test|mvn test|gradle test|build|compile|tsc|lint|typecheck/i.test(command);
 
 function versionsFor(events: readonly SessionEvent[], compactionVersion: number): ComponentVersions {

@@ -1,0 +1,120 @@
+{
+ "id": "71b5b0055991",
+ "run": "results/ide-matrix/adv-solar-v15-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 335,
+ "by": "model",
+ "command": "mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[177,20] cannot find symbol\n  symbol:   method runCli(java.lang.String,java.lang.String)\n  location: class com.threadestimator.ThreadEstimatorTest  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[196,20] cannot find symbol\n  symbol:   method runCli(java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[211,20] cannot find symbol\n  symbol:   method runCli(java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[221,20] cannot find symbol\n  symbol:   method runCli(java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[228,20] cannot find symbol\n  symbol:   method runCli()\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[70,20] cannot find symbol\n[ERROR]   symbol:   method runCli(java.lang.String,java.lang.String,java.lang.String)  [× 4 occurrences in output]\n[ERROR]   location: class com.threadestimator.ThreadEstimatorTest  [× 12 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[86,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[101,20] cannot find symbol\n[ERROR]   symbol:   method runCli(java.lang.String,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[117,20] cannot find symbol\n[ERROR]   symbol:   method runCli(java.lang.String,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[132,20] cannot find symbol\n[ERROR]   symbol:   method runCli(java.lang.String)  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[149,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[164,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[177,20] cannot find symbol\n[ERROR]   symbol:   method runCli(java.lang.String,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[196,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[211,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[221,20] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[228,20] cannot find symbol\n[ERROR]   symbol:   method runCli()\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 177,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String,java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 196,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 211,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 221,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 228,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli()"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 70,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String,java.lang.String,java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 86,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 101,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String,java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 117,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String,java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 132,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runCli(java.lang.String)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 149,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 164,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "d6a832f3c3a68ab5af689f5b1ed3246525530782",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c0a4e2b3e4dfb42ea264f6d648309a2e776c2050",
+  "src/main/java/com/threadestimator/ExcelReader.java": "b7e796358551d89fb2efd41d6032d482e3e58b98",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "9b89c08c4c2f1cc2eb386a7db739a48136160ceb"
+ }
+}

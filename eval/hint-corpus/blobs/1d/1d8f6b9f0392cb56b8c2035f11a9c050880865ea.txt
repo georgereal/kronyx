@@ -1,0 +1,373 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Main entry point for ThreadEstimator.
+ * Reads CSV or XLSX input files, merges/dedups/sorts/formats rows, and prints a report.
+ */
+public class ThreadEstimator {
+
+    /** Regex to match human-readable file sizes: "512KB", "1.5 MB", "2 GB", or plain numbers. */
+    private static final Pattern SIZE_PATTERN =
+            Pattern.compile("^([0-9.]+)\\s*([KMGT]?B?)$", Pattern.CASE_INSENSITIVE);
+
+    public static void main(String[] args) {
+        boolean sortBySize = false;
+        boolean sortByName = false;
+        Integer topN = null;
+        boolean csvFormat = false;
+
+        // Parse CLI arguments
+        List<String> inputPaths = new ArrayList<>();
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.startsWith("--")) {
+                String flag = arg.substring(2);
+                switch (flag) {
+                    case "sort=size":
+                        sortBySize = true;
+                        sortByName = false;
+                        break;
+                    case "sort=name":
+                        sortByName = true;
+                        sortBySize = false;
+                        break;
+                    case "top":
+                        if (i + 1 < args.length) {
+                            topN = Integer.parseInt(args[++i]);
+                        } else {
+                            System.err.println("--top requires a number argument");
+                            System.exit(1);
+                        }
+                        break;
+                    case "format=csv":
+                        csvFormat = true;
+                        break;
+                    default:
+                        System.err.println("Unknown flag: --" + flag);
+                        System.exit(1);
+                }
+            } else {
+                inputPaths.add(arg);
+            }
+        }
+
+        List<RowData> allRows = new ArrayList<>();
+        int duplicateCount = 0;
+        int badSizeCount = 0;
+        String badSizeFile = null;
+        int badSizeLine = -1;
+        String badSizeValue = null;
+
+        // Determine input paths: if none provided, use default
+        if (inputPaths.isEmpty()) {
+            inputPaths.add(Config.DEFAULT_INPUT);
+        }
+
+        // Process each input path in argument order
+        for (String path : inputPaths) {
+            String ext = path.substring(path.lastIndexOf('.')).toLowerCase();
+            List<RowData> rows;
+            if (ext.equals(".csv")) {
+                rows = readCsv(path);
+            } else if (ext.equals(".xlsx")) {
+                rows = readXlsx(path);
+            } else {
+                System.err.println("Error: unsupported file extension: " + ext);
+                System.exit(1);
+                continue;
+            }
+
+            for (RowData row : rows) {
+                // Skip rows with unparseable filesize; report to stderr
+                if (row.fileSizeBytes < 0) {
+                    badSizeCount++;
+                    badSizeFile = path;
+                    badSizeLine = row.lineNumber;
+                    badSizeValue = row.originalFilesize;
+                    continue;
+                }
+
+                // Dedup: keep first occurrence of each githuburl
+                boolean found = false;
+                for (RowData existing : allRows) {
+                    if (existing.githuburl.equals(row.githuburl)) {
+                        duplicateCount++;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    allRows.add(row);
+                }
+            }
+        }
+
+        // Report duplicates to stderr
+        if (duplicateCount > 0) {
+            System.err.println("Deduplicated " + duplicateCount + " rows with duplicate githuburl");
+        }
+
+        // Report bad filesize to stderr
+        if (badSizeCount > 0) {
+            System.err.println(badSizeFile + ": (line " + badSizeLine +
+                    ": filesize `" + badSizeValue + "` is not a size)");
+        }
+
+        // Sort rows if requested
+        if (sortBySize) {
+            allRows.sort(Comparator.comparingDouble((RowData r) -> r.fileSizeBytes).reversed());
+        } else if (sortByName) {
+            allRows.sort(Comparator.comparing((RowData r) -> r.reponame.toLowerCase()));
+        }
+        // Default: keep input order (no sort)
+
+        // Apply top N
+        if (topN != null && topN < allRows.size()) {
+            allRows = new ArrayList<>(allRows.subList(0, topN));
+        }
+
+        // Print report
+        printReport(allRows, csvFormat);
+
+        // Summary line (default format only)
+        if (!csvFormat) {
+            long totalSize = 0;
+            for (RowData row : allRows) {
+                totalSize += row.fileSizeBytes;
+            }
+            System.out.printf("Processed %d repos, total size %s%n",
+                    allRows.size(), formatSize(totalSize));
+        }
+
+        // Exit code: 0 if at least one row printed, 2 if none did
+        System.exit(allRows.isEmpty() ? 2 : 0);
+    }
+
+    /** Read a CSV file and return list of RowData. */
+    private static List<RowData> readCsv(String path) {
+        List<RowData> rows = new ArrayList<>();
+        int lineNumber = 0; // 1-based, line 1 = header
+
+        try (BufferedReader br = new BufferedReader(new FileReader(path))) {
+            String line;
+            boolean header = true;
+            while ((line = br.readLine()) != null) {
+                lineNumber++;
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                if (header) {
+                    header = false;
+                    continue; // skip header
+                }
+                if (line.isEmpty()) continue;
+
+                String[] parts = line.split(",", -1);
+                if (parts.length < 3) {
+                    // Not enough columns – skip but still track line number
+                    continue;
+                }
+
+                String githuburl = parts[0].trim();
+                String reponame = parts[1].trim();
+                String filesizeStr = parts[2].trim();
+
+                // Parse filesize
+                double fileSize = parseFileSize(filesizeStr);
+                if (fileSize < 0) {
+                    // Bad filesize – skip and record for stderr
+                    // We'll report after processing all inputs
+                    rows.add(new RowData(githuburl, reponame, fileSize, lineNumber, filesizeStr));
+                    continue;
+                }
+
+                rows.add(new RowData(githuburl, reponame, fileSize, lineNumber, null));
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading CSV file: " + path + ": " + e.getMessage());
+        }
+        return rows;
+    }
+
+    /** Read an XLSX file by capturing ExcelReader output and parsing it. */
+    private static List<RowData> readXlsx(String path) {
+        List<RowData> rows = new ArrayList<>();
+
+        try {
+            // Capture System.out during ExcelReader.read()
+            PrintStream originalOut = System.out;
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            PrintStream printStream = new PrintStream(baos);
+            System.setOut(printStream);
+
+            try {
+                new ExcelReader(path).read();
+            } catch (IOException e) {
+                System.err.println("Error reading XLSX file: " + path + ": " + e.getMessage());
+                System.setOut(originalOut);
+                return rows;
+            }
+
+            System.setOut(originalOut);
+            String output = baos.toString();
+
+            // Parse each output line: [reponame](githuburl),reponame,formattedSize
+            String[] lines = output.split("\n");
+            Pattern rowPattern = Pattern.compile("\\[(.+?)\\]\\((.+?)\\),(.+),(.+)");
+
+            int lineNumber = 0; // 1-based data row number
+            for (String line : lines) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                lineNumber++;
+
+                Matcher matcher = rowPattern.matcher(line);
+                if (!matcher.find()) continue;
+
+                String reponame = matcher.group(1);
+                String githuburl = matcher.group(2);
+                // matcher.group(3) is the second reponame (ignore, same as group 1)
+                String formattedSize = matcher.group(4);
+
+                // Parse the formatted size back to bytes
+                double fileSize = parseFormattedSize(formattedSize);
+                if (fileSize < 0) {
+                    // Could not parse the formatted size – skip this row
+                    // Report: filesize was unparseable
+                    // We don't have the original value, so just skip
+                    continue;
+                }
+
+                rows.add(new RowData(githuburl, reponame, fileSize, lineNumber, null));
+            }
+        } catch (Exception e) {
+            System.err.println("Error processing XLSX file: " + path + ": " + e.getMessage());
+        }
+        return rows;
+    }
+
+    /** Parse a human-readable size string like "512.00 KB" back to bytes. */
+    private static double parseFormattedSize(String text) {
+        if (text == null) return -1;
+        text = text.trim();
+        if (text.equals("0 B")) return 0.0;
+
+        Matcher matcher = SIZE_PATTERN.matcher(text);
+        if (!matcher.find()) return -1;
+
+        double value = Double.parseDouble(matcher.group(1));
+        String unit = matcher.group(2);
+
+        if (unit == null || unit.isEmpty() || unit.equalsIgnoreCase("B")) {
+            return value;
+        } else if (unit.equalsIgnoreCase("KB") || unit.equalsIgnoreCase("K")) {
+            return value * 1024;
+        } else if (unit.equalsIgnoreCase("MB") || unit.equalsIgnoreCase("M")) {
+            return value * 1024 * 1024;
+        } else if (unit.equalsIgnoreCase("GB") || unit.equalsIgnoreCase("G")) {
+            return value * 1024 * 1024 * 1024;
+        } else if (unit.equalsIgnoreCase("TB") || unit.equalsIgnoreCase("T")) {
+            return value * 1024 * 1024 * 1024 * 1024;
+        }
+        return -1;
+    }
+
+    /** Format bytes to human-readable string using B/KB/MB/GB units. */
+    private static String formatSize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Print the report rows. */
+    private static void printReport(List<RowData> rows, boolean csvFormat) {
+        if (csvFormat) {
+            if (!rows.isEmpty()) {
+                System.out.println("githuburl,reponame,filesize");
+            }
+            for (RowData row : rows) {
+                System.out.println(row.githuburl + "," + row.reponame + "," + (int) row.fileSizeBytes);
+            }
+        } else {
+            // Default format: [reponame](githuburl),reponame,humanSize
+            for (RowData row : rows) {
+                String humanSize = formatSize(row.fileSizeBytes);
+                System.out.printf("[%s](%s),%s,%s%n", row.reponame, row.githuburl, row.reponame, humanSize);
+            }
+        }
+    }
+
+    /** Row data holding parsed information. */
+    static class RowData {
+        String githuburl;
+        String reponame;
+        double fileSizeBytes;   // raw bytes (>=0 if parseable, <0 if unparseable)
+        int lineNumber;         // 1-based line number in the input file
+        String originalFilesize; // original filesize text (for stderr reporting)
+
+        RowData(String githuburl, String reponame, double fileSizeBytes, int lineNumber) {
+            this(githuburl, reponame, fileSizeBytes, lineNumber, null);
+        }
+
+        RowData(String githuburl, String reponame, double fileSizeBytes, int lineNumber, String originalFilesize) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.fileSizeBytes = fileSizeBytes;
+            this.lineNumber = lineNumber;
+            this.originalFilesize = originalFilesize;
+        }
+    }
+
+    /** Parse a filesize string to bytes. Returns >=0 if parseable, <0 if unparseable. */
+    private static double parseFileSize(String text) {
+        if (text == null || text.trim().isEmpty()) return -1;
+        String trimmed = text.trim();
+
+        // Try plain numeric (bytes)
+        try {
+            double value = Double.parseDouble(trimmed);
+            if (value < 0) return -1; // negative not supported
+            return value; // plain bytes
+        } catch (NumberFormatException e) {
+            // Try suffix-based: e.g., "1.5 MB", "500KB", "2 GB"
+        }
+        Matcher matcher = SIZE_PATTERN.matcher(trimmed);
+        if (matcher.find()) {
+            double value = Double.parseDouble(matcher.group(1));
+            String unit = matcher.group(2);
+            if (unit == null || unit.isEmpty() || unit.equalsIgnoreCase("B")
+                    || unit.equalsIgnoreCase("")) {
+                return value; // bytes
+            } else if (unit.equalsIgnoreCase("KB") || unit.equalsIgnoreCase("K")) {
+                return value * 1024;
+            } else if (unit.equalsIgnoreCase("MB") || unit.equalsIgnoreCase("M")) {
+                return value * 1024 * 1024;
+            } else if (unit.equalsIgnoreCase("GB") || unit.equalsIgnoreCase("G")) {
+                return value * 1024 * 1024 * 1024;
+            } else if (unit.equalsIgnoreCase("TB") || unit.equalsIgnoreCase("T")) {
+                return value * 1024 * 1024 * 1024 * 1024;
+            }
+        }
+        return -1; // unparseable
+    }
+}

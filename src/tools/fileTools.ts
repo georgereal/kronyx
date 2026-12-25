@@ -9,9 +9,11 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { adaptIndentation, findMatches, lineNumberAt, mostSimilarRegion } from "./matching";
-import { purgeIdeStubClasses } from "./staleBuild";
-import { FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK } from "../harness/tools/verification";
+import { bracketDamage, checkCutAtQuote, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
+import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
+import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK } from "../harness/tools/verification";
+import { bsdSedInPlaceHint } from "./shellHints";
 import { analyzeShell, reportedExit, type RedirectTarget } from "../harness/tools/shellPlan";
 import { IGNORED_DIRS, isSensitivePath, localIgnoreIndex, secretFileStub, WorkspaceGuard } from "./workspace";
 
@@ -37,6 +39,7 @@ export const WRITE_TOOL_NAMES = new Set([
 	"edit_file",
 	"append_file",
 	"insert_lines",
+	"replace_lines",
 	"run_command",
 	"start_process",
 	"stop_process",
@@ -85,6 +88,64 @@ interface EditInput {
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: tool inputs vary per tool
+// What the model has been shown of each file: the text it was shown from, and which line ranges of
+// that text it saw (reads, edit echoes, its own write_file content, and numbered lines the harness put in the
+// request). replace_lines writes only lines the model saw numbered in the file as it is now. When the text changes,
+// only lines before the first changed line keep their numbers; everything after may have shifted, so those views
+// are dropped. Keyed by workspace root, so the harness can register what it showed (`noteShownLines`).
+type FileView = { text: string; shown: Array<[number, number]> };
+const VIEWS = new Map<string, Map<string, FileView>>();
+function viewsFor(root: string): Map<string, FileView> {
+	// The tools key by the guard's realpath; the harness registers by the root it was given. On macOS /var is
+	// /private/var, so eval workspaces under /var/folders registered every harness-shown range under a key the
+	// tool never read (nemotron adv-v10-plan-r21 T4: "you have not been shown" a file the facts held whole).
+	let key = path.resolve(root);
+	try {
+		key = fsSync.realpathSync(key);
+	} catch {
+		// a root that does not exist yet keys as given
+	}
+	let v = VIEWS.get(key);
+	if (!v) VIEWS.set(key, (v = new Map()));
+	return v;
+}
+function fileLines(text: string): string[] {
+	const lines = text.split("\n");
+	if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+	return lines;
+}
+function noteView(views: Map<string, FileView>, rel: string, rawText: string, start: number, end: number): void {
+	const text = normalizeEol(rawText);
+	const prior = views.get(rel);
+	if (prior && prior.text === text) {
+		prior.shown.push([start, end]);
+		return;
+	}
+	const shown: Array<[number, number]> = [];
+	if (prior) {
+		const a = fileLines(prior.text);
+		const b = fileLines(text);
+		let same = 0;
+		while (same < a.length && same < b.length && a[same] === b[same]) same++;
+		for (const [s, e] of prior.shown) if (s <= same) shown.push([s, Math.min(e, same)]);
+	}
+	shown.push([start, end]);
+	views.set(rel, { text, shown });
+}
+
+/** Lines `from`-`to` of `rel` (workspace-relative) were shown numbered to the model by the harness, as the file is on
+ *  disk now: replace_lines may use those numbers (nemotron adv-v10-plan-r15 T8: the next move's numbered excerpt said
+ *  "numbered for replace_lines" and replace_lines refused the lines as never shown). */
+export function noteShownLines(root: string, rel: string, from: number, to: number): void {
+	let text: string;
+	try {
+		text = fsSync.readFileSync(path.join(root, rel), "utf8");
+	} catch {
+		return;
+	}
+	noteView(viewsFor(root), rel.replace(/\\/g, "/").replace(/^\.\//, ""), text, from, to);
+}
+
 export function createFileTools(options: FileToolOptions): AgentTool<any, string>[] {
 	const guard = new WorkspaceGuard(options.root);
 	const ignoreIndex = localIgnoreIndex(guard.root);
@@ -126,13 +187,26 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		const body = lines.slice(start - 1, end).map((l, i) => `${String(start + i).padStart(width)}| ${l}`).join("\n");
 		return `Current content of ${rel} (lines ${start}-${end} of ${lines.length}):\n${body}`;
 	};
+
+	// What the model has been shown of each file: the text it was shown from, and which line ranges of
+	// that text it saw (reads, edit echoes, its own write_file content). replace_lines writes only lines
+	// the model saw numbered in the file as it is now. When the text changes, only lines before the first
+	// changed line keep their numbers; everything after may have shifted, so those views are dropped.
+	const views = viewsFor(guard.root);
+	const shownCovers = (shown: ReadonlyArray<[number, number]>, start: number, end: number): boolean => {
+		for (let line = start; line <= end; line++) if (!shown.some(([s, e]) => s <= line && line <= e)) return false;
+		return true;
+	};
+
 	const withCurrentContent = (output: string, rel: string, text: string, from?: number, to?: number): string => {
-		const lines = text.split("\n");
-		if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-		if (lines.length <= ECHO_MAX_LINES && text.length <= ECHO_MAX_CHARS)
+		const lines = fileLines(text);
+		if (lines.length <= ECHO_MAX_LINES && text.length <= ECHO_MAX_CHARS) {
+			noteView(views, rel, text, 1, lines.length);
 			return `${output}\n\n${numberedRegion(rel, lines, 1, lines.length)}`;
+		}
 		const start = Math.max(1, (from ?? 1) - ECHO_REGION_CONTEXT);
 		const end = Math.min(lines.length, (to ?? from ?? lines.length) + ECHO_REGION_CONTEXT);
+		noteView(views, rel, text, start, end);
 		return `${output}\n\n${numberedRegion(rel, lines, start, end)}`;
 	};
 
@@ -196,6 +270,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				.map((line, i) => `${String(start + i).padStart(width)}| ${line}`)
 				.join("\n");
 			const more = end < lines.length ? ` More lines follow; call again with start_line=${end + 1}.` : "";
+			if (end >= start) noteView(views, rel, text, start, end);
 			return `${rel} (lines ${start}-${end} of ${lines.length}).${more}\n${body}`;
 		},
 	};
@@ -215,8 +290,88 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		async execute(input) {
 			const abs = guard.resolve(input.path);
 			assertWritable(abs);
+			// A write that reproduces the file as it is changes nothing: refuse it and say so, so the model
+			// does not believe a rewrite happened (the same payload-level check task_replace applies).
+			const current = await fs.readFile(abs, "utf8").catch(() => undefined);
+			if (current !== undefined && normalizeEol(current) === normalizeEol(input.content)) {
+				throw new Error(`Nothing was written: ${guard.relative(abs)} already has exactly this content (${countLines(input.content)} lines). Change the content, or move on.`);
+			}
 			const existed = await writeText(abs, input.content);
+			// The model authored every line, so it knows every line number of the file as written.
+			const written = fileLines(normalizeEol(input.content));
+			if (written.length) noteView(views, guard.relative(abs), input.content, 1, written.length);
 			return `${existed ? "Overwrote" : "Created"} ${guard.relative(abs)} (${countLines(input.content)} lines).`;
+		},
+	};
+
+	const replaceLines: AgentTool<{ path: string; start_line: number; end_line: number; new_text: string }, string> = {
+		name: "replace_lines",
+		description:
+			"Replace lines start_line..end_line (1-based, inclusive) of an existing file with new_text, using the line numbers from your latest read_file or edit result. " +
+			"You do not copy the old text. new_text \"\" deletes the lines. " +
+			"If the file changed since you were shown those lines, nothing is written and the current numbered lines come back so you can retry with the right numbers.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: { type: "string", description: "Path relative to the workspace root." },
+				start_line: { type: "integer", minimum: 1, description: "First line to replace (1-based)." },
+				end_line: { type: "integer", minimum: 1, description: "Last line to replace (inclusive)." },
+				new_text: { type: "string", description: "Replacement text for those lines, without line-number prefixes." },
+			},
+			required: ["path", "start_line", "end_line", "new_text"],
+		},
+		async execute(input) {
+			const abs = guard.resolve(input.path);
+			assertWritable(abs);
+			const rel = guard.relative(abs);
+			const original = await readText(abs);
+			const eol = original.includes("\r\n") ? "\r\n" : "\n";
+			const text = normalizeEol(original);
+			const lines = fileLines(text);
+			const start = Number(input.start_line);
+			const end = Number(input.end_line);
+			if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start)
+				throw new Error(`replace_lines needs whole line numbers with 1 <= start_line <= end_line (got ${input.start_line}-${input.end_line}).`);
+			if (end > lines.length) throw new Error(`${rel} has ${lines.length} lines; end_line ${end} is past the end. Use append_file to add lines at the end.`);
+			if (typeof input.new_text !== "string") throw new Error("replace_lines needs new_text: the replacement lines (\"\" deletes them).");
+			const view = views.get(rel);
+			const reason = !view
+				? `you have not been shown ${rel} yet`
+				: view.text !== text
+					? `${rel} changed since you were last shown it, so the line numbers you have may point at different lines now`
+					: !shownCovers(view.shown, start, end)
+						? `lines ${start}-${end} of ${rel} were not in what you were shown since its last change`
+						: undefined;
+			if (reason) {
+				const from = Math.max(1, start - 5);
+				const to = Math.min(lines.length, end + 5);
+				noteView(views, rel, text, from, to);
+				throw new Error(`Nothing was written: ${reason}. The current lines are below; re-issue replace_lines with these line numbers.\n${numberedRegion(rel, lines, from, to)}`);
+			}
+			// Line-number prefixes copied from a read ("12| foo") are stripped only when every line carries one:
+			// then they are the read's numbering, not file content.
+			const raw = input.new_text === "" ? [] : normalizeEol(input.new_text).replace(/\n$/, "").split("\n");
+			const prefixed = raw.length > 0 && raw.every((l) => /^\s*\d+\| ?/.test(l) || l.trim() === "");
+			const replacement = prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw;
+			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
+			const out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
+			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
+			const damage = lineRangeDamage(rel, text, out, lines.slice(start - 1, end).join("\n"), replacement.join("\n"), start, end);
+			if (damage) {
+				const from = Math.max(1, start - 3);
+				const to = Math.min(lines.length, end + 3);
+				noteView(views, rel, text, from, to);
+				throw new Error(`${damage} Lines ${from}-${to} of ${rel} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
+			}
+			await writeText(abs, eol === "\r\n" ? out.replace(/\n/g, "\r\n") : out);
+			const lastNew = start + Math.max(replacement.length, 1) - 1;
+			return withCurrentContent(
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).`,
+				rel,
+				out,
+				start,
+				lastNew,
+			);
 		},
 	};
 
@@ -245,7 +400,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		const changed: string[] = [];
 		const unchanged: string[] = [];
 		for (const rel of targets) ((await read(rel)) !== before.get(rel) ? changed : unchanged).push(rel);
-		if (!run.ok) throw new Error(`edit script failed (changed: ${changed.join(", ") || "none"}).\n${run.out}`);
+		// Text that is not a shell script fails on its first word: say what script is for and what replaces text.
+		const notShell = /: command not found|syntax error near unexpected token/.test(run.out) ? "\nscript runs as a shell command (python3 -c, perl -pi, sed -i). To replace text, send edits: [{\"old_text\": …, \"new_text\": …}] and leave script empty." : "";
+		if (!run.ok) throw new Error(`edit script failed (changed: ${changed.join(", ") || "none"}).${notShell}\n${run.out}`);
 		if (changed.length === 0) {
 			throw new Error(`edit script ran but none of its target files changed: ${targets.join(", ")}. Check that the script's patterns match the current file text, then resend.`);
 		}
@@ -284,7 +441,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		},
 		async execute(input) {
 			// Script form, or plain-text edits that are a shell script (it names the files it writes).
-			if (typeof input.script === "string") return runEditScript(input.path, input.script, input.files);
+			// Both forms filled: the edits are the edit, and the script is not run (nemotron adv-v10-plan-r13: under the
+			// strict schema every field is sent, and `script` held "old_text\n" plus the same text as edits[0].old_text;
+			// running it as bash lost four turns to `old_text: command not found` while the edits never applied).
+			const hasEdits = Array.isArray(input.edits) && input.edits.some((e) => !!e && typeof (e as { old_text?: unknown }).old_text === "string");
+			if (typeof input.script === "string" && input.script.trim() && !hasEdits) return runEditScript(input.path, input.script, input.files);
 			if (typeof input.edits === "string" && !/^\s*[[{]/.test(input.edits) && shellWriteTargets(input.edits).length > 0) {
 				const detected = shellWriteTargets(input.edits);
 				return runEditScript(input.path ?? detected[0]!, input.edits, input.files);
@@ -326,14 +487,27 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					// so accept the aliases rather than failing a call over a key name.
 					// original_text: measured 2026-12-16, qwen sent {original_text, new_text} 4 times in one run.
 					const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string; original_text?: string };
-					const oldText = normalizeEol(e.old_text ?? e.old_str ?? e.original_text ?? "");
-					const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
+					let oldText = normalizeEol(e.old_text ?? e.old_str ?? e.original_text ?? "");
+					let newText = normalizeEol(e.new_text ?? e.new_str ?? "");
+					const noReplacement = oldText.trim() ? missingReplacement(label, edit as unknown as Record<string, unknown>, oldText) : undefined;
+					if (noReplacement) throw new Error(noReplacement);
 					if (oldText.trim() === "")
 						throw new Error(
 							`${label}: old_text is empty or missing (received keys: ${Object.keys(edit).join(", ") || "none"}) — pass the exact text to replace as old_text and its replacement as new_text. To add text without replacing, use insert_lines or append_file.`,
 						);
-					const matches = findMatches(text, oldText);
-					if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText));
+					if (oldText === newText) throw new Error(`${label}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+					let matches = findMatches(text, oldText);
+					let repairNote = "";
+					if (matches.length === 0) {
+						const repaired = repairContext(text, oldText, newText);
+						if (repaired) {
+							oldText = repaired.oldText;
+							newText = repaired.newText;
+							matches = findMatches(text, oldText);
+							repairNote = ` ${repaired.note}`;
+						}
+					}
+					if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText, newText));
 					if (matches.length > 1 && !edit.replace_all) {
 						// Show what each match looks like, not only its number: a weak model cannot choose a
 						// unique anchor from "lines 28, 30, 40". The first lines of the match are enough to see it.
@@ -344,16 +518,17 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						});
 						const more = matches.length > 4 ? `\n  … and ${matches.length - 4} more` : "";
 						throw new Error(
-							`${label}: old_text matches ${matches.length} places. Matches:\n${shown.join("\n")}${more}\nInclude lines that appear only at the place you mean in old_text (a neighbouring line from the file), or set replace_all.`,
+							ambiguousMessage(label, oldText, matches.length) ?? `${label}: old_text matches ${matches.length} places. Matches:\n${shown.join("\n")}${more}\nInclude lines that appear only at the place you mean in old_text (a neighbouring line from the file), or set replace_all.`,
 						);
 					}
 					const firstLine = lineNumberAt(text, matches[0].start);
+					const cutNote = checkCutAtQuote(text, matches, oldText, newText, label);
 					for (const match of [...matches].reverse()) {
 						const replacement =
-							match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+							replacementFor(match, text.slice(match.start, match.end), oldText, newText);
 						text = text.slice(0, match.start) + replacement + text.slice(match.end);
 					}
-					report.push(`${label}: replaced ${matches.length} match(es) at line ${firstLine} (${matches[0].strategy}).`);
+					report.push(`${label}: replaced ${matches.length} match(es) at line ${firstLine} (${matches[0].strategy}).${repairNote}${cutNote(text)}`);
 					editedLines.push(firstLine);
 				} catch (err) {
 					// Best-effort batching: one stale edit must not discard the
@@ -365,6 +540,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// All-or-nothing preserved for the total miss — including the single-edit
 			// case, whose failure surface is byte-identical to before.
 			if (report.length === 0) throw new Error(skipped.join("\n"));
+			const damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(input.edits));
+			if (damage) throw new Error(damage);
 
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			const syntax = syntaxFactsFor(guard.relative(abs), text);
@@ -616,7 +793,34 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			required: ["command"],
 		},
 		async execute(input, ctx) {
-			if (options.execCommand) {
+			const command = String(input.command ?? "");
+			try {
+				const out = await runCommandOnce(input, ctx);
+				if (!isVerificationCommand(command)) return out;
+				// A pass is checked for IDE stubs written while the build ran (confirmJvmPass): those sources were skipped.
+				const rerun = () => runCommandOnce(input, ctx).then((o) => ({ ok: true, output: o }), (e: unknown) => ({ ok: false, output: e instanceof Error ? e.message : String(e) }));
+				const confirmed = await confirmJvmPass(options.root, rerun);
+				if (!confirmed.result) return out;
+				if (confirmed.result.ok) return `${confirmed.note}\n${confirmed.result.output}`;
+				throw new Error([confirmed.note, confirmed.stubErrors ? `[ERROR] COMPILATION ERROR (reported by the Java language server):\n${confirmed.stubErrors}` : "", confirmed.result.output].filter(Boolean).join("\n"));
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err);
+				// A silent failure whose only missing output is a 2>/dev/null discard: run the same command once with
+				// the discard removed, so the failure's own message comes back. Not for timeouts, interruptions or
+				// commands that did not run, and never for a command that also discards stdout.
+				const restored = message.includes(SILENT_HINT_MARK) && !message.includes("timed out") ? withStderrRestored(command) : undefined;
+				if (!restored) throw err;
+				const rerun = await runCommandOnce({ ...input, command: restored }, ctx).then(
+					(out) => `exit 0\n${out.replace(/^exit 0\n?/, "")}`,
+					(rerr: unknown) => (rerr instanceof Error ? rerr.message : String(rerr)),
+				);
+				throw new Error(`${message.replace(SILENT_HINT_MARK, "").trimEnd()}\n[harness: the same command re-run without its 2>/dev/null, so the error is shown]\n${rerun}`);
+			}
+		},
+	};
+
+	const runCommandOnce = async (input: { command: string; timeout_seconds?: number }, ctx: unknown): Promise<string> => {
+					if (options.execCommand) {
 				const out = await options.execCommand(input.command);
 				if (out !== null) return out;
 			}
@@ -721,7 +925,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					// A bare exit code is an information-free failure — models respond to the
 					// void by retrying blind variations or repeating themselves. Name the
 					// silence and point at the fix so the next attempt produces evidence.
-					if (code !== 0 && !text) text = "(no output — the command failed silently: stdout and stderr were both empty. Drop quiet flags like -q, break pipelines into steps, or add echo/verbose output so the failing step shows its error.)";
+					if (code !== 0 && !text && discardsStderr(input.command)) {
+						const rerun = withStderrRestored(input.command) !== undefined;
+						text = `${SILENT_HINT_MARK} (no output — the command sends stderr to /dev/null, so its error text was discarded before the harness saw it.${rerun ? " The harness re-runs it once without that discard to show the error." : " Remove the 2>/dev/null to see the error."})`;
+					}
+					else if (code !== 0 && !text) text = "(no output — the command failed silently: stdout and stderr were both empty. Drop quiet flags like -q, break pipelines into steps, or add echo/verbose output so the failing step shows its error.)";
 					// grep-family exit 1 with empty output is a negative RESULT, not a
 					// failure: the search ran correctly and matched nothing. Presenting
 					// it as a tool error teaches the model to retry blind variations of
@@ -740,11 +948,14 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						resolve("exit 1\n(no matches — the search ran successfully and found nothing. This is a negative result, not an error: the pattern does not occur in the searched input. If you expected hits, re-examine the search itself before retrying: is the pattern what you actually mean, and are you searching the right tree?)");
 						return;
 					}
+					const bsdSed = bsdSedInPlaceHint(input.command, text);
+					if (bsdSed) text = `${text}\n${bsdSed}`;
+					const stoppedAt = code !== 0 ? chainStoppedBeforeVerification(input.command, text) : undefined;
+					if (stoppedAt) text = `${text}\n(${CHAIN_STOPPED_MARK} (${stoppedAt} failed), so this result says nothing about the build. Fix that command, or run the build on its own.)`;
 					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));
 					else resolve(`exit 0\n${text}`);
 				});
 			});
-		},
 	};
 
 	const undoStack = new Map<string, (string | null)[]>();
@@ -843,22 +1054,39 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					for (const [index, edit] of edits.entries()) {
 						try {
 							const e = edit as { old_text?: string; new_text?: string; old_str?: string; new_str?: string };
-							const oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
-							const newText = normalizeEol(e.new_text ?? e.new_str ?? "");
+							let oldText = normalizeEol(e.old_text ?? e.old_str ?? "");
+							let newText = normalizeEol(e.new_text ?? e.new_str ?? "");
 							if (!oldText.trim()) throw new Error(`Edit ${index + 1}: old_text is empty — pass the exact text to replace.`);
-							const matches = findMatches(text, oldText);
-							if (matches.length === 0) throw new Error(noMatchMessage(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
-							if (matches.length > 1) throw new Error(`Edit ${index + 1}: old_text matches ${matches.length} places — add surrounding lines to make it unique.`);
+							const noReplacement = missingReplacement(`Edit ${index + 1}`, e as Record<string, unknown>, oldText);
+							if (noReplacement) throw new Error(noReplacement);
+							if (oldText === newText) throw new Error(`Edit ${index + 1}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+							let matches = findMatches(text, oldText);
+							let repairNote = "";
+							if (matches.length === 0) {
+								const repaired = repairContext(text, oldText, newText);
+								if (repaired) {
+									oldText = repaired.oldText;
+									newText = repaired.newText;
+									matches = findMatches(text, oldText);
+									repairNote = ` ${repaired.note}`;
+								}
+							}
+							if (matches.length === 0) throw new Error(noMatchMessage(`Edit ${index + 1}`, guard.relative(abs), text, oldText, newText));
+							if (matches.length > 1) throw new Error(ambiguousMessage(`Edit ${index + 1}`, oldText, matches.length) ?? `Edit ${index + 1}: old_text matches ${matches.length} places — add surrounding lines to make it unique.`);
 							const m = matches[0]!;
-							const replacement = m.strategy === "exact" ? newText : adaptIndentation(text.slice(m.start, m.end), oldText, newText);
+							const cutNote = checkCutAtQuote(text, matches, oldText, newText, `Edit ${index + 1}`);
+							const replacement =
+								replacementFor(m, text.slice(m.start, m.end), oldText, newText);
 							text = text.slice(0, m.start) + replacement + text.slice(m.end);
-							report.push(`Edit ${index + 1}: replaced at line ${lineNumberAt(text, m.start)} (${m.strategy}).`);
+							report.push(`Edit ${index + 1}: replaced at line ${lineNumberAt(text, m.start)} (${m.strategy}).${repairNote}${cutNote(text)}`);
 							editedLines.push(lineNumberAt(text, m.start));
 						} catch (err) {
 							skipped.push(`Edit ${index + 1} NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 						}
 					}
 					if (report.length === 0) throw new Error(skipped.join("\n"));
+					const damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(edits));
+					if (damage) throw new Error(damage);
 					assertWritable(abs);
 					await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 					const syntax = syntaxFactsFor(guard.relative(abs), text);
@@ -888,6 +1116,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const [s, e] = input.view_range ?? [1, lines.length];
 					const start = Math.max(1, s);
 					const end = Math.min(lines.length, e);
+					if (end >= start) noteView(views, guard.relative(abs), text, start, end);
 					return lines
 						.slice(start - 1, end)
 						.map((l, i) => `${start + i}| ${l}`)
@@ -937,29 +1166,45 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const editsRaw = (input as unknown as { edits?: unknown }).edits;
 					if (!input.old_str && !input.old_text && Array.isArray(editsRaw) && editsRaw.length > 0) {
 						let text = normalizeEol(await readText(abs));
+						const before = text;
 						const report: string[] = [];
 						const skipped: string[] = [];
 						const editedLines: number[] = [];
 						for (let i = 0; i < editsRaw.length; i++) {
 							try {
 								const entry = editsRaw[i] as Record<string, unknown>;
-								const oldE = normalizeEol((entry.old_str ?? entry.old_text ?? "") as string);
-								const newE = normalizeEol((entry.new_str ?? entry.new_text ?? "") as string);
+								let oldE = normalizeEol((entry.old_str ?? entry.old_text ?? "") as string);
+								let newE = normalizeEol((entry.new_str ?? entry.new_text ?? "") as string);
 								if (!oldE) throw new Error(`edits[${i}] has no old_text/old_str — each entry needs the exact text to replace and its replacement.`);
-								const matches = findMatches(text, oldE);
+								const noReplacement = missingReplacement(`edits[${i}]`, entry, oldE);
+								if (noReplacement) throw new Error(noReplacement);
+								let matches = findMatches(text, oldE);
+								let repairNote = "";
+								if (matches.length === 0) {
+									const repaired = repairContext(text, oldE, newE);
+									if (repaired) {
+										oldE = repaired.oldText;
+										newE = repaired.newText;
+										matches = findMatches(text, oldE);
+										repairNote = ` ${repaired.note}`;
+									}
+								}
 								if (matches.length === 0)
 									throw new Error(`edits[${i}] matched nothing in ${guard.relative(abs)}. ` + noMatchMessage("str_replace", guard.relative(abs), text, oldE));
 								if (matches.length > 1 && matches[0].strategy === "exact") throw new Error(`edits[${i}] matched ${matches.length} locations — add more surrounding context.`);
 								const match = matches[0];
-								const replacement = match.strategy === "exact" ? newE : adaptIndentation(text.slice(match.start, match.end), oldE, newE);
+								const cutNote = checkCutAtQuote(text, matches.slice(0, 1), oldE, newE, `edits[${i}]`);
+								const replacement = replacementFor(match, text.slice(match.start, match.end), oldE, newE);
 								text = text.slice(0, match.start) + replacement + text.slice(match.end);
-								report.push(`edits[${i}]: replaced (${match.strategy}).`);
+								report.push(`edits[${i}]: replaced (${match.strategy}).${repairNote}${cutNote(text)}`);
 								editedLines.push(lineNumberAt(text, match.start));
 							} catch (err) {
 								skipped.push(`edits[${i}] NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 							}
 						}
 						if (report.length === 0) throw new Error(`the file is unchanged (no edits written). ${skipped.join("\n")}`);
+						const damage = bracketDamage(guard.relative(abs), before, text, labelledNewTexts(editsRaw, (i) => `edits[${i}]`));
+						if (damage) throw new Error(damage);
 						assertWritable(abs);
 						await snapshot();
 						await writeText(abs, text);
@@ -973,12 +1218,23 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						);
 					}
 					const text = normalizeEol(await readText(abs));
-					const oldText = normalizeEol(input.old_str ?? input.old_text ?? "");
+					let oldText = normalizeEol(input.old_str ?? input.old_text ?? "");
 					if (!oldText) {
 						const keys = Object.keys(input as object).filter((k) => (input as unknown as Record<string, unknown>)[k] != null).join(", ");
 						throw new Error(`old_str is empty or missing (received keys: ${keys || "none"}) — pass the exact text to replace as old_str, and its replacement as new_str.`);
 					}
-					const matches = findMatches(text, oldText);
+					let matches = findMatches(text, oldText);
+					let newText = normalizeEol(input.new_str ?? input.new_text ?? "");
+					let repairNote = "";
+					if (matches.length === 0) {
+						const repaired = repairContext(text, oldText, newText);
+						if (repaired) {
+							oldText = repaired.oldText;
+							newText = repaired.newText;
+							matches = findMatches(text, oldText);
+							repairNote = ` ${repaired.note}`;
+						}
+					}
 					if (matches.length === 0)
 						throw new Error(
 							noMatchMessage("str_replace", guard.relative(abs), text, oldText) +
@@ -989,14 +1245,16 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 							`old_str matched ${matches.length} locations — add more surrounding context, or split into separate str_replace calls.`,
 						);
 					const match = matches[0];
-					const newText = normalizeEol(input.new_str ?? input.new_text ?? "");
-					const replacement = match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+					const cutNote = checkCutAtQuote(text, matches.slice(0, 1), oldText, newText, "str_replace");
+					const replacement = replacementFor(match, text.slice(match.start, match.end), oldText, newText);
+					const next = text.slice(0, match.start) + replacement + text.slice(match.end);
+					const damage = bracketDamage(guard.relative(abs), text, next, [{ label: "str_replace", newText, oldText }]);
+					if (damage) throw new Error(damage);
 					assertWritable(abs);
 					await snapshot();
-					const next = text.slice(0, match.start) + replacement + text.slice(match.end);
 					await writeText(abs, next);
 					return withCurrentContent(
-						`Edited ${guard.relative(abs)} (lines ${lineNumberAt(text, match.start)}+).`,
+						`Edited ${guard.relative(abs)} (lines ${lineNumberAt(text, match.start)}+).${repairNote}${cutNote(next)}`,
 						guard.relative(abs),
 						next,
 						lineNumberAt(next, match.start),
@@ -1131,7 +1389,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		},
 	};
 
-	return [readFile, writeFile, editFile, appendFile, insertLines, listFiles, searchFiles, memoryWrite, runCommand, fileEditor, savePlan, listPlans, readPlan];
+	return [readFile, writeFile, editFile, replaceLines, appendFile, insertLines, listFiles, searchFiles, memoryWrite, runCommand, fileEditor, savePlan, listPlans, readPlan];
 }
 
 /** A leading `cd <dir> &&` whose directory does not exist, resolved against the workspace root. */
@@ -1165,19 +1423,191 @@ function missingCdTarget(command: string, root: string): string | undefined {
 /** The first line where old_text departs from the closest region of the file, with both texts quoted. */
 function firstDifference(text: string, oldText: string): string {
 	const region = mostSimilarRegion(text, oldText);
-	if (!region || region.score <= 0.5) return "";
+	if (!region) return "";
 	const oldLines = oldText.split("\n");
-	const fileLines = region.text.split("\n");
-	for (let i = 0; i < oldLines.length; i++) {
-		if (oldLines[i]!.trim() === (fileLines[i] ?? "").trim()) continue;
-		const at = region.startLine + i;
-		const quote = (s: string | undefined) => JSON.stringify((s ?? "<missing>").slice(0, 160));
-		return `old_text line ${i + 1} is ${quote(oldLines[i])}, but line ${at} of the file is ${quote(fileLines[i])}.`;
+	while (oldLines.length && !oldLines[0]!.trim()) oldLines.shift();
+	while (oldLines.length && !oldLines.at(-1)!.trim()) oldLines.pop();
+	if (!oldLines.length) return "";
+	const all = text.split("\n");
+	// Align old_text against a window around the most similar region, line by line (trimmed), with a longest
+	// common subsequence. The old fixed-offset walk named the wrong line whenever old_text skipped more than one
+	// line, had a different number of blank lines, or stopped partway through a line (nemotron ab2 A/B: "package …
+	// is not in the file" about a line at line 5, because old_text then skipped a 6-line javadoc block).
+	const from = Math.max(0, region.startLine - 1 - 15);
+	const to = Math.min(all.length, region.startLine - 1 + oldLines.length + 40);
+	const win = all.slice(from, to).map((l) => l.trim());
+	const old = oldLines.map((l) => l.trim());
+	const n = old.length;
+	const m = win.length;
+	const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i]![j] = old[i] === win[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+	const pairs: Array<[number, number]> = [];
+	for (let i = 0, j = 0; i < n && j < m; ) {
+		if (old[i] === win[j] && dp[i]![j] === dp[i + 1]![j + 1]! + 1) { pairs.push([i, j]); i++; j++; }
+		else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) i++;
+		else j++;
+	}
+	// A match that ties with the next file line slides forward to it (old_text's `}` matched the `}` one line above the
+	// one it meant, then "left out" the line it meant: ab2-minimal-r2 seq 115).
+	for (let changed = true; changed; ) {
+		changed = false;
+		for (let k = pairs.length - 2; k >= 0; k--) {
+			const [i, j] = pairs[k]!;
+			const [ni, nj] = pairs[k + 1]!;
+			if (ni === i + 1 && nj > j + 1 && win[j] && win[nj - 1] === win[j]) { pairs[k] = [i, nj - 1]; changed = true; }
+		}
+	}
+	// A run of matched blank lines with no text in it is no anchor (a blank line of old_text "matched" the blank line
+	// after the line old_text broke off in: ab2-full-r3 seq 67).
+	for (let k = 0; k < pairs.length; ) {
+		let e = k;
+		while (e + 1 < pairs.length && pairs[e + 1]![0] === pairs[e]![0] + 1 && pairs[e + 1]![1] === pairs[e]![1] + 1) e++;
+		if (pairs.slice(k, e + 1).every(([i]) => !old[i])) pairs.splice(k, e - k + 1);
+		else k = e + 1;
+	}
+	const q = (s: string | undefined) => JSON.stringify((s ?? "<missing>").slice(0, 160));
+	const fileLine = (j: number) => from + j + 1;
+	const lineRange = (a: number, b: number) => (a === b ? `line ${a}` : `lines ${a}-${b}`);
+	const quoteFile = (j0: number, j1: number) => {
+		const shown = all.slice(from + j0, from + j1).filter((l) => l.trim()).slice(0, 3).map((l) => q(l));
+		const more = all.slice(from + j0, from + j1).filter((l) => l.trim()).length - shown.length;
+		return shown.length ? `: ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : " (blank)";
+	};
+	const matched = (k: number) => {
+		const [i, j] = pairs[k]!;
+		let a = k;
+		while (a > 0 && pairs[a - 1]![0] === pairs[a]![0] - 1 && pairs[a - 1]![1] === pairs[a]![1] - 1) a--;
+		return `old_text ${lineRange(pairs[a]![0] + 1, i + 1)} ${pairs[a]![0] === i ? "matches" : "match"} ${lineRange(fileLine(pairs[a]![1]), fileLine(j))} of the file`;
+	};
+	// One old_text line against one file line: where they differ, by column and characters.
+	const lineDiff = (oi: number, fj: number) => {
+		const o = oldLines[oi]!.trim();
+		const f = all[from + fj]!.trim();
+		const at = fileLine(fj);
+		const escaping = backslashDifference(o, f);
+		if (escaping) {
+			// A later line that differs in content is named too, so fixing the backslashes is not a second miss.
+			let also = "";
+			for (let k = oi + 1; k < n; k++) {
+				const ol = old[k]!;
+				const fl = (all[from + fj + k - oi] ?? "").trim();
+				if (ol === fl || backslashDifference(ol, fl)) continue;
+				also = ` old_text line ${k + 1} also differs from line ${at + k - oi} of the file: ${q(oldLines[k])} vs ${q(all[from + fj + k - oi])}.`;
+				break;
+			}
+			return `old_text line ${oi + 1} and line ${at} of the file differ only in backslashes: before \`${escaping.next}\` the file has ${escaping.file} backslash${escaping.file === 1 ? "" : "es"} and your old_text has ${escaping.old}. The file's line ${at}, exactly as written:\n${all[from + fj]}\nCopy the backslashes exactly as the file has them, or use replace_lines with line ${at} so the old text does not need copying.${also}`;
+		}
+		if (oi === n - 1 && f.startsWith(o)) return `old_text ends partway through line ${at} of the file: its last line is ${q(o)}, the file's line is ${q(f)}. old_text must end at the end of a line: copy line ${at} whole.`;
+		let p = 0;
+		while (p < o.length && p < f.length && o[p] === f[p]) p++;
+		let e = 0;
+		while (e < o.length - p && e < f.length - p && o[o.length - 1 - e] === f[f.length - 1 - e]) e++;
+		const mine = o.slice(p, o.length - e);
+		const theirs = f.slice(p, f.length - e);
+		const context = f.slice(Math.max(0, p - 20), p);
+		const what = !mine ? `the file has ${q(theirs)} that your old_text leaves out` : !theirs ? `your old_text has ${q(mine)} that the file does not` : `your old_text has ${q(mine)} where the file has ${q(theirs)}`;
+		return `old_text line ${oi + 1} differs from line ${at} of the file${context ? ` after ${q(context)}` : ""} (column ${p + 1 + (all[from + fj]!.length - all[from + fj]!.trimStart().length)}): ${what}. The file's line ${at}, exactly as written:\n${all[from + fj]}`;
+	};
+	// Which part old_text lines a..b are, against file lines c..d, between two matched stretches.
+	const gap = (oa: number, ob: number, fa: number, fb: number, k: number): string => {
+		const before = k > 0 ? `${matched(k - 1)}, then ` : "";
+		const oldBlank = old.slice(oa, ob).every((l) => !l);
+		const fileBlank = win.slice(fa, fb).every((l) => !l);
+		if (ob - oa > 0 && fb - fa > 0 && oldBlank && fileBlank) return `${before}old_text has ${ob - oa} blank line${ob - oa === 1 ? "" : "s"} where the file has ${fb - fa} (${lineRange(fileLine(fa), fileLine(fb - 1))}). Blank lines count: copy them as the file has them.`;
+		if (ob === oa) {
+			const cont = fb < m ? `, and continues with line ${fileLine(fb)}` : "";
+			if (fb - fa === 1) return `${before}old_text leaves out line ${fileLine(fa)} of the file, ${q(all[from + fa])}, between its lines ${oa} and ${oa + 1}.`;
+			return `${before}old_text leaves out ${lineRange(fileLine(fa), fileLine(fb - 1))} of the file${quoteFile(fa, fb)}${cont}.`;
+		}
+		if (fb === fa) {
+			const blank = oldBlank ? `, all blank: the file has no blank line there` : "";
+			return `${before}old_text ${ob - oa === 1 ? `line ${oa + 1}, ${q(oldLines[oa])}, is` : `lines ${oa + 1}-${ob} are`} not in the file${blank}${fb < m ? `: the file continues with line ${fileLine(fb)}, ${q(all[from + fb])}` : ""}.`;
+		}
+		// Both sides differ: compare the first non-blank line of each.
+		const oi = old.slice(oa, ob).findIndex((l) => l) + oa;
+		const fj = win.slice(fa, fb).findIndex((l) => l) + fa;
+		if (oi >= oa && fj >= fa) return `${before}${lineDiff(oi, fj)}`;
+		return `${before}old_text ${lineRange(oa + 1, ob)} differ from ${lineRange(fileLine(fa), fileLine(fb - 1))} of the file.`;
+	};
+	// Similar enough to name a place: the offset comparison, or half of old_text's lines aligned.
+	const textLines = old.filter((l) => l).length;
+	if (region.score <= 0.5 && pairs.filter(([i]) => old[i]).length * 2 < textLines) return "";
+	// No line matches exactly (every line differs a little): compare old_text's first line with the most similar line.
+	if (!pairs.length) return lineDiff(0, region.startLine - 1 - from);
+	for (let k = 0; k <= pairs.length; k++) {
+		const [pi, pj] = k > 0 ? pairs[k - 1]! : [-1, -1];
+		if (k === pairs.length) {
+			// After the last match: old_text lines left over.
+			if (pi + 1 >= n) return "";
+			const next = win.slice(pj + 1).findIndex((l) => l) + pj + 1;
+			const oi = old.slice(pi + 1).findIndex((l) => l) + pi + 1;
+			if (next > pj && oi > pi && (old[oi]!.length >= 3 || n - oi === 1)) {
+				// The whole blank run before it: from the last matched line with text.
+				let t = k - 1;
+				while (t > 0 && !old[pairs[t]![0]]) t--;
+				const [ti, tj] = pairs[t]!;
+				const oldBlanks = oi - ti - 1;
+				const fileBlanks = next - tj - 1;
+				const blanks = oldBlanks !== fileBlanks ? ` Before it, old_text has ${oldBlanks} blank line${oldBlanks === 1 ? "" : "s"} where the file has ${fileBlanks}: copy them as the file has them.` : "";
+				return `${k > 0 ? `${matched(k - 1)}, then ` : ""}${lineDiff(oi, next)}${blanks}`;
+			}
+			return gap(pi + 1, n, pj + 1, Math.min(m, pj + 1 + (n - pi - 1)), k);
+		}
+		const [ci, cj] = pairs[k]!;
+		if (k === 0) {
+			// Before the first match: only old_text lines count (the file's earlier lines are simply outside old_text).
+			if (ci === 0) continue;
+			// Compare from the match backwards: the line just above it is the one meant (ab2-minimal-r1 seq 62:
+			// an extra `package` line in front, then the license's `/*` copied as `/**`).
+			if (cj > 0 && old[ci - 1] && win[cj - 1]) {
+				const extra = ci - 1 > 0 ? `old_text ${ci - 1 === 1 ? `line 1, ${q(oldLines[0])}, is` : `lines 1-${ci - 1} are`} not in the file above line ${fileLine(cj - 1)}. ` : "";
+				return `${extra}${lineDiff(ci - 1, cj - 1)}`;
+			}
+			const fa = Math.max(0, cj - ci);
+			return gap(0, ci, fa, cj, 0);
+		}
+		if (ci === pi + 1 && cj === pj + 1) continue;
+		return gap(pi + 1, ci, pj + 1, cj, k);
 	}
 	return "";
 }
 
-function noMatchMessage(label: string, file: string, text: string, oldText: string): string {
+/** When two lines are identical except for the number of backslashes somewhere, the first such run. */
+export function backslashDifference(oldLine: string, fileLine: string): { old: number; file: number; next: string } | undefined {
+	if (oldLine === fileLine || oldLine.replace(/\\/g, "") !== fileLine.replace(/\\/g, "")) return undefined;
+	let i = 0;
+	let j = 0;
+	while (i <= oldLine.length && j <= fileLine.length) {
+		let a = 0;
+		while (oldLine[i + a] === "\\") a++;
+		let b = 0;
+		while (fileLine[j + b] === "\\") b++;
+		if (a !== b) return { old: a, file: b, next: oldLine[i + a] ?? fileLine[j + b] ?? "end of line" };
+		i += a + 1;
+		j += b + 1;
+	}
+	return undefined;
+}
+
+/** For an old_text too short to name a place (a lone `}`), the way to address one line: its number (nemotron
+ *  adv-v10-plan-r16 T14–T15 sent old_text `}`, which matched 77 places, twice). Undefined for longer old_text. */
+export function ambiguousMessage(label: string, oldText: string, count: number): string | undefined {
+	const t = oldText.trim();
+	if (/[A-Za-z0-9]/.test(t) && !(/^[\w.]+;?$/.test(t) && count >= 5)) return undefined;
+	return `${label}: old_text ${JSON.stringify(oldText.trim())} matches ${count} places, so it cannot name one. To change or delete one line, use replace_lines with its line number (start_line = end_line = N; new_text "" deletes it), or include the line above it in old_text.`;
+}
+
+export function noMatchMessage(label: string, file: string, text: string, oldText: string, newText?: string): string {
+	// An edit whose replacement is already in the file was made before (r14 T9 re-sent T7's applied edit):
+	// say so, instead of offering a near match the model then copies into the same edit again.
+	// Whole lines only, and at least two of them: a short replacement ("x", one common line) is in many files by chance.
+	const newLines = (newText ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+	if (newLines.length >= 2 && newText!.trim() !== oldText.trim()) {
+		const fileTrim = text.split("\n").map((l) => l.trim());
+		const hits: number[] = [];
+		for (let i = 0; i + newLines.length <= fileTrim.length && hits.length < 2; i++) if (newLines.every((l, k) => fileTrim[i + k] === l)) hits.push(i + 1);
+		if (hits.length === 1) return `${label}: old_text is not in ${file}, but its new_text already is (lines ${hits[0]}-${hits[0]! + newLines.length - 1}): this change was already made. Do not send it again.`;
+	}
 	// Whitespace and indentation already match line by line (matching.ts). What fails is a copy
 	// that differs in content: a comment block the model did not carry, a line from an older read
 	// (eval csv-nemotron r15/r14). Snippets of the closest region keep producing near-misses, so
@@ -1193,7 +1623,7 @@ function noMatchMessage(label: string, file: string, text: string, oldText: stri
 		return `${prefix}${label}: old_text was not found in ${file}. The current content of ${file} is below, exactly as it is now. Re-issue the edit with old_text copied from this text (no line numbers):\n<<<\n${text}\n>>>`;
 	}
 	const region = mostSimilarRegion(text, oldText);
-	let message = `${label}: old_text was not found in ${file}.`;
+	let message = `${prefix}${label}: old_text was not found in ${file}.`;
 	if (region && region.score > 0.5) {
 		const endLine = region.startLine + region.text.split("\n").length - 1;
 		message += ` The most similar text (${Math.round(region.score * 100)}% similar) is lines ${region.startLine}-${endLine} of the current file:\n<<<\n${region.text}\n>>>\nCopy old_text from those lines exactly (no line numbers); the file is too large to show whole.`;

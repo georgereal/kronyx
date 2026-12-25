@@ -25,11 +25,13 @@
  * event, a wrong denial costs a run.
  */
 
+import { blankStringsAndComments } from "../tools/requirementCheck";
 import type { HookRule } from "../core/contracts";
 import type { SteerContext } from "./steering";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 import { classifyCallShape } from "../core/projections";
 import { LANGUAGE_INTEL_TOOLS } from "../tools/readOnly";
+import { classifyCompileErrors, workspaceDeclarations } from "../tools/compileErrorKind";
 
 /** Language-intelligence tools whose successful output confirms symbol names
  *  (LANGUAGE_INTEL_TOOLS minus get_call_hierarchy, whose output names callers,
@@ -61,6 +63,14 @@ const BUILTIN_SYMBOLS = new Set([
 	"Test", "BeforeAll", "BeforeEach", "AfterEach", "AfterAll", "Disabled", "DisplayName", "Timeout",
 	"Assertions", "Assert", "Assumptions", "ParameterizedTest", "ValueSource", "MethodSource", "CsvSource",
 	"StringUtils", "CollectionUtils", "ObjectUtils", "ArrayUtils", "BooleanUtils", "NumberUtils",
+	// java.lang wrappers and core types (r7: Integer was flagged as an unconfirmed API)
+	"Integer", "Long", "Double", "Float", "Short", "Byte", "Character", "Boolean", "Number", "Void", "CharSequence",
+	"Throwable", "Iterable", "Appendable", "Readable", "StrictMath", "Character.UnicodeBlock",
+	"IOException", "UncheckedIOException", "FileNotFoundException", "NoSuchFileException", "InputStreamReader",
+	"OutputStreamWriter", "LinkedHashMap", "LinkedHashSet", "EnumMap", "EnumSet", "SortedMap", "SortedSet",
+	"NavigableMap", "NavigableSet", "PriorityQueue", "ArrayDeque", "OptionalInt", "OptionalLong", "OptionalDouble",
+	"IdentityHashMap", "WeakHashMap", "BitSet", "Map.Entry", "Entry", "AbstractMap", "DecimalFormat", "NumberFormat",
+	"String.format", "Locale.ROOT",
 	// java.util / common
 	"List", "Map", "Set", "Optional", "ArrayList", "LinkedList", "HashMap", "HashSet", "TreeMap", "TreeSet",
 	"Collections", "Arrays", "Objects", "Stream", "Collectors", "IntStream", "LongStream", "DoubleStream",
@@ -229,9 +239,12 @@ const collectWriteContent = (input: unknown): string => {
 
 const candidateSymbols = (content: string): string[] => {
 	const found = new Set<string>();
+	// Names in comments and string literals are prose, not code (nemotron adv-v10-plan-r10: "CSV, XLSX" from the
+	// model's comments were flagged as unconfirmed APIs).
+	const code = blankStringsAndComments(content);
 	for (const pattern of WRITE_SYMBOL_PATTERNS) {
 		pattern.lastIndex = 0;
-		for (const m of content.matchAll(pattern)) {
+		for (const m of code.matchAll(pattern)) {
 			const name = m[1];
 			if (name && name.length > 1 && !BUILTIN_SYMBOLS.has(name)) found.add(name);
 		}
@@ -248,7 +261,7 @@ export function undeclaredSymbols(text: string, fileText: string): string[] {
  * Registered rules for symbol grounding. Returns [] callers can spread into
  * builtinRules unconditionally — state is per-invocation.
  */
-export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool"; rule: HookRule<unknown> }> {
+export function symbolGroundingRules(opts: { workspaceRoot?: string } = {}): Array<{ point: "beforeTool" | "afterTool"; rule: HookRule<unknown> }> {
 	/** Symbols confirmed via language intelligence. */
 	const confirmed = new Set<string>();
 	/** Symbols written but not yet confirmed by intel or a green compile. */
@@ -297,7 +310,15 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 				.filter((line) => line.length > 8 && /error|fail|cannot find symbol|expected|ERR!|Tests run/i.test(line))
 				.slice(0, 8)
 				.join(" | ");
-			if (SYMBOL_ERROR.test(spec)) {
+			// Only a gap a member lookup can answer earns the note: a name missing on a library type, a type nobody
+			// declares, or a member misremembered on a platform type (File.writeBytes — the real members answer it).
+			// An undeclared local, a missing member on the project's own class, or a type mismatch between its own
+			// and platform types is the model's own code: the compiler's text is the answer (solar adv-v11: 17
+			// turns of "confirm the real API" over a four-line parsing slip). Shapes the classifier does not know
+			// fall back to the text match.
+			const classified = classifyCompileErrors(output ?? "", workspaceDeclarations(opts.workspaceRoot, { fresh: true }));
+			const apiGap = classified.length ? classified.some((e) => e.kind === "unknown-api" || e.kind === "standard-api") : SYMBOL_ERROR.test(spec);
+			if (apiGap) {
 				symbolErrorOwed = true;
 				const loc = firstErrorLocation(spec);
 				const aim = loc ? ` First error location: ${loc} —` : "";
@@ -321,7 +342,12 @@ export function symbolGroundingRules(): Array<{ point: "beforeTool" | "afterTool
 			if (classifyCallShape(call.name, call.input) !== "write") return { kind: "allow" };
 			const content = collectWriteContent(call.input);
 			if (!content) return { kind: "allow" };
-			const candidates = candidateSymbols(content);
+			// Types the workspace declares are the project's own code, not an API to confirm (solar adv-v11:
+			// the model's own Repo and CsvReader were flagged as unconfirmed on every write).
+			const own = workspaceDeclarations(opts.workspaceRoot, { fresh: true }).types;
+			// A name the write itself imports from the platform (java.*, javax.*, jdk.*) is a standard class, not an API to confirm.
+			const platform = new Set([...content.matchAll(/^\s*import\s+(?:static\s+)?(?:java|javax|jdk)\.[\w.]*\.([A-Z]\w*)\s*;/gm)].map((m) => m[1]!));
+			const candidates = candidateSymbols(content).filter((name) => !own.has(name) && !platform.has(name) && !BUILTIN_SYMBOLS.has(name));
 			const unverified = candidates.filter((name) => !confirmed.has(name) && !noted.has(name));
 			for (const name of candidates) {
 				if (!confirmed.has(name) && !BUILTIN_SYMBOLS.has(name)) pending.add(name);

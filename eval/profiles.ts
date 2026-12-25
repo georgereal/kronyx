@@ -39,15 +39,17 @@ const STORE_PATH = path.resolve(process.cwd(), "eval/profiles.sqlite");
 const PROVIDER_ALIASES: Record<string, string> = { "open-router": "openrouter", "vercel": "vercel-ai-gateway" };
 const canonicalProvider = (p: string) => PROVIDER_ALIASES[p] ?? p;
 
-export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis, quality?: { passed: number; total: number }, schema?: { variants: number; refusals: number; fingerprints: SchemaFingerprint[] }): ModelProfile | undefined {
+export function ingestEvalRun(providerId: string, modelId: string, scenario: string, a: Analysis, quality?: { passed: number; total: number }, schema?: { variants: number; refusals: number; fingerprints: SchemaFingerprint[] }, ts?: string): ModelProfile | undefined {
 	providerId = canonicalProvider(providerId);
 	// A run that never reached the model (invalid id, upstream 400) carries
 	// zero behavioral signal — ingesting it would poison the means.
 	if (a.turns === 0) return undefined;
 	const db = new Database(STORE_PATH);
 	try {
+		// A run recorded with a stable timestamp (its first event) is ingested once: re-ingesting is a no-op.
+		if (ts && db.prepare("SELECT 1 FROM model_profile_runs WHERE provider_id=? AND model_id=? AND scenario=? AND ts=?").get(providerId, modelId, scenario, ts)) return undefined;
 		const rec: RunProfileRecord = {
-			providerId, modelId, source: "eval", scenario, ts: new Date().toISOString(),
+			providerId, modelId, source: "eval", scenario, ts: ts ?? new Date().toISOString(),
 			signals: {
 				turns: a.turns,
 				totalInputTokens: a.totalInputTokens,

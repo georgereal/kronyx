@@ -53,6 +53,7 @@ export function createModelAdapter(transport: TransportKind, config: OpenAIPortC
 		shape,
 		...(constraints.stateless ? { stateless: true } : {}),
 		...(constraints.extras ? { extras: constraints.extras } : {}),
+		...(constraints.strictTools?.(config.modelId) ? { strictTools: true } : {}),
 		explicit: preference !== "auto",
 	};
 	return openaiAdapter(shaped);

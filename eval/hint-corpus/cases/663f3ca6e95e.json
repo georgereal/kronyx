@@ -1,0 +1,22 @@
+{
+ "id": "663f3ca6e95e",
+ "run": "results/ide-matrix/csv-solar-v8-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 245,
+ "by": "model",
+ "command": "mvn -q test > /tmp/t.log 2>&1; echo \"MVN_EXIT=$?\"; grep -E \"Tests run|ERROR|FAIL\" /tmp/t.log | head -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-o8qecU/src/test/java/com/threadestimator/CSVReaderTest.java:[39,23] no suitable constructor found for PrintStream(com.threadestimator.CSVReaderTest.StringWriterBuffer,boolean,java.nio.charset.Charset)  [× 4 occurrences in output]\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR]     constructor java.io.PrintStream.PrintStream(java.io.OutputStream,boolean,java.lang.String) is not applicable\n[ERROR]       (argument mismatch; com.threadestimator.CSVReaderTest.StringWriterBuffer cannot be converted to java.io.OutputStream)  [× 4 occurrences in output]\n[ERROR]     constructor java.io.PrintStream.PrintStream(java.io.OutputStream,boolean,java.nio.charset.Charset) is not applicable\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 39,
+   "column": 23,
+   "message": "no suitable constructor found for PrintStream(com.threadestimator.CSVReaderTest.StringWriterBuffer,boolean,java.nio.charset.Charset)",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "abd985557157555bc76b749240b2af2ed2a8588e",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "e1905c8ac1ab19309005a460fcfe08ac6fa825b7",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "c2576dd263ac7c67c069b06aac00846615d01476"
+ }
+}

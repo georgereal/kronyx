@@ -1,0 +1,22 @@
+{
+ "id": "4d4ac4b92914",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 146,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/CsvReader.java:[37,91] incompatible types: java.lang.String cannot be converted to long\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/CsvReader.java:[37,91] incompatible types: java.lang.String cannot be converted to long\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 37,
+   "column": 91,
+   "message": "incompatible types: java.lang.String cannot be converted to long",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "2e78a5f2f6528d74c87021dd191e3cda27a037e4",
+  "src/main/java/com/threadestimator/ServerSpecRow.java": "8803dac83b93aa53eb6f3f0a62a1f9bdaa74e296",
+  "src/main/java/com/threadestimator/FileSizeParser.java": "8da48fb617dd1186e28fad10a35467fbe89ad14c"
+ }
+}

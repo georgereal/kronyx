@@ -1,0 +1,86 @@
+{
+ "id": "faac6f3717c0",
+ "run": "results/ide-matrix/adv-solar-v3-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 265,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[35,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[40,28] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[48,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[56,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[66,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[71,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[78,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[99,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[136,20] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[154,16] incompatible types: java.lang.String cannot be converted to int\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[35,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[40,28] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[48,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[56,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[66,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[71,36] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[78,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[99,24] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[136,20] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-LDtPpY/src/main/java/com/threadestimator/ThreadEstimator.java:[154,16] incompatible types: java.lang.String cannot be converted to int\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 35,
+   "column": 24,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 40,
+   "column": 28,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 48,
+   "column": 36,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 56,
+   "column": 36,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 66,
+   "column": 36,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 71,
+   "column": 36,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 78,
+   "column": 24,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 99,
+   "column": 24,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 136,
+   "column": 20,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 154,
+   "column": 16,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "f0151ddb89ad3d2ddc59328e845a4a32dcf601c7",
+  "src/main/java/com/threadestimator/TableReader.java": "2dccdeda9a33d4c741aec22fc552ad3d43afdf0f",
+  "src/main/java/com/threadestimator/CsvReader.java": "43a9052d48f223eec186797b31f2c8d8a11cc7ae",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "03c82e0e4b9b09e32a63f7f58d92eea8fb554114"
+ }
+}

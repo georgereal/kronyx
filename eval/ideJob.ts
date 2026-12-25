@@ -5,7 +5,7 @@
  *   node scripts/eval-ide-job.mjs --scenario=<id> [--model=<id> --profile=<name>]
  *                                 [--engine=<kind>] [--mode=<mode>] [--timeout=<ms>]
  *                                 [--root=<workspace>] [--probe=<file>] [--ls-wait=<ms>]
- *                                 [--execution-mode=scaffolded|continuous|full-continuous] [--keep-open]
+ *                                 [--execution-mode=scaffolded|continuous|full-continuous] [--close]
  *
  * The driver prepares the scenario's disposable workspace (same prepare() /
  * fixtureWorkspace() the CLI eval uses — in-place scenarios are refused: an
@@ -14,7 +14,7 @@
  * that folder, and polls <resultsDir>/eval-done.json. The extension claims
  * the job on activation, waits for language-server readiness, runs the task
  * through the literal SessionController path with auto-approved writes,
- * exports session.jsonl + report.json, writes eval-done.json, and closes
+ * exports session.jsonl + report.json, writes eval-done.json, and (with --close) closes
  * the window.
  *
  * Env:
@@ -29,6 +29,7 @@
  *   KRONYX_EVAL_TIMEOUT_MS  done-file poll budget (default 60 min)
  */
 
+import { postRunCell, postRunConsole } from "./postRun";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync } from "node:fs";
@@ -53,14 +54,20 @@ interface Args {
 	lsWait: number;
 	stallMs?: number;
 	tokenCeiling?: number;
+	/** Overrides the scenario's turn cap: a short probe of the opening turns (facts → plan). */
+	maxTurns?: number;
 	noCompaction?: boolean;
+	contextScope?: "task";
+	/** A/B experiment arm: "minimal" switches off the steering notes and gates named in src/harness/core/arms.ts. */
+	arm?: "minimal";
 	results?: string;
 	extensions: string[];
 	executionMode?: "scaffolded" | "continuous" | "full-continuous";
 	autonomy?: AutonomyTier;
 	/** Behavior profile id from the active rule set (explicit; wins over the model match). */
 	behavior?: string;
-	keepOpen?: boolean;
+	/** Close the job window when the run ends. Off by default: the window stays open so each step can be inspected. */
+	close?: boolean;
 	noBuild?: boolean;
 }
 
@@ -82,8 +89,11 @@ function parseArgs(argv: string[]): Args {
 		else if (k === "ls-wait") args.lsWait = Number(val);
 		else if (k === "stall-ms") args.stallMs = Number(val);
 		else if (k === "token-ceiling") args.tokenCeiling = Number(val);
+		else if (k === "max-turns") args.maxTurns = Number(val);
 		else if (k === "no-compaction") args.noCompaction = true;
-		else if (k === "keep-open") args.keepOpen = true;
+		else if (k === "context-scope" && val === "task") args.contextScope = "task";
+		else if (k === "arm" && val === "minimal") args.arm = "minimal";
+		else if (k === "close") args.close = true;
 		else if (k === "execution-mode") {
 			if (val !== "scaffolded" && val !== "continuous" && val !== "full-continuous") {
 				console.error(`--execution-mode must be "scaffolded", "continuous", or "full-continuous", got: ${val}`);
@@ -187,6 +197,8 @@ async function evalGates(sc: Scenario, root: string, done: Record<string, unknow
 	writeFileSync(path.join(path.dirname(sessionCopy), "trace.md"), `${renderTraceMarkdown(trace)}\n`);
 	writeFileSync(path.join(path.dirname(sessionCopy), "trace.json"), `${JSON.stringify(trace, null, 2)}\n`);
 	console.log(renderTraceSummary(trace));
+	// Post-run checks after every run: postrun.json plus a section at the top of trace.md.
+	for (const line of postRunConsole(path.basename(path.dirname(sessionCopy)), postRunCell(path.dirname(sessionCopy), { scenarioId: sc.id, workspace: root }))) console.log(line);
 	return gates;
 }
 
@@ -222,7 +234,7 @@ function scanResultArtifacts(resultsDir: string, knownSecrets: string[]): string
 async function main(): Promise<void> {
 	const args = parseArgs(process.argv.slice(2));
 	if (!args.scenario) {
-		console.error("usage: eval-ide-job --scenario=<id> [--model --profile --engine --mode --timeout --root --probe --ls-wait --results --autonomy=<tier> --behavior=<profile-id> --execution-mode --no-build --keep-open]");
+		console.error("usage: eval-ide-job --scenario=<id> [--model --profile --engine --mode --timeout --root --probe --ls-wait --results --autonomy=<tier> --behavior=<profile-id> --execution-mode --no-build --close]");
 		process.exit(2);
 	}
 	const sc = SCENARIOS.find((s) => s.id === args.scenario);
@@ -293,19 +305,22 @@ async function main(): Promise<void> {
 		...(provider ? { provider } : {}),
 		...(args.mode ?? sc.mode ? { mode: args.mode ?? sc.mode } : {}),
 		...(args.engine ? { engine: args.engine } : {}),
-		...(sc.maxTurns ? { maxTurns: sc.maxTurns } : {}),
+		...(args.maxTurns ?? sc.maxTurns ? { maxTurns: args.maxTurns ?? sc.maxTurns } : {}),
 		languageServerWaitMs: args.lsWait,
 		...(args.probe ? { probePath: args.probe } : {}),
 		...(args.stallMs ? { stallMs: args.stallMs } : {}),
 		...(args.tokenCeiling ? { inputTokenCeiling: args.tokenCeiling } : {}),
 		...(args.noCompaction ? { compaction: false } : {}),
+		...(args.contextScope ? { contextScope: args.contextScope } : {}),
+		...(args.arm ? { arm: args.arm } : {}),
 		wireCapture: true,
 		scenarioId: sc.id,
 		build: driverBuildProvenance(),
 		resultsDir,
-		closeWhenDone: !args.keepOpen,
+		closeWhenDone: args.close === true,
 	};
 	writeFileSync(path.join(root, ".kronyx", "eval-job.json"), JSON.stringify(job, null, 2));
+	disableJavaAutobuild(root);
 	writeFileSync(path.join(resultsDir, "job.json"), JSON.stringify(redactArtifact({ ...job, root }, env.KRONYX_EVAL_API_KEY ? [env.KRONYX_EVAL_API_KEY] : []), null, 2));
 
 	const cli = editorCli();
@@ -423,3 +438,18 @@ main().catch((err) => {
 	console.error(err instanceof Error ? err.message : err);
 	process.exit(2);
 });
+
+/** The Java language server's autobuild writes into target/ while the harness's own builds run there: r14's baseline
+ *  `mvn -q test` failed in 3s with ExcelReader "not found", which passed in r11-r13, and r8's false pass came from an
+ *  IDE stub class. Eval workspaces turn autobuild off; the server still parses and reports diagnostics on open files. */
+function disableJavaAutobuild(root: string): void {
+	const file = path.join(root, ".vscode", "settings.json");
+	let settings: Record<string, unknown> = {};
+	try {
+		settings = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+	} catch {
+		/* none, or not plain JSON: start fresh */
+	}
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, JSON.stringify({ ...settings, "java.autobuild.enabled": false }, null, 2));
+}

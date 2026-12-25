@@ -1,0 +1,62 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        String filePath = (args.length > 0) ? args[0] : Config.DEFAULT_INPUT;
+        if (filePath == null || filePath.isBlank()) {
+            System.err.println("No input file specified.");
+            System.exit(1);
+            return;
+        }
+
+        String extension = extensionOf(filePath);
+        if (!extension.equals(".csv") && !extension.equals(".xlsx")) {
+            System.err.println("Unsupported file type '." + extension + "' for input file: " + filePath
+                    + "\nOnly .csv and .xlsx inputs are supported.");
+            System.exit(1);
+            return;
+        }
+
+        if (!new File(filePath).isFile()) {
+            System.err.println("Input file not found: " + filePath);
+            System.exit(1);
+            return;
+        }
+
+        try {
+            if (extension.equals(".csv")) {
+                new CSVReader(filePath).read();
+            } else {
+                new ExcelReader(filePath).read();
+            }
+        } catch (FileNotFoundException e) {
+            System.err.println("Input file not found: " + filePath);
+            System.exit(1);
+        } catch (IOException e) {
+            System.err.println("Error reading the file: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static String extensionOf(String path) {
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash) return "";
+        return path.substring(dot + 1).toLowerCase();
+    }
+}

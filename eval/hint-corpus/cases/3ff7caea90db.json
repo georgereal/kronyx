@@ -1,0 +1,40 @@
+{
+ "id": "3ff7caea90db",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 155,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[222,17] cannot find symbol\n  symbol:   variable rows\n  location: class com.threadestimator.RepoReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[224,24] cannot find symbol\n  symbol:   variable rows\n  location: class com.threadestimator.RepoReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[226,32] incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[222,17] cannot find symbol\n[ERROR]   symbol:   variable rows\n[ERROR]   location: class com.threadestimator.RepoReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[224,24] cannot find symbol\n[ERROR]   symbol:   variable rows\n[ERROR]   location: class com.threadestimator.RepoReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[226,32] incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 222,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable rows",
+    "location": "class com.threadestimator.RepoReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 224,
+   "column": 24,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable rows",
+    "location": "class com.threadestimator.RepoReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 226,
+   "column": 32,
+   "message": "incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "a567db073200339ea38b3e4f36a8c95844837539"
+ }
+}

@@ -1,0 +1,440 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class ThreadEstimator {
+
+    private static final Pattern SIZE_PATTERN = Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*[BKMGT]?B?\\s*$", Pattern.CASE_INSENSITIVE);
+
+    public static void main(String[] args) {
+        List<Row> allRows = new ArrayList<>();
+        int duplicateCount = 0;
+        boolean hasPrinted = false;
+
+        String[] inputPaths;
+        if (args.length == 0) {
+            inputPaths = new String[]{Config.DEFAULT_INPUT};
+        } else {
+            inputPaths = args;
+        }
+
+        for (String path : inputPaths) {
+            String extension = getExtension(path);
+            List<Row> rows;
+            switch (extension) {
+                case "csv":
+                    rows = readCsv(path);
+                    break;
+                case "xlsx":
+                    rows = readXlsx(path);
+                    break;
+                default:
+                    System.err.println("Error: unknown file extension '" + extension + "' for path: " + path);
+                    System.exit(1);
+                    continue;
+            }
+
+            for (Row row : rows) {
+                // Dedup: keep first occurrence of githuburl
+                boolean alreadySeen = false;
+                for (Row existing : allRows) {
+                    if (existing.githuburl.equals(row.githuburl)) {
+                        alreadySeen = true;
+                        duplicateCount++;
+                        break;
+                    }
+                }
+                if (alreadySeen) continue;
+
+                allRows.add(row);
+            }
+        }
+
+        // Determine sort order
+        SortOrder sortOrder = SortOrder.INPUT_ORDER;
+        int topN = -1;
+        boolean csvFormat = false;
+
+        // Parse flags from remaining args (but args are already consumed as paths...
+        // Actually we need to handle --sort and --top as separate args.
+        // Let's rethink: args can be paths OR flags. We need to parse them.
+        // Actually, re-reading the requirement: "main accepts one or more input paths as CLI arguments, in order"
+        // and then "--sort=size sorts by byte size descending"
+        // So the flags are part of the args. We need to separate paths from flags.
+        
+        // Let's re-parse: treat anything starting with -- as a flag, rest as paths
+        List<String> pathArgs = new ArrayList<>();
+        List<String> flagArgs = new ArrayList<>();
+        for (String arg : args) {
+            if (arg.startsWith("--")) {
+                flagArgs.add(arg);
+            } else {
+                pathArgs.add(arg);
+            }
+        }
+
+        if (pathArgs.isEmpty()) {
+            pathArgs = new ArrayList<>(List.of(Config.DEFAULT_INPUT));
+        }
+
+        for (String flag : flagArgs) {
+            if (flag.equals("--sort=size")) {
+                sortOrder = SortOrder.SIZE_DESC;
+            } else if (flag.equals("--sort=name")) {
+                sortOrder = SortOrder.NAME_CASE_INSENSITIVE;
+            } else if (flag.startsWith("--top=")) {
+                try {
+                    topN = Integer.parseInt(flag.substring(6));
+                } catch (NumberFormatException e) {
+                    // ignore invalid
+                }
+            } else if (flag.equals("--format=csv")) {
+                csvFormat = true;
+            }
+        }
+
+        // Apply sorting
+        if (sortOrder == SortOrder.SIZE_DESC) {
+            allRows.sort(Comparator.comparingLong((Row r) -> r.fileSizeBytes).reversed());
+        } else if (sortOrder == SortOrder.NAME_CASE_INSENSITIVE) {
+            allRows.sort(Comparator.comparing((Row r) -> r.reponame).ignoringCase());
+        }
+        // INPUT_ORDER: no sort needed
+
+        // Apply top N
+        if (topN > 0 && topN < allRows.size()) {
+            allRows = allRows.subList(0, topN);
+        }
+
+        // Determine max width for githuburl column? No, just print as-is.
+
+        // Print rows
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+            for (Row row : allRows) {
+                System.out.println(row.githuburl + "," + row.reponame + "," + row.fileSizeBytes);
+                hasPrinted = true;
+            }
+        } else {
+            for (Row row : allRows) {
+                String formattedSize = formatBytes(row.fileSizeBytes);
+                System.out.printf("[%s](%s),%s,%s\n", row.reponame, row.githuburl, row.reponame, formattedSize);
+                hasPrinted = true;
+            }
+        }
+
+        // Summary
+        if (hasPrinted) {
+            long totalSize = allRows.stream().mapToLong(r -> r.fileSizeBytes).sum();
+            String humanTotal = formatBytes(totalSize);
+            System.out.printf("Processed %d repos, total size %s\n", allRows.size(), humanTotal);
+            System.exit(0);
+        } else {
+            System.exit(2);
+        }
+    }
+
+    private static String getExtension(String path) {
+        int lastDot = path.lastIndexOf('.');
+        if (lastDot > 0 && lastDot < path.length() - 1) {
+            return path.substring(lastDot + 1).toLowerCase();
+        }
+        return "";
+    }
+
+    private static List<Row> readXlsx(String path) {
+        // Use ExcelReader to read the file and parse its output
+        try {
+            ExcelReader reader = new ExcelReader(path);
+            reader.read();
+            // Parse the stdout output - but this is tricky because ExcelReader prints directly
+            // We need a different approach for xlsx
+            return null; // placeholder
+        } catch (IOException e) {
+            System.err.println("Error reading Excel file: " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static List<Row> readCsv(String path) {
+        List<Row> rows = new ArrayList<>();
+        try {
+            java.util.Scanner scanner = new java.util.Scanner(new java.io.File(path));
+            boolean header = true;
+            while (scanner.hasNextLine()) {
+                String line = scanner.nextLine();
+                if (header) {
+                    header = false;
+                    continue; // skip header
+                }
+                String[] parts = line.split(",", -1);
+                if (parts.length >= 3) {
+                    String githuburl = parts[0].trim();
+                    String reponame = parts[1].trim();
+                    String filesizeStr = parts[2].trim();
+                    long fileSize = parseFileSizePlain(filesizeStr);
+                    if (fileSize < 0) {
+                        // malformed
+                        System.err.println("Skipping row in " + path + " line " + (rows.size() + 2) + ": bad value '" + filesizeStr + "'");
+                        continue;
+                    }
+                    rows.add(new Row(githuburl, reponame, fileSize));
+                }
+            }
+            scanner.close();
+        } catch (IOException e) {
+            System.err.println("Error reading CSV file: " + e.getMessage());
+        }
+        return rows;
+    }
+
+    private static long parseFileSizePlain(String text) {
+        // Try to parse a human-readable size string like "512KB", "1.5 MB", "2 GB", "1024"
+        if (text == null || text.isEmpty()) return -1;
+        
+        // Check for suffix-based sizes
+        String upper = text.toUpperCase().trim();
+        
+        // GB
+        if (upper.endsWith(" GB")) {
+            try {
+                double val = Double.parseDouble(upper.substring(0, upper.length() - 3).trim());
+                return (long) (val * 1024 * 1024 * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        // MB
+        if (upper.endsWith(" MB")) {
+            try {
+                double val = Double.parseDouble(upper.substring(0, upper.length() - 3).trim());
+                return (long) (val * 1024 * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        // KB
+        if (upper.endsWith(" KB")) {
+            try {
+                double val = Double.parseDouble(upper.substring(0, upper.length() - 3).trim());
+                return (long) (val * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        // Bytes (plain number)
+        try {
+            return Long.parseLong(text.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    // Parse the output format from ExcelReader: "[reponame](githuburl),reponame,formattedSize"
+    // We need to extract the data differently. Let me rethink this.
+    
+    // Actually, for xlsx we need to get the raw data. Since ExcelReader prints directly,
+    // we could capture its output. But that's fragile. Let me check if there's another way.
+    
+    // Actually, looking at the ExcelReader more carefully - it prints System.out.printf...
+    // We could redirect stdout and parse the output. But that's complex.
+    
+    // Alternative: for xlsx files, we could use Apache POI directly in ThreadEstimator.
+    // But the requirement says ".xlsx uses the existing ExcelReader unchanged"
+    // And "Code that needs those values from ExcelReader gets them from that output (capture System.out around the call and parse it); the plan's step says how."
+    
+    // So the approach is: capture ExcelReader's stdout output and parse it.
+    // But that's tricky because we're running from main, not from a test.
+    
+    // Let me re-think the design. The ExcelReader.read() prints output. 
+    // We could have ThreadEstimator call ExcelReader and capture its output.
+    
+    // Actually, let me look at this differently. The requirement says:
+    // ".xlsx uses the existing ExcelReader unchanged"
+    // And looking at how the code works, ExcelReader.read() already prints the formatted output.
+    // 
+    // So one approach: have ThreadEstimator use ExcelReader for xlsx, capture its stdout, 
+    // and parse the output to extract the rows.
+    
+    // But there's a problem: ExcelReader also prints error messages to stderr.
+    // And we need to extract the raw data (githuburl, reponame, fileSize in bytes).
+    
+    // Let me re-read the ExcelReader output format:
+    // System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+    // So output like: [alpha](https://github.com/acme/alpha),alpha,512.00 KB
+    
+    // We need to parse this to get githuburl, reponame, and filesize in bytes.
+    // The formattedSize is human-readable, but we need bytes for sorting.
+    
+    // Hmm, this is getting complex. Let me think about a cleaner approach.
+    
+    // Actually, maybe I should add a method to ExcelReader that returns the data?
+    // But the requirement says "must stay unchanged".
+    
+    // OK, so I need to capture and parse the output. Let me do that.
+    
+    // Wait, re-reading the requirements more carefully:
+    // "Each path is chosen by extension: .csv uses a CSV reader, .xlsx uses the existing ExcelReader unchanged."
+    // This means for .xlsx, we use ExcelReader.read() which prints output.
+    // We then capture and parse that output.
+    
+    // But for sorting, we need the actual byte sizes, not the formatted sizes.
+    // And for dedupe, we need the githuburl.
+    // And for the summary, we need total size.
+    
+    // So we need to extract from the printed output: reponame, githuburl, and filesize in bytes.
+    // The printed format is: [reponame](githuburl),reponame,formattedSize
+    // We can parse the githuburl and reponame from the markdown link format.
+    // For filesize, we need to convert formattedSize back to bytes, or...
+    
+    // Actually, let me re-think. Maybe I should modify the approach:
+    // For CSV files, parse directly and get byte sizes.
+    // For XLSX files, capture ExcelReader output and parse it.
+    // But we need byte sizes for sorting...
+    
+    // Looking at ExcelReader.parseFileSize() - it parses a cell value and returns bytes.
+    // And formatFilesize() converts bytes to human-readable.
+    // If I could get ExcelReader to give me the raw parseFileSize result...
+    // But it's private.
+    
+    // The hint says: "Code that needs those values from ExcelReader gets them from that output
+    // (capture System.out around the call and parse it); the plan's step says how."
+    
+    // So I need to capture stdout when ExcelReader.read() is called, and parse the output.
+    // The output format is: "[reponame](githuburl),reponame,formattedSize"
+    // I can parse githuburl and reponame from the link.
+    // For the size, I can use formatFilesize's inverse, or I can call ExcelReader's parseFileSize
+    // by creating a subclass... but that's messy.
+    
+    // Actually wait - maybe I should just re-read the ExcelReader output and parse the formattedSize,
+    // then convert it back to bytes using the same logic as formatFilesize.
+    // Or better: I can parse the original cell value... but I don't have access to it.
+    
+    // Let me look at this from a different angle. The CSV reader I wrote gives me byte sizes directly.
+    // For XLSX, maybe I should use reflection or... no, that's bad.
+    
+    // Actually, the simplest approach: capture ExcelReader output, parse reponame and githuburl,
+    // and for the size, since we need it for sorting and the summary, we need to convert formattedSize back.
+    // The formatFilesize method uses specific formatting (%.0f for B, %.2f for others).
+    // I can reverse-engineer the bytes from the formatted string.
+    
+    // Hmm, but that's fragile. Let me think of another way.
+    
+    // Actually, maybe I should just use ExcelReader's internal methods via... no, can't do that without changing ExcelReader.
+    
+    // Let me re-read the requirement one more time: ".xlsx uses the existing ExcelReader unchanged"
+    // And: "Code that needs those values from ExcelReader gets them from that output (capture System.out around the call and parse it); the plan's step says how."
+    
+    // OK so the intent is clear: capture stdout, parse the output. 
+    // For the size, we can convert the formattedSize back to approximate bytes.
+    // Or we can just store the formattedSize string and use it for the default output,
+    // and for sorting we need bytes...
+    
+    // Actually, I think the cleanest approach is:
+    // 1. For xlsx, capture ExcelReader output
+    // 2. Parse reponame and githuburl from each line
+    // 3. For the size, also parse the formattedSize string
+    // 4. Convert formattedSize to bytes using the same logic as formatFilesize
+    //    (but we need the original byte value, not just approximate formatting)
+    
+    // Wait, let me look at formatFilesize again:
+    // If bytes <= 0: "0 B"
+    // If bytes < 1024: "%.0f B" (e.g., "1024 B" → actually wait, 1024 >= 1024 so it would be 1.00 KB)
+    // Let me trace through:
+    // bytes = 512: unitIndex=0, size=512, 512 < 1024, so "%.0f B" → "512 B"? No wait...
+    // Actually: "if (unitIndex == 0) { return String.format("%.0f %s", size, units[unitIndex]); }"
+    // So if unitIndex is 0 (bytes < 1024), it prints "%.0f B"
+    // If unitIndex > 0, it prints "%.2f %s"
+    
+    // Hmm, but the requirement says: "512KB prints 512.00 KB and 1.5 MB prints 1.50 MB"
+    // And the example output shows: "512.00 KB" for 512KB input
+    // Wait, 512KB = 512 * 1024 = 524288 bytes.
+    // formatFilesize(524288): size=524288, unitIndex starts at 0
+    // 524288 >= 1024, size=512.0, unitIndex=1
+    // 512.0 < 1024, stop. unitIndex=1, so "%.2f KB" → "512.00 KB"
+    // OK that makes sense.
+    
+    // And 1.5 MB = 1.5 * 1024 * 1024 = 1572864 bytes.
+    // formatFilesize(1572864): size=1572864, >=1024 → size=1536.0, unitIndex=1
+    // 1536.0 >= 1024 → size=1.5, unitIndex=2
+    // 1.5 < 1024, stop. "%.2f MB" → "1.50 MB"
+    
+    // So to reverse this: given "512.00 KB", I know it's 512 * 1024 = 524288 bytes.
+    // Given "1.50 MB", it's 1.5 * 1024 * 1024 = 1572864 bytes.
+    // Given "2.00 GB", it's 2.0 * 1024 * 1024 * 1024 = 2147483648 bytes.
+    // Given "1.00 KB", it's 1.0 * 1024 = 1024 bytes.
+    // Given "0 B", it's 0 bytes.
+    
+    // So the pattern is: the number before the unit, multiplied by the appropriate power of 1024.
+    // I can parse the formattedSize string to get the approximate bytes.
+    
+    // Let me write a method to convert formattedSize back to bytes.
+    
+    private static long formattedSizeToBytes(String formatted) {
+        if (formatted == null) return 0;
+        formatted = formatted.trim();
+        if (formatted.endsWith(" B")) {
+            try {
+                return Long.parseLong(formatted.replaceAll("[^\\d.]", "").trim());
+            } catch (NumberFormatException e) {
+                return 0;
+            }
+        }
+        // Match pattern like "512.00 KB", "1.50 MB", "2.00 GB"
+        Matcher m = Pattern.compile("([\\d.]+)\\s*(B|KB|MB|GB|TB)", Pattern.CASE_INSENSITIVE).matcher(formatted);
+        if (m.find()) {
+            double value = Double.parseDouble(m.group(1));
+            String unit = m.group(2).toUpperCase();
+            switch (unit) {
+                case "B": return (long) value;
+                case "KB": return (long) (value * 1024);
+                case "MB": return (long) (value * 1024 * 1024);
+                case "GB": return (long) (value * 1024 * 1024 * 1024);
+                case "TB": return (long) (value * 1024 * 1024 * 1024 * 1024);
+            }
+        }
+        return 0;
+    }
+    
+    // Row record
+    private static class Row {
+        String githuburl;
+        String reponame;
+        long fileSizeBytes;
+        
+        Row(String githuburl, String reponame, long fileSizeBytes) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.fileSizeBytes = fileSizeBytes;
+        }
+    }
+    
+    enum SortOrder {
+        INPUT_ORDER,
+        SIZE_DESC,
+        NAME_CASE_INSENSITIVE
+    }
+}

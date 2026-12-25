@@ -1,0 +1,54 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.Locale;
+
+/**
+ * Shared file-size parsing and formatting so the CSV and Excel paths produce identical output.
+ */
+public final class FileSizes {
+
+    private FileSizes() {
+        // Prevent instantiation — utility class only.
+    }
+
+    /**
+     * Parse a size value that may be plain bytes or a KB/MB/GB-suffixed string.
+     * Unparseable values are treated as 0 bytes.
+     */
+    public static double parse(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String unit = trimmed.toUpperCase(Locale.ROOT).replaceAll("[^A-Z]", "");
+        switch (unit) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a size in bytes as a human-readable string (B, KB, MB, GB, TB). */
+    public static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format(Locale.ROOT, "%.0f %s", size, units[unitIndex]);
+        }
+        return String.format(Locale.ROOT, "%.2f %s", size, units[unitIndex]);
+    }
+}

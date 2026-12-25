@@ -6,6 +6,7 @@
  */
 
 import type { RunViewEvent } from "../../agent/types";
+import { shortCommand } from "../tools/commandText";
 import { classifyRunError } from "../../agent/errorKind";
 import type { ImageInput, ModelPort, SessionEvent, ToolPort, Usage, VerifierPort } from "./contracts";
 import type { HarnessBehavior } from "./behavior";
@@ -59,11 +60,15 @@ export interface HarnessRunDeps {
 	answerQuestion?: (question: string) => Promise<string | undefined>;
 	tools: ToolPort;
 	verifier?: VerifierPort;
+	/** Post-edit compile check forwarded to the loop (see HarnessDeps.postEditCheck). */
+	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
 	limits?: Partial<HarnessLimits>;
 	/** Ask the host whether to continue when a run hits its turn limit. Absent → pause. */
 	onTurnLimit?: (used: number, limit: number) => Promise<boolean>;
 	/** Ask the host to rule on a steering "ask" verdict (e.g. plan drift). Absent → pause. */
 	onSteerAsk?: (question: string) => Promise<boolean>;
+	/** User decision points (token budget, no progress, a stuck loop); see HarnessDeps.onContinue. */
+	onContinue?: (question: string) => Promise<boolean>;
 	emit: (event: RunViewEvent) => void;
 	/** Earlier runs in this workspace, newest first — pushed at run start as the
 	 *  cross-run memory index. Hosts supply from their run ledger. */
@@ -294,6 +299,13 @@ export function translateBlockedReason(reason: string | undefined, st: Tracker, 
 
 export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug = false): RunViewEvent[] {
 	switch (e.type) {
+		case "model.request": {
+			// Every model call, as sent. The messages are capped: the chat keeps the whole request reachable
+			// without holding a multi-megabyte payload in the webview for a long run.
+			const messages = JSON.stringify(e.messages ?? []);
+			const capped = messages.length > 400_000 ? [`…${messages.length - 400_000} characters not shown`] : e.messages;
+			return [{ type: "model-call", turn: e.turn, ...(e.purpose ? { purpose: e.purpose } : {}), ...(e.system ? { system: e.system } : {}), messages: capped, ...(e.tools ? { tools: e.tools } : {}) }];
+		}
 		case "model.response": {
 			st.turn = e.turn;
 			// Board echoes are stripped once at ingestion — every downstream use
@@ -303,6 +315,19 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			const out: RunViewEvent[] = [];
 			if (e.reasoning?.trim()) out.push({ type: "reasoning", iteration: e.turn, text: e.reasoning });
 			if (text.trim()) out.push({ type: "assistant-text", iteration: e.turn, text });
+			// Empty final text (all of it recovered text-call syntax, or a
+			// call-only turn) must close the live stream bubble — otherwise the
+			// last partial delta stays frozen as a "<t…" fragment.
+			else out.push({ type: "assistant-clear" });
+			out.push({
+				type: "model-reply",
+				turn: e.turn,
+				text,
+				toolCalls: (e.toolCalls ?? []).map((c) => c.name),
+				...(e.usage ? { usage: e.usage } : {}),
+				// The response exactly as the harness received it (raw text, reasoning, full call inputs), for the ⓘ pane.
+				response: { text: e.text, ...(e.reasoning ? { reasoning: e.reasoning } : {}), toolCalls: e.toolCalls ?? [], ...(e.usage ? { usage: e.usage } : {}) },
+			});
 			if (e.usage) {
 				st.usage = {
 					inputTokens: st.usage.inputTokens + e.usage.inputTokens,
@@ -387,6 +412,33 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			// verifier.result only fires for REAL acceptance checks now, and the
 			// done transition right after carries the user-facing line.
 			return e.ok ? [] : [{ type: "check", command: `acceptance ${e.taskId}`, ok: false, durationMs: 0, output: e.detail }];
+		case "run.facts": {
+			const files = (e.files ?? []).length;
+			const baseline = /Baseline check, before any change: `([^`]+)` (passes|FAILS)/.exec(e.text);
+			return [{ type: "harness-step", kind: "facts", title: `Read the project${files ? ` (${files} file${files === 1 ? "" : "s"} shown whole)` : ""}${baseline ? ` · baseline \`${shortCommand(baseline[1]!)}\` ${baseline[2] === "passes" ? "passes" : "fails"}` : ""}`, detail: e.text }];
+		}
+		case "harness.check": {
+			const cmd = e.command ? `\`${shortCommand(e.command)}\`` : "the build";
+			const files = e.files.map((f) => f.split("/").pop()).join(", ");
+			if (e.skipped) return [{ type: "harness-step", kind: "build", title: `Build after the edit to ${files} skipped — ${e.skipped}` }];
+			return [{ type: "harness-step", kind: "build", title: `Built after the edit to ${files}: ${cmd}`, ...(typeof e.ok === "boolean" ? { ok: e.ok } : {}), ...(e.durationMs !== undefined ? { durationMs: e.durationMs } : {}), ...(e.output ? { detail: e.output } : {}), }];
+		}
+		case "compile.hints":
+			return [{ type: "harness-step", kind: "hints", title: `Read the build errors: ${e.hints.map((h) => `line ${h.line}`).join(", ")}`, detail: e.hints.map((h) => `${h.path.split("/").pop()} line ${h.line} (${h.error}): ${h.fix}`).join("\n") }];
+		case "example.result":
+			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
+		case "check.result":
+			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
+		case "requirement.status":
+			// Open is the starting state of every requirement: only verdicts are steps.
+			return e.status === "open" ? [] : [{ type: "harness-step", kind: "requirement", title: `Requirement ${e.id} ${e.status === "met" ? "met" : "not met"}`, ok: e.status === "met", detail: e.reason }];
+		case "research.requested":
+			return [{ type: "harness-step", kind: "research", title: `Looking up: ${e.subject}`, detail: e.trigger }];
+		case "research.facts":
+			return [{ type: "harness-step", kind: "research", title: e.facts.trim() ? `Found facts on ${e.subject}` : `No facts found on ${e.subject}`, ...(e.facts.trim() ? { detail: [e.facts, ...e.citations].join("\n") } : {}), durationMs: e.latencyMs }];
+		case "workspace.changed":
+			// Changes a call of the run made are that call's own result; only outside changes are news.
+			return e.callId ? [] : [{ type: "harness-step", kind: "workspace", title: `Changed outside the run: ${e.changes.map((c) => c.path.split("/").pop()).join(", ")}` }];
 		case "steer.note":
 			// plan.start is user-facing — it marks the unstreamed planner call
 			// that would otherwise read as dead air before the first task.
@@ -491,9 +543,11 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		...(deps.answerQuestion ? { answerQuestion: deps.answerQuestion } : {}),
 		tools: deps.tools,
 		verifier: deps.verifier,
+		...(deps.postEditCheck ? { postEditCheck: deps.postEditCheck } : {}),
 		limits: deps.limits,
 		onTurnLimit: deps.onTurnLimit,
 		onSteerAsk: deps.onSteerAsk,
+		onContinue: deps.onContinue,
 		...(deps.history ? { history: deps.history } : {}),
 		signal: deps.signal,
 		system: deps.system,

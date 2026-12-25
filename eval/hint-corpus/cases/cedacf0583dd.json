@@ -1,0 +1,49 @@
+{
+ "id": "cedacf0583dd",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 145,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/RepoRow.java:[14,12] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.RepoRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[58,48] incompatible types: java.util.List<java.lang.String> cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[60,28] incompatible types: com.threadestimator.RepoRow cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/RepoRow.java:[15,32] cannot find symbol\n  symbol:   variable List\n  location: class com.threadestimator.RepoRow\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/RepoRow.java:[14,12] cannot find symbol\n[ERROR]   symbol:   class List\n[ERROR]   location: class com.threadestimator.RepoRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[58,48] incompatible types: java.util.List<java.lang.String> cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[60,28] incompatible types: com.threadestimator.RepoRow cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoRow.java",
+   "line": 14,
+   "column": 12,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.RepoRow"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 58,
+   "column": 48,
+   "message": "incompatible types: java.util.List<java.lang.String> cannot be converted to java.util.List<com.threadestimator.RepoRow>",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 60,
+   "column": 28,
+   "message": "incompatible types: com.threadestimator.RepoRow cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoRow.java",
+   "line": 15,
+   "column": 32,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable List",
+    "location": "class com.threadestimator.RepoRow"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "518e1d40e2c61cec8a0f701ec470f7bff6bf0572",
+  "src/main/java/com/threadestimator/InputReader.java": "dcbb8df8b1feb633487cc495432bbaa5c2863318"
+ }
+}

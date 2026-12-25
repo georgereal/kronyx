@@ -1,0 +1,52 @@
+{
+ "id": "dfc87e991415",
+ "run": "results/ide-matrix/csv-solar-v6-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 302,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[50,19] incompatible types: try-with-resources not applicable to variable type\n    (java.nio.file.Path cannot be converted to java.lang.AutoCloseable)  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[68,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[85,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[105,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[120,19] incompatible types: try-with-resources not applicable to variable type\n[INFO] 5 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.653 s\n[INFO] Finished at: 2026-12-20T19:02:48+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[50,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (java.nio.file.Path cannot be converted to java.lang.AutoCloseable)  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[68,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[85,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[105,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[120,19] incompatible types: try-with-resources not applicable to variable type\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 50,
+   "column": 19,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(java.nio.file.Path cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 68,
+   "column": 19,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 85,
+   "column": 19,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 105,
+   "column": 19,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 120,
+   "column": 19,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "c7e7344530e325df6bf145c8db455020296e0ecf",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c935d7ebb4d496553f5e6998407da9db2fa60a52",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "dceecbac4134e766c2d304cfcd92ea40a7281e99"
+ }
+}

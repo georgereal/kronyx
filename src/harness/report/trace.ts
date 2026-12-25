@@ -4,6 +4,7 @@
  * harness did with it — plus a run summary. Pure over SessionEvents,
  * vscode-free; observability only — nothing here is model-facing.
  */
+import { summarizeWaste, type WasteSummary } from "./waitStreaks";
 import type { SessionEvent } from "../core/contracts/events";
 import { WRITE_ISH } from "../core/taskLedger";
 import { SHELL_TOOL_NAMES } from "../tools/readOnly";
@@ -105,6 +106,8 @@ export interface TraceSummary {
 	contextWindow?: { tokens: number; source: string };
 	turnsPerWrite: number | null;
 	inputTokensPerWrite: number | null;
+	/** Wasted turns: repeated call targets in no-write streaks, and verification passes repeated after green. */
+	waste: WasteSummary;
 	calls: { total: number; ok: number; refused: number; errored: number; notOffered: number; noMatch: number };
 	refusalsByRule: Record<string, number>;
 	errorsByTool: Record<string, number>;
@@ -557,6 +560,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 		...(lastManifest?.manifest.contextWindow ? { contextWindow: lastManifest.manifest.contextWindow } : {}),
 		turnsPerWrite: writes.length ? +(turns.length / writes.length).toFixed(2) : null,
 		inputTokensPerWrite: writes.length ? Math.round(totalInput / writes.length) : null,
+		waste: summarizeWaste(scoped),
 		calls: { total: totalCalls, ok: okCalls, refused, errored, notOffered, noMatch },
 		refusalsByRule,
 		errorsByTool,
@@ -602,6 +606,8 @@ export function renderTraceSummary(t: Trace): string {
 	out.push(`| input tokens (provider) | ${fmtK(s.providerUsage.input.total)} = main ${fmtK(s.providerUsage.input.main)} + aux ${fmtK(s.providerUsage.input.aux)}; manifest estimate ${fmtK(s.inputTokens.total)} (${fmtK(s.inputTokens.mean)} mean / ${fmtK(s.inputTokens.max)} max per request) |`);
 	out.push(`| output tokens | ${fmtK(s.providerUsage.output)} provider${s.providerUsage.cached ? `, ${fmtK(s.providerUsage.cached)} cached input` : ""} |`);
 	out.push(`| writes ok | ${s.writesOk} (${s.turnsPerWrite ?? "?"} turns/write, ${s.inputTokensPerWrite ? fmtK(s.inputTokensPerWrite) : "?"} tok/write) |`);
+	const w = s.waste;
+	out.push(`| wasted turns | ${w.repeatTurns} repeat turns in ${w.stuckStreaks} stuck streak(s), ${fmtK(w.repeatInputTokens)} input tok; ${w.greenReverifies} green re-verify (${fmtK(w.greenReverifyInputTokens)} tok) |`);
 	const files = Object.entries(s.filesWritten).sort((a, b) => b[1] - a[1]);
 	out.push(`| files written | ${files.length ? files.map(([p, n]) => `${p} ×${n}`).join(", ") : "—"} |`);
 	out.push(`| verification | model-run ${s.verification.modelRun.pass}✓/${s.verification.modelRun.fail}✗, harness verifier ${s.verification.harnessVerifier.pass}✓/${s.verification.harnessVerifier.fail}✗ |`);

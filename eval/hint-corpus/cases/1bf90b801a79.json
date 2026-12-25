@@ -1,0 +1,48 @@
+{
+ "id": "1bf90b801a79",
+ "run": "results/ide-matrix/adv-solar-v13-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 472,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[58,17] cannot find symbol\n  symbol:   variable lastExitCode\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[268,13] cannot find symbol\n  symbol:   variable lastExitCode\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[270,20] cannot find symbol\n  symbol:   variable lastExitCode\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[58,17] cannot find symbol\n[ERROR]   symbol:   variable lastExitCode\n[ERROR]   location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[268,13] cannot find symbol\n[ERROR]   symbol:   variable lastExitCode\n[ERROR]   location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Npm4JU/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[270,20] cannot find symbol\n[ERROR]   symbol:   variable lastExitCode\n[ERROR]   location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 58,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable lastExitCode",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 268,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable lastExitCode",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 270,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable lastExitCode",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "1c5df66148afcd7cc702440e8b21d063cef99b6a",
+  "src/main/java/com/threadestimator/CsvReader.java": "5a6351498ab6a167ba610554eac5bc8849c09d08",
+  "src/main/java/com/threadestimator/SizeParser.java": "2376d362d9fc3baada67054dea957c4b6892cb58",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "95a7de70b86f7f02ea71190c7f7402e5315e5e3f",
+  "src/main/java/com/threadestimator/ExcelReader.java": "d953e66f0efb01649e713a0952b3407f97ad7b33",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "9d2f465c0c2bb77e6b1773bd3968fba7d141797b"
+ }
+}

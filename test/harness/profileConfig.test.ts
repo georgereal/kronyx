@@ -79,7 +79,7 @@ describe("the bundled seed reproduces the profiles the code used to pick", () =>
 		expect(pick("openai", "gpt-4o")).toBeUndefined();
 	});
 
-	it("solar is the nemotron-3.5 profile plus the v4 masked-exit fix and the v7 ceiling", () => {
+	it("solar is the nemotron-3.5 profile plus the v4 masked-exit fix, the v7 ceiling and adv-v2 task scope", () => {
 		const solar = SEED_BEHAVIOR_PROFILES.find((p) => p.id === "solar-mini")!;
 		expect(solar.overrides.replanGate).toBe("off");
 		expect(solar.overrides.maskedVerifyExit).toBe("notes");
@@ -118,12 +118,14 @@ describe("maskedVerifyExit: the solar profile runs masked verification with a no
 		const solar = SEED_BEHAVIOR_PROFILES.find((p) => p.id === "solar-mini")!;
 		expect(solar.overrides.maskedVerifyExit).toBe("notes");
 	});
-	it("a masked verification is refused by default and only noted under the solar profile", async () => {
+	it("a masked verification is noted by default and refused only under enforce (nemotron adv-v10-plan-r21 T14)", async () => {
 		const { builtinRules } = await import("../../src/harness/defaults/steering");
 		const rule = (opts: Parameters<typeof builtinRules>[0]) => builtinRules({ writable: true, runId: "r", ...opts }).find((r) => r.rule.id === "implementation.verify-before-reconstruction")!;
 		const call = { callId: "c", name: "run_command", input: { command: "mvn test; echo done" } } as never;
 		const ctx = { call, turn: 1, ledger: undefined } as never;
-		const enforced = await rule({}).rule.decide(ctx);
+		const byDefault = await rule({}).rule.decide(ctx);
+		expect((byDefault as { kind: string }).kind).toBe("note");
+		const enforced = await rule({ maskedVerifyExit: "enforce" }).rule.decide(ctx);
 		expect((enforced as { kind: string }).kind).toBe("deny");
 		const noted = await rule({ maskedVerifyExit: "notes" }).rule.decide(ctx);
 		expect((noted as { kind: string }).kind).toBe("note");

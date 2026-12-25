@@ -117,7 +117,7 @@ export function analyze(run: AnalyzeInput): Analysis {
 			const calls = (e as { toolCalls?: { name: string }[] }).toolCalls ?? [];
 			for (const c of calls) {
 				toolCalls[c.name] = (toolCalls[c.name] ?? 0) + 1;
-				if (["write_file", "edit_file", "append_file", "insert_lines", "file_editor"].includes(c.name)) writeToolsRun.push(c.name);
+				if (["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "file_editor"].includes(c.name)) writeToolsRun.push(c.name);
 				if (c.name === "save_plan") savePlanCalled = true;
 			}
 			const text = (e as { text?: string }).text;
@@ -219,7 +219,10 @@ export function analyze(run: AnalyzeInput): Analysis {
 	const reuseDeclared = events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "plan.reuse");
 	// Tiers that declare no bootstrap board (l3, lean) own planning in the model: no planner board is the contract, not a failure.
 	const noBootstrap = events.some((e) => e.type === "harness.control" && (e as { control?: { planning?: { bootstrapBoard?: boolean } } }).control?.planning?.bootstrapBoard === false);
-	const createdBeforeFirstTurn = reuseDeclared || noBootstrap || events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
+	// Facts-first runs (PLAN-026 phase 4) start with the project facts and a plan request instead of a planner board:
+	// the model's first call is the plan, so no board before the first turn is the contract.
+	const factsFirst = events.some((e) => e.type === "run.facts" && e.seq < firstResponseSeq);
+	const createdBeforeFirstTurn = reuseDeclared || noBootstrap || factsFirst || events.some((e) => e.type === "task.created" && e.seq < firstResponseSeq);
 	const stepCloseLags: number[] = [];
 	const finishSeqByCallId = new Map<string, number>();
 	for (const e of events) if (e.type === "tool.finished") finishSeqByCallId.set((e as { callId: string }).callId, e.seq);
@@ -251,7 +254,7 @@ export function analyze(run: AnalyzeInput): Analysis {
 	for (const e of events) {
 		if (e.type === "tool.finished") callTool.set((e as { callId?: string }).callId ?? "", (e as { name?: string }).name ?? "");
 	}
-	const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+	const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
 	const READ_TOOLS = new Set(["read_file", "read_files"]);
 	const signalMatch = (sig: string, tool: string): boolean =>
 		tool === sig || (WRITE_TOOLS.has(sig) && WRITE_TOOLS.has(tool)) || (READ_TOOLS.has(sig) && READ_TOOLS.has(tool));

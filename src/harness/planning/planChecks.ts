@@ -1,0 +1,370 @@
+/**
+ * Plan validation for requirement-keyed completion (PLAN-026 phase 3, vscode-free). The run completes on the
+ * checks the plan names (phase 2), so a plan that leaves a requirement without a check is refused at
+ * task_replace, where fixing it costs one call, not at the stop, where it costs a refused finish and the turns
+ * spent on work nothing can prove. Measured: none of the 28 recorded csv-advanced plans carried a check for a
+ * behavior requirement; nemotron adv-v6-r1's two tasks both closed on `mvn -q test`.
+ *
+ * Each gap is one sentence the model can act on, naming the requirement in the request's words.
+ */
+import { shortCommand } from "../tools/commandText";
+import type { CompletionCheck, RequirementRecord, StepSignal } from "../core/contracts";
+import { exercisesRequirement, isBehaviorRequirement, requirementFeatures } from "../tools/completionChecks";
+import { isTestPath } from "../tools/requirementCheck";
+import { COMPILE_ONLY_GOALS, isVerificationCommand, verificationFamily, verificationSegment } from "../tools/verification";
+
+const WRITE_TOOLS = /^(write_file|edit_file|file_editor|create_file|replace_lines|insert_lines|append_file|apply_patch|patch_file)$/;
+
+export interface PlanTask {
+	id: string;
+	title: string;
+	dependsOn: readonly string[];
+	steps: ReadonlyArray<{ text: string; signal?: StepSignal }>;
+	covers?: readonly string[];
+	checks?: readonly CompletionCheck[];
+}
+
+const words = (text: string, max = 90) => {
+	const t = text.replace(/\s+/g, " ").trim();
+	return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+};
+
+/** Paths a task writes, from its step signals. */
+function writePaths(task: PlanTask): string[] {
+	return task.steps.map((s) => s.signal).filter((s): s is StepSignal => !!s && WRITE_TOOLS.test(s.tool) && !!s.path).map((s) => s.path!);
+}
+
+const basename = (p: string) => p.replace(/\\/g, "/").replace(/^.*\//, "");
+
+/** The gaps that keep a plan from showing the request's requirements. Empty = the plan is accepted. */
+export function planGaps(requirements: readonly RequirementRecord[], tasks: readonly PlanTask[], fileExists: (rel: string) => boolean): string[] {
+	const gaps: string[] = [];
+	const ids = new Set(requirements.map((r) => r.id));
+	const range = requirements.filter((r) => r.id !== "done").map((r) => r.id);
+	const named = range.length > 1 ? `${range[0]}–${range.at(-1)}` : range.join("");
+
+	for (const t of tasks) for (const c of t.covers ?? []) {
+		if (!ids.has(c)) gaps.push(`${t.id} covers ${c}, which is not one of the request's requirements (${named}).`);
+	}
+
+	for (const r of requirements) {
+		if (!isBehaviorRequirement(r)) continue;
+		const covering = tasks.filter((t) => t.covers?.includes(r.id));
+		if (!covering.length) {
+			gaps.push(`${r.id} "${words(r.text)}" — no task covers it: add its id to covers of the task that delivers it, with a run or test check.`);
+			continue;
+		}
+		if (!covering.some((t) => (t.checks ?? []).some((c) => c.kind !== "build"))) {
+			gaps.push(`${r.id} "${words(r.text)}" — ${covering.map((t) => t.id).join(", ")} cover${covering.length === 1 ? "s" : ""} it with no run or test check, and a passing build does not show it: add a run check (a command and the output it must show) or a test check (test file and test name).`);
+			continue;
+		}
+		// Run checks that never use the requirement's own flags or quoted output do not show it (r12: no check passed
+		// --sort, --top or --format, yet t1 covered r4 and r5).
+		const shows = covering.some((t) => (t.checks ?? []).some((c) => c.kind === "test" || (c.kind === "run" && exercisesRequirement(c, r.text))));
+		if (!shows) {
+			const f = requirementFeatures(r.text);
+			const need = [...f.flags.map((x) => `\`${x}\``), ...f.literals.map((l) => `"${l}"`)].join(", ");
+			gaps.push(`${r.id} "${words(r.text)}" — no check of ${covering.map((t) => t.id).join(", ")} uses ${need}: add a run check whose command passes ${f.flags.length ? "those flags" : "it"}${f.literals.length ? " or whose expected output holds that text" : ""}.`);
+		}
+	}
+
+	// Files the plan itself will write: a test check may name a test file a step creates.
+	const planned = new Set(tasks.flatMap(writePaths).map(basename));
+	const stepText = tasks.flatMap((t) => t.steps.map((s) => s.text)).join("\n");
+	for (const t of tasks) {
+		for (const c of t.checks ?? []) {
+			if (c.kind === "test" && !fileExists(c.file) && !planned.has(basename(c.file)) && !stepText.includes(basename(c.file))) {
+				gaps.push(`${t.id}'s test check names ${c.file}, which does not exist and no step writes it: name the test file a step creates, or add that step.`);
+			}
+			if (c.kind === "run" && c.expect.every((e) => c.command.toLowerCase().includes(e.toLowerCase()))) {
+				gaps.push(`${t.id}'s run check \`${shortCommand(c.command)}\` expects only text that is already in its own command (${c.expect.map((e) => `"${e}"`).join(", ")}): expect what the program prints — a message, a value, a count.`);
+			}
+		}
+	}
+
+	// Tests come after the code they test: a task that writes only test files depends (directly or through
+	// other tasks) on a task that writes production code, when the plan has one.
+	const writesCode = new Set(tasks.filter((t) => writePaths(t).some((p) => !isTestPath(p))).map((t) => t.id));
+	if (writesCode.size) {
+		const byId = new Map(tasks.map((t) => [t.id, t] as const));
+		const reaches = (id: string, seen = new Set<string>()): boolean => {
+			for (const d of byId.get(id)?.dependsOn ?? []) {
+				if (seen.has(d)) continue;
+				seen.add(d);
+				if (writesCode.has(d) || reaches(d, seen)) return true;
+			}
+			return false;
+		};
+		for (const t of tasks) {
+			const paths = writePaths(t);
+			if (!paths.length || !paths.every(isTestPath) || writesCode.has(t.id) || reaches(t.id)) continue;
+			gaps.push(`${t.id} "${words(t.title, 60)}" writes tests but depends on none of the tasks that write the code they test (${[...writesCode].join(", ")}): add those to its dependsOn.`);
+		}
+	}
+	return gaps;
+}
+
+export interface PlanRepair<T extends PlanTask> {
+	/** The plan with what the harness could fix: the model's tasks otherwise unchanged. */
+	tasks: T[];
+	/** Requirements no task covers yet: the caller adds one task for each. */
+	uncovered: RequirementRecord[];
+	/** One sentence per repair, for the model. */
+	repairs: string[];
+}
+
+/**
+ * Repairs a plan instead of refusing it (the harness helps the model; a refusal makes it resend the whole plan
+ * for a one-line gap). What the harness fixes itself: a `covers` id the request does not number is dropped, a
+ * test-writing task gains a dependsOn on the tasks that write the code it tests (unless that would cycle), and a
+ * requirement no task covers is returned for the caller to add a task for. Gaps that need the model's judgment
+ * (a missing check, a run check whose expected output is unknown) are left for planGaps to report.
+ */
+/** Where the tests of a production file go: Maven/Gradle `src/main/<lang>/…/X.ext` → `src/test/<lang>/…/XTest.ext`;
+ *  otherwise `XTest.ext` beside it. Undefined without a production file. */
+export function testFileFor(codePath: string | undefined): string | undefined {
+	if (!codePath || isTestPath(codePath)) return undefined;
+	const m = /^(.*?)([^/]+?)(\.[a-z0-9]+)$/i.exec(codePath.replace(/\\/g, "/"));
+	if (!m) return undefined;
+	const dir = m[1]!.replace(/(^|\/)src\/main\//, "$1src/test/");
+	return `${dir}${m[2]}Test${m[3]}`;
+}
+
+export function repairPlan<T extends PlanTask>(requirements: readonly RequirementRecord[], tasks: readonly T[], tests?: { isTestsRequirement(text: string): boolean; isTestStep(text: string): boolean }): PlanRepair<T> {
+	const ids = new Set(requirements.map((r) => r.id));
+	const repairs: string[] = [];
+	let out: T[] = tasks.map((t) => {
+		const known = (t.covers ?? []).filter((c) => ids.has(c));
+		const dropped = (t.covers ?? []).filter((c) => !ids.has(c));
+		if (!dropped.length) return t;
+		repairs.push(`${t.id} covered ${dropped.join(", ")}, which the request does not number: the harness dropped it.`);
+		return { ...t, covers: known } as T;
+	});
+	// Tests are their own work: a tests requirement stays only on a task that writes tests (a test step or a test
+	// check), so it never closes on code alone (nemotron adv-v10-plan-r12: r8 "Add JUnit tests…" sat on t1, whose
+	// one step and checks were all about the program). Moved off, it is uncovered and gets a task of its own.
+	const writesTests = (t: PlanTask) => !!tests && (t.steps.some((s) => tests.isTestStep(s.text) || (!!s.signal?.path && isTestPath(s.signal.path))) || (t.checks ?? []).some((c) => c.kind === "test"));
+	if (tests) {
+		for (const r of requirements) {
+			if (r.id === "done" || !tests.isTestsRequirement(r.text)) continue;
+			const holders = out.filter((t) => t.covers?.includes(r.id) && !writesTests(t));
+			if (!holders.length || out.some((t) => t.covers?.includes(r.id) && writesTests(t))) continue;
+			out = out.map((t) => (holders.includes(t) ? ({ ...t, covers: (t.covers ?? []).filter((c) => c !== r.id) } as T) : t));
+			repairs.push(`${r.id} asks for tests, and ${holders.map((t) => t.id).join(", ")} write${holders.length === 1 ? "s" : ""} none: the harness gave ${r.id} a task of its own.`);
+		}
+	}
+	// A requirement the model's own steps already describe joins that task's covers: the model planned the work and
+	// left the id out. A parallel task for it would be a second copy of the same work (nemotron adv-v10-plan-r4: six
+	// added tasks repeated t1's dedupe, malformed, sort, format, summary and test steps).
+	const coveredBefore = new Set(out.flatMap((t) => t.covers ?? []));
+	for (const r of requirements) {
+		if (r.id === "done" || coveredBefore.has(r.id)) continue;
+		const match = describingTask(r.text, out);
+		if (!match) continue;
+		if (tests?.isTestsRequirement(r.text) && !tests.isTestStep(match.step) && !writesTests(match.task)) continue;
+		out = out.map((t) => (t.id === match.task.id ? ({ ...t, covers: [...(t.covers ?? []), r.id] } as T) : t));
+		repairs.push(`${r.id} "${words(r.text, 70)}" is what ${match.task.id}'s step "${words(match.step, 60)}" does: the harness added ${r.id} to ${match.task.id}'s covers.`);
+	}
+	const covered = new Set(out.flatMap((t) => t.covers ?? []));
+	const uncovered = requirements.filter((r) => r.id !== "done" && !covered.has(r.id));
+
+	const writesCode = new Set(out.filter((t) => writePaths(t).some((p) => !isTestPath(p))).map((t) => t.id));
+	if (writesCode.size) {
+		const byId = new Map(out.map((t) => [t.id, t] as const));
+		const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
+			for (const d of byId.get(from)?.dependsOn ?? []) {
+				if (d === to) return true;
+				if (seen.has(d)) continue;
+				seen.add(d);
+				if (reaches(d, to, seen)) return true;
+			}
+			return false;
+		};
+		out = out.map((t) => {
+			const paths = writePaths(t);
+			if (!paths.length || !paths.every(isTestPath) || writesCode.has(t.id)) return t;
+			const deps = [...writesCode].filter((c) => c !== t.id && !t.dependsOn.includes(c) && !reaches(c, t.id));
+			if (!deps.length) return t;
+			repairs.push(`${t.id} writes tests, so it now depends on ${deps.join(", ")}, the tasks that write the code it tests.`);
+			return { ...t, dependsOn: [...t.dependsOn, ...deps] };
+		});
+	}
+	return { tasks: out, uncovered, repairs };
+}
+
+const STOP = new Set(["the", "and", "for", "with", "that", "this", "from", "into", "each", "every", "when", "then", "than", "must", "should", "only", "also", "they", "them", "their", "its", "are", "was", "were", "has", "have", "not", "one", "all", "any", "out", "per", "via", "use", "uses", "using", "file", "files", "line", "lines", "code", "implement", "add", "write", "make", "ensure", "support", "handle", "new", "existing"]);
+/** Content words, suffix-stripped and cut to a 5-letter stem, so "skipped" meets "skip" and "sorts" meets "sort". */
+const stemOf = (w: string): string => {
+	let x = w.replace(/(?:ing|ed|es|s)$/, "");
+	if (x.length > 3 && x.at(-1) === x.at(-2)) x = x.slice(0, -1);
+	return (x.length >= 3 ? x : w).slice(0, 5);
+};
+const stems = (text: string): Set<string> =>
+	new Set([...text.toLowerCase().matchAll(/[a-z][a-z0-9_]{2,}/g)].map((m) => m[0]).filter((w) => !STOP.has(w)).map(stemOf));
+
+/** The task whose step text best describes a requirement: shared content words covering at least half of the
+ *  shorter text's (a step is a line, a requirement a paragraph), at least three of them, or two when the shorter
+ *  text has only three. The best step wins; undefined when no step is that close. */
+export function describingTask<T extends PlanTask>(requirement: string, tasks: readonly T[]): { task: T; step: string } | undefined {
+	const want = stems(requirement);
+	if (want.size < 2) return undefined;
+	let best: { task: T; step: string; score: number } | undefined;
+	for (const t of tasks) {
+		for (const text of [t.title, ...t.steps.map((s) => s.text)]) {
+			const have = stems(text);
+			const shared = [...want].filter((w) => have.has(w)).length;
+			const shorter = Math.min(want.size, have.size);
+			const score = shorter ? shared / shorter : 0;
+			if (shared >= (shorter <= 3 ? 2 : 3) && score >= 0.5 && (!best || score > best.score)) best = { task: t, step: text, score };
+		}
+	}
+	return best && { task: best.task, step: best.step };
+}
+
+/** How well one step's text describes a requirement: shared stems over the shorter text's stems. */
+function stepScore(requirement: string, step: string): { shared: number; score: number } {
+	const want = stems(requirement);
+	const have = stems(step);
+	const shared = [...want].filter((w) => have.has(w)).length;
+	const shorter = Math.min(want.size, have.size);
+	return { shared, score: shorter ? shared / shorter : 0 };
+}
+
+export interface PlanSplit<T extends PlanTask> {
+	tasks: T[];
+	/** One sentence per split, for the plan note. */
+	repairs: string[];
+}
+
+/**
+ * One task per requirement when one task carries several (nemotron adv-v10-plan-r6: r1–r8 in one task, eight steps
+ * on one file, no step for the tests). Each step goes to the covered requirement it describes best; every requirement
+ * with steps of its own becomes its own task with those steps, after the original task (which keeps the steps and
+ * requirements no other task took). A covered requirement that asks for tests while no step of the task writes tests
+ * gets a task of its own, after the code tasks. The model's steps, signals and checks are kept, never rewritten.
+ */
+export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
+	requirements: ReadonlyArray<{ id: string; text: string }>,
+	tasks: readonly T[],
+	mint: (base: string) => string,
+	isTestsRequirement: (text: string) => boolean,
+	isTestStep: (text: string) => boolean,
+	/** The production file when the task's steps name none (the main class's file). */
+	codeFallback?: string,
+): PlanSplit<T> {
+	const byId = new Map(requirements.map((r) => [r.id, r] as const));
+	const repairs: string[] = [];
+	let out: T[] = [...tasks];
+	for (const task of tasks) {
+		const covered = (task.covers ?? []).map((id) => byId.get(id)).filter((r): r is { id: string; text: string } => !!r && r.id !== "done");
+		if (covered.length < 3) continue;
+		const groups = new Map<string, number[]>();
+		task.steps.forEach((st, i) => {
+			let best: { id: string; score: number } | undefined;
+			for (const r of covered) {
+				// A tests requirement takes only steps that write tests: a code step sharing its words ("dedupe,
+				// sorting") is the code those tests test.
+				if (isTestsRequirement(r.text) && !isTestStep(st.text)) continue;
+				const s = stepScore(r.text, st.text);
+				if (s.shared >= 2 && s.score >= 0.4 && (!best || s.score > best.score)) best = { id: r.id, score: s.score };
+			}
+			if (best) groups.set(best.id, [...(groups.get(best.id) ?? []), i]);
+		});
+		const testsReq = covered.find((r) => isTestsRequirement(r.text) && !groups.has(r.id) && !task.steps.some((st) => isTestStep(st.text)));
+		// The first requirement's steps stay with the original task (usually the entry point the rest builds on).
+		const moving = [...groups.entries()].slice(1);
+		if (!moving.length && !testsReq) continue;
+		const movedSteps = new Set(moving.flatMap(([, idx]) => idx));
+		const movedReqs = new Set(moving.map(([id]) => id));
+		if (testsReq) movedReqs.add(testsReq.id);
+		// Test checks belong to the tests task: the task that keeps the code writes no test file, so they could
+		// never pass there (nemotron adv-v10-plan-r18: t1 kept ThreadEstimatorTest#dedupe, t1_r8 got no check).
+		const testChecks = testsReq ? (task.checks ?? []).filter((c) => c.kind === "test") : [];
+		const keep: T = { ...task, steps: task.steps.filter((_, i) => !movedSteps.has(i)), covers: (task.covers ?? []).filter((c) => !movedReqs.has(c)), ...(testChecks.length ? { checks: (task.checks ?? []).filter((c) => c.kind !== "test") } : {}) };
+		const added: T[] = moving.map(([rid, idx]) => {
+			const r = byId.get(rid)!;
+			return { ...task, id: mint(`${task.id}_${rid}`), title: r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text, steps: idx.map((i) => task.steps[i]!), covers: [rid], checks: [], dependsOn: [task.id], acceptance: { kind: "none" } } as T;
+		});
+		if (testsReq) {
+			// The test file: one the task's test checks name, else beside the production file any step names
+			// (whatever tool its signal names: r13 signalled `replace_function`, r18 `task_replace`), else the main class's.
+			const testFile = testChecks.map((c) => (c as { file?: string }).file).find((f): f is string => !!f)
+				?? testFileFor(writePaths(task).find((p) => !isTestPath(p)) ?? task.steps.map((st) => st.signal?.path).find((p): p is string => !!p && /\.[a-z0-9]+$/i.test(p) && !isTestPath(p)) ?? codeFallback);
+			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [task.id, ...added.map((a) => a.id)], acceptance: { kind: "none" } } as unknown as T);
+		}
+		// Whatever waited for the original task now waits for its parts too.
+		out = out.flatMap((t) => (t.id === task.id ? [keep, ...added] : [t.dependsOn.includes(task.id) ? ({ ...t, dependsOn: [...t.dependsOn, ...added.map((a) => a.id)] } as T) : t]));
+		repairs.push(`${task.id} covered ${covered.length} requirements, so the harness split it into one task per requirement: ${added.map((a) => `${a.id} (${a.covers!.join(", ")}${a.steps.length && !a.steps[0]!.text.startsWith("Write the tests:") ? `, ${a.steps.length} step${a.steps.length === 1 ? "" : "s"}` : ""})`).join(", ")}; ${task.id} keeps ${keep.covers!.join(", ") || "its remaining steps"}. Each closes when its own requirement's check passes.${testsReq ? ` No step wrote the tests ${testsReq.id} asks for, so ${added.at(-1)!.id} does.` : ""}`);
+	}
+	return { tasks: out, repairs };
+}
+
+/** Gap lines of the "covered with no run or test check" kind merged into one line per covering task set, so seven
+ *  requirements without checks read as one sentence, not seven copies of it. */
+export function collapseGaps(gaps: readonly string[]): string[] {
+	// Identical lines say one thing once (r8: one test file named by four test checks gave four identical lines).
+	return [...new Set(collapseEchoedExpects(collapseUncovered(gaps)))];
+}
+
+/** One line per task for run checks whose expected text only repeats their own command (r7: two such lines for t1,
+ *  identical but for the command and the quoted text). */
+function collapseEchoedExpects(gaps: readonly string[]): string[] {
+	const shape = /^(\S+)'s run check (`[^`]*`) expects only text that is already in its own command \(([^)]*)\): (.*)$/;
+	const byTask = new Map<string, Array<{ cmd: string; values: string }>>();
+	for (const g of gaps) {
+		const m = shape.exec(g);
+		if (m) byTask.set(m[1]!, [...(byTask.get(m[1]!) ?? []), { cmd: m[2]!, values: m[3]! }]);
+	}
+	const done = new Set<string>();
+	return gaps.flatMap((g) => {
+		const m = shape.exec(g);
+		if (!m) return [g];
+		const group = byTask.get(m[1]!)!;
+		if (group.length === 1) return [g];
+		if (done.has(m[1]!)) return [];
+		done.add(m[1]!);
+		return [`${m[1]}'s run checks expect only text that is already in their own commands — ${group.map((x) => `${x.cmd} (${x.values})`).join("; ")}: ${m[4]}`];
+	});
+}
+
+function collapseUncovered(gaps: readonly string[]): string[] {
+	const out: string[] = [];
+	const merged = new Map<string, { ids: string[]; at: number }>();
+	const shape = /^(\S+) "[^"]*" — (\S+(?:, \S+)*) covers? it with no run or test check, and a passing build does not show it: (.*)$/;
+	for (const g of gaps) {
+		const m = shape.exec(g);
+		if (!m) {
+			out.push(g);
+			continue;
+		}
+		const key = `${m[2]}\u0000${m[3]}`;
+		const entry = merged.get(key);
+		if (entry) entry.ids.push(m[1]!);
+		else {
+			merged.set(key, { ids: [m[1]!], at: out.length });
+			out.push(key);
+		}
+	}
+	return out.map((line) => {
+		const entry = merged.get(line);
+		if (!entry) return line;
+		const [covering, advice] = line.split("\u0000");
+		return entry.ids.length === 1
+			? gaps.find((g) => g.startsWith(`${entry.ids[0]} "`))!
+			: `${entry.ids.join(", ")} — covered by ${covering} with no run or test check, and a passing build does not show them: ${advice!.replace(/^add a run check/, "for each, add a run check")}`;
+	});
+}
+
+/** A check command that can show nothing about a behavior requirement: every build/test step in it was already
+ *  passing before any change (the run's baseline), or only compiles. nemotron adv-v10-plan-r6: t1's acceptance
+ *  `mvn -q compile && mvn -q test` was the baseline, green at run start. */
+export function provesNothingNew(command: string, baseline: string | undefined): boolean {
+	if (!baseline) return false;
+	const base = verificationFamily(verificationSegment(baseline));
+	const segments = command.split(/\s*(?:&&|;|\n)\s*/).map((s) => s.trim()).filter((s) => s && isVerificationCommand(s));
+	if (!segments.length) return false;
+	return segments.every((s) => {
+		const family = verificationFamily(s);
+		return family === base || COMPILE_ONLY_GOALS.has(family.split(" ")[1] ?? "");
+	});
+}

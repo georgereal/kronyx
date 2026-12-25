@@ -32,8 +32,16 @@ export interface ToolCallOut {
 	args: string;
 }
 
+/** A router's name for the upstream that answered: OpenRouter puts `provider` on chat chunks and response objects. */
+function upstreamOf(o: unknown): string | undefined {
+	const p = (o as { provider?: unknown } | undefined)?.provider;
+	return typeof p === "string" && p.trim() ? p.trim() : undefined;
+}
+
 export interface TurnOutcome {
 	responseId?: string;
+	/** The upstream that served the turn, when a router names it (OpenRouter's `provider`). */
+	upstream?: string;
 	text: string;
 	reasoning: string;
 	calls: ToolCallOut[];
@@ -129,6 +137,118 @@ export function toChatMessages(system: string, messages: readonly AgentMessage[]
  * bodies merge whatever extras the caller computed.
  */
 
+type Schema = Record<string, unknown>;
+const STRICT_KEEP = new Set(["type", "description", "enum", "const", "properties", "items", "required", "additionalProperties", "anyOf"]);
+
+/** A tool's input schema in the form providers' strict mode accepts: every object closed
+ *  (`additionalProperties: false`), every property required, the optional ones nullable, and only keywords
+ *  strict mode supports. undefined when the schema cannot be expressed that way (a free-form object, a map, an
+ *  untyped value, oneOf/allOf): that tool is then sent non-strict. The harness drops the nulls again before a
+ *  call executes (`dropNullArgs`), so an optional field the model leaves out still arrives absent. */
+export function strictToolSchema(schema: unknown): Schema | undefined {
+	const convert = (s: unknown): Schema | undefined => {
+		if (!s || typeof s !== "object" || Array.isArray(s)) return undefined;
+		const o = s as Schema;
+		if ("oneOf" in o || "allOf" in o || "$ref" in o) return undefined;
+		if (Array.isArray(o.anyOf)) {
+			const parts = o.anyOf.map(convert);
+			if (parts.some((p) => !p)) return undefined;
+			return { ...(typeof o.description === "string" ? { description: o.description } : {}), anyOf: parts };
+		}
+		const out: Schema = {};
+		for (const [k, v] of Object.entries(o)) if (STRICT_KEEP.has(k) && k !== "properties" && k !== "items" && k !== "required" && k !== "additionalProperties") out[k] = v;
+		const types = Array.isArray(o.type) ? o.type : [o.type];
+		if (o.type === undefined && o.enum === undefined && o.const === undefined) return undefined;
+		if (types.includes("object")) {
+			const props = o.properties;
+			if (!props || typeof props !== "object") return undefined;
+			if (o.additionalProperties !== undefined && o.additionalProperties !== false) return undefined;
+			const required = new Set(Array.isArray(o.required) ? (o.required as string[]) : []);
+			const outProps: Schema = {};
+			for (const [k, v] of Object.entries(props as Schema)) {
+				const c = convert(v);
+				if (!c) return undefined;
+				outProps[k] = required.has(k) ? c : nullable(c);
+			}
+			out.properties = outProps;
+			out.required = Object.keys(outProps);
+			out.additionalProperties = false;
+		}
+		if (types.includes("array")) {
+			const items = convert(o.items);
+			if (!items) return undefined;
+			out.items = items;
+		}
+		return out;
+	};
+	const top = convert(schema);
+	return top && (Array.isArray(top.type) ? top.type : [top.type]).includes("object") ? top : undefined;
+}
+
+function nullable(s: Schema): Schema {
+	if (Array.isArray(s.anyOf)) return { ...s, anyOf: [...s.anyOf, { type: "null" }] };
+	if (typeof s.type === "string") return { ...s, type: [s.type, "null"], ...(Array.isArray(s.enum) ? { enum: [...s.enum, null] } : {}) };
+	if (Array.isArray(s.type)) return s.type.includes("null") ? s : { ...s, type: [...s.type, "null"], ...(Array.isArray(s.enum) ? { enum: [...s.enum, null] } : {}) };
+	return { anyOf: [s, { type: "null" }] };
+}
+
+/** What a model writes for "no value" when strict mode makes it fill a field it means to leave out: Python's None,
+ *  or a quoted null (an empty string can be meaningful, so it stays) (nemotron adv-v10-plan-r7: `script: "None"` beside real edits, and edit_file ran
+ *  `None` as a bash script). */
+const NO_VALUE = /^\s*(none|null|nil|undefined)\s*$/i;
+
+/** Removes object keys whose value is null, at every depth: what strict mode sends for an optional field left out.
+ *  With the tool's own schema, an optional string field holding a no-value word is left out too; required fields
+ *  and fields the schema does not describe keep their text. */
+export function dropNullArgs(input: unknown, schema?: Record<string, unknown>): unknown {
+	const sub = (key: "items" | string, s: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
+		const v = key === "items" ? s?.items : (s?.properties as Record<string, unknown> | undefined)?.[key];
+		return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+	};
+	if (Array.isArray(input)) return input.map((v) => dropNullArgs(v, sub("items", schema)));
+	if (!input || typeof input !== "object") return input;
+	const required = new Set(Array.isArray(schema?.required) ? (schema!.required as unknown[]).map(String) : []);
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+		if (v === null) continue;
+		const field = sub(k, schema);
+		if (field && !required.has(k) && typeof v === "string" && NO_VALUE.test(v) && field.type !== "boolean") continue;
+		out[k] = dropNullArgs(v, field);
+	}
+	return out;
+}
+
+/** Tools that stay non-strict even when strict schemas are on. task_replace's `checks` is a choice of three shapes
+ *  (run, test, build): strict mode makes the model fill every field of every shape, and it then chose `test` for a
+ *  run check and sent the test fields as null (nemotron v10-plan-r3, four rejected plans). */
+const NON_STRICT_TOOLS = new Set(["task_replace"]);
+
+/** Alternative forms a strict schema would force the model to fill: strict mode makes every property required, so
+ *  edit_file's `script`/`files` (the script form, used instead of `edits`) were sent alongside the edits, and the
+ *  script ran as bash (nemotron adv-v10-plan-r13: four failed edits). Under strict schemas they are not offered. */
+/** Fields left out of a tool's wire schema, with the description sentences that name them. edit_file's `script`/`files`
+ *  form: only nemotron ever used it, and 21 of its 24 script edits failed (BSD sed flags, code pasted into the script).
+ *  Under strict schemas it was sent on every call (adv-v10-plan-r13); with strict off it came back as a choice
+ *  (adv-v10-plan-r20 T4, T5, T7). Shell edits go through run_command. */
+const WIRE_OMIT: Record<string, readonly string[]> = { edit_file: ["script", "files"] };
+
+function withoutProperties(schema: unknown, omit: readonly string[]): unknown {
+	const s = schema as { properties?: Record<string, unknown>; required?: string[] } | undefined;
+	if (!s?.properties) return schema;
+	const properties = Object.fromEntries(Object.entries(s.properties).filter(([k]) => !omit.includes(k)));
+	return { ...s, properties, ...(s.required ? { required: s.required.filter((k) => !omit.includes(k)) } : {}) };
+}
+
+function wireTool(t: AgentToolDefinition, strict: boolean | undefined): { parameters: unknown; strict: boolean; description: string } {
+	if (NON_STRICT_TOOLS.has(t.name)) return { parameters: t.inputSchema, strict: false, description: t.description };
+	const omit = WIRE_OMIT[t.name];
+	const schema = omit ? withoutProperties(t.inputSchema, omit) : t.inputSchema;
+	const converted = strict ? strictToolSchema(schema) : undefined;
+	// The description's sentences about an omitted form go with it.
+	const description = omit ? t.description.split(/(?<=\.)\s+/).filter((x) => !omit.some((k) => new RegExp(`\\b${k}\\b`).test(x))).join(" ") : t.description;
+	return converted ? { parameters: converted, strict: true, description } : { parameters: schema, strict: false, description };
+}
+
 export function responsesBody(args: {
 	model: string;
 	instructions: string;
@@ -141,13 +261,15 @@ export function responsesBody(args: {
 	compactThreshold?: number;
 	/** Provider/shape-specific extras (reasoning opt-ins) merged into the body top level. */
 	extras?: Record<string, unknown>;
+	/** Send each tool whose schema converts in strict form (`strictToolSchema`). */
+	strictTools?: boolean;
 }): Record<string, unknown> {
 	const store = args.store ?? true;
 	return {
 		model: args.model,
 		instructions: args.instructions,
 		input: args.input,
-		tools: args.tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.inputSchema, strict: false })),
+		tools: args.tools.map((t) => ({ type: "function", name: t.name, ...wireTool(t, args.strictTools) })),
 		parallel_tool_calls: true,
 		store,
 		stream: true,
@@ -168,11 +290,16 @@ export function chatBody(args: {
 	maxTokens?: number;
 	/** Provider/shape-specific extras (reasoning opt-ins) merged into the body top level. */
 	extras?: Record<string, unknown>;
+	/** Send each tool whose schema converts in strict form (`strictToolSchema`). */
+	strictTools?: boolean;
 }): Record<string, unknown> {
 	return {
 		model: args.model,
 		messages: args.messages,
-		tools: args.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } })),
+		tools: args.tools.map((t) => {
+			const w = wireTool(t, args.strictTools);
+			return { type: "function", function: { name: t.name, description: w.description, parameters: w.parameters, ...(w.strict ? { strict: true } : {}) } };
+		}),
 		stream: true,
 		stream_options: { include_usage: true },
 		...(args.maxTokens ? { max_tokens: args.maxTokens } : {}),
@@ -328,6 +455,7 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 		switch (j.type) {
 			case "response.created":
 				out.responseId = j.response?.id ?? out.responseId;
+				out.upstream ??= upstreamOf(j.response) ?? upstreamOf(j);
 				break;
 			case "response.output_text.delta":
 				out.text += j.delta;
@@ -370,6 +498,7 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 			case "response.incomplete": {
 				const r = j.response ?? {};
 				out.responseId = r.id ?? out.responseId;
+				out.upstream ??= upstreamOf(r) ?? upstreamOf(j);
 				out.terminalResponse = r;
 				out.usage = responsesUsage(r.usage);
 				out.providerItems = Array.isArray(r.output) && r.output.length ? r.output : items.slice();
@@ -419,6 +548,7 @@ export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamH
 		const j = JSON.parse(ev.data);
 		if (j.error) throw new Error(j.error.message ?? "Stream error");
 		out.responseId ??= j.id;
+		out.upstream ??= upstreamOf(j);
 		model ??= typeof j.model === "string" ? j.model : undefined;
 		created ??= typeof j.created === "number" ? j.created : undefined;
 		if (j.usage) {

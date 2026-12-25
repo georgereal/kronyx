@@ -1,0 +1,358 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for dedupe, sorting, --top, malformed-row skipping and --format=csv.
+ * The CLI entry point is exercised in-process through ThreadEstimator.run (a non-exiting variant
+ * returning the exit code) so surefire's forked JVM stays alive.
+ */
+class ReportIntegrationTest {
+
+    private ByteArrayOutputStream outBuffer;
+    private ByteArrayOutputStream errBuffer;
+    private PrintStream originalOut;
+    private PrintStream originalErr;
+
+    @BeforeEach
+    void capture() {
+        originalOut = System.out;
+        originalErr = System.err;
+        outBuffer = new ByteArrayOutputStream();
+        errBuffer = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outBuffer, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(errBuffer, true, StandardCharsets.UTF_8));
+    }
+
+    @AfterEach
+    void restore() {
+        System.setOut(originalOut);
+        System.setErr(originalErr);
+    }
+
+    // ---------- helpers ----------
+
+    private static List<RowSource.Row> rows(String... triples) {
+        List<RowSource.Row> out = new ArrayList<>();
+        for (int i = 0; i < triples.length; i += 3) {
+            out.add(new RowSource.Row(triples[i], triples[i + 1], Long.parseLong(triples[i + 2]),
+                    "test.csv", i / 3 + 2));
+        }
+        return out;
+    }
+
+    private static List<String> names(List<RowSource.Row> rows) {
+        List<String> names = new ArrayList<>();
+        for (RowSource.Row r : rows) names.add(r.getReponame());
+        return names;
+    }
+
+    private Path tempCsv(String name, String content) throws IOException {
+        Path dir = Files.createTempDirectory("te-test-");
+        Path p = dir.resolve(name);
+        Files.writeString(p, content, StandardCharsets.UTF_8);
+        return p;
+    }
+
+    /** Runs the real CLI pipeline in-process and returns the exit code. */
+    private int run(String... args) {
+        try {
+            return ThreadEstimator.run(new Options().parse(args));
+        } catch (RuntimeException e) {
+            // IllegalArgumentException from bad flags is turned into exit code 2 by main
+            System.err.println("Error: " + e.getMessage());
+            return 2;
+        } catch (IOException e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            return 2;
+        }
+    }
+
+    private static String stderr(ByteArrayOutputStream buf) {
+        return buf.toString(StandardCharsets.UTF_8);
+    }
+
+    // ---------- dedupe ----------
+
+    @Test
+    void dedupeKeepsFirstOccurrenceAndDropsLaterOnes() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "first", "100",
+                "https://github.com/b", "b", "200",
+                "https://github.com/a", "second", "999");
+
+        Report report = Report.from(input).dedupe();
+
+        assertEquals(2, report.count(), "duplicate githuburl must be dropped");
+        assertEquals("first", report.rows().get(0).getReponame(), "first occurrence must be kept");
+        assertEquals("b", report.rows().get(1).getReponame(), "order preserved");
+        assertEquals(100L, report.rows().get(0).getFileSizeBytes(), "kept row must be the first bytes value");
+        assertEquals(0, report.totalSize() - 300, "total must use the first (100) not 999");
+    }
+
+    @Test
+    void dedupeAcrossInputsKeepsFirstInArgumentOrder() throws Exception {
+        Path csv1 = tempCsv("one.csv", "githuburl,reponame,filesize\nhttps://github.com/a,first,100\n");
+        Path csv2 = tempCsv("two.csv", "githuburl,reponame,filesize\nhttps://github.com/a,second,999\nhttps://github.com/b,b,200\n");
+
+        int exit = run(csv1.toString(), csv2.toString());
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        String err = stderr(errBuffer);
+
+        assertEquals(0, exit);
+        assertTrue(err.contains("Duplicate githuburl skipped"), "duplicate must be reported on stderr, was: " + err);
+        assertTrue(out.contains("first"), "first occurrence should be printed");
+        assertFalse(out.contains("second"), "duplicate row must be dropped");
+        assertTrue(out.contains("Processed 2 repos"), "summary counts printed rows, was: " + out);
+        assertTrue(out.contains("total size 300 B"), "total 100 + 200, was: " + out);
+    }
+
+    // ---------- sorting ----------
+
+    @Test
+    void sortSizeDescending() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "1000",
+                "https://github.com/b", "b", "5000",
+                "https://github.com/c", "c", "2000");
+
+        assertEquals(List.of("b", "c", "a"),
+                names(Report.from(input).sorted(Report.SortOrder.SIZE).rows()));
+    }
+
+    @Test
+    void sortNameCaseInsensitive() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "Zebra", "100",
+                "https://github.com/b", "apple", "200",
+                "https://github.com/c", "Banana", "300");
+
+        assertEquals(List.of("apple", "Banana", "Zebra"),
+                names(Report.from(input).sorted(Report.SortOrder.NAME).rows()),
+                "name sort must be case-insensitive");
+    }
+
+    @Test
+    void sortIsStableForEqualSizes() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "100",
+                "https://github.com/b", "b", "100",
+                "https://github.com/c", "c", "100");
+
+        assertEquals(List.of("a", "b", "c"),
+                names(Report.from(input).sorted(Report.SortOrder.SIZE).rows()),
+                "equal sizes must keep input order (stable)");
+    }
+
+    @Test
+    void defaultOrderKeepsInputOrder() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "100",
+                "https://github.com/b", "b", "900");
+
+        assertEquals(List.of("a", "b"),
+                names(Report.from(input).sorted(Report.SortOrder.INPUT).rows()));
+    }
+
+    @Test
+    void cliSortNameIsCaseInsensitive() throws Exception {
+        Path csv = tempCsv("names.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a,Zebra,100\n"
+                        + "https://github.com/b,apple,200\n"
+                        + "https://github.com/c,Banana,300\n");
+
+        int exit = run(csv.toString(), "--sort=name");
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+
+        int apple = out.indexOf("[apple](");
+        int banana = out.indexOf("[Banana](");
+        int zebra = out.indexOf("[Zebra](");
+        assertTrue(apple >= 0 && banana >= 0 && zebra >= 0, "all repos expected: " + out);
+        assertTrue(apple < banana && banana < zebra, "apple, Banana, Zebra expected, was: " + out);
+    }
+
+    @Test
+    void cliSortSizeDescending() throws Exception {
+        Path csv = tempCsv("sizes.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a,a,1000\n"
+                        + "https://github.com/b,b,500\n"
+                        + "https://github.com/c,c,2000\n");
+
+        int exit = run(csv.toString(), "--sort=size");
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+        assertTrue(out.indexOf("[c](") < out.indexOf("[a]("), "largest first: " + out);
+        assertTrue(out.indexOf("[a](") < out.indexOf("[b]("), "second largest next: " + out);
+        assertTrue(out.contains("Processed 3 repos, total size " + Config.formatBytes(3500)), out);
+    }
+
+    // ---------- --top ----------
+
+    @Test
+    void topKeepsFirstAfterSort() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "1000",
+                "https://github.com/b", "b", "500",
+                "https://github.com/c", "c", "2000");
+
+        Report report = Report.from(input).sorted(Report.SortOrder.SIZE).top(2);
+
+        assertEquals(List.of("c", "a"), names(report.rows()));
+        assertEquals(3000L, report.totalSize(), "total size must reflect only printed rows");
+    }
+
+    @Test
+    void topLargerThanListKeepsAll() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "100",
+                "https://github.com/b", "b", "200");
+        assertEquals(2, Report.from(input).top(5).count());
+    }
+
+    @Test
+    void topZeroKeepsAll() {
+        List<RowSource.Row> input = rows(
+                "https://github.com/a", "a", "100",
+                "https://github.com/b", "b", "200");
+        assertEquals(2, Report.from(input).top(0).count());
+    }
+
+    @Test
+    void topAppliedOnCliAfterSortAndDedupe() throws Exception {
+        Path csv = tempCsv("tops.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a,a,1000\n"
+                        + "https://github.com/b,b,500\n"
+                        + "https://github.com/c,c,2000\n"
+                        + "https://github.com/a,a-dupe,999999\n");
+
+        int exit = run(csv.toString(), "--sort=size", "--top=2");
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+        assertTrue(out.contains("[c]("), "largest should be first: " + out);
+        assertTrue(out.contains("[a]("), "second largest should be second: " + out);
+        assertFalse(out.contains("[b]("), "--top=2 must drop the smallest");
+        assertTrue(out.contains("Processed 2 repos"), "summary must count printed rows: " + out);
+        assertTrue(out.contains("total size " + Config.formatBytes(3000)), "total of printed rows only: " + out);
+    }
+
+    // ---------- malformed rows ----------
+
+    @Test
+    void malformedSizeIsSkippedReportedAndRunContinues() throws Exception {
+        Path csv = tempCsv("bad.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/good,good,100\n"
+                        + "https://github.com/bad,bad,not-a-size\n"
+                        + "https://github.com/also-good,also-good,200\n");
+
+        int exit = run(csv.toString());
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        String err = stderr(errBuffer);
+
+        assertEquals(0, exit, "run must continue and succeed");
+        assertTrue(err.contains("bad.csv"), "error must name the file, was: " + err);
+        assertTrue(err.contains("3"), "error must name the line number, was: " + err);
+        assertTrue(err.contains("not-a-size"), "error must name the bad value, was: " + err);
+        assertTrue(out.contains("[good]("), "good row before bad row prints");
+        assertTrue(out.contains("also-good"), "rows after bad row print");
+        assertFalse(out.contains("[bad]("), "bad row must not print");
+        assertTrue(out.contains("Processed 2 repos"), "summary counts only printed rows: " + out);
+        assertTrue(out.contains("total size 300 B"), "total only valid rows, was: " + out);
+    }
+
+    @Test
+    void allRowsBadExitsWithCode2() throws Exception {
+        Path csv = tempCsv("allbad.csv", "githuburl,reponame,filesize\nhttps://github.com/x,x,oops\n");
+        int exit = run(csv.toString());
+        assertEquals(2, exit, "no printable rows => exit 2");
+        assertTrue(stderr(errBuffer).contains("allbad.csv"), "should still report the bad row");
+    }
+
+    @Test
+    void validRunExitsWithCode0() throws Exception {
+        Path csv = tempCsv("ok.csv", "githuburl,reponame,filesize\nhttps://github.com/g,g,100\n");
+        assertEquals(0, run(csv.toString()));
+        assertTrue(outBuffer.toString(StandardCharsets.UTF_8).contains("Processed 1 repos"));
+    }
+
+    @Test
+    void unsupportedExtensionExitsNonZero() throws Exception {
+        Path txt = tempCsv("notes.txt", "hello\n");
+        assertEquals(2, run(txt.toString()));
+        assertTrue(stderr(errBuffer).toLowerCase().contains("unsupported"), "should explain the problem");
+    }
+
+    @Test
+    void noArgumentsUsesDefaultInput() {
+        int exit = run();
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit, "default .xlsx input should print rows");
+        assertTrue(out.contains("Processed"), "default input should print a summary, was: " + out);
+    }
+
+    // ---------- --format=csv ----------
+
+    @Test
+    void csvFormatPrintsHeaderAndPlainBytes() throws Exception {
+        Path csv = tempCsv("fmt.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a,a,1024\n"
+                        + "https://github.com/b,b,2048\n");
+
+        int exit = run(csv.toString(), "--format=csv");
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+
+        String[] lines = out.trim().split("\n");
+        assertEquals("githuburl,reponame,filesize", lines[0], "first line must be the header");
+        assertEquals("https://github.com/a,a,1024", lines[1], "plain bytes for 1024");
+        assertEquals("https://github.com/b,b,2048", lines[2], "plain bytes for 2048");
+        assertFalse(out.contains("KB"), "csv format must not use human-readable sizes");
+        assertFalse(out.contains("Processed"), "summary line is default-format only");
+    }
+
+    @Test
+    void defaultFormatKeepsHumanReadableAndSummary() throws Exception {
+        Path csv = tempCsv("human.csv",
+                "githuburl,reponame,filesize\nhttps://github.com/a,a,1048576\n");
+        int exit = run(csv.toString());
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+        assertTrue(out.contains("1.00 MB"), "default format must be human-readable: " + out);
+        assertTrue(out.contains("Processed 1 repos, total size 1.00 MB"), "summary line: " + out);
+    }
+
+    @Test
+    void csvFormatAppliesTop() throws Exception {
+        Path csv = tempCsv("fmt2.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a,a,1000\n"
+                        + "https://github.com/b,b,500\n"
+                        + "https://github.com/c,c,2000\n");
+        int exit = run(csv.toString(), "--sort=size", "--top=2", "--format=csv");
+        String out = outBuffer.toString(StandardCharsets.UTF_8);
+        assertEquals(0, exit);
+        assertEquals("githuburl,reponame,filesize", out.split("\n")[0]);
+        assertEquals("https://github.com/c,c,2000", out.split("\n")[1]);
+        assertEquals("https://github.com/a,a,1000", out.split("\n")[2]);
+        assertEquals(3, out.split("\n").length, "header + 2 rows, no summary in csv format");
+    }
+}

@@ -1,0 +1,147 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.model.StylesTable;
+import org.xml.sax.InputSource;
+import org.xml.sax.XMLReader;
+
+import javax.xml.parsers.SAXParserFactory;
+import java.io.InputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Iterator;
+
+public class StreamingExcelHandler {
+    
+    private final String filePath;
+    private final List<RowData> rowDataList = new ArrayList<>();
+    private boolean headerParsed = false;
+    private int githuburlIdx = -1;
+    private int reponameIdx = -1;
+    private int filesizeIdx = -1;
+    
+    public static class RowData {
+        public String githuburl;
+        public String reponame;
+        public double filesize;
+        
+        public RowData(String githuburl, String reponame, double filesize) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesize = filesize;
+        }
+    }
+    
+    public StreamingExcelHandler(String filePath) {
+        this.filePath = filePath;
+    }
+    
+    public List<RowData> getRowData() {
+        return rowDataList;
+    }
+    
+    public void process() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(filePath)) {
+            XSSFReader reader = new XSSFReader(pkg);
+            SharedStringsTable sst = reader.getSharedStringsTable();
+            StylesTable styles = reader.getStylesTable();
+            
+            XSSFSheetXMLHandler.EventHandler handler = new SheetEventHandler();
+            XSSFSheetXMLHandler sheetHandler = new XSSFSheetXMLHandler(
+                styles, sst, handler, false
+            );
+            
+            Iterator<InputStream> sheetIterator = reader.getSheetsData();
+            while (sheetIterator.hasNext()) {
+                InputStream sheetStream = sheetIterator.next();
+                try {
+                    XMLReader xmlReader = SAXParserFactory.newInstance().newSAXParser().getXMLReader();
+                    xmlReader.setContentHandler(sheetHandler);
+                    xmlReader.parse(new InputSource(sheetStream));
+                } finally {
+                    sheetStream.close();
+                }
+            }
+        }
+    }
+    
+    private class SheetEventHandler implements XSSFSheetXMLHandler.EventHandler {
+        private List<String> currentRow = new ArrayList<>();
+        private int currentCol = 0;
+        
+        @Override
+        public void startRow(int rowNum) {
+            currentRow = new ArrayList<>();
+            currentCol = 0;
+        }
+        
+        @Override
+        public void endRow(int rowNum) throws IOException {
+            if (currentRow.isEmpty()) return;
+            
+            if (!headerParsed) {
+                parseHeader(currentRow);
+                headerParsed = true;
+            } else {
+                processDataRow(currentRow);
+            }
+        }
+        
+        @Override
+        public void cell(String cellRef, String formattedValue, Object v, Object sstNode) {
+            currentRow.add(formattedValue != null ? formattedValue : "");
+            currentCol++;
+        }
+        
+        @Override
+        public void headerFooter(String header, String footer, boolean isOdd) {}
+        
+        private void parseHeader(List<String> row) {
+            for (int i = 0; i < row.size(); i++) {
+                String val = row.get(i);
+                if (val == null) continue;
+                val = val.toLowerCase();
+                if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (val.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+            }
+        }
+        
+        private void processDataRow(List<String> row) {
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) return;
+            if (row.size() <= Math.max(githuburlIdx, Math.max(reponameIdx, filesizeIdx))) return;
+            
+            String githuburl = row.get(githuburlIdx);
+            String reponame = row.get(reponameIdx);
+            
+            if (githuburl == null || reponame == null || githuburl.isBlank() || reponame.isBlank()) return;
+            
+            String filesizeStr = row.get(filesizeIdx);
+            double filesize = parseFileSizeFromString(filesizeStr);
+            
+            rowDataList.add(new RowData(githuburl, reponame, filesize));
+        }
+        
+        private double parseFileSizeFromString(String text) {
+            if (text == null || text.isEmpty()) return 0.0;
+            double value;
+            try {
+                value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+            } catch (NumberFormatException e) {
+                return 0.0;
+            }
+            
+            String upper = text.toUpperCase().replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+            switch (upper) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value;
+            }
+        }
+    }
+}

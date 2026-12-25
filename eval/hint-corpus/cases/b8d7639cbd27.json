@@ -1,0 +1,30 @@
+{
+ "id": "b8d7639cbd27",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 590,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[28,25] unreported exception java.lang.Exception; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[191,35] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[28,25] unreported exception java.lang.Exception; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[191,35] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 28,
+   "column": 25,
+   "message": "unreported exception java.lang.Exception; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 191,
+   "column": 35,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "6a29078226fcde49b1b9d4509515549d779c8aec",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c55e6d2d229918f052fd503c6549792d28c2d51a",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "9315d94050f1230daad04b9d9889bb3993d1db39"
+ }
+}

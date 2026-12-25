@@ -1,0 +1,69 @@
+{
+ "id": "941eb0d0d8c4",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r20/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 99,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[91,63] incompatible types: bad return type in lambda expression\n    possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[93,95] cannot find symbol\n  symbol:   method ignoreCase()\n  location: interface java.util.Comparator<T>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[154,51] cannot find symbol\n  symbol:   variable CellType\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[214,35] cannot find symbol\n  symbol:   variable CellType\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[215,35] cannot find symbol\n  symbol:   variable CellType\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[243,34] incompatible types: java.lang.String cannot be converted to double\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lS1pH7/src/main/java/com/threadestimator/ThreadEstimator.java:[91,63] incompatible types: bad return type in lambda expression\n[ERROR]     possible lossy conversion from double to long\n[ERROR] /private/var/folders/fw/3q31mh55",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 91,
+   "column": 63,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "possible lossy conversion from double to long"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 93,
+   "column": 95,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method ignoreCase()",
+    "location": "interface java.util.Comparator<T>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 154,
+   "column": 51,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable CellType",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 214,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable CellType",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 215,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable CellType",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 243,
+   "column": 34,
+   "message": "incompatible types: java.lang.String cannot be converted to double",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "68eee667194e1215fab4157611057b2239f8fad5"
+ }
+}

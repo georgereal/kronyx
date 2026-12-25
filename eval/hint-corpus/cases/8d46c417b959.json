@@ -1,0 +1,43 @@
+{
+ "id": "8d46c417b959",
+ "run": "results/ide-matrix/cp-off-qwen-or/qwen_qwen3-coder-next/lean/session.jsonl",
+ "seq": 403,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC && mvn compile 2>&1 | head -80",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[114,23] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReader.StreamingSheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[123,38] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReader.StreamingSheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[83,13] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReader\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[114,23] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReader.StreamingSheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[123,38] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReader.StreamingSheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-AOEuJC/src/main/java/com/threadestimator/ExcelReader.java:[83,13] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 114,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReader.StreamingSheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 123,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReader.StreamingSheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 83,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "d9b665081e41c8259ccaca511aae9193c1c2a0f0"
+ }
+}

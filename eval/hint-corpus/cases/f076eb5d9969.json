@@ -1,0 +1,20 @@
+{
+ "id": "f076eb5d9969",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r21/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 65,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[267,26] variable comparator might not have been initialized\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2aclTs/src/main/java/com/threadestimator/ThreadEstimator.java:[267,26] variable comparator might not have been initialized\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 267,
+   "column": 26,
+   "message": "variable comparator might not have been initialized",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "71187bec02da70ccabd15692dd4258932233e518"
+ }
+}

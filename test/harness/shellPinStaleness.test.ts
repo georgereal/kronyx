@@ -61,10 +61,11 @@ describe("shell writes with dynamic targets", () => {
 			ask("c3", "read_file", { path: "a.ts" }, 6),
 			result("c3", "read_file", readOut("a.ts", 1, 2, 2, ["new();", "tail;"]), 7),
 		]);
+		expect(collectWorkingFiles(state, new Map<string, unknown>([["c1", { path: "a.ts" }], ["c2", { command: PY_VARIABLE_WRITE }], ["c3", { path: "a.ts" }]]), BUDGET)[0]?.lines).toEqual(["new();", "tail;"]);
+		// The request carries one copy: the re-read, whole and current (Working files does not repeat it), never the old text.
 		const ctx = buildContext(state, tools, "sys", undefined, undefined, BUDGET);
-		const section = ctx.messages.find((m) => m.kind === "system" && m.text.startsWith("Working files ("));
-		const text = section && section.kind === "system" ? section.text : "";
-		expect(text).toContain("1| new();");
-		expect(text).not.toContain("old();");
+		const request = JSON.stringify(ctx.messages);
+		expect(request).toContain("1| new();");
+		expect(request).not.toContain("1| old();");
 	});
 });

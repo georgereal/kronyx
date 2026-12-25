@@ -1,0 +1,87 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PushbackInputStream;
+import java.util.List;
+
+/**
+ * Shared logic for reading a single data row (url, repo name, size in bytes) from a
+ * header-mapping step. Column headers are matched case-insensitively against
+ * {@link Config} constants and resolved by position.
+ */
+abstract class BaseReader {
+
+    protected static final String[][] HEADERS = {
+        {Config.COL_GITHUB_URL, Config.COL_REPO_NAME, Config.COL_FILE_SIZE}
+    };
+
+    /** Read one row as a record, or {@code null} when the row is incomplete or its url/name is blank. */
+    protected static Record readRow(String url, String repoName, String sizeText) {
+        String u = url == null ? "" : url.trim();
+        String n = repoName == null ? "" : repoName.trim();
+        if (u.isBlank() || n.isBlank()) return null;
+        Double bytes = parseSize(sizeText);
+        if (bytes == null) return new Record(u, n, Double.NaN);
+        return new Record(u, n, bytes);
+    }
+
+    /** Parse a size that may be bytes ("1024", "1024.0") or suffixed ("500KB", "1.5 MB", "3 GB"). */
+    static Double parseSize(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) return null;
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a size in bytes to a human-readable string (B, KB, MB, GB, TB). */
+    static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Plain byte count as printed in {@code --format=csv}. */
+    static String formatBytes(double bytes) {
+        if (bytes <= 0) return "0";
+        long rounded = Math.round(bytes);
+        return Long.toString(rounded);
+    }
+
+    /**
+     * Return the header column indices (url, repoName, size) found in the first row of a sheet,
+     * or {@code null} if any required column is missing. {@code null} entries mean "column not found".
+     */
+    static int[] resolveHeaders(SheetLike sheet) {
+        return null; // replaced by subclass-specific implementation
+    }
+
+    /** A parsed row: GitHub URL, repo name, and size in bytes (NaN when unparseable). */
+    record Record(String githubUrl, String repoName, double sizeBytes) {}
+}

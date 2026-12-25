@@ -1,0 +1,64 @@
+{
+ "id": "30d5bcecd009",
+ "run": "results/ide-matrix/excel-solar-or-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 238,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | head -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[11,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[12,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[13,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[176,54] cannot find symbol\n  symbol:   method getSharedStringsSource()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[194,72] cannot find symbol\n  symbol:   method getSheets()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[195,29] cannot find symbol\n  symbol:   method process(org.xml.sax.XMLReader,org.xml.sax.InputSource)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[11,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[12,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[13,53] package org.openxmlformats.schemas.spreadsheetml.main does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[176,54] cannot find symbol\n[ERROR]   symbol:   method getSharedStringsSource()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[194,72] cannot find symbol\n[ERROR]   symbol:   method getSheets()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[195,29] cannot find symbol\n[ERROR]   symbol:   method process(org.xml.sax.XMLReader,org.xml.sax.InputSource)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 11,
+   "column": 53,
+   "message": "package org.openxmlformats.schemas.spreadsheetml.main does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 12,
+   "column": 53,
+   "message": "package org.openxmlformats.schemas.spreadsheetml.main does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 13,
+   "column": 53,
+   "message": "package org.openxmlformats.schemas.spreadsheetml.main does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 176,
+   "column": 54,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStringsSource()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 194,
+   "column": 72,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSheets()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 195,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method process(org.xml.sax.XMLReader,org.xml.sax.InputSource)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "1451e21056923c232c8329955e494f91c0f6a71c"
+ }
+}

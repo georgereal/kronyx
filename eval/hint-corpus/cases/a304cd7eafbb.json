@@ -1,0 +1,29 @@
+{
+ "id": "a304cd7eafbb",
+ "run": "results/ide-matrix/adv-solar-v11-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 180,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[118,33] unclosed character literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[118,36] unclosed character literal\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[118,33] unclosed character literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[118,36] unclosed character literal\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 118,
+   "column": 33,
+   "message": "unclosed character literal",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 118,
+   "column": 36,
+   "message": "unclosed character literal",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "CsvReader.java": "46b4e32aa08fc37804fd62025809c05d09eedc8f",
+  "src/main/java/com/threadestimator/CsvReader.java": "4a5a5a282ca692440e86908fd22c74015dc694b8",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ac3024214b37f69aa57fae843edcf9adfe6724f1"
+ }
+}

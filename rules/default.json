@@ -1,6 +1,6 @@
 {
   "id": "default",
-  "version": 7,
+  "version": 9,
   "overrides": [],
   "behaviorProfiles": [
     {
@@ -91,9 +91,6 @@
         "modelPattern": "qwen3-coder"
       },
       "autonomy": "l2-guided",
-      "traits": {
-        "contextScope": "task"
-      },
       "strategies": {
         "planner": "continuous",
         "steering": "continuous"
@@ -101,12 +98,14 @@
     },
     {
       "id": "nemotron-3.5",
-      "reason": "Investigation continues on the sketch instead of being refused by the informed-replan gate.",
+      "reason": "Investigation continues on the sketch instead of being refused by the informed-replan gate. adv-v10-plan-r6: hidden reasoning filled the 8000-token default output allowance in 3 of 6 turns (27-32k chars each, two turns emitted nothing), so the reserve is 32k (of a 262k window) and reasoning is low for the plan and the first write, minimal after an empty turn. adv-v10-plan-r9: effort low still spent the whole 32k on reasoning at the plan turn, and OpenRouter ignored reasoning.max_tokens (200 asked, 1,320 spent), so the plan turn is capped at 6000 output tokens. reasoning effort none and enabled:false both gave 0 reasoning tokens (Fireworks), so the retry after an empty turn runs with reasoning off. adv-v10-plan-r10: the first-write turn at low spent the whole 32k again while both none turns used under 500 tokens, so reasoning is off on every turn (r11 measures whether plans and code hold up).",
       "match": {
         "modelPattern": "nemotron-3\\.5"
       },
+      "outputReserveTokens": 32000,
       "traits": {
-        "replanGate": "off"
+        "replanGate": "off",
+        "thinking": { "plan": "none", "firstWrite": "none", "afterEmpty": "none", "default": "none", "planOutputTokens": 6000 }
       }
     },
     {
@@ -149,6 +148,13 @@
       "kind": "exit-report",
       "pattern": "^echo\\s+([\"']?)(.*?)\\$(\\?|\\{PIPESTATUS\\[\\d+\\]\\})",
       "reason": "echo \"LABEL: $?\" prints the status of the command before it (csv-solar-v5b false failures)."
+    },
+    {
+      "id": "role.program-run",
+      "kind": "command-role",
+      "pattern": "^(java|python3?|node|ruby|\\./[^\\s]+)$",
+      "role": "run",
+      "reason": "Runs a program the workspace built or ships; its output is information, not a verdict."
     }
   ]
 }

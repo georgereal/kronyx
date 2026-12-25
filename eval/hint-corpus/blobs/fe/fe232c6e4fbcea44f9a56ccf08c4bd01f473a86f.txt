@@ -1,0 +1,103 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads a CSV file with the same three columns as the Excel input:
+ * githuburl, reponame, filesize (header names matched case-insensitively).
+ * Rows missing any required value are skipped, and the output lines match
+ * the Excel path: {@code [reponame](githuburl),reponame,filesize}.
+ */
+public class CSVReader {
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read the CSV and print one output line per valid row. */
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(filePath), StandardCharsets.UTF_8))) {
+            int githuburlIdx = -1;
+            int reponameIdx = -1;
+            int filesizeIdx = -1;
+            boolean headerParsed = false;
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] columns = splitCsv(line);
+
+                if (!headerParsed) {
+                    for (int i = 0; i < columns.length; i++) {
+                        String header = columns[i].trim().toLowerCase(Locale.ROOT);
+                        if (header.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                        else if (header.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                        else if (header.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+                    }
+                    headerParsed = true;
+                    if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                        System.err.println("Header columns not found. Please check the CSV file.");
+                        return;
+                    }
+                    continue;
+                }
+
+                String githuburl = indexOf(columns, githuburlIdx);
+                String reponame = indexOf(columns, reponameIdx);
+                String filesizeText = indexOf(columns, filesizeIdx);
+
+                if (githuburl.isBlank() || reponame.isBlank() || filesizeText.isBlank()) continue;
+
+                double filesize = ExcelReader.parseFileSize(filesizeText);
+                String formattedSize = ExcelReader.formatFilesize(filesize);
+
+                System.out.printf(Locale.ROOT, "[%s](%s),%s,%s%n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    private static String indexOf(String[] columns, int index) {
+        return index >= 0 && index < columns.length ? columns[index] : "";
+    }
+
+    /** Split one CSV line on commas, honouring double-quoted fields and escaped quotes. */
+    static String[] splitCsv(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+}

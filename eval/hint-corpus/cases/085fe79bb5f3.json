@@ -1,0 +1,33 @@
+{
+ "id": "085fe79bb5f3",
+ "run": "results/ide-matrix/adv-solar-v7-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 187,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[61,13] cannot find symbol\n  symbol:   class Merged\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[72,76] incompatible types: com.threadestimator.ThreadEstimator.SortMode cannot be converted to com.threadestimator.RepoPipeline.SortMode\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[61,13] cannot find symbol\n[ERROR]   symbol:   class Merged\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[72,76] incompatible types: com.threadestimator.ThreadEstimator.SortMode cannot be converted to com.threadestimator.RepoPipeline.SortMode\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 61,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Merged",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 72,
+   "column": 76,
+   "message": "incompatible types: com.threadestimator.ThreadEstimator.SortMode cannot be converted to com.threadestimator.RepoPipeline.SortMode",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "185808e226d7ae62e9ec88a2a2e874fecc7487b5",
+  "src/main/java/com/threadestimator/SizeFormat.java": "781a984b99ccd48874fc5c0530cc70f4b5788ed8",
+  "src/main/java/com/threadestimator/Repo.java": "cb9f5fa53dffacb9c3610e1eb9afe37ede372bd4",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6c64cf27e261d725e1e397ff94ca84bcb4b14e12"
+ }
+}

@@ -26,6 +26,7 @@ import { schemaFingerprints, schemaVariations } from "../src/harness/report/sche
 import { FileEventLog } from "../src/harness/core/eventLog";
 import { classifyRunError } from "../src/agent/errorKind";
 import { modelGate, withCompletionContract } from "../src/harness/report/gates";
+import { postRunCell, postRunConsole } from "./postRun";
 import { assertBackupBuilds, assertPristine, backupLocation, restoreTree } from "./inPlace";
 import { envFile, persistEvalRun } from "./persist";
 
@@ -187,6 +188,7 @@ const ideWiring = !process.argv.includes("--direct");
 	mkdirSync(RESULTS_DIR, { recursive: true });
 	const slug = (m: string) => m.replace(/[^\w.-]+/g, "_");
 	const allHarnessFailures: string[] = [];
+	const allPostRunFailures: string[] = [];
 	const allModelGaps: string[] = [];
 	for (const evalModel of modelFlag ? [modelFlag] : MODELS) {
 		if (MODELS.length > 1) console.log(`\n[eval] ═══ model: ${evalModel} ═══`);
@@ -256,6 +258,10 @@ const ideWiring = !process.argv.includes("--direct");
 				writeFileSync(path.join(modelDir, stepId, "trace.md"), `${renderTraceMarkdown(trace)}\n`);
 				writeFileSync(path.join(modelDir, stepId, "trace.json"), `${JSON.stringify(trace, null, 2)}\n`);
 				console.log(renderTraceSummary(trace));
+				// Post-run checks after every run: postrun.json plus a section at the top of trace.md.
+				const postRun = postRunCell(path.join(modelDir, stepId), { scenarioId: sc.id, workspace: run.root });
+				for (const line of postRunConsole(`${evalModel}/${stepId}`, postRun)) console.log(line);
+				allPostRunFailures.push(...(postRun ?? []).filter((r) => r.applicable && !r.pass && r.kind === "harness").map((r) => `${evalModel}/${stepId}: ${r.id}`));
 				const isFinal = i === stepDefs.length - 1;
 				const stepGates = sc.gates(run, a);
 				stepGates.push(...toolFidelityGates(run.events));
@@ -299,6 +305,8 @@ const ideWiring = !process.argv.includes("--direct");
 		allHarnessFailures.push(...results.flatMap((r) => r.gates.filter((x) => !x.pass && x.kind === "harness").map((x) => `${evalModel}/${r.id}: ${x.name}`)));
 		allModelGaps.push(...results.flatMap((r) => r.gates.filter((x) => !x.pass && x.kind === "model").map((x) => `${evalModel}/${r.id}: ${x.name}`)));
 	}
+	// Post-run harness checks are invariants like the gates: they fail the eval too.
+	allHarnessFailures.push(...allPostRunFailures.map((f) => `post-run ${f}`));
 	if (allModelGaps.length) console.log(`\n[eval] model gaps (functional model issues, recorded to profiles):\n${allModelGaps.map((f) => `  ○ ${f}`).join("\n")}`);
 	console.log(allHarnessFailures.length ? `\n[eval] HARNESS FAIL — ${allHarnessFailures.length} invariant(s):\n${allHarnessFailures.map((f) => `  ✗ ${f}`).join("\n")}` : "\n[eval] PASS — harness invariants green");
 	console.log(`\n[eval] accumulated model comparison — node scripts/eval-live.mjs --profiles`);

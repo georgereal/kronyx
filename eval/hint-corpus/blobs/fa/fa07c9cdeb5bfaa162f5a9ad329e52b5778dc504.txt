@@ -1,0 +1,141 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CSVReaderTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path writeCsv(String content) throws IOException {
+        Path file = tempDir.resolve("repos.csv");
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static final class StringWriterBuffer extends java.io.ByteArrayOutputStream {
+        @Override
+        public void flush() {
+            // nothing to flush
+        }
+    }
+
+    private String runCapturingStdout(ThrowingRunnable action) {
+        StringWriterBuffer buffer = new StringWriterBuffer();
+        PrintStream original = System.out;
+        System.setOut(new PrintStream(buffer, true, StandardCharsets.UTF_8));
+        try {
+            action.run();
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        } finally {
+            System.setOut(original);
+        }
+        return buffer.toString();
+    }
+
+    private List<String> runCsv(Path csv) throws IOException {
+        String out = runCapturingStdout(() -> new CSVReader(csv.toString()).read());
+        return List.of(out.split("\\n", -1));
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    @Test
+    void printsOneLinePerRowInIdenticalFormat() {
+        Path csv = writeCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,512KB\n"
+                        + "https://github.com/acme/beta,beta,1.5 MB\n"
+                        + "https://github.com/acme/gamma,Gamma Utils,2 GB\n"
+                        + "https://github.com/acme/delta,delta,1024\n");
+
+        List<String> lines = runCsv(csv);
+        List<String> nonEmpty = lines.stream().filter(l -> !l.isEmpty()).toList();
+
+        assertEquals(4, nonEmpty.size(), "expected one line per data row");
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,512.00 KB", nonEmpty.get(0));
+        assertEquals("[beta](https://github.com/acme/beta),beta,1.53 MB", nonEmpty.get(1));
+        assertEquals("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB", nonEmpty.get(2));
+        assertEquals("[delta](https://github.com/acme/delta),delta,1.00 KB", nonEmpty.get(3));
+    }
+
+    @Test
+    void headerMatchingIsCaseInsensitiveAndColumnOrderDoesNotMatter() {
+        Path csv = writeCsv(
+                "FILESIZE,RepoName,GitHubUrl\n"
+                        + "500KB,Middle,https://github.com/acme/middle\n"
+                        + "1 MB,Last,https://github.com/acme/last\n");
+
+        List<String> lines = runCsv(csv).stream().filter(l -> !l.isEmpty()).toList();
+
+        assertEquals(2, lines.size());
+        assertEquals("[Middle](https://github.com/acme/middle),Middle,512.00 KB", lines.get(0));
+        assertEquals("[Last](https://github.com/acme/last),Last,1.00 MB", lines.get(1));
+    }
+
+    @Test
+    void suffixBasedSizesAndQuotedCommasAreHandled() {
+        Path csv = writeCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/a/plain,plain,1024\n"
+                        + "https://github.com/a/kb,withkb,500KB\n"
+                        + "https://github.com/a/mb,withmb,1.5MB\n"
+                        + "https://github.com/a/quoted,\"Comma, Inc\",2 GB\n");
+
+        List<String> lines = runCsv(csv).stream().filter(l -> !l.isEmpty()).toList();
+
+        assertEquals(4, lines.size());
+        assertEquals("[plain](https://github.com/a/plain),plain,1.00 KB", lines.get(0));
+        assertEquals("[withkb](https://github.com/a/kb),withkb,512.00 B", lines.get(1));
+        assertEquals("[withmb](https://github.com/a/mb),withmb,1.53 MB", lines.get(2));
+        assertEquals("[Comma, Inc](https://github.com/a/quoted),Comma, Inc,2.00 GB", lines.get(3));
+    }
+
+    @Test
+    void skipsRowsMissingRequiredValues() {
+        Path csv = writeCsv(
+                "githuburl,reponame,filesize\n"
+                        + ",no-url,1 KB\n"
+                        + "https://github.com/a/ok,ok,1 KB\n"
+                        + "https://github.com/b/namename, ,2 KB\n"
+                        + "https://github.com/c/ok2,ok2\n");
+
+        List<String> lines = runCsv(csv).stream().filter(l -> !l.isEmpty()).toList();
+
+        assertEquals(1, lines.size());
+        assertEquals("[ok](https://github.com/a/ok),ok,1.00 KB", lines.get(0));
+    }
+
+    @Test
+    void missingRequiredHeaderFailsClearly() {
+        Path csv = writeCsv(
+                "githuburl,reponame\n"
+                        + "https://github.com/a/a,1 KB\n");
+
+        assertThrows(IllegalArgumentException.class, () -> new CSVReader(csv.toString()).read());
+    }
+
+    @Test
+    void missingFileThrows() {
+        Path missing = tempDir.resolve("does-not-exist.csv");
+
+        assertThrows(IOException.class, () -> new CSVReader(missing.toString()).read());
+    }
+}

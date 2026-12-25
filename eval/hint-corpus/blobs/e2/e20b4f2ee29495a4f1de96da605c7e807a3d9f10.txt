@@ -1,0 +1,142 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.usermodel.XSSFRichTextString;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.InputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming Excel reader using Apache POI XSSF event API.
+ * Processes rows incrementally without loading the entire workbook into memory.
+ * Handles formula cells by reading their cached/evaluated values.
+ */
+public class StreamingExcelReader {
+    private final String filePath;
+    private RowHandler rowHandler;
+
+    public interface RowHandler {
+        void handleRow(List<String> rowValues, int rowIndex);
+    }
+
+    public StreamingExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void setRowHandler(RowHandler handler) {
+        this.rowHandler = handler;
+    }
+
+    public void read() throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath)) {
+            readFromStream(fis);
+        }
+    }
+
+    private void readFromStream(InputStream inputStream) throws IOException {
+        // Use WorkbookFactory to get shared strings table, but don't keep workbook open
+        org.apache.poi.ss.usermodel.Workbook tempWorkbook = WorkbookFactory.create(inputStream);
+        SharedStringsTable sst = tempWorkbook.getSharedStringsTable();
+        tempWorkbook.close();
+        
+        // Now use the event-based reader for streaming
+        try (FileInputStream fis = new FileInputStream(filePath)) {
+            org.apache.poi.ss.usermodel.Workbook workbook = WorkbookFactory.create(fis);
+            XSSFReader xssfReader = new XSSFReader(workbook);
+            
+            // Get the first sheet
+            Sheet sheet = workbook.getSheetAt(0);
+            
+            boolean headerParsed = false;
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            int rowIndex = 0;
+            
+            for (Row row : sheet) {
+                List<String> rowValues = new ArrayList<>();
+                
+                // Read all cells in this row
+                int lastCellNum = row.getLastCellNum();
+                for (int i = 0; i < lastCellNum; i++) {
+                    Cell cell = row.getCell(i, Row.MissingCellPolicy.RETURN_NULL_AND_BLANK);
+                    rowValues.add(getCellValueAsString(cell));
+                }
+                
+                if (!headerParsed) {
+                    // Parse header to find column indices
+                    for (int i = 0; i < rowValues.size(); i++) {
+                        String val = rowValues.get(i).toLowerCase();
+                        if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                        if (val.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                        if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+                    }
+                    headerParsed = true;
+                    rowIndex++;
+                    continue;
+                }
+                
+                // Check if required columns are found
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    break;
+                }
+                
+                if (rowHandler != null) {
+                    rowHandler.handleRow(rowValues, rowIndex);
+                }
+                
+                rowIndex++;
+            }
+            workbook.close();
+        }
+    }
+
+    /**
+     * Get cell value as string, handling formulas by reading their cached values.
+     */
+    private String getCellValueAsString(Cell cell) {
+        if (cell == null) return "";
+        
+        CellType cellType = cell.getCellType();
+        
+        switch (cellType) {
+            case STRING:
+                return cell.getStringCellValue();
+            case NUMERIC:
+                if (DateUtil.isCellDateFormatted(cell)) {
+                    return cell.getDateCellValue().toString();
+                }
+                return String.valueOf(cell.getNumericCellValue());
+            case BOOLEAN:
+                return String.valueOf(cell.getBooleanCellValue());
+            case FORMULA:
+                // For formula cells, get the cached evaluated value
+                // This preserves numeric and string behavior from the formula result
+                try {
+                    return String.valueOf(cell.getNumericCellValue());
+                } catch (IllegalStateException e) {
+                    // If numeric fails, try string (for formula returning text)
+                    try {
+                        return cell.getStringCellValue();
+                    } catch (IllegalStateException ex) {
+                        return "";
+                    }
+                }
+            case BLANK:
+                return "";
+            case ERROR:
+                return "#ERROR";
+            default:
+                return "";
+        }
+    }
+}

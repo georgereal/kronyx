@@ -23,6 +23,8 @@ export interface StrategyCtx {
 	stripped?: boolean;
 	/** This turn's offer was narrowed to the implementation-start set. */
 	implementationStartLocked?: boolean;
+	/** Request controls the loop sets for this turn (tool choice, reasoning effort) and why: observability on model.request. */
+	controls?: { toolChoice?: string; reasoningEffort?: string; maxOutputTokens?: number; why?: string };
 	system: string;
 	turn: number;
 	runId: string;

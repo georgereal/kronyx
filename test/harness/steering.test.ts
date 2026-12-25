@@ -250,8 +250,9 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(guided).toMatchObject({ kind: "note" });
 		expect(guided.kind === "note" && guided.text).toContain("compiled or tested");
 		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 3))).toEqual({ kind: "allow" });
-		// A masked compound command is not acceptable evidence.
-		expect(await before.decide(beforeCtx("run_command", { command: "mvn test; echo done" }, 2))).toMatchObject({ kind: "deny" });
+		// A masked compound command is not acceptable evidence: it runs with a note (since nemotron adv-v10-plan-r21) and
+		// its exit counts as neither pass nor failure, so the failure-closed run below is still what the rule waits for.
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test; echo done" }, 2))).toMatchObject({ kind: "note" });
 		// A failure-closed verification command is allowed, and even a failing run
 		// clears the obligation because its errors are the edit specification.
 		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 2))).toEqual({ kind: "allow" });
@@ -272,6 +273,24 @@ describe("implementation.verify-before-reconstruction", () => {
 		const rerun = await before.decide(beforeCtx("run_command", { command: "mvn test" }, 6));
 		expect(rerun).toMatchObject({ kind: "deny" });
 		expect(rerun.kind === "deny" && rerun.reason).toContain("no successful edit");
+	});
+
+	it("a shell script's observed write to a source file counts as a landed edit (solar adv-v1 T44–T49)", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		await after.decide(afterCtx("run_command", { command: "mvn test" }, false, 2));
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 3))).toMatchObject({ kind: "deny" });
+		// A python heredoc rewrites the test file: the shape says "shell", the observer says "write".
+		await after.decide({ ...afterCtx("run_command", { command: "python3 - <<'EOF'\nopen(p,'w').write(s)\nEOF" }, true, 3), observedWrites: ["src/test/java/ATest.java"] });
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toEqual({ kind: "allow" });
+	});
+
+	it("an observed write to a non-source file does not re-arm the rerun", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		await after.decide(afterCtx("run_command", { command: "mvn test" }, false, 2));
+		await after.decide({ ...afterCtx("run_command", { command: "echo x > notes.txt" }, true, 3), observedWrites: ["notes.txt"] });
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toMatchObject({ kind: "deny" });
 	});
 
 	it("shell commands after a write are answered with a one-time note, never refused", async () => {
@@ -698,5 +717,96 @@ describe("implementation.verify-starvation — what counts as a change (csv-sola
 		expect(verdict.kind).toBe("deny");
 		expect(verdict.kind === "deny" && verdict.reason).toContain("without a pipe");
 		expect(verdict.kind === "deny" && verdict.reason).toContain("mvn -q compile && mvn test");
+	});
+});
+
+describe("step.grounding — re-closing a done step (csv-nemotron v17 seq 320–324)", () => {
+	const rules = builtinRules({ writable: true });
+	const grounding = rules.find((r) => r.rule.id === "step.grounding")!.rule as HookRule<SteerContext["beforeTool"]>;
+	const ledgerWith = (status: string) => ({
+		order: ["t9"],
+		tasks: {
+			t9: {
+				id: "t9", title: "Survey", acceptance: { kind: "none" as const }, dependsOn: [], status: "done" as const,
+				steps: [{ id: "s1", text: "List source directories to see layout", status, callIds: [], signal: { tool: "list_files", path: "." } }],
+				evidence: [],
+			},
+		},
+		verified: [] as string[],
+	});
+	const close = { callId: "c", name: "task_step_update", input: { taskId: "t9", stepId: "s1", status: "done", callIds: [] } };
+
+	it("a step that is already done is left to the ledger, not refused for lacking proof", async () => {
+		expect(await grounding.decide({ call: close, ledger: ledgerWith("done") as never, outcomes: {} })).toEqual({ kind: "allow" });
+	});
+
+	it("a step still in progress with no proof is still refused", async () => {
+		const verdict = await grounding.decide({ call: close, ledger: ledgerWith("in_progress") as never, outcomes: {} });
+		expect(verdict.kind).toBe("deny");
+	});
+});
+
+describe("implementation.verify-starvation — threshold and repair edges (csv-solar / excel-streaming r10 replay)", () => {
+	const hash = (t: string) => createHash("sha1").update(t).digest("hex").slice(0, 16);
+	const ledger = () => ({
+		order: ["t1"],
+		tasks: {
+			t1: {
+				id: "t1", title: "Implement", acceptance: { kind: "command" as const, command: "mvn test" }, dependsOn: [], status: "in_progress" as const,
+				steps: [{ id: "s1", text: "wire it", status: "pending" as const, callIds: [], signal: { tool: "edit_file", path: "src/A.java" } }],
+				evidence: [],
+			},
+		},
+		verified: [] as string[],
+	});
+	const pair = () => {
+		const rules = builtinRules({ writable: true });
+		return {
+			before: rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>,
+			after: rules.find((r) => r.rule.id === "implementation.verify-starvation.state")!.rule as HookRule<SteerContext["afterTool"]>,
+		};
+	};
+	const COMPILE = "[ERROR] /w/src/main/java/com/x/ThreadEstimator.java:[21,13] incompatible types: missing return value";
+	const REPAIR_PATH = "src/main/java/com/x/ThreadEstimator.java";
+
+	it("allows the 29th unverified change and refuses the 30th unrelated write (STARVE_AT = 30 exactly)", async () => {
+		const { before: b, after: a } = pair();
+		const l = ledger();
+		const other = { callId: "o", name: "write_file", input: { path: "src/B.java", content: "y" } };
+		for (let i = 0; i < 29; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: `x${i}` } }, ok: true, output: "", ledger: l as never });
+		expect(await b.decide({ call: other, ledger: l as never, outcomes: {} } as never)).toEqual({ kind: "allow" });
+		await a.decide({ call: { callId: "w29", name: "write_file", input: { path: "src/B.java", content: "x29" } }, ok: true, output: "", ledger: l as never });
+		expect((await b.decide({ call: other, ledger: l as never, outcomes: {} } as never)).kind).toBe("deny");
+	});
+
+	it("refuses a repair of the named file that leaves it unchanged", async () => {
+		const { before: b, after: a } = pair();
+		const l = ledger();
+		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
+		const current = "public class ThreadEstimator { int f() { return 1; } }";
+		const observedHash = (p: string) => (p === REPAIR_PATH ? hash(current) : undefined);
+		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never, observedHash } as never);
+		const same = await b.decide({ call: { callId: "r", name: "write_file", input: { path: REPAIR_PATH, content: current } }, ledger: l as never, outcomes: {}, observedHash } as never);
+		expect(same.kind).toBe("deny");
+		expect(same.kind === "deny" && same.reason).toContain("unchanged");
+	});
+
+	it("refuses a repair that returns the named file to a state that already failed with the same error", async () => {
+		const { before: b, after: a } = pair();
+		const l = ledger();
+		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
+		const bad = "class ThreadEstimator { int f() { } }";
+		const now = "class ThreadEstimator { int f() { return 2; } }";
+		const at = (text: string) => (p: string) => (p === REPAIR_PATH ? hash(text) : undefined);
+		// The run must have written the file for its failing states to be recorded (only touched files are).
+		await a.decide({ call: { callId: "touch", name: "write_file", input: { path: REPAIR_PATH, content: bad } }, ok: true, output: "", ledger: l as never, observedHash: at(bad) } as never);
+		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never, observedHash: at(bad) } as never);
+		// The file has since moved on to `now`; the edit returns it to `bad`, which already failed.
+		const back = await b.decide({ call: { callId: "r", name: "write_file", input: { path: REPAIR_PATH, content: bad } }, ledger: l as never, outcomes: {}, observedHash: at(now) } as never);
+		expect(back.kind).toBe("deny");
+		expect(back.kind === "deny" && back.reason).toContain("already failed");
+		// A genuinely new state is allowed.
+		const fresh = await b.decide({ call: { callId: "r2", name: "write_file", input: { path: REPAIR_PATH, content: "class ThreadEstimator { int f() { return 3; } }" } }, ledger: l as never, outcomes: {}, observedHash: at(now) } as never);
+		expect(fresh).toEqual({ kind: "allow" });
 	});
 });

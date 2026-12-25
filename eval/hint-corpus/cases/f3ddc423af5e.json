@@ -1,0 +1,20 @@
+{
+ "id": "f3ddc423af5e",
+ "run": "results/ide-matrix/l1-se-qwen-or-r7/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 169,
+ "by": "model",
+ "command": "mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[128,66] incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to org.apache.poi.xssf.usermodel.XSSFRow\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.635 s\n[INFO] Finished at: 2026-12-17T09:25:35+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[128,66] incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to org.apache.poi.xssf.usermodel.XSSFRow\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 128,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to org.apache.poi.xssf.usermodel.XSSFRow",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "b55f7681b7de27ea90fab512569fa54461e3acab"
+ }
+}

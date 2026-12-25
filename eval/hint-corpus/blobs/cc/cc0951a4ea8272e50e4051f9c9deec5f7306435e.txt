@@ -1,0 +1,110 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.model.StylesTable;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming Excel reader using Apache POI's SAX event API to process large files
+ * without loading the entire workbook into memory.
+ */
+public class StreamingExcelReader extends DefaultHandler {
+    private final String filePath;
+    private final ExcelProcessor processor;
+
+    public StreamingExcelReader(String filePath, ExcelProcessor processor) {
+        this.filePath = filePath;
+        this.processor = processor;
+    }
+
+    public interface ExcelProcessor {
+        void processRow(List<String> rowCells, boolean isHeader);
+    }
+
+    public void read() throws Exception {
+        try (OPCPackage pkg = OPCPackage.open(new FileInputStream(filePath));
+             InputStream sheetInputStream = getFirstSheetStream(pkg)) {
+            
+            SharedStringsTable sst = new SharedStringsTable(pkg);
+            StylesTable styles = new StylesTable(pkg);
+            
+            XSSFReader xssfReader = new XSSFReader(pkg);
+            XSSFSheetXMLHandler handler = new XSSFSheetXMLHandler(
+                styles, sst, new SheetHandler(), false, true
+            );
+            
+            org.xml.sax.XMLReader parser = 
+                org.xml.sax.helpers.XMLReaderFactory.createXMLReader("com.sun.org.apache.xerces.internal.parsers.SAXParser");
+            parser.setContentHandler(handler);
+            parser.parse(new InputSource(sheetInputStream));
+        }
+    }
+
+    private InputStream getFirstSheetStream(OPCPackage pkg) throws Exception {
+        XSSFReader reader = new XSSFReader(pkg);
+        return reader.getSheet("rId1");
+    }
+
+    private class SheetHandler extends XSSFSheetXMLHandler {
+        private final List<String> currentRow = new ArrayList<>();
+        private boolean isHeader = true;
+        private String currentValue = "";
+        private boolean isCellValue = false;
+
+        public SheetHandler() {
+            super(null, null, null, false, true);
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) {
+            if ("c".equals(qName)) {
+                String cellType = attributes.getValue("t");
+                if ("s".equals(cellType)) {
+                    // String cell - will be looked up in shared strings table
+                    currentValue = "";
+                    isCellValue = true;
+                } else {
+                    // Numeric or other cell type
+                    currentValue = "";
+                    isCellValue = true;
+                }
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if ("c".equals(qName) && isCellValue) {
+                currentRow.add(currentValue.trim());
+                isCellValue = false;
+            } else if ("row".equals(qName)) {
+                if (currentRow.size() > 0) {
+                    processor.processRow(new ArrayList<>(currentRow), isHeader);
+                    if (isHeader) {
+                        isHeader = false;
+                    }
+                }
+                currentRow.clear();
+            } else if ("v".equals(qName) && isCellValue) {
+                isCellValue = false;
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            if (isCellValue) {
+                currentValue += new String(ch, start, length);
+            }
+        }
+    }
+}

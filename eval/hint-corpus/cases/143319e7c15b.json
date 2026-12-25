@@ -1,0 +1,85 @@
+{
+ "id": "143319e7c15b",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r8/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 164,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14 && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[8,57] package org.apache.poi.xssf.usermodel.XSSFSheetXMLHandler does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[117,50] cannot find symbol\n  symbol:   class SheetContentsHandler\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[80,80] incompatible types: org.apache.poi.ss.usermodel.DataFormatter cannot be converted to org.apache.poi.xssf.model.SharedStrings\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[110,19] cannot find symbol\n  symbol:   method getInputStream()\n  location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[114,19] cannot find symbol\n  symbol:   method getInputStream()\n  location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[136,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[150,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[164,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[180,9] method does not override or implement a method from a supertype\n[INFO] 9 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.801 s\n[INFO] Finished at: 2026-12-17T17:42:49+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[8,57] package org.apache.poi.xssf.usermodel.XSSFSheetXMLHandler does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[117,50] cannot find symbol\n[ERROR]   symbol:   class SheetContentsHandler\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[80,80] incompatible types: org.apache.poi.ss.usermodel.DataFormatter cannot be converted to org.apache.poi.xssf.model.SharedStrings\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[110,19] cannot find symbol\n[ERROR]   symbol:   method getInputStream()\n[ERROR]   location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[114,19] cannot find symbol\n[ERROR]   symbol:   method getInputStream()\n[ERROR]   location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[136,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[150,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[164,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[180,9] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 8,
+   "column": 57,
+   "message": "package org.apache.poi.xssf.usermodel.XSSFSheetXMLHandler does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 117,
+   "column": 50,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetContentsHandler",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 80,
+   "column": 80,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.DataFormatter cannot be converted to org.apache.poi.xssf.model.SharedStrings",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 110,
+   "column": 19,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getInputStream()",
+    "location": "variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 114,
+   "column": 19,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getInputStream()",
+    "location": "variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 136,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 150,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 164,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 180,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "356fc0e64a484bf92b87cebb2b9349f18fc9238d"
+ }
+}

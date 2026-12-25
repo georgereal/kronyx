@@ -1,0 +1,54 @@
+{
+ "id": "c715d3b5daea",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 157,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[80,57] cannot find symbol\n  symbol:   method getPart()\n  location: interface org.apache.poi.openxml4j.opc.PackageProperties\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[83,61] incompatible types: java.lang.String cannot be converted to java.util.regex.Pattern\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[125,49] incompatible types: com.threadestimator.ExcelReader.CellData cannot be converted to org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[177,19] incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[221,36] cannot find symbol\n  symbol:   method getEntryAt(int)\n  location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[INFO] 5 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[80,57] cannot find symbol\n[ERROR]   symbol:   method getPart()\n[ERROR]   location: interface org.apache.poi.openxml4j.opc.PackageProperties\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[83,61] incompatible types: java.lang.String cannot be converted to java.util.regex.Pattern\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[125,49] incompatible types: com.threadestimator.ExcelReader.CellData cannot be converted to org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[177,19] incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[221,36] cannot find symbol\n[ERROR]   symbol:   method getEntryAt(int)\n[ERROR]   location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 80,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getPart()",
+    "location": "interface org.apache.poi.openxml4j.opc.PackageProperties"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 83,
+   "column": 61,
+   "message": "incompatible types: java.lang.String cannot be converted to java.util.regex.Pattern",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 125,
+   "column": 49,
+   "message": "incompatible types: com.threadestimator.ExcelReader.CellData cannot be converted to org.apache.poi.ss.usermodel.Cell",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 177,
+   "column": 19,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStringsTable cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 221,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntryAt(int)",
+    "location": "variable sst of type org.apache.poi.xssf.model.SharedStringsTable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "17ae6a3cb2dd5e1b3e1ac1769a69706b417010e6"
+ }
+}

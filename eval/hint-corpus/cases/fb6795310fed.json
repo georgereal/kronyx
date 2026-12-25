@@ -1,0 +1,21 @@
+{
+ "id": "fb6795310fed",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 799,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | grep -E \"^\\[ERROR\\]\" | head -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[87,33] unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[87,33] unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 87,
+   "column": 33,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.OpenXML4JException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "e5ea88ad9752ce35b40bc42b03dbbae649295dc6",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "5d92e99f1f51dce86f065ed13a8f2dd7f8d7214c"
+ }
+}

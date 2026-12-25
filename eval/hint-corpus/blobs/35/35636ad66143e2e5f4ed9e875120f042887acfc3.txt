@@ -1,0 +1,108 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.io.Reader;
+
+/**
+ * Reads a CSV file with the same three columns as ExcelReader
+ * (githuburl, reponame, filesize), matched by header name case-insensitively,
+ * and prints one "[reponame](githuburl),reponame,size" line per valid row.
+ */
+public class CSVReader {
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        try (Reader reader = new FileReader(filePath);
+             BufferedReader br = new BufferedReader(reader)) {
+            String headerLine = br.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            String[] headers = parseCsvLine(headerLine);
+            for (int i = 0; i < headers.length; i++) {
+                String h = headers[i].trim().toLowerCase();
+                if (h.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (h.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                if (h.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] cols = parseCsvLine(line);
+                if (cols.length <= Math.max(githuburlIdx, Math.max(reponameIdx, filesizeIdx))) continue;
+
+                String githuburl = cols[githuburlIdx].trim();
+                String reponame  = cols[reponameIdx].trim();
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                String filesizeText = cols[filesizeIdx].trim();
+                double filesize = CSVReader.parseFileSize(filesizeText);
+                String formattedSize = ExcelReader.formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    /** Parse a file size string: plain bytes or KB/MB/GB suffixed values. Mirrors ExcelReader.parseFileSize. */
+    private static double parseFileSize(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Minimal RFC-4180-style parser supporting quoted fields (with embedded delimiters/newlines escaped by doubling quotes). */
+    private static String[] parseCsvLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        cur.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    cur.append(c);
+                }
+            } else {
+                if (c == '"') {
+                    inQuotes = true;
+                } else if (c == ',') {
+                    fields.add(cur.toString());
+                    cur.setLength(0);
+                } else {
+                    cur.append(c);
+                }
+            }
+        }
+        fields.add(cur.toString());
+        return fields.toArray(new String[0]);
+    }
+}

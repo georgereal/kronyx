@@ -1,0 +1,19 @@
+package com.threadestimator;
+
+/** One input row: a repository URL, its name and its size in bytes. */
+public final class RepoRow {
+
+    private final String githuburl;
+    private final String reponame;
+    private final double filesize;
+
+    RepoRow(String githuburl, String reponame, double filesize) {
+        this.githuburl = githuburl;
+        this.reponame = reponame;
+        this.filesize = filesize;
+    }
+
+    public String getGithuburl() { return githuburl; }
+    public String getReponame()  { return reponame; }
+    public double getFilesize()  { return filesize; }
+}

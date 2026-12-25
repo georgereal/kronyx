@@ -1,3 +1,4 @@
+import { CAPABILITY_TABLE } from "./capabilities";
 /**
  * Declarative verification-semantics ledger.
  *
@@ -32,6 +33,8 @@ export interface VerificationRules {
 	executables: readonly string[];
 	/** Goal words that make an invocation of one of `executables` validation-oriented. */
 	validatingGoals: readonly string[];
+	/** Goals that validate only when run by the named executable. */
+	executableGoals: Readonly<Record<string, readonly string[]>>;
 	/** Tools that validate by their nature, or when their first argument is a validating subcommand. */
 	inherentlyValidating: readonly InherentVerificationRule[];
 	/** Shell-control semantics after the verification executable. */
@@ -46,6 +49,11 @@ export interface VerificationRules {
 	testSourcePatterns: readonly RegExp[];
 	/** Flags that exclude tests from a build invocation. An acceptance command carrying one proves compilation at most — never behavior. */
 	testSkippingFlags: readonly string[];
+}
+
+/** Per-executable validating goals, read from the capability table (the single source for Maven, Gradle and npm). */
+function validatingGoalsFromTable(executables: readonly string[]): Readonly<Record<string, readonly string[]>> {
+	return Object.fromEntries(executables.map((exe) => [exe, CAPABILITY_TABLE.filter((e) => e.executable === exe && e.validates).map((e) => e.goal.split(" ").pop()!)]));
 }
 
 export const VERIFICATION_RULES: VerificationRules = {
@@ -75,7 +83,9 @@ export const VERIFICATION_RULES: VerificationRules = {
 		"bundle",
 		"rake",
 	],
-	validatingGoals: ["test", "tests", "spec", "compile", "build", "verify", "check", "typecheck", "lint", "package", "surefire"],
+	validatingGoals: ["test", "tests", "spec", "compile", "test-compile", "build", "verify", "check", "typecheck", "lint", "package", "surefire"],
+	/** Goals that validate only for one executable. `npm install` is not validation; `mvn install` runs the test phase. */
+	executableGoals: validatingGoalsFromTable(["mvn", "gradle", "npm"]),
 	inherentlyValidating: [
 		{ executable: "pytest", rationale: "pytest always executes tests" },
 		{ executable: "ctest", rationale: "ctest always executes tests" },

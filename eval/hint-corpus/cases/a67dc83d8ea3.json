@@ -1,0 +1,20 @@
+{
+ "id": "a67dc83d8ea3",
+ "run": "results/ide-matrix/adv-nemotron-v6-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 224,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[257,18] variable ext might not have been initialized\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[257,18] variable ext might not have been initialized\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 257,
+   "column": 18,
+   "message": "variable ext might not have been initialized",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "492ae074f250d3b07b42ead65f847e57128961dc"
+ }
+}

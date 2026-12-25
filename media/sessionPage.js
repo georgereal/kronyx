@@ -26814,6 +26814,16 @@ Please report this to https://github.com/markedjs/marked.`, e) {
         s.text += String(e.event.text ?? "");
         continue;
       }
+      if (t === "assistant-clear") {
+        for (const s of [l.lastAssistant && !l.lastAssistant.absorbed ? l.lastAssistant : null, l.openAssistant]) {
+          if (!s) continue;
+          const idx = items.indexOf(s);
+          if (idx >= 0) items.splice(idx, 1);
+        }
+        l.openAssistant = null;
+        l.lastAssistant = null;
+        continue;
+      }
       if (t === "reasoning" || t === "assistant-text") {
         const isR = t === "reasoning";
         const text = String(e.event.text ?? "");
@@ -27789,6 +27799,21 @@ Please report this to https://github.com/markedjs/marked.`, e) {
       }
     );
   }
+  function HarnessStepRow({ e }) {
+    const ev = e.event;
+    const verdict = typeof ev.ok === "boolean" ? ev.ok : void 0;
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      ActionCard,
+      {
+        icon: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "mono", style: { color: "var(--accent)" }, children: "harness" }),
+        title: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "mono muted", children: String(ev.title ?? "") }),
+        status: verdict === void 0 ? null : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: `act-pill ${verdict ? "ok" : "err"}`, children: verdict ? "Passed" : "Failed" }),
+        done: true,
+        failed: verdict === false,
+        children: ev.detail ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("pre", { className: "act-out", children: String(ev.detail) }) : null
+      }
+    );
+  }
   function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, count }) {
     const ev = e.event;
     const kind = KIND[ev.type] ?? ev.type;
@@ -27925,6 +27950,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
       return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(PlanCard, { user, sessionId, slug });
     }
     if (ev.type === "check") return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(CheckRow, { e });
+    if (ev.type === "harness-step") return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(HarnessStepRow, { e });
     if (ev.type === "tool-finished") {
       const ok = ev.ok !== false;
       return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "ev-line muted", children: [

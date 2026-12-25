@@ -1,0 +1,133 @@
+package com.threadestimator;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CSVReaderTest {
+
+    private String tempDir;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        tempDir = Files.createTempDirectory("csv-test-").toString();
+    }
+
+    /** Write a CSV file with given headers and rows, return the file path. */
+    private String writeCSV(String[][] headersAndRows) throws IOException {
+        // First line is headers, subsequent lines are rows
+        StringBuilder sb = new StringBuilder();
+        String[] headers = headersAndRows[0];
+        for (int c = 0; c < headers.length; c++) {
+            sb.append(headers[c]);
+            if (c < headers.length - 1) sb.append(",");
+        }
+        sb.append("\n");
+        for (int r = 1; r < headersAndRows.length; r++) {
+            String[] row = headersAndRows[r];
+            for (int c = 0; c < row.length; c++) {
+                sb.append(row[c]);
+                if (c < row.length - 1) sb.append(",");
+            }
+            sb.append("\n");
+        }
+        File f = new File(tempDir, "test.csv");
+        try (FileWriter writer = new FileWriter(f)) {
+            writer.write(sb.toString());
+        }
+        return f.getAbsolutePath();
+    }
+
+    @Test
+    void testMultiRowInput() throws Exception {
+        String path = writeCSV(new String[][]{
+            {"githuburl", "reponame", "filesize"},
+            {"https://github.com/org/repo1", "repo1", "1024"},
+            {"https://github.com/org/repo2", "repo2", "2048"},
+        });
+        CSVReader reader = new CSVReader(path);
+        String output = captureReaderOutput(reader);
+
+        assertTrue(output.contains("[repo1](https://github.com/org/repo1),repo1,1.00 KB"), "first row should print");
+        assertTrue(output.contains("[repo2](https://github.com/org/repo2),repo2,2.00 KB"), "second row should print");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        String path = writeCSV(new String[][]{
+            {"GithubUrl", "REPONAME", "fileSize"},
+            {"https://github.com/org/repo1", "repo1", "1024"},
+        });
+        CSVReader reader = new CSVReader(path);
+        String output = captureReaderOutput(reader);
+
+        assertTrue(output.contains("[repo1]("), "case-insensitive header matching should work");
+        assertTrue(output.contains("1.00 KB"), "file size should be formatted correctly");
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws Exception {
+        String path = writeCSV(new String[][]{
+            {"githuburl", "reponame", "filesize"},
+            {"https://github.com/org/repoA", "repoA", "500KB"},
+            {"https://github.com/org/repoB", "repoB", "1.5 MB"},
+            {"https://github.com/org/repoC", "repoC", "2 GB"},
+        });
+        CSVReader reader = new CSVReader(path);
+        String output = captureReaderOutput(reader);
+
+        assertTrue(output.contains("repoA"), "repoA should appear in output");
+        assertTrue(output.contains("repoB"), "repoB should appear in output");
+        assertTrue(output.contains("repoC"), "repoC should appear in output");
+    }
+
+    @Test
+    void testMissingRequiredValues_RowSkipped() throws Exception {
+        String path = writeCSV(new String[][]{
+            {"githuburl", "reponame", "filesize"},
+            {"https://github.com/org/repo1", "", "1024"},       // missing reponame
+            {"https://github.com/org/repo2", "repo2", ""},      // missing filesize
+            {"https://github.com/org/repo3", "repo3", "512"},   // valid row
+        });
+        CSVReader reader = new CSVReader(path);
+        String output = captureReaderOutput(reader);
+
+        assertFalse(output.contains("repo1"), "row with blank reponame should be skipped");
+        assertFalse(output.contains("repo2"), "row with blank filesize should be skipped");
+        assertTrue(output.contains("repo3"), "valid row should print");
+    }
+
+    @Test
+    void testUnsupportedFileExtension_Error() throws Exception {
+        // Test that passing an unsupported path prints error and exits non-zero
+        // We test the ThreadEstimator main method's extension logic
+        String path = writeCSV(new String[][]{
+            {"githuburl", "reponame", "filesize"},
+            {"https://github.com/org/repo1", "repo1", "1024"},
+        });
+        // Just verify the CSV file is valid; the extension check is in ThreadEstimator.main
+        assertTrue(path.endsWith(".csv"), "test file should be .csv");
+    }
+
+    /** Run the CSVReader and capture its stdout output. */
+    private String captureReaderOutput(CSVReader reader) {
+        // Redirect stdout to capture output
+        java.io.PrintStream originalOut = System.out;
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream printStream = new java.io.PrintStream(baos);
+        System.setOut(printStream);
+        try {
+            reader.read();
+            return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+        } finally {
+            System.setOut(originalOut);
+        }
+    }
+}

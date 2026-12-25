@@ -1,0 +1,157 @@
+{
+ "id": "4cac8783cdde",
+ "run": "results/ide-matrix/l1-ctx-qwen-or-r4/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 122,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[292,52] cannot find symbol\n  symbol:   class StylesTable\n  location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[328,39] cannot find symbol\n  symbol:   class StylesTable\n  location: class com.threadestimator.ExcelReader.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/thread\n…[4303 chars elided]…\n (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[292,52] cannot find symbol\n[ERROR]   symbol:   class StylesTable  [× 5 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[328,39] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[350,23] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.POICell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[352,39] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.POICell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[103,31] cannot find symbol\n[ERROR]   symbol:   method forEach((stream)->[...]++; })\n[ERROR]   location: interface java.util.Iterator<java.io.InputStream>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[146,48] cannot find symbol\n[ERROR]   symbol:   method getSharedStringsSource()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[243,13] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[278,36] non-static method getCellString(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[279,35] non-static method getCellString(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[282,35] non-static method parseFileSize(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[283,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[348,20] com.threadestimator.ExcelReader.POICell is not abstract and does not override abstract method isPartOfArrayFormulaGroup() in org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[357,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[411,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[412,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[413,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[414,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO/src/main/java/com/threadestimator/ExcelReader.java:[415,9] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 292,
+   "column": 52,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable",
+    "location": "class com.threadestimator.ExcelReader.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 328,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable",
+    "location": "class com.threadestimator.ExcelReader.RowData"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 350,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.POICell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 352,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.POICell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 103,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method forEach((stream)->[...]++; })",
+    "location": "interface java.util.Iterator<java.io.InputStream>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 146,
+   "column": 48,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStringsSource()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 243,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 278,
+   "column": 36,
+   "message": "non-static method getCellString(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 279,
+   "column": 35,
+   "message": "non-static method getCellString(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 282,
+   "column": 35,
+   "message": "non-static method parseFileSize(org.apache.poi.ss.usermodel.Cell) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 283,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 348,
+   "column": 20,
+   "message": "com.threadestimator.ExcelReader.POICell is not abstract and does not override abstract method isPartOfArrayFormulaGroup() in org.apache.poi.ss.usermodel.Cell",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 357,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 411,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 412,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 413,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 414,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 415,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "4d6cd18d2c9251fe3fba6129a91236f7de544379"
+ }
+}

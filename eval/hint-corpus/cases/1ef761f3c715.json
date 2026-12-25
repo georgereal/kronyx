@@ -1,0 +1,225 @@
+{
+ "id": "1ef761f3c715",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 334,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm && mvn test 2>&1 | tail -80",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[27,17] 'try' without 'catch', 'finally' or resource declarations\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[30,19] 'catch' without 'try'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[38,15] 'else' without 'if'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,26] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,28] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,25] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,33] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[68,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[83,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[83,27] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,23] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,48] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[89,15] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,30] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,32] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,32] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,34] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[105,11] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[107,13] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[108,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[110,13] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[111,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[116,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[117,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[118,5] class, interface, enum, or record expected\n[INFO] 30 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.477 s\n[INFO] Finished at: 2026-12-22T20:27:23+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[27,17] 'try' without 'catch', 'finally' or resource declarations\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[30,19] 'catch' without 'try'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[38,15] 'else' without 'if'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,26] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[55,28] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,25] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[59,33] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[68,9] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[83,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[83,27] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,23] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[87,48] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[89,15] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,30] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[93,32] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,13] illegal start of type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,32] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[104,34] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[105,11] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[107,13] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[108,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[110,13] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[111,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[116,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[117,9] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[118,5] class, interface, enum, or record expected\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 27,
+   "column": 17,
+   "message": "'try' without 'catch', 'finally' or resource declarations",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 30,
+   "column": 19,
+   "message": "'catch' without 'try'",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 38,
+   "column": 15,
+   "message": "'else' without 'if'",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 55,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 55,
+   "column": 26,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 55,
+   "column": 28,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 59,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 59,
+   "column": 25,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 59,
+   "column": 33,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 68,
+   "column": 9,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 83,
+   "column": 13,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 83,
+   "column": 27,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 87,
+   "column": 13,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 87,
+   "column": 23,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 87,
+   "column": 48,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 89,
+   "column": 15,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 93,
+   "column": 13,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 93,
+   "column": 30,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 93,
+   "column": 32,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 104,
+   "column": 13,
+   "message": "illegal start of type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 104,
+   "column": 32,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 104,
+   "column": 34,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 105,
+   "column": 11,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 107,
+   "column": 13,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 108,
+   "column": 9,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 110,
+   "column": 13,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 111,
+   "column": 9,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 116,
+   "column": 9,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 117,
+   "column": 9,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 118,
+   "column": 5,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "0e81ade4720225a539f0d1fd5f2ce3d7c516d6f8",
+  "src/test/java/com/threadestimator/ReportToolTest.java": "1cb1d44e85ac14594f1d07d1dc75a0b9d163a734",
+  "src/main/java/com/threadestimator/ReportToolRunner.java": "3f9a63f6e92f82386edd9975de8c698de2fb7872"
+ }
+}

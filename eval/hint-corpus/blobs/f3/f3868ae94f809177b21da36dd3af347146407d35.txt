@@ -1,0 +1,148 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Reads a CSV input file with the same columns as the Excel sheet:
+ * githuburl, reponame, filesize (matched by header name, case-insensitively).
+ */
+public class CsvReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        String headerLine;
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath, StandardCharsets.UTF_8))) {
+            headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = findColumn(headerLine, Config.COL_GITHUB_URL);
+            int reponameIdx = findColumn(headerLine, Config.COL_REPO_NAME);
+            int filesizeIdx = findColumn(headerLine, Config.COL_FILE_SIZE);
+
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] fields = parseCsvLine(line);
+                if (fields.length == 0) continue;
+
+                String githuburl = getField(fields, githuburlIdx);
+                String reponame  = getField(fields, reponameIdx);
+                String sizeText  = getField(fields, filesizeIdx);
+
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                if (sizeText.isBlank()) continue;
+
+                double filesize = parseFileSize(sizeText);
+                if (Double.isNaN(filesize)) continue;
+
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    private int findColumn(String headerLine, String target) {
+        String[] fields = parseCsvLine(headerLine);
+        for (int i = 0; i < fields.length; i++) {
+            if (fields[i].equalsIgnoreCase(target)) return i;
+        }
+        return -1;
+    }
+
+    private String getField(String[] fields, int index) {
+        return index < fields.length ? fields[index] : "";
+    }
+
+    /** Minimal RFC-4180-style parser: supports quoted fields and escaped quotes. */
+    private static String[] parseCsvLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    /**
+     * Parse a file size value: plain bytes or KB/MB/GB-suffixed strings (case-insensitive),
+     * with or without a space between the number and the suffix, matching ExcelReader.
+     * Returns NaN when the value cannot be parsed.
+     */
+    private double parseFileSize(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return Double.NaN;
+        // Drop any whitespace between the number and the suffix, then split off the unit.
+        String compact = trimmed.replace("\u00A0", "").replaceAll("\\s+", "");
+        // Split into leading numeric part and trailing unit letters.
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([0-9]+(?:\\.[0-9]+)?)([A-Za-z]*)$").matcher(compact);
+        if (!m.matches()) return Double.NaN;
+        double value;
+        try {
+            value = Double.parseDouble(m.group(1));
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
+        switch (m.group(2).toUpperCase()) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "":   return value; // plain bytes
+            default:   return Double.NaN;
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        double rounded = Math.round(size * 100) / 100.0;
+        // Match ExcelReader: integers print with no decimals, others with two.
+        if (unitIndex == 0 || Math.abs(rounded - Math.rint(rounded)) < 1e-9) {
+            return String.format("%.0f %s", rounded, units[unitIndex]);
+        }
+        return String.format("%.2f %s", rounded, units[unitIndex]);
+    }
+}

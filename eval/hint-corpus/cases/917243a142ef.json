@@ -1,0 +1,49 @@
+{
+ "id": "917243a142ef",
+ "run": "results/ide-matrix/l1-se-qwen-or-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 196,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA && mvn compile 2>&1 | grep -A10 \"ERROR\" | head -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[156,25] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[160,39] cannot find symbol\n  symbol:   method getSharedStrings()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[317,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[354,14] cannot find symbol\n  symbol:   class Workbook\n  location: class com.threadestimator.ExcelReader\n[INFO] 4 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[156,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[160,39] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[317,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[354,14] cannot find symbol\n[ERROR]   symbol:   class Workbook\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 156,
+   "column": 25,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 160,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStrings()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 317,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 354,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Workbook",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "259a80b6c39414fc2988fdc4e9b68087ccc90557"
+ }
+}

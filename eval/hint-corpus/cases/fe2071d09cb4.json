@@ -1,0 +1,62 @@
+{
+ "id": "fe2071d09cb4",
+ "run": "results/ide-matrix/l1-se-qwen-or-r6/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 326,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[75,42] cannot find symbol\n  symbol:   method getStream(java.lang.String)\n  location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[78,18] cannot find symbol\n  symbol:   class RowData\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[79,29] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[80,17] cannot find symbol\n  symbol:   class SheetDataHandler\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[80,48] cannot find symbol\n  symbol:   class SheetDataHandler\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[75,42] cannot find symbol\n[ERROR]   symbol:   method getStream(java.lang.String)\n[ERROR]   location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[78,18] cannot find symbol\n[ERROR]   symbol:   class RowData\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[79,29] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[80,17] cannot find symbol\n[ERROR]   symbol:   class SheetDataHandler\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[80,48] cannot find symbol\n[ERROR]   symbol:   class SheetDataHandler\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 75,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStream(java.lang.String)",
+    "location": "variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 78,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RowData",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 79,
+   "column": 29,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 80,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetDataHandler",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 80,
+   "column": 48,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetDataHandler",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "a123712b9cbc261b34a6ef5757a2f94ec30caa26"
+ }
+}

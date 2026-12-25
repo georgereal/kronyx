@@ -1,0 +1,33 @@
+{
+ "id": "6b8d2c7b8b90",
+ "run": "results/ide-matrix/csv-solar-v18-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 107,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/main/java/com/threadestimator/CSVReader.java:[131,14] cannot find symbol\n  symbol:   class InputStream\n  location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/main/java/com/threadestimator/CSVReader.java:[132,13] cannot find symbol\n  symbol:   class Reader\n  location: class com.threadestimator.CSVReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/main/java/com/threadestimator/CSVReader.java:[131,14] cannot find symbol\n[ERROR]   symbol:   class InputStream\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/main/java/com/threadestimator/CSVReader.java:[132,13] cannot find symbol\n[ERROR]   symbol:   class Reader\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 131,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class InputStream",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 132,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Reader",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "0995b065548bee91734209c34b4eabb359defab8"
+ }
+}

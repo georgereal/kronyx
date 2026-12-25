@@ -1,0 +1,46 @@
+{
+ "id": "0639571841f2",
+ "run": "results/ide-matrix/adv-solar-v7-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 266,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[72,13] cannot find symbol\n  symbol:   variable skipped\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[81,51] cannot find symbol\n  symbol:   variable skipped\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[81,89] cannot find symbol\n  symbol:   method message()\n  location: variable skippedRow of type com.threadestimator.RepoPipeline.SkippedRow\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[72,13] cannot find symbol\n[ERROR]   symbol:   variable skipped\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[81,51] cannot find symbol\n[ERROR]   symbol:   variable skipped\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[81,89] cannot find symbol\n[ERROR]   symbol:   method message()\n[ERROR]   location: variable skippedRow of type com.threadestimator.RepoPipeline.SkippedRow\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 72,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable skipped",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 81,
+   "column": 51,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable skipped",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 81,
+   "column": 89,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method message()",
+    "location": "variable skippedRow of type com.threadestimator.RepoPipeline.SkippedRow"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "185808e226d7ae62e9ec88a2a2e874fecc7487b5",
+  "src/main/java/com/threadestimator/SizeFormat.java": "781a984b99ccd48874fc5c0530cc70f4b5788ed8",
+  "src/main/java/com/threadestimator/Repo.java": "cb9f5fa53dffacb9c3610e1eb9afe37ede372bd4",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "17d149f15939916c79fdfd41014310aa7e9e4b34"
+ }
+}

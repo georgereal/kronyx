@@ -1,0 +1,41 @@
+{
+ "id": "3f6ac0051a54",
+ "run": "results/ide-matrix/2026-12-161310-excel-streaming-r10-qwen/qwen_qwen3-coder-next/l2-guided/session.jsonl",
+ "seq": 359,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP && mvn compile 2>&1 | tail -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[29,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[31,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[89,36] cannot find symbol\n[ERROR]   symbol:   method getEntryAt(int)\n[ERROR]   location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 29,
+   "column": 25,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 31,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 89,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntryAt(int)",
+    "location": "variable sst of type org.apache.poi.xssf.model.SharedStringsTable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/XLSXStreamingReader.java": "c2ff419d7369ada8cdf755796d64b2db81bc2a8a",
+  "src/main/java/com/threadestimator/ExcelReader.java": "109d9f69c6edf2f70d4a9ae3c6858a6f021a5759",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "0b40bced491fc1a0cd843a27a1b70979f696452c"
+ }
+}

@@ -2,8 +2,9 @@ import type { AgentTool } from "@cline/shared";
 import type { SandboxHandle } from "../sandbox/provider";
 import { isSharedManifest, ownsMatch } from "../agent/decompose";
 import { computeHunks, formatHunks } from "../diff/hunks";
-import { adaptIndentation, findMatches, mostSimilarRegion } from "./matching";
+import { bracketDamage, checkCutAtQuote, findMatches, labelledNewTexts, missingReplacement, repairContext, replacementFor } from "./matching";
 import { ignoreIndexLoader, isSensitivePath, secretFileStub } from "./workspace";
+import { ambiguousMessage, noMatchMessage } from "./fileTools";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 // Runaway-output safety cap only. The full output must reach the event log: the harness
@@ -236,27 +237,36 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 			for (const [index, edit] of input.edits.entries()) {
 				const label = `Edit ${index + 1}`;
 				try {
-					const oldText = (edit.old_text ?? "").replace(/\r\n/g, "\n");
-					const newText = (edit.new_text ?? "").replace(/\r\n/g, "\n");
+					let oldText = (edit.old_text ?? "").replace(/\r\n/g, "\n");
+					let newText = (edit.new_text ?? "").replace(/\r\n/g, "\n");
 					if (oldText.trim() === "") throw new Error(`${label}: old_text is empty.`);
-					const matches = findMatches(text, oldText);
+					const noReplacement = missingReplacement(label, edit as unknown as Record<string, unknown>, oldText);
+					if (noReplacement) throw new Error(noReplacement);
+					if (oldText === newText) throw new Error(`${label}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+					let matches = findMatches(text, oldText);
+					let repairNote = "";
 					if (matches.length === 0) {
-						const region = mostSimilarRegion(text, oldText);
-						throw new Error(
-							`${label}: old_text was not found in ${input.path}.` +
-								(region && region.score > 0.5 ? ` Most similar text (${Math.round(region.score * 100)}%) is at line ${region.startLine}. Re-read the file.` : " Re-read the file with read_file."),
-						);
+						const repaired = repairContext(text, oldText, newText);
+						if (repaired) {
+							oldText = repaired.oldText;
+							newText = repaired.newText;
+							matches = findMatches(text, oldText);
+							repairNote = ` ${repaired.note}`;
+						}
 					}
+					// Same message as the local tool: the differing line, an already-made change, the closest text.
+					if (matches.length === 0) throw new Error(noMatchMessage(label, input.path, text, oldText, newText));
 					if (matches.length > 1 && !edit.replace_all) {
-						throw new Error(`${label}: old_text matches ${matches.length} places. Add surrounding lines to make it unique, or set replace_all.`);
+						throw new Error(ambiguousMessage(label, oldText, matches.length) ?? `${label}: old_text matches ${matches.length} places. Add surrounding lines to make it unique, or set replace_all.`);
 					}
 					const firstLine = text.slice(0, matches[0].start).split("\n").length;
+					const cutNote = checkCutAtQuote(text, matches, oldText, newText, label);
 					for (const match of [...matches].reverse()) {
 						const replacement =
-							match.strategy === "exact" ? newText : adaptIndentation(text.slice(match.start, match.end), oldText, newText);
+							replacementFor(match, text.slice(match.start, match.end), oldText, newText);
 						text = text.slice(0, match.start) + replacement + text.slice(match.end);
 					}
-					report.push(`${label}: replaced ${matches.length} match(es).`);
+					report.push(`${label}: replaced ${matches.length} match(es).${repairNote}${cutNote(text)}`);
 					editedLines.push(firstLine);
 				} catch (err) {
 					// Best-effort batching (parity with src/tools/fileTools.ts): one
@@ -265,6 +275,8 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 				}
 			}
 			if (report.length === 0) throw new Error(skipped.join("\n"));
+			const damage = bracketDamage(input.path, original.replace(/\r\n/g, "\n"), text, labelledNewTexts(input.edits));
+			if (damage) throw new Error(damage);
 			await writeText(input.path, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
 			return withCurrentContent(

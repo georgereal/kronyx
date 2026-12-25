@@ -1,0 +1,20 @@
+{
+ "id": "4d3a564d76be",
+ "run": "results/ide-matrix/l1-se-qwen-or-r7/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 347,
+ "by": "model",
+ "command": "mvn compile 2>&1 | grep -E \"ERROR|error:\" -A2",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[316,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[316,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 316,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "4aa28573274f687d7e34f58febc0790e557ae516"
+ }
+}

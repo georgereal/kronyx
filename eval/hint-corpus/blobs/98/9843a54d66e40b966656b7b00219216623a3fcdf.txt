@@ -1,0 +1,104 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+class CSVReaderTest {
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    /** Capture System.out during a lambda run, restoring the original stream afterward. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void testMultiRowInput() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,repo1,1024\n" +
+            "https://github.com/org/repo2,repo2,2048\n";
+
+        Path tempFile = Files.createTempFile("csvtest-", ".csv");
+        tempFile.toFile().writeBytes(csvContent.getBytes());
+        tempFile.toFile().deleteOnExit();
+
+        CSVReader csvReader = new CSVReader(tempFile.toString());
+        String output = captureStdout(csvReader::read);
+
+        assertTrue(output.contains("[repo1](https://github.com/org/repo1),repo1,"), "first row should appear in output");
+        assertTrue(output.contains("[repo2](https://github.com/org/repo2),repo2,"), "second row should appear in output");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        String csvContent = "GithubUrl,REPONAME,Filesize\n" +
+            "https://github.com/org/repo1,repo1,1024\n";
+
+        Path tempFile = Files.createTempFile("csvtest-", ".csv");
+        tempFile.toFile().writeBytes(csvContent.getBytes());
+        tempFile.toFile().deleteOnExit();
+
+        CSVReader csvReader = new CSVReader(tempFile.toString());
+        String output = captureStdout(csvReader::read);
+
+        assertTrue(output.contains("[repo1](https://github.com/org/repo1),repo1,"), "case-insensitive headers should match");
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,repo1,500KB\n" +
+            "https://github.com/org/repo2,repo2,1.5 MB\n" +
+            "https://github.com/org/repo3,repo3,2 GB\n";
+
+        Path tempFile = Files.createTempFile("csvtest-", ".csv");
+        tempFile.toFile().writeBytes(csvContent.getBytes());
+        tempFile.toFile().deleteOnExit();
+
+        CSVReader csvReader = new CSVReader(tempFile.toString());
+        String output = captureStdout(csvReader::read);
+
+        assertTrue(output.contains("repo1"), "repo1 should appear in output");
+        assertTrue(output.contains("repo2"), "repo2 should appear in output");
+        assertTrue(output.contains("repo3"), "repo3 should appear in output");
+        // The format output contains formatted size
+        assertTrue(output.contains("500 KB"), "500KB should be formatted");
+        assertTrue(output.contains("1.50 MB"), "1.5 MB should be formatted");
+        assertTrue(output.contains("2.00 GB"), "2 GB should be formatted");
+    }
+
+    @Test
+    void testMissingRequiredValues_skipped() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,,1024\n" +  // missing reponame
+            "https://github.com/org/repo2,repo2,\n";       // missing filesize
+
+        Path tempFile = Files.createTempFile("csvtest-", ".csv");
+        tempFile.toFile().writeBytes(csvContent.getBytes());
+        tempFile.toFile().deleteOnExit();
+
+        CSVReader csvReader = new CSVReader(tempFile.toString());
+        String output = captureStdout(csvReader::read);
+
+        assertFalse(output.contains("repo1"), "row with missing reponame should be skipped");
+        assertFalse(output.contains("repo2"), "row with missing filesize should be skipped");
+    }
+}

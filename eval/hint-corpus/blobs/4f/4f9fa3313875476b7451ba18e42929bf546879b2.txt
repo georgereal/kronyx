@@ -1,0 +1,260 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the multi-input report pipeline: CSV reading, dedupe, sorting, --top,
+ * --format=csv, malformed-row skipping and the trailing summary line.
+ */
+class ThreadEstimatorTest {
+
+    // ---------- helpers ----------
+
+    private static Path writeCsv(String content) throws IOException {
+        Path tmp = Files.createTempFile("csvtest-", ".csv");
+        tmp.toFile().deleteOnExit();
+        Files.writeString(tmp, content);
+        return tmp;
+    }
+
+    private static String captureStdout(ThrowingRunnable runnable) {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private static final String HEADER = "githuburl,reponame,filesize\n";
+
+    // ---------- tests ----------
+
+    @Test
+    void testSortSizeDescending() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,a,100\n");
+        Path b = writeCsv(HEADER + "https://x/b,b,5000\n");
+        Path c = writeCsv(HEADER + "https://x/c,c,250\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), b.toString(), c.toString(), "--sort=size"});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        String[] lines = out.split("\n");
+        // 3 data rows + summary; index 0..2 are rows in size order
+        assertTrue(lines[0].contains("[b]("), "largest (5000) should be first, got: " + out);
+        assertTrue(lines[1].contains("[c]("), "second largest (250) should be second, got: " + out);
+        assertTrue(lines[2].contains("[a]("), "smallest (100) should be last, got: " + out);
+        assertTrue(lines[3].startsWith("Processed 3 repos"), "summary line expected, got: " + out);
+    }
+
+    @Test
+    void testSortNameCaseInsensitive() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,zebra,1\n");
+        Path b = writeCsv(HEADER + "https://x/b,alpha,2\n");
+        Path c = writeCsv(HEADER + "https://x/c,Mango,3\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), b.toString(), c.toString(), "--sort=name"});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        String lines = out.split("\n");
+        assertTrue(lines[0].contains("alpha"), "alpha should sort first, got: " + out);
+        assertTrue(lines[1].contains("Mango"), "Mango should sort second (case-insensitive), got: " + out);
+        assertTrue(lines[2].contains("zebra"), "zebra should sort last, got: " + out);
+    }
+
+    @Test
+    void testTopKeepsFirstAfterSort() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,a,100\n");
+        Path b = writeCsv(HEADER + "https://x/b,b,5000\n");
+        Path c = writeCsv(HEADER + "https://x/c,c,250\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), b.toString(), c.toString(),
+                        "--sort=size", "--top=2"});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        String[] lines = out.split("\n");
+        assertEquals(3, lines.length, "--top=2 should keep 2 rows plus summary, got:\n" + out);
+        assertTrue(lines[0].contains("[b]("));
+        assertTrue(lines[1].contains("[c]("));
+        assertFalse(out.contains("[a]("), "dropped by --top");
+        assertTrue(lines[2].startsWith("Processed 2 repos"));
+    }
+
+    @Test
+    void testDefaultFormatKeepsInputOrderAndSummary() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,a,100\n");
+        Path b = writeCsv(HEADER + "https://x/b,b,5000\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), b.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        String[] lines = out.split("\n");
+        assertTrue(lines[0].contains("[a]("), "default should keep input order, got: " + out);
+        assertTrue(lines[1].contains("[b]("));
+        assertTrue(lines[2].startsWith("Processed 2 repos, total size"));
+        // 100 + 5000 = 5100 bytes => 4.98 KB
+        assertTrue(lines[2].contains("4.98 KB"), "summary total should be human readable, got: " + lines[2]);
+    }
+
+    @Test
+    void testFormatCsvPrintsHeaderAndPlainBytes() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,a,1024\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), "--format=csv"});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        String[] lines = out.split("\n");
+        assertEquals("githuburl,reponame,filesize", lines[0]);
+        assertEquals("https://x/a,a,1024", lines[1]);
+        assertTrue(lines[2].startsWith("Processed 1 repos, total size"), "summary should still print in csv format: " + out);
+    }
+
+    @Test
+    void testDuplicateUrlKeepsFirstAndReportsCount() throws Exception {
+        Path a = writeCsv(HEADER + "https://x/a,alpha,1024\n");
+        Path b = writeCsv(HEADER + "https://x/a,alpha2,999999\nhttps://x/b,beta,2048\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{a.toString(), b.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        // The first occurrence (alpha/1024) must win over the later duplicate.
+        assertTrue(out.contains("[alpha](https://x/a)"), "first occurrence should be kept, got: " + out);
+        assertFalse(out.contains("alpha2"), "duplicate row should be dropped, got: " + out);
+        assertTrue(out.contains("[beta](https://x/b)"), "non-duplicate row should remain");
+        assertTrue(out.contains("Processed 2 repos"), "only 2 unique repos printed, got: " + out);
+    }
+
+    @Test
+    void testMalformedRowSkippedWithFileLineValueAndRunContinues() throws Exception {
+        Path good = writeCsv(HEADER + "https://x/good,good,1024\n");
+        Path bad = writeCsv(HEADER + "https://x/bad,bad,not-a-size\nhttps://x/also,also,4096\n");
+
+        String out = captureStdout(() -> {
+            try {
+                ThreadEstimator.run(new String[]{good.toString(), bad.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertTrue(out.contains("[good]("), "valid rows should still print, got: " + out);
+        assertTrue(out.contains("[also]("), "row after malformed row should still print");
+        assertFalse(out.contains("[bad]("), "malformed row should be skipped");
+        assertTrue(out.contains("Processed 2 repos"), "only valid rows counted");
+    }
+
+    @Test
+    void testExitCodeTwoWhenNothingPrinted() throws Exception {
+        Path bad = writeCsv(HEADER + "https://x/bad,bad,not-a-size\n");
+
+        int code = captureCode(() -> {
+            try {
+                ThreadEstimator.run(new String[]{bad.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertEquals(2, code, "exit 2 expected when no rows printed");
+    }
+
+    @Test
+    void testExitCodeZeroWhenAtLeastOneRow() throws Exception {
+        Path ok = writeCsv(HEADER + "https://x/ok,ok,1024\n");
+
+        int code = captureCode(() -> {
+            try {
+                ThreadEstimator.run(new String[]{ok.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertEquals(0, code, "exit 0 expected when a row is printed");
+    }
+
+    @Test
+    void testUnsupportedExtensionExitsNonZero() throws Exception {
+        Path txt = writeCsv("nope.txt").resolveSibling("nope.txt");
+        // create a real .txt file so the extension check (not existence) is what matters
+        Files.writeString(txt, "hello");
+
+        int code = captureCode(() -> {
+            try {
+                ThreadEstimator.run(new String[]{txt.toString()});
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+
+        assertEquals(1, code, "unsupported extension should exit non-zero");
+    }
+
+    // ---------- helpers for exit codes / stderr ----------
+
+    private static int captureCode(ThrowingRunnable runnable) {
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(out));
+        System.setErr(new PrintStream(err));
+        try {
+            return runnable.run();
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+    }
+}

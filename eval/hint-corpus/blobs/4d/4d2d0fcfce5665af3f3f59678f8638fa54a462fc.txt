@@ -1,0 +1,52 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        // Use the first CLI argument as the input path; default to the configured Excel file.
+        String filePath = (args != null && args.length > 0) ? args[0] : Config.DEFAULT_INPUT;
+        String extension = getExtension(filePath);
+
+        try {
+            switch (extension) {
+                case ".csv":
+                    new CSVReader(filePath).read();
+                    break;
+                case ".xlsx":
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read(); // Assuming the ExcelReader class has a read method
+                    break;
+                default:
+                    System.err.println("Unsupported input file type: '" + extension
+                            + "'. Only .csv and .xlsx files are supported.");
+                    System.exit(1);
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the input file '" + filePath + "': " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /** Return the lower-case file extension (including the dot) or "" when there is none. */
+    static String getExtension(String path) {
+        int dot = path.lastIndexOf('.');
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        if (dot <= slash || dot < 0) return "";
+        return path.substring(dot).toLowerCase();
+    }
+}

@@ -1,0 +1,106 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Read a CSV file with headers githuburl, reponame, filesize (case-insensitive). */
+public class CSVReader {
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read the CSV file and print one "[reponame](githuburl),reponame,size" line per valid row. */
+    public void read() {
+        try (BufferedReader br = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            boolean headerParsed = false;
+            Map<String, Integer> colMap = new HashMap<>();
+
+            while ((line = br.readLine()) != null) {
+                String[] cells = line.split(",", -1);
+
+                if (!headerParsed) {
+                    // Parse header row case-insensitively
+                    for (int c = 0; c < cells.length; c++) {
+                        String header = cells[c].trim().toLowerCase();
+                        colMap.put(header, c);
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+
+                // Look up columns by header name case-insensitively
+                Integer githuburlCol = colMap.get("githuburl");
+                Integer reponameCol = colMap.get("reponame");
+                Integer filesizeCol = colMap.get("filesize");
+
+                // Skip if any required column is missing
+                if (githuburlCol == null || reponameCol == null || filesizeCol == null) {
+                    System.err.println("Required columns not found in CSV header.");
+                    break;
+                }
+
+                // Skip rows missing required cells
+                if (githuburlCol >= cells.length || reponameCol >= cells.length || filesizeCol >= cells.length) {
+                    continue;
+                }
+
+                String githuburl = cells[githuburlCol].trim();
+                String reponame = cells[reponameCol].trim();
+                String filesizeStr = cells[filesizeCol].trim();
+
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                double filesize = parseFileSize(filesizeStr);
+
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    /** Parse a file size string: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            // Remove suffix letters and parse the numeric part
+            String numericPart = upper.replaceAll("[A-Za-z\\s]", "");
+            value = Double.parseDouble(numericPart.isEmpty() ? "0" : numericPart);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

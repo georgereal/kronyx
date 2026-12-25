@@ -1,0 +1,180 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Unit tests for the CSV input path, mirroring the behaviour of {@link ExcelReader}:
+ * <ul>
+ *   <li>Multiple rows each produce one "[reponame](githuburl),reponame,size" line</li>
+ *   <li>Headers are matched case-insensitively</li>
+ *   <li>Size values with KB/MB/GB suffixes (and plain bytes) are formatted like the Excel path</li>
+ *   <li>Rows missing required values are skipped</li>
+ * </ul>
+ */
+class CsvReaderTest {
+
+    // ---------- helpers ----------
+
+    /** Write a CSV file to a temporary path and return it. */
+    private static String writeCsv(String content) throws IOException {
+        Path tmp = Files.createTempFile("test-", ".csv");
+        Files.writeString(tmp, content, StandardCharsets.UTF_8);
+        tmp.toFile().deleteOnExit();
+        return tmp.toString();
+    }
+
+    /** Capture stdout while running the reader, returning the captured text. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Helper: call reader.read() inside captureStdout without checked-exception problems. */
+    private static String readAndCapture(CsvReader reader) {
+        return captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    /** Build a CSV with the given header and rows (header given as raw string). */
+    private static String csvWithHeader(String header, String... rows) {
+        StringBuilder sb = new StringBuilder(header).append('\n');
+        for (String row : rows) {
+            sb.append(row).append('\n');
+        }
+        return sb.toString();
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testMultiRowInput() throws IOException {
+        String content = csvWithHeader(
+                "githuburl,reponame,filesize",
+                "https://github.com/acme/alpha,alpha,1024",
+                "https://github.com/acme/beta,beta,2048",
+                "https://github.com/acme/gamma,gamma,3072");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(3, lines.length, "should print one line per row");
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,1.00 KB", lines[0]);
+        assertEquals("[beta](https://github.com/acme/beta),beta,2.00 KB", lines[1]);
+        assertEquals("[gamma](https://github.com/acme/gamma),gamma,3.00 KB", lines[2]);
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        String content = csvWithHeader(
+                "GithubUrl,REPOname,FileSize",
+                "https://github.com/org/repo,Repo,512000",
+                "https://github.com/org/other,Other,1048576");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        assertEquals("[Repo](https://github.com/org/repo),Repo,500.00 KB", output.lines().findFirst().orElse(""));
+        assertTrue(output.contains("[Other](https://github.com/org/other),Other,1.00 MB"));
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws IOException {
+        String content = csvWithHeader(
+                "githuburl,reponame,filesize",
+                "https://github.com/acme/a,a,512KB",
+                "https://github.com/acme/b,b,1.5 MB",
+                "https://github.com/acme/c,c,2 GB",
+                "https://github.com/acme/d,d,1024");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(4, lines.length, "should print one line per row");
+        assertEquals("[a](https://github.com/acme/a),a,500.00 KB", lines[0]);
+        assertEquals("[b](https://github.com/acme/b),b,1.50 MB", lines[1]);
+        assertEquals("[c](https://github.com/acme/c),c,2.00 GB", lines[2]);
+        assertEquals("[d](https://github.com/acme/d),d,1.00 KB", lines[3]);
+    }
+
+    @Test
+    void testRowsWithMissingValuesSkipped() throws IOException {
+        String content = csvWithHeader(
+                "githuburl,reponame,filesize",
+                "https://github.com/acme/ok,ok,1024",
+                ",missing-url,1024",
+                "https://github.com/acme/x,,1024",
+                "https://github.com/acme/y,y,",
+                "https://github.com/acme/bad,bad,not-a-number");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(2, lines.length, "only rows with all three values should be printed");
+        assertEquals("[ok](https://github.com/acme/ok),ok,1.00 KB", lines[0]);
+        // unparseable size is treated as 0 bytes like the Excel path
+        assertEquals("[bad](https://github.com/acme/bad),bad,0 B", lines[1]);
+    }
+
+    @Test
+    void testQuotedFieldsAndCommasInName() throws IOException {
+        String content = csvWithHeader(
+                "githuburl,reponame,filesize",
+                "https://github.com/acme/quoted,\"quoted, repo\",2048");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        assertEquals("[quoted, repo](https://github.com/acme/quoted),quoted, repo,2.00 KB", output.trim());
+    }
+
+    @Test
+    void testMissingHeadersPrintsNothing() throws IOException {
+        String content = csvWithHeader(
+                "githuburl,reponame",
+                "https://github.com/org/repo,repo,1024");
+
+        String output = readAndCapture(new CsvReader(writeCsv(content)));
+
+        assertEquals("", output, "should not print any rows when a required header is missing");
+    }
+
+    @Test
+    void testNonExistentFileThrows() {
+        assertThrows(IOException.class, () -> new CsvReader("/nonexistent/path/file.csv").read());
+    }
+
+    @Test
+    void testUnsupportedExtensionPrintsError() throws IOException {
+        File bad = File.createTempFile("bad", ".txt");
+        bad.deleteOnExit();
+
+        // main() would print a clear error and exit non-zero here; exercising
+        // System.exit inside the forked test JVM would kill the surefire worker,
+        // so assert the routing guard directly and separately.
+        String stderr = captureStderr(() -> {
+            ThreadEstimator.checkInputExtension(bad.getAbsolutePath());
+        });
+        assertTrue(stderr.contains("Only .csv and .xlsx files are supported"),
+                "clear error message for unsupported extension");
+        assertTrue(stderr.contains(".txt"), "error should name the offending file");
+    }
+}

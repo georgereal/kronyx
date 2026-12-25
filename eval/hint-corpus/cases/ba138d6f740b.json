@@ -1,0 +1,23 @@
+{
+ "id": "ba138d6f740b",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 396,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | grep -A 3 \"ERROR\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[83,183] cannot find symbol\n  symbol:   variable PART_ROOT\n  location: class org.apache.poi.openxml4j.opc.PackagePartName\n[INFO] 1 error\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[83,183] cannot find symbol\n[ERROR]   symbol:   variable PART_ROOT\n[ERROR]   location: class org.apache.poi.openxml4j.opc.PackagePartName\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 83,
+   "column": 183,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable PART_ROOT",
+    "location": "class org.apache.poi.openxml4j.opc.PackagePartName"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "0a78ba7aa57228e37020af1672d2df095177baa3"
+ }
+}

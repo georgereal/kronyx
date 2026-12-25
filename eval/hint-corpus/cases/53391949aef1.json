@@ -1,0 +1,23 @@
+{
+ "id": "53391949aef1",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 122,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[9,42] cannot find symbol\n  symbol:   class SheetHandler\n  location: package org.apache.poi.xssf.eventusermodel\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/main/java/com/threadestimator/ExcelReader.java:[9,42] cannot find symbol\n[ERROR]   symbol:   class SheetHandler\n[ERROR]   location: package org.apache.poi.xssf.eventusermodel\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 9,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetHandler",
+    "location": "package org.apache.poi.xssf.eventusermodel"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "21a6067cffe0db2b3c76addb28da30e1542a0726"
+ }
+}

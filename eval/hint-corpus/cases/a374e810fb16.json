@@ -1,0 +1,43 @@
+{
+ "id": "a374e810fb16",
+ "run": "results/ide-matrix/csv-3model-r1/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 264,
+ "by": "model",
+ "command": "mvn -q test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[14,13] cannot find symbol\n  symbol: variable csvContent\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[15,13] cannot find symbol\n  symbol: variable fromFile\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[20,65] cannot find symbol\n  symbol:   variable csvContent\n  location: class com.threadestimator.CSVReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[14,13] cannot find symbol\n[ERROR]   symbol: variable csvContent\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[15,13] cannot find symbol\n[ERROR]   symbol: variable fromFile\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[20,65] cannot find symbol\n[ERROR]   symbol:   variable csvContent\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 14,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable csvContent"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 15,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable fromFile"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 20,
+   "column": 65,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable csvContent",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "057be3a88b83585a8b729a041e52a9b785f50b46",
+  "src/main/java/com/threadestimator/CSVReader.java": "6c09d2776562e8c1a7c30e6ae4f3803a52b32d2d",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "21238d0cc782e6883b191cb5ac9bd9b5d257afb6"
+ }
+}

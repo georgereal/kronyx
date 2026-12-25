@@ -1,0 +1,49 @@
+{
+ "id": "e9c35d84ea11",
+ "run": "results/ide-matrix/excel-inkling-or-l0-r1/thinkingmachines_inkling-2-mini/l0-supervised/session.jsonl",
+ "seq": 258,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[59,53] cannot find symbol\n  symbol:   method getSheets()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[71,43] no suitable constructor found for XSSFSheetXMLHandler(java.io.InputStream,<anonymous org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler>)\n    constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.Comments,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable\n      (actual and formal argument lists differ in length)\n    constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable\n      (actual and formal argument lists differ in length)\n    constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,boolean) is not applicable\n      (actual and formal argument lists differ in length)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[137,36] cannot find symbol\n  symbol:   class XmlBean\n  location: package org.apache.xmlbeans\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[143,46] package org.apache.poi.openxml4j.util.sax does not exist\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[59,53] cannot find symbol\n[ERROR]   symbol:   method getSheets()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[71,43] no suitable constructor found for XSSFSheetXMLHandler(java.io.InputStream,<anonymous org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler>)\n[ERROR]     constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.Comments,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR]     constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR]     constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,boolean) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[137,36] cannot find symbol\n[ERROR]   symbol:   class XmlBean\n[ERROR]   location: package org.apache.xmlbeans\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-4lZlDn/src/main/java/com/threadestimator/ExcelReader.java:[143,46] package org.apache.poi.openxml4j.util.sax does not exist\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 59,
+   "column": 53,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSheets()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 71,
+   "column": 43,
+   "message": "no suitable constructor found for XSSFSheetXMLHandler(java.io.InputStream,<anonymous org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler>)",
+   "detail": {
+    "cause": "constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.Comments,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable (actual and formal argument lists differ in length) constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,org.apache.poi.ss.usermodel.DataFormatter,boolean) is not applicable (actual and formal argument lists differ in length) constructor org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.XSSFSheetXMLHandler(org.apache.poi.xssf.model.Styles,org.apache.poi.xssf.model.SharedStrings,org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler,boolean) is not applicable (actual and formal argument lists differ in length)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 137,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XmlBean",
+    "location": "package org.apache.xmlbeans"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 143,
+   "column": 46,
+   "message": "package org.apache.poi.openxml4j.util.sax does not exist",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "c97d1999a3e0254c9c597ddfe0e5e4af8969a4dd"
+ }
+}

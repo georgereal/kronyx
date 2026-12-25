@@ -1,0 +1,168 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.*;
+import java.util.*;
+
+class DedupSortTopTest {
+
+    // Helper: run the program with given args and capture stdout + stderr
+    private static String[] runProgram(String... args) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder(
+            "java", "-cp", "target/classes", "com.threadestimator.ThreadEstimator", args
+        );
+        pb.redirectErrorStream(true);
+        Process proc = pb.start();
+        Scanner scanner = new Scanner(proc.getInputStream());
+        String output = scanner.useDelimiter("\\A").next();
+        scanner.close();
+        proc.waitFor();
+        return new String[]{output, Integer.toString(proc.exitValue())};
+    }
+
+    @Test
+    void testDedupeMergesTwoCsvFiles() throws Exception {
+        // repos.csv has alpha, repos_dupes.csv also has alpha (duplicate)
+        // and eta with bad filesize
+        String[] result = runProgram("repos.csv", "repos_dupes.csv");
+        String output = result[0];
+        String exitCode = result[1];
+
+        // alpha should appear only once (from repos.csv first)
+        long alphaCount = countOccurrences(output, "alpha");
+        assertEquals(1, alphaCount, "Alpha should appear only once (deduped)");
+
+        // eta should be skipped (bad filesize "not-a-size")
+        assertFalse(output.contains("eta"), "Eta should be skipped due to bad filesize");
+
+        assertEquals("0", exitCode, "Should exit 0 since we have printable rows");
+    }
+
+    @Test
+    void testSortBySize() throws Exception {
+        String[] result = runProgram("repos.csv", "--sort=size");
+        String output = result[0];
+
+        // With --sort=size, order should be by byte size descending
+        // 2 GB > 1.5 MB > 512KB from repos.csv
+        // Find the order of repos by looking for the size patterns
+        assertTrue(containsInOrder(output, "2 GB", "1.5 MB", "512KB"),
+            "Should be sorted by size descending");
+    }
+
+    @Test
+    void testSortByName() throws Exception {
+        String[] result = runProgram("repos.csv", "--sort=name");
+        String output = result[0];
+
+        // With --sort=name, repos should be in case-insensitive alphabetical order
+        // alpha, beta, gamma
+        assertTrue(containsInOrder(output, "alpha", "beta", "gamma"),
+            "Should be sorted by name case-insensitively");
+    }
+
+    @Test
+    void testTopN() throws Exception {
+        String[] result = runProgram("repos.csv", "--top=2", "--sort=size");
+        String output = result[0];
+
+        // Should only print first 2 rows after size sorting
+        String[] lines = output.lines().toArray(String[]::new);
+        // Filter out summary line
+        int dataLines = 0;
+        for (String line : lines) {
+            if (!line.startsWith("Processed")) dataLines++;
+        }
+        assertEquals(2, dataLines, "Should print exactly 2 rows with --top=2");
+    }
+
+    @Test
+    void testFormatCsv() throws Exception {
+        String[] result = runProgram("repos.csv", "--format=csv");
+        String output = result[0];
+
+        // Should have header line
+        assertTrue(output.contains("githuburl,reponame,filesize"),
+            "Should print CSV header line");
+
+        // Should have plain byte sizes, not human readable
+        // alpha has 512KB = 524288 bytes
+        assertTrue(output.contains("512,"), "Should print byte size (512KB as 512)");
+    }
+
+    @Test
+    void testMalformedRowSkipped() throws Exception {
+        // repos_dupes.csv has eta with "not-a-size" filesize
+        String[] result = runProgram("repos.csv", "repos_dupes.csv");
+        String output = result[0];
+        String exitCode = result[1];
+
+        // stderr should contain the bad filesize message (but we capture stderr via redirectErrorStream)
+        // The output should still have rows from repos.csv (alpha, beta, gamma)
+        String[] lines = output.lines().toArray(String[]::n);
+        int dataLines = 0;
+        for (String line : lines) {
+            if (!line.startsWith("Processed")) dataLines++;
+        }
+        assertTrue(dataLines >= 3, "Should have at least 3 rows from repos.csv");
+    }
+
+    @Test
+    void testSummaryLine() throws Exception {
+        String[] result = runProgram("repos.csv");
+        String output = result[0];
+
+        // Should have summary line "Processed N repos, total size X"
+        assertTrue(output.contains("Processed"), "Should print summary line");
+        assertTrue(output.contains("repos,"), "Summary should contain 'repos,'");
+    }
+
+    @Test
+    void testExitCode2WhenNoRows() throws Exception {
+        // Use a non-existent file or a file with all bad data
+        String[] result = runProgram("nonexistent.csv");
+        String exitCode = result[1];
+        assertEquals("2", exitCode, "Should exit 2 when no rows can be printed");
+    }
+
+    @Test
+    void testUnsupportedExtension() throws Exception {
+        // Test with a path that has an unsupported extension
+        // The checkArgs method will return 1 for unsupported ext.
+        // We'll test by passing a path with .bad extension
+        String[] result = runProgram("repos.bad");
+        String exitCode = result[1];
+        assertEquals("1", exitCode, "Should exit 1 for unsupported extension");
+    }
+
+    // Helper methods
+
+    private static long countOccurrences(String output, String term) {
+        long count = 0;
+        String[] lines = output.lines().toArray(String[]::n);
+        for (String line : lines) {
+            if (line.contains(term)) count++;
+        }
+        return count;
+    }
+
+    private static boolean containsInOrder(String output, String... terms) {
+        String[] lines = output.lines().toArray(String[]::n);
+        // Check if all terms appear in order across lines
+        int pos = -1;
+        for (String term : terms) {
+            boolean found = false;
+            for (int i = pos + 1; i < lines.length; i++) {
+                if (lines[i].contains(term)) {
+                    pos = i;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        return true;
+    }
+}

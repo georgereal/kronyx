@@ -1,0 +1,28 @@
+{
+ "id": "89a534570c04",
+ "run": "results/ide-matrix/csv-nemotron-r26/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 212,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[29,45] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[31,47] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[29,45] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[31,47] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 45,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 31,
+   "column": 47,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c40cb3cf68bc591ebeca10a61040f51e8b83fc49",
+  "src/main/java/com/threadestimator/CSVReader.java": "73eeb0d58b083cee3d7ba099080fe24161d6ed7b"
+ }
+}

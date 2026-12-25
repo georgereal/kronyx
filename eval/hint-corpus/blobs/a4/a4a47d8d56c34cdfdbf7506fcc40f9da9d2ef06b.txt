@@ -1,0 +1,133 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads a repository report from a CSV file. Column headers are matched
+ * case-insensitively, so the original ExcelReader tolerance for header order
+ * and casing carries over.
+ */
+public class CsvReader {
+
+    /** One parsed repository row. */
+    public record Row(String githubUrl, String repoName, long bytes, int lineNumber) { }
+
+    private final File file;
+
+    public CsvReader(String filePath) {
+        this.file = new File(filePath);
+    }
+
+    /**
+     * @return the rows in file order; throws IOException if the file cannot be read
+     *         or does not contain the required headers
+     */
+    public List<Row> read() throws IOException {
+        List<Row> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new java.io.FileInputStream(file), StandardCharsets.UTF_8))) {
+            String header = reader.readLine();
+            if (header == null) return rows;
+            int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+            String[] columns = splitCsv(header);
+            for (int i = 0; i < columns.length; i++) {
+                String col = columns[i].trim().toLowerCase();
+                if (col.equals(Config.COL_GITHUB_URL)) urlIdx = i;
+                else if (col.equals(Config.COL_REPO_NAME)) nameIdx = i;
+                else if (col.equals(Config.COL_FILE_SIZE)) sizeIdx = i;
+            }
+            if (urlIdx == -1 || nameIdx == -1 || sizeIdx == -1) {
+                throw new IOException(file.getName()
+                        + ": missing required columns (need " + Config.COL_GITHUB_URL
+                        + ", " + Config.COL_REPO_NAME + ", " + Config.COL_FILE_SIZE + ")");
+            }
+            int lineNumber = 1;
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.isBlank()) continue;
+                String[] fields = splitCsv(line);
+                if (urlIdx >= fields.length || nameIdx >= fields.length || sizeIdx >= fields.length) continue;
+                String sizeText = fields[sizeIdx].trim();
+                Long bytes = parseSize(sizeText);
+                String url = fields[urlIdx].trim();
+                String name = fields[nameIdx].trim();
+                if (url.isEmpty() || name.isEmpty()) continue;
+                rows.add(new Row(url, name, bytes, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Parse a size: plain bytes or a number with a KB/MB/GB suffix (case-insensitive,
+     * suffix may be separated by whitespace). Returns null when unparseable.
+     */
+    static Long parseSize(String text) {
+        if (text == null) return null;
+        String t = text.trim();
+        if (t.isEmpty()) return null;
+        String upper = t.toUpperCase();
+        String suffix;
+        double value;
+        try {
+            int lastDigit = t.length() - 1;
+            while (lastDigit >= 0 && Character.isDigit(t.charAt(lastDigit))) lastDigit--;
+            String numberPart = t.substring(0, lastDigit + 1).trim();
+            suffix = t.substring(lastDigit + 1).trim();
+            if (numberPart.isEmpty()) return null;
+            if (numberPart.charAt(0) == '+' || numberPart.charAt(0) == '-') return null; // negative sizes are invalid
+            value = Double.parseDouble(numberPart);
+            if (value <= 0) return null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (suffix.isEmpty()) return (long) value;
+        switch (suffix) {
+            case "KB": return (long) (value * 1024);
+            case "MB": return (long) (value * 1024 * 1024);
+            case "GB": return (long) (value * 1024 * 1024 * 1024);
+            case "B":
+                return (long) value;
+            default:
+                return null;
+        }
+    }
+
+    /** Minimal CSV splitter handling quoted fields; no embedded newlines. */
+    static String[] splitCsv(String line) {
+        List<String> out = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                out.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        out.add(current.toString());
+        return out.toArray(new String[0]);
+    }
+}

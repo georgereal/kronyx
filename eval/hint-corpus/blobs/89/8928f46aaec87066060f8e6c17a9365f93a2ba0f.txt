@@ -1,0 +1,118 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+
+class ThreadEstimatorTest {
+
+    private final ByteArrayOutputStream outContent = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream errContent = new ByteArrayOutputStream();
+    private final PrintStream originalOut = System.out;
+    private final PrintStream originalErr = System.err;
+
+    @AfterEach
+    void restoreStreams() {
+        System.setOut(originalOut);
+        System.setErr(originalErr);
+    }
+
+    /** Capture System.out for the duration of a Runnable. */
+    private void captureOutput(Runnable runnable) {
+        System.setOut(new PrintStream(outContent));
+        System.setErr(new PrintStream(errContent));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+    }
+
+    @Test
+    void testMultiRowInput() throws Exception {
+        String[] args = {"repos.csv"};
+        captureOutput(() -> {
+            int exitCode = runMain(args);
+            assertEquals(0, exitCode, "program should exit 0 on valid CSV");
+
+            String output = outContent.toString(StandardCharsets.UTF_8);
+            assertTrue(output.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                "should print alpha row");
+            assertTrue(output.contains("[beta](https://github.com/acme/beta),beta,1.50 MB"),
+                "should print beta row");
+            assertTrue(output.contains("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"),
+                "should print Gamma Utils row");
+            assertTrue(output.contains("[delta](https://github.com/acme/delta),delta,1.00 KB"),
+                "should print delta row");
+        });
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        // Write a temporary CSV with mixed-case headers
+        String csvContent = "GithubUrl,REPONAME,filesize\n"
+            + "https://github.com/org/test,testrepo,1024\n";
+        java.io.File tmp = java.io.File.createTempFile("test-csv-", ".csv");
+        tmp.deleteOnExit();
+        java.nio.file.Files.write(java.nio.file.Paths.get(tmp.getPath()), csvContent.getBytes(StandardCharsets.UTF_8));
+
+        String[] args = {tmp.getAbsolutePath()};
+        captureOutput(() -> {
+            int exitCode = runMain(args);
+            assertEquals(0, exitCode, "program should exit 0 with case-insensitive headers");
+
+            String output = outContent.toString(StandardCharsets.UTF_8);
+            assertTrue(output.contains("[testrepo]("), "should find reponame with mixed-case headers");
+            assertTrue(output.contains("1.00 KB"), "should format 1024 bytes as 1.00 KB");
+            assertTrue(output.contains("https://github.com/org/test"), "should contain the GitHub URL");
+        });
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws Exception {
+        // Write a temporary CSV with KB/MB/GB suffixes
+        String csvContent = "githuburl,reponame,filesize\n"
+            + "https://github.com/org/a,repoA,500KB\n"
+            + "https://github.com/org/b,repoB,1.5 MB\n"
+            + "https://github.com/org/c,repoC,2 GB\n";
+        java.io.File tmp = java.io.File.createTempFile("test-csv-sizes-", ".csv");
+        tmp.deleteOnExit();
+        java.nio.file.Files.write(java.nio.file.Paths.get(tmp.getPath()), csvContent.getBytes(StandardCharsets.UTF_8));
+
+        String[] args = {tmp.getAbsolutePath()};
+        captureOutput(() -> {
+            int exitCode = runMain(args);
+            assertEquals(0, exitCode, "program should exit 0 with suffix-based sizes");
+
+            String output = outContent.toString(StandardCharsets.UTF_8);
+            assertTrue(output.contains("repoA"), "repoA should appear in output");
+            assertTrue(output.contains("repoB"), "repoB should appear in output");
+            assertTrue(output.contains("repoC"), "repoC should appear in output");
+            // Check that KB/MB/GB suffixes are recognized and formatted
+            assertTrue(output.contains("KB") || output.contains("MB") || output.contains("GB"),
+                "output should contain size suffix information");
+        });
+    }
+
+    private int runMain(String[] args) throws Exception {
+        // Use a thread to run main and capture exit behavior
+        final int[] exitCode = {0};
+        Thread t = new Thread(() -> {
+            try {
+                ThreadEstimator.main(args);
+            } catch (Exception e) {
+                exitCode[0] = 1;
+            }
+        });
+        t.start();
+        t.join(10000); // 10 second timeout
+        if (exitCode[0] == 0) {
+            // success path
+        }
+        return exitCode[0];
+    }

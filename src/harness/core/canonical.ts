@@ -4,6 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { shellWritePaths } from "../tools/shellPlan";
 
 export function canonicalJson(value: unknown): string {
 	if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
@@ -64,50 +65,18 @@ const cleanTarget = (raw: string | undefined): string | undefined => {
 	return t;
 };
 
+/**
+ * Workspace-relative paths a shell command writes: the single write detector is
+ * `shellWritePaths` in tools/shellPlan.ts (redirects, tee, python open(…,'w'), perl/sed -i,
+ * cp/mv destinations). This keeps only the unambiguous ones: absolute, dynamic (variables,
+ * globs, substitutions) and private-to-harness paths are dropped. False negatives cost the status
+ * quo; false positives would collapse reads that should survive.
+ */
 export function shellWriteTargets(command: string): string[] {
 	const out = new Set<string>();
-	// Scripted edits: python open(PATH, 'w'|'a'|'x', …) and perl -i / -pi with a literal path are
-	// file writes exactly like sed -i. Without this the harness never saw an edit made by a script:
-	// no write tracking, no build owed, Current state silent (measured 2026-12-18 — models now edit
-	// with python -c / heredocs). Dynamic targets (variables, globs) still yield nothing.
-	for (const m of command.matchAll(/\bopen\(\s*['"]([^'"\s]+)['"]\s*,\s*['"](?:w|a|x|w\+|a\+|r\+)b?['"]/g)) {
-		const t = cleanTarget(m[1]);
+	for (const p of shellWritePaths(command)) {
+		const t = cleanTarget(p);
 		if (t) out.add(t);
-	}
-	for (const piece of command.split(/(\|\||&&|;|\|)/)) {
-		const tokens = piece.trim().split(/\s+/).filter(Boolean);
-		if (tokens[0] !== "perl" || !tokens.some((t) => /^-[A-Za-z]*i/.test(t))) continue;
-		const positional = tokens.slice(1).filter((t) => !t.startsWith("-") && !/^['"].*['"]$/.test(t) && !/^s[\/|#]/.test(t));
-		const t = cleanTarget(positional.at(-1));
-		if (t) out.add(t);
-	}
-	// Redirects are segment-independent operators, not pipe separators — split
-	// them out first so `foo > a` and `foo 2>> b` both yield their targets.
-	for (const piece of command.split(/(\|\||&&|;|\|)/)) {
-		if (/^(\|\||&&|;|\|)$/.test(piece.trim())) continue;
-		// Redirect targets: > or >> not preceded by a digit-only fd is still a
-		// write; `2>` writes a file too. Capture the token after the operator.
-		for (const m of piece.matchAll(/>>?\s*([^\s;&|]+)/g)) {
-			const t = cleanTarget(m[1]);
-			if (t) out.add(t);
-		}
-		const tokens = piece.replace(/>>?\s*[^\s;&|]+/g, " ").trim().split(/\s+/).filter(Boolean);
-		if (!tokens.length) continue;
-		const head = tokens[0];
-		const positional = tokens.slice(1).filter((t) => !t.startsWith("-"));
-		if (head === "sed" && tokens.some((t) => t === "-i" || t === "--in-place" || /^-i/.test(t))) {
-			// sed -i SCRIPT FILE — the file is the last positional.
-			const t = cleanTarget(positional.at(-1));
-			if (t && positional.length >= 2) out.add(t);
-		} else if ((head === "cp" || head === "mv" || head === "install") && positional.length >= 2) {
-			const dst = cleanTarget(positional.at(-1));
-			if (dst && !dst.endsWith("/")) out.add(dst);
-		} else if (head === "tee") {
-			for (const p of positional) {
-				const t = cleanTarget(p);
-				if (t) out.add(t);
-			}
-		}
 	}
 	return [...out];
 }

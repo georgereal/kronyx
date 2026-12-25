@@ -1,0 +1,46 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads rows from all inputs in the order they were given, yielding
+ * {@link ThreadEstimator.Row} objects. .xlsx files go through ExcelReader (its
+ * output logic is reused as-is); .csv files go through CsvReader.
+ */
+public final class InputReader {
+
+    private InputReader() {
+    }
+
+    /** A merged row with the file it came from, used for error reporting. */
+    public record SourceRow(CsvReader.Row row, String source) {
+    }
+
+    /**
+     * Read every path in order. Lines with an unparseable filesize are skipped
+     * with a message on stderr; the run continues.
+     */
+    public static List<SourceRow> readAll(List<String> paths) throws IOException {
+        List<SourceRow> rows = new ArrayList<>();
+        for (String path : paths) {
+            String lower = path.toLowerCase();
+            if (lower.endsWith(".csv")) {
+                CsvReader csv = new CsvReader(path);
+                csv.read(csvRow -> rows.add(new SourceRow(csvRow, path)));
+            } else if (lower.endsWith(".xlsx")) {
+                try {
+                    new ExcelReader(path).read();
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            } else {
+                throw new IllegalArgumentException("Unsupported input extension: " + path
+                        + " (expected .csv or .xlsx)");
+            }
+        }
+        return rows;
+    }
+}

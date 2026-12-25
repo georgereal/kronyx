@@ -1,0 +1,27 @@
+{
+ "id": "cdb7bc7d8b44",
+ "run": "results/ide-matrix/adv-solar-v20-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 289,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[176,16] cannot find symbol\n  symbol:   method runWithStreams(java.lang.String[])\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[176,16] cannot find symbol\n[ERROR]   symbol:   method runWithStreams(java.lang.String[])\n[ERROR]   location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 176,
+   "column": 16,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method runWithStreams(java.lang.String[])",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "895e332693a0305bcc29ce7e3fd35f155b34522d",
+  "src/main/java/com/threadestimator/Repo.java": "f422e4c97f0b024ae9c85ec37542f7686d4bf090",
+  "src/main/java/com/threadestimator/FileSizes.java": "8e6ca1c3baf881de1a2119fc1e8037bb4954def6",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "59577091c98bbb4419f108d552598ae71981beb4",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "547e2ec137a0b524641dcc3469ef48655d4562de"
+ }
+}

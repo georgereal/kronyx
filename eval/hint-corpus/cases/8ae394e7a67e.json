@@ -1,0 +1,30 @@
+{
+ "id": "8ae394e7a67e",
+ "run": "results/ide-matrix/l1-se-qwen-or-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 116,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn compile 2>&1 | head -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[49,46] cannot find symbol\n  symbol:   method getSharedStringsTable()\n  location: variable tempWorkbook of type org.apache.poi.ss.usermodel.Workbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[55,52] incompatible types: org.apache.poi.ss.usermodel.Workbook cannot be converted to org.apache.poi.openxml4j.opc.OPCPackage\n[INFO] 2 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.622 s\n[INFO] Finished at: 2026-12-17T09:47:46+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[49,46] cannot find symbol\n[ERROR]   symbol:   method getSharedStringsTable()\n[ERROR]   location: variable tempWorkbook of type org.apache.poi.ss.usermodel.Workbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[55,52] incompatible types: org.apache.poi.ss.usermodel.Workbook cannot be converted to org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 49,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStringsTable()",
+    "location": "variable tempWorkbook of type org.apache.poi.ss.usermodel.Workbook"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 55,
+   "column": 52,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Workbook cannot be converted to org.apache.poi.openxml4j.opc.OPCPackage",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "e20b4f2ee29495a4f1de96da605c7e807a3d9f10"
+ }
+}

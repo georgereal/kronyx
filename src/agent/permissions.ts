@@ -103,7 +103,7 @@ const PATH_TOOLS = new Set([
 	"write_file",
 	"edit_file",
 	"append_file",
-	"insert_lines",
+	"insert_lines", "replace_lines",
 	"file_editor",
 	"list_files",
 	"search_files",

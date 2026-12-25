@@ -1,0 +1,169 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads CSV input with a header row containing githuburl, reponame and filesize columns
+ * (matched case-insensitively). Output lines match the Excel path exactly.
+ */
+public class CSVReader {
+
+    private static final char DEFAULT_SEPARATOR = ',';
+    private static final String UTF8_BOM = "\uFEFF";
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse a file size value: plain bytes, or KB/MB/GB-suffixed strings (same rules as ExcelReader). */
+    static double parseFileSize(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        if (text.isEmpty()) return 0.0;
+
+        String upper = text.toUpperCase(Locale.ROOT);
+        String unit;
+        if (upper.endsWith("GB")) {
+            unit = "GB";
+        } else if (upper.endsWith("MB")) {
+            unit = "MB";
+        } else if (upper.endsWith("KB")) {
+            unit = "KB";
+        } else {
+            unit = "B";
+        }
+
+        String numberText = unit.equals("B")
+                ? upper
+                : upper.substring(0, upper.length() - unit.length()).trim();
+        double value;
+        try {
+            value = Double.parseDouble(numberText);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (unit) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // no suffix (or 'B'): already bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        } else {
+            return String.format("%.2f %s", size, units[unitIndex]);
+        }
+    }
+
+    /**
+     * Split a single CSV record on commas, honouring double-quoted fields (a doubled quote is an escaped quote).
+     */
+    static List<String> parseRecord(String line, char separator) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"' && current.length() == 0) {
+                inQuotes = true;
+            } else if (c == separator) {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields;
+    }
+
+    public void read() throws IOException {
+        List<String> lines = readLines(filePath);
+        if (lines.isEmpty()) {
+            System.err.println("CSV file is empty: " + filePath);
+            return;
+        }
+
+        List<String> header = parseRecord(lines.get(0).replaceFirst("^" + UTF8_BOM, ""), DEFAULT_SEPARATOR);
+        if (header.size() == 1 && header.get(0).trim().isEmpty()) {
+            // Only a BOM was present; treat the first line as a no-header file.
+            System.err.println("CSV file has no header row: " + filePath);
+            return;
+        }
+        List<String> headerLower = new ArrayList<>(header.size());
+        for (String column : header) headerLower.add(column.trim().toLowerCase(Locale.ROOT));
+        int githuburlIdx = headerLower.indexOf(Config.COL_GITHUB_URL);
+        int reponameIdx = headerLower.indexOf(Config.COL_REPO_NAME);
+        int filesizeIdx = headerLower.indexOf(Config.COL_FILE_SIZE);
+
+        if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) {
+            System.err.println("CSV header must contain githuburl, reponame and filesize columns. Please check the CSV file: " + filePath);
+            return;
+        }
+
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) continue;
+
+            List<String> fields = parseRecord(line, DEFAULT_SEPARATOR);
+            if (githuburlIdx >= fields.size() || reponameIdx >= fields.size() || filesizeIdx >= fields.size()) continue;
+
+            String githuburl = fields.get(githuburlIdx).trim();
+            String reponame  = fields.get(reponameIdx).trim();
+            if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+            String sizeText = filesizeIdx < fields.size() ? fields.get(filesizeIdx).trim() : "";
+            if (sizeText.isEmpty()) continue;
+            double filesize = parseFileSize(sizeText);
+            if (filesize <= 0) continue;
+            System.out.printf("[%s](%s),%s,%s%n", reponame, githuburl, reponame, formatFilesize(filesize));
+        }
+    }
+
+    private static List<String> readLines(String path) throws IOException {
+        List<String> lines = new ArrayList<>();
+        try (InputStream in = new FileInputStream(path)) {
+            try (BufferedReader buffered = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = buffered.readLine()) != null) {
+                    if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
+                    lines.add(line);
+                }
+            }
+        }
+        return lines;
+    }
+}

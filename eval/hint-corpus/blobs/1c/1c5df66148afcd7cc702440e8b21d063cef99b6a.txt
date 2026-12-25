@@ -1,0 +1,11 @@
+package com.threadestimator;
+
+/**
+ * One repository row read from any supported input file.
+ *
+ * @param githubUrl the GitHub URL of the repository
+ * @param repoName  the repository name
+ * @param sizeBytes the file size in bytes (already parsed)
+ */
+public record RepoRow(String githubUrl, String repoName, long sizeBytes) {
+}

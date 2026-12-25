@@ -1,0 +1,94 @@
+{
+ "id": "f14022f67933",
+ "run": "results/ide-matrix/adv-solar-v1-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 561,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d && mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[148,47] cannot find symbol\n  symbol:   method readAll(com.threadestimator.ExcelReader,java.lang.StringBuilder)  [× 7 occurrences in output]\n  location: class com.threadestimator.ExcelReaderTest  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[165,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[189,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[205,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[232,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[248,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[271,47] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[93,47] cannot find symbol\n[ERROR]   symbol:   method readAll(com.threadestimator.ExcelReader,java.lang.StringBuilder)  [× 10 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReaderTest  [× 10 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[112,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[130,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[148,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[165,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[189,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[205,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[232,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[248,47] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[271,47] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 148,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readAll(com.threadestimator.ExcelReader,java.lang.StringBuilder)",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 165,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 189,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 205,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 232,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 248,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 271,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 93,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readAll(com.threadestimator.ExcelReader,java.lang.StringBuilder)",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 112,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 130,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6638c1879c96d3a39a276b4dece488fd39b53598",
+  "src/main/java/com/threadestimator/SizeParser.java": "59129919b9996192af49d28cbfc6e348518f6775",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6ad3e67c1f5c80c0d68b2b602a7420104050b283",
+  "src/main/java/com/threadestimator/ExcelReader.java": "5042836165536c8a92c6d902e896502976d4e25c",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "87f7eaedf6e75622425cea17a0448523a741ab72",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f1bce1a0cc1fc9609a5b36eb292f327fce28cc1b"
+ }
+}

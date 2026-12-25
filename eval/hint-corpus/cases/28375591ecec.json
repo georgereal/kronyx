@@ -1,0 +1,34 @@
+{
+ "id": "28375591ecec",
+ "run": "results/ide-matrix/adv-solar-v6-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 387,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[46,27] cannot find symbol\n  symbol:   method isSupported(java.lang.String)\n  location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[132,47] incompatible types: void cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[46,27] cannot find symbol\n[ERROR]   symbol:   method isSupported(java.lang.String)\n[ERROR]   location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[132,47] incompatible types: void cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 46,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method isSupported(java.lang.String)",
+    "location": "class com.threadestimator.CsvReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 132,
+   "column": 47,
+   "message": "incompatible types: void cannot be converted to java.util.List<com.threadestimator.RepoRow>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "69509d61b3a2a108e928099af7e5b921483521cd",
+  "src/main/java/com/threadestimator/CsvReader.java": "b9a4dac9830f3cddbab0813fc572c3e6781b8868",
+  "src/main/java/com/threadestimator/Sizes.java": "fcbbb34b662f00a1a4b4f45e9d50a0ae8b7abc8a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "a1249e41fa1fc12e3972418d52bc44bf29e3eec3",
+  "src/main/java/com/threadestimator/ExcelReader.java": "756a7bd3586290f78b2a24e843a33c95647cbdcd"
+ }
+}

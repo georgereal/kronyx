@@ -1,0 +1,88 @@
+{
+ "id": "e0ded75deb82",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 233,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[35,39] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[43,35] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[58,36] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[25,9] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[25,21] cannot find symbol\n  symbol:   variable Path\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[100,9] cannot find symbol\n  symbol:   class Matcher\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[108,9] cannot find symbol\n  symbol:   class Matcher\n  location: class com.threadestimator.InputReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadesti",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 35,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 43,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 58,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 25,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 25,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Path",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 100,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Matcher",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 108,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Matcher",
+    "location": "class com.threadestimator.InputReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "16240314f199305260af8fb4e208b8871dddf717",
+  "src/main/java/com/threadestimator/InputReader.java": "cd5254fe2fced6c543085a4e1206b01e95fc876d",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8cb7d2aeae718e608c7d778ff18375c6ca8f6cda",
+  "src/main/java/com/threadestimator/ExcelReader.java": "6d3bc826a8d2b56dcb7dfccfdbea5fa4f87f87a9",
+  "src/main/java/com/threadestimator/OutputWriter.java": "c60dab8e04238a53c69c8429f5bfcf3822bc1216"
+ }
+}

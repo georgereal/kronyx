@@ -1,0 +1,146 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.usermodel.XSSFComment;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Parse a file size from a cell string: numeric bytes, or suffix-based strings like "1.5 MB". */
+    private double parseFileSize(String text) {
+        text = text == null ? "" : text.trim();
+        if (text.isEmpty()) return 0.0;
+        try {
+            String upper = text.toUpperCase();
+            double value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+            switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value; // assume bytes
+            }
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
+
+    public void read() throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath);
+             OPCPackage pkg = OPCPackage.open(fis)) {
+            XSSFReader reader = new XSSFReader(pkg, true);
+            XSSFReader.SheetIterator sheets = reader.getSheets();
+            if (!sheets.hasNext()) return;
+            InputStream sheetStream = sheets.next();
+
+            final Map<Integer, String> rowCells = new HashMap<>();
+            final int[] columnIndex = new int[1];
+            final int[] githuburlIdx = {-1};
+            final int[] reponameIdx = {-1};
+            final int[] filesizeIdx = {-1};
+            final boolean[] headerSeen = {false};
+            final boolean[] errorPrinted = {false};
+
+            XSSFSheetXMLHandler handler = new XSSFSheetXMLHandler(sheetStream, new XSSFSheetXMLHandler.SheetContentsHandler() {
+                private int currentRowNum = -1;
+
+                @Override
+                public void startRow(int rowNum) {
+                    if (currentRowNum != rowNum) {
+                        rowCells.clear();
+                        currentRowNum = rowNum;
+                    }
+                }
+
+                @Override
+                public void cell(String cellReference, String formattedValue, XSSFComment comment) {
+                    int col = 0;
+                    String ref = cellReference.replaceAll("[0-9]", "");
+                    for (int i = 0; i < ref.length(); i++) {
+                        col = col * 26 + (ref.charAt(i) - 'A' + 1);
+                    }
+                    col--; // 0-indexed
+                    rowCells.put(col, formattedValue == null ? "" : formattedValue);
+                }
+
+                @Override
+                public void endRow(int rowNum) {
+                    if (!headerSeen[0]) {
+                        headerSeen[0] = true;
+                        for (Map.Entry<Integer, String> e : rowCells.entrySet()) {
+                            String val = e.getValue().trim().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx[0] = e.getKey();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx[0] = e.getKey();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx[0] = e.getKey();
+                        }
+                        rowCells.clear();
+                        return;
+                    }
+
+                    if (githuburlIdx[0] == -1 || reponameIdx[0] == -1 || filesizeIdx[0] == -1) {
+                        if (!errorPrinted[0]) {
+                            System.err.println("Header columns not found. Please check the Excel file.");
+                            errorPrinted[0] = true;
+                        }
+                        rowCells.clear();
+                        return;
+                    }
+
+                    String githuburl = rowCells.getOrDefault(githuburlIdx[0], "").trim();
+                    String reponame = rowCells.getOrDefault(reponameIdx[0], "").trim();
+                    String filesizeStr = rowCells.getOrDefault(filesizeIdx[0], "").trim();
+                    rowCells.clear();
+
+                    if (githuburl.isBlank() || reponame.isBlank()) return;
+
+                    double filesize = parseFileSize(filesizeStr);
+                    String formattedSize = formatFilesize(filesize);
+
+                    System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+                }
+
+                @Override
+                public void endSheet() {
+                    // intentionally empty
+                }
+            });
+
+            // Feed the XML through the handler synchronously
+            try {
+                org.apache.xmlbeans.XmlBean.typeForClass(XSSFSheetXMLHandler.class); // no-op guard
+            } catch (Exception ignored) {
+                // not needed
+            }
+
+            // Drive the parser
+            org.apache.poi.openxml4j.util.sax.SAXHelper.parse(sheetStream, handler);
+        }
+    }
+}

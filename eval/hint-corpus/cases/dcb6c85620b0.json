@@ -1,0 +1,21 @@
+{
+ "id": "dcb6c85620b0",
+ "run": "results/ide-matrix/adv-solar-v18-r3/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 258,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[159,21] incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[159,21] incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 159,
+   "column": 21,
+   "message": "incompatible types: com.threadestimator.ExcelReader.RowParseError cannot be converted to java.lang.Throwable",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "75896b73dd8029806db8fc71cb88515f0706ff54",
+  "src/main/java/com/threadestimator/ExcelReader.java": "15c83db5b3074a3716933e9ba00854f425824bdf"
+ }
+}

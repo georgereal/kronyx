@@ -1,0 +1,22 @@
+package com.threadestimator;
+
+/**
+ * A repository row ready for reporting: the parsed byte size plus the source location.
+ */
+public record RepoRow(String githuburl, String reponame, long bytes, String sourceFile, int lineNumber,
+                      boolean malformed) {
+
+    public RepoRow(String githuburl, String reponame, long bytes, String sourceFile, int lineNumber) {
+        this(githuburl, reponame, bytes, sourceFile, lineNumber, false);
+    }
+
+    /** Parseable rows only, in order. */
+    public List<RepoRow> valid() {
+        if (!malformed) return List.of(this);
+        return java.util.List.of();
+    }
+
+    public String humanSize() {
+        return InputReader.formatHuman(bytes);
+    }
+}

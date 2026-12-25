@@ -1,0 +1,30 @@
+{
+ "id": "7e96dbf06363",
+ "run": "results/ide-matrix/excel-solar-or-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 423,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ && mvn -q -o test 2>&1 | tail -80",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[112,25] cannot find symbol\n  symbol:   method setXMLReader(org.xml.sax.XMLReader)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[112,25] cannot find symbol\n[ERROR]   symbol:   method setXMLReader(org.xml.sax.XMLReader)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 109,
+   "column": 41,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 112,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method setXMLReader(org.xml.sax.XMLReader)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "bd036026aa582513044776636e1652501b5bf88b"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "id": "5ad8ce3dd4b9",
+ "run": "results/ide-matrix/csv-nemotron-r17/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 128,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Mre5pl && mvn test -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Mre5pl/src/test/java/com/threadestimator/CSVReaderTest.java:[77,38] cannot find symbol\n  symbol:   method readCsvAndGetOutput(java.lang.String)\n  location: class com.threadestimator.CSVReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Mre5pl/src/test/java/com/threadestimator/CSVReaderTest.java:[77,38] cannot find symbol\n[ERROR]   symbol:   method readCsvAndGetOutput(java.lang.String)\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 77,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readCsvAndGetOutput(java.lang.String)",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "451cccb440abc534b490152e95efea53fa74a074",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "76dad43c730b32067087410041e2f98d85579ec8",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "979b6a3c2e36c92fdd4f7e0b17702d9bfa337812"
+ }
+}

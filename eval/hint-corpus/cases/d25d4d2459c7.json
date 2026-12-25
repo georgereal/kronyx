@@ -1,0 +1,29 @@
+{
+ "id": "d25d4d2459c7",
+ "run": "results/ide-matrix/adv-nemotron-v4-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 197,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[311,37] method readXlsx(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[388,91] incompatible types: bad return type in lambda expression\n    java.lang.String cannot be converted to double\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[311,37] method readXlsx(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[388,91] incompatible types: bad return type in lambda expression\n[ERROR]     java.lang.String cannot be converted to double\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 311,
+   "column": 37,
+   "message": "method readXlsx(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 388,
+   "column": 91,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "java.lang.String cannot be converted to double"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "9427caa4519a1a4ad675788a588fd5b460a57f58"
+ }
+}

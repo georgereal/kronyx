@@ -1,0 +1,69 @@
+{
+ "id": "c809ef876dcb",
+ "run": "results/ide-matrix/2026-12-161023-excel-streaming-r4/qwen_qwen3-coder-next/measured/session.jsonl",
+ "seq": 88,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI && mvn compile 2>&1 | head -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[72,67] cannot find symbol\n  symbol:   class EventHandler\n  location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[50,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[53,32] cannot find symbol\n  symbol:   class EventHandler\n  location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[76,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[82,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[94,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[100,9] method does not override or implement a method from a supertype\n[INFO] 7 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.714 s\n[INFO] Finished at: 2026-12-16T10:28:40+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[72,67] cannot find symbol\n[ERROR]   symbol:   class EventHandler\n[ERROR]   location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[50,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[53,32] cannot find symbol\n[ERROR]   symbol:   class EventHandler\n[ERROR]   location: class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[76,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[82,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[94,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rqjrYI/src/main/java/com/threadestimator/StreamingExcelHandler.java:[100,9] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 72,
+   "column": 67,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class EventHandler",
+    "location": "class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 50,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 53,
+   "column": 32,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class EventHandler",
+    "location": "class org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 76,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 82,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 94,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelHandler.java",
+   "line": 100,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelHandler.java": "cf708136736324e21b3c2a478f8597149c31ae9c",
+  "src/main/java/com/threadestimator/ExcelReader.java": "c5e52c8e616e5ca6c69f5a70afbee4a2b5ca53cd"
+ }
+}

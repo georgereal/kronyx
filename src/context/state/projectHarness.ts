@@ -36,7 +36,7 @@ const pathFromInput = (input: unknown): string | undefined => {
 	for (const key of ["path", "file", "filePath", "rel", "target_file"]) if (typeof o[key] === "string") return o[key];
 	return undefined;
 };
-const isWriteTool = (name: string | undefined): boolean => !!name && /^(write_file|edit_file|append_file|insert_lines|file_editor|apply_patch)/.test(name);
+const isWriteTool = (name: string | undefined): boolean => !!name && /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|apply_patch)/.test(name);
 
 /** Identity key for failure resolution: same tool on the same target. Without a path the tool name alone is the best honest identity. */
 const failureKey = (name: string | undefined, input: unknown): string | undefined => {

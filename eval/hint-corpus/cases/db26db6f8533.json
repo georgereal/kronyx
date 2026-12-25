@@ -1,0 +1,20 @@
+{
+ "id": "db26db6f8533",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r10/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 60,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RC5vHV/src/main/java/com/threadestimator/ThreadEstimator.java:[126,57] incompatible types: possible lossy conversion from double to int\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RC5vHV/src/main/java/com/threadestimator/ThreadEstimator.java:[126,57] incompatible types: possible lossy conversion from double to int\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 126,
+   "column": 57,
+   "message": "incompatible types: possible lossy conversion from double to int",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "472ff3cc31d90f78519ee7776ad5930dc02b3a09"
+ }
+}

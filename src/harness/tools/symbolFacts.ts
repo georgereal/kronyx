@@ -53,7 +53,8 @@ export function extractUnresolvedSymbols(output: string, cap = 3): UnresolvedSym
 				}
 			}
 			if (!locationClass) {
-				const lm = /location:\s+(?:class|interface|enum|variable)\s+([\w.$]+)/.exec(lines[j]!);
+				// "location: variable rest of type java.lang.String" — the receiver's TYPE, not the variable's name.
+				const lm = /location:\s+variable\s+[\w$]+\s+of\s+type\s+([\w.$]+)/.exec(lines[j]!) ?? /location:\s+(?:class|interface|enum)\s+([\w.$]+)/.exec(lines[j]!);
 				if (lm) locationClass = lm[1];
 			}
 			if (symbol && locationClass) break;

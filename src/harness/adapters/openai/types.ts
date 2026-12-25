@@ -17,6 +17,10 @@ export interface OpenAIPortConfig {
 	stateless?: boolean;
 	/** Provider/shape-specific request-body extras (reasoning opt-ins), keyed off the model id. */
 	extras?: (modelId: string) => Record<string, unknown>;
+	/** Tool schemas go out in strict form, and nulls (left-out optional fields) are dropped from call arguments. */
+	strictTools?: boolean;
+	/** Serve the run from the first upstream a router answers with (default: on for OpenRouter). */
+	pinUpstream?: boolean;
 	/** The shape pick was explicit (not auto) — unsupported configurations hard-fail instead of resolving down. */
 	explicit?: boolean;
 	/** Capture the accepted request body and terminal response object for eval inspection. */

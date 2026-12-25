@@ -1,0 +1,61 @@
+{
+ "id": "e81ec415763e",
+ "run": "results/ide-matrix/csv-solar-v17-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 75,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -30 && echo BUILD_OK",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[30,53] bad operand types for binary operator '=='\n  first type:  int\n  second type: <nulltype>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[30,76] bad operand types for binary operator '=='\n  first type:  int\n  second type: <nulltype>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[24,61] cannot find symbol\n[ERROR]   symbol:   method size()\n[ERROR]   location: class java.lang.String[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[25,85] cannot find symbol\n[ERROR]   symbol:   method get(int)\n[ERROR]   location: class java.lang.String[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[30,30] bad operand types for binary operator '=='\n[ERROR]   first type:  int\n[ERROR]   second type: <nulltype>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[30,53] bad operand types for binary operator '=='\n[ERROR]   first type:  int\n[ERROR]   second type: <nulltype>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08/src/main/java/com/threadestimator/CsvReader.java:[30,76] bad operand types for binary operator '=='\n[ERROR]   first type:  int\n[ERROR]   second type: <nulltype>\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 30,
+   "column": 53,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  int second type: <nulltype>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 30,
+   "column": 76,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  int second type: <nulltype>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 24,
+   "column": 61,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method size()",
+    "location": "class java.lang.String[]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 25,
+   "column": 85,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method get(int)",
+    "location": "class java.lang.String[]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 30,
+   "column": 30,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  int second type: <nulltype>"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "966d11a9f8176da8f91985397e17564d42adb4b4",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "b74a8ff7d87204659f6eed6a81ecba54ed01a7f5"
+ }
+}

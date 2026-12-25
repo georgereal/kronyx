@@ -1,0 +1,51 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+import java.nio.file.Paths;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        // Optional first CLI argument: input path. With none, Config.DEFAULT_INPUT is used.
+        String filePath = args.length > 0 ? args[0] : Config.DEFAULT_INPUT;
+        String extension = filePath.substring(filePath.lastIndexOf('.') + 1);
+        if (extension.isEmpty()) {
+            System.err.println("Error: unsupported input file type for '" + filePath + "'. Expected .csv or .xlsx.");
+            System.exit(1);
+            return;
+        }
+
+        try {
+            switch (extension.toLowerCase()) {
+                case ".csv":
+                    CSVReader csvReader = new CSVReader(filePath);
+                    csvReader.read();
+                    break;
+                case ".xlsx":
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read();
+                    break;
+                default:
+                    System.err.println("Error: unsupported input file type '." + extension + "' for '" + filePath + "'. Expected .csv or .xlsx.");
+                    System.exit(1);
+                    return;
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the input file '" + filePath + "': " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

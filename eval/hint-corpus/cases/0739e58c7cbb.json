@@ -1,0 +1,29 @@
+{
+ "id": "0739e58c7cbb",
+ "run": "results/ide-matrix/csv-nemotron-r36/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 240,
+ "by": "model",
+ "command": "mvn -q compile && mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[83,98] illegal escape character\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[83,153] illegal escape character\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[83,98] illegal escape character\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[83,153] illegal escape character\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 83,
+   "column": 98,
+   "message": "illegal escape character",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 83,
+   "column": 153,
+   "message": "illegal escape character",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6fc9c694a47072c81a3f8516d2950b3b8e21eda5",
+  "src/main/java/com/threadestimator/CSVReader.java": "726a47f6bbd60f468a256ca36ecec7ec57a5ccd9",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "4a9924c100d9aba4b399b375b8ee76918e97d7a9"
+ }
+}

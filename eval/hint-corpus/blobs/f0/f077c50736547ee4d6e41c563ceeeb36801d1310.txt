@@ -1,0 +1,105 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+
+public class CSVReader implements AutoCloseable {
+    private final String filePath;
+    private BufferedReader reader;
+    private String[] headers;
+    private boolean headersParsed;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+        this.headers = new String[3];
+        this.headersParsed = false;
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader br = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+
+                String[] cells = line.split(",", -1);
+
+                if (!headersParsed) {
+                    // Parse header row
+                    headers = cells;
+                    // Match header names case-insensitively
+                    for (int i = 0; i < headers.length && i < 3; i++) {
+                        String header = headers[i].trim().toLowerCase();
+                        if ("githuburl".equals(header)) headers[i] = "githuburl";
+                        else if ("reponame".equals(header)) headers[i] = "reponame";
+                        else if ("filesize".equals(header)) headers[i] = "filesize";
+                    }
+                    headersParsed = true;
+                    continue;
+                }
+
+                // Skip rows missing required values
+                if (cells.length < 3) continue;
+
+                String githuburl = cells[0].trim();
+                String reponame = cells[1].trim();
+                String filesizeStr = cells[2].trim();
+
+                if (githuburl.isEmpty() || reponame.isEmpty()) continue;
+
+                double filesize = parseFileSize(filesizeStr);
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    private double parseFileSize(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            // Remove suffix letters and spaces to get the numeric part
+            String numPart = upper.replaceAll("[A-Za-z\\s]", "");
+            value = Double.parseDouble(numPart.isEmpty() ? "0" : numPart);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    @Override
+    public void close() {
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+}

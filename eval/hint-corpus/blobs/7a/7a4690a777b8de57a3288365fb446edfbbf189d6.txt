@@ -1,0 +1,134 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class CSVReaderTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path csv(String content) throws IOException {
+        Path file = Files.createTempFile(tempDir, "input", ".csv");
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static final class ByteArrayOut {
+        final java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+
+        List<String> lines() {
+            List<String> result = new ArrayList<>();
+            for (String line : new String(buffer.toByteArray(), StandardCharsets.UTF_8).split("\n")) {
+                if (!line.isEmpty()) result.add(line);
+            }
+            return result;
+        }
+    }
+
+    private static List<String> run(CSVReader reader) {
+        ByteArrayOut out = new ByteArrayOut();
+        PrintStream previous = System.out;
+        System.setOut(new PrintStream(out.buffer, true, "UTF-8"));
+        try {
+            reader.read();
+        } finally {
+            System.setOut(previous);
+        }
+        return out.lines();
+    }
+
+    private static List<String> run(Path file) throws IOException {
+        return run(new CSVReader(file.toString()));
+    }
+
+    private static List<String> runThatThrows(Path file) {
+        try {
+            return run(file);
+        } catch (IOException e) {
+            throw new AssertionError("unexpected IO error reading " + file, e);
+        }
+    }
+
+    @Test
+    void printsOneRowPerMultiRowInput() throws IOException {
+        List<String> lines = run(csv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,1024\n"
+                        + "https://github.com/acme/beta,beta,2048\n"
+                        + "https://github.com/acme/gamma,gamma,3072\n"
+                        + "https://github.com/acme/delta,delta,4096\n"));
+
+        assertEquals(4, lines.size());
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,1 KB", lines.get(0));
+        assertEquals("[beta](https://github.com/acme/beta),beta,2 KB", lines.get(1));
+        assertEquals("[gamma](https://github.com/acme/gamma),gamma,3 KB", lines.get(2));
+        assertEquals("[delta](https://github.com/acme/delta),delta,4 KB", lines.get(3));
+    }
+
+    @Test
+    void headersAreCaseInsensitive() throws IOException {
+        List<String> lines = run(csv(
+                "GitHubURL,RepoName,FILE_SZ\n"
+                        + "https://github.com/acme/alpha,alpha,1024\n"
+                        + "https://github.com/acme/beta,beta,2048\n"));
+
+        assertEquals(2, lines.size());
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,1 KB", lines.get(0));
+        assertEquals("[beta](https://github.com/acme/beta),beta,2 KB", lines.get(1));
+    }
+
+    @Test
+    void suffixBasedSizesMatchExcelSemantics() throws IOException {
+        List<String> lines = run(csv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,512KB\n"
+                        + "https://github.com/acme/beta,beta,1.5 MB\n"
+                        + "https://github.com/acme/gamma,gamma,2 GB\n"
+                        + "https://github.com/acme/delta,delta,1024\n"));
+
+        assertEquals(4, lines.size());
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,512 KB", lines.get(0));
+        assertEquals("[beta](https://github.com/acme/beta),beta,1.56 MB", lines.get(1));
+        assertEquals("[gamma](https://github.com/acme/gamma),gamma,2.00 GB", lines.get(2));
+        assertEquals("[delta](https://github.com/acme/delta),delta,1 KB", lines.get(3));
+    }
+
+    @Test
+    void rowsMissingRequiredValuesAreSkipped() throws IOException {
+        List<String> lines = run(csv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,1024\n"
+                        + "https://github.com/acme/beta,,2048\n"
+                        + ",gamma,3072\n"
+                        + "https://github.com/acme/delta,delta,\n"
+                        + "https://github.com/acme/epsilon,epsilon,4096\n"));
+
+        assertEquals(2, lines.size());
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,1 KB", lines.get(0));
+        assertEquals("[epsilon](https://github.com/acme/epsilon),epsilon,4 KB", lines.get(1));
+    }
+
+    @Test
+    void quotedFieldsAreHandled() throws IOException {
+        List<String> lines = run(csv(
+                "githuburl,reponame,filesize\n"
+                        + "\"https://github.com/acme/foo bar\",\"Foo Bar\",1024\n"));
+
+        assertEquals(1, lines.size());
+        assertEquals("[Foo Bar](https://github.com/acme/foo bar),Foo Bar,1 KB", lines.get(0));
+    }
+}

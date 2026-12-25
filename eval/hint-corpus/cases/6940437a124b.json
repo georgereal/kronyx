@@ -1,0 +1,23 @@
+{
+ "id": "6940437a124b",
+ "run": "results/ide-matrix/adv-solar-v10-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 194,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[49,30] incompatible types: com.threadestimator.InputReader.SourceRow cannot be converted to com.threadestimator.Report.MergedRow\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[49,30] incompatible types: com.threadestimator.InputReader.SourceRow cannot be converted to com.threadestimator.Report.MergedRow\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 49,
+   "column": 30,
+   "message": "incompatible types: com.threadestimator.InputReader.SourceRow cannot be converted to com.threadestimator.Report.MergedRow",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "43c52d3d79b068dadb3fbb035375c9e200ceb43a",
+  "src/main/java/com/threadestimator/SizeFormatter.java": "04e687bed6f2e121174ce2239823e421d42fca10",
+  "src/main/java/com/threadestimator/InputReader.java": "51969f3505df0c9cb350bd820c0da94d58be316b",
+  "src/main/java/com/threadestimator/Report.java": "1184732e7e918e546ca883ad9b4778f79849f733"
+ }
+}

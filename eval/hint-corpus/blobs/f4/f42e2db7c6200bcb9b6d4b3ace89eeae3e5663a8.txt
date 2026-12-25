@@ -1,0 +1,200 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the multi-input report pipeline: dedupe, sorting, --top, malformed-row
+ * skipping, and CSV output formatting.
+ */
+class RepoProcessorTest {
+
+    @TempDir
+    Path tmp;
+
+    // ---------- helpers ----------
+
+    private static String writeText(Path dir, String name, String content) throws IOException {
+        Path p = dir.resolve(name);
+        Files.writeString(p, content);
+        return p.toString();
+    }
+
+    private static String readAndCapture(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos, true));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    private static String readAndCapture(List<String> args) {
+        return readAndCapture(() -> RepoProcessor.run(args));
+    }
+
+    private static String readAndCapture(ThreadEstimator.Args args) {
+        return readAndCapture(() -> RepoProcessor.run(args));
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testDedupeKeepsFirstAndReportsDropped() throws Exception {
+        String a = writeText(tmp, "a.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/alpha,alpha,512KB\n");
+        String b = writeText(tmp, "b.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/alpha,alpha,9999\n" +
+                "https://github.com/acme/beta,beta,1024\n");
+
+        String stdout = readAndCapture("Dedupe", List.of(a, b));
+        String stderr = System.err.toString();
+
+        // First occurrence wins
+        assertTrue(stdout.contains("[alpha]("));
+        assertTrue(stdout.contains("0.50 KB"), "first size should be kept, got:\n" + stdout);
+        assertFalse(stdout.contains("9.77 KB"), "dropped duplicate must not be printed");
+        assertTrue(stderr.contains("1"), "expected one dropped duplicate on stderr");
+    }
+
+    @Test
+    void testMalformedFileSizeIsSkippedAndReported() throws Exception {
+        String bad = writeText(tmp, "bad.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/eta,eta,not-a-size\n" +
+                "https://github.com/acme/beta,beta,1024\n");
+
+        String stdout = readAndCapture("Malformed", List.of(bad));
+        String stderr = System.err.toString();
+
+        assertTrue(stdout.contains("[beta]("), "valid row after bad row must still be printed");
+        assertFalse(stdout.contains("[eta]("), "row with unparseable size must be skipped");
+        assertTrue(stderr.contains("bad.csv"), "stderr should name the file");
+        assertTrue(stderr.contains("line 2"), "stderr should name the line number");
+        assertTrue(stderr.contains("not-a-size"), "stderr should name the bad value");
+    }
+
+    @Test
+    void testSortSizeDescending() throws Exception {
+        String a = writeText(tmp, "a.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/small,small,1 KB\n" +
+                "https://github.com/acme/huge,huge,500 KB\n" +
+                "https://github.com/acme/mid,mid,2 MB\n");
+
+        String stdout = readAndCapture("SortSize", List.of("--sort=size", a));
+        int idxSmall = stdout.indexOf("[small](");
+        int idxMid = stdout.indexOf("[mid](");
+        int idxHuge = stdout.indexOf("[huge](");
+
+        assertTrue(idxHuge >= 0 && idxSmall >= 0 && idxMid >= 0, "all rows should print:\n" + stdout);
+        assertTrue(idxHuge < idxMid, "huge (500 KB) should come before mid (2 MB)? sizes differ in units");
+        assertTrue(idxMid < idxSmall, "2 MB should come before 1 KB");
+    }
+
+    @Test
+    void testSortNameCaseInsensitive() throws Exception {
+        String a = writeText(tmp, "a.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/zeta,zeta,100\n" +
+                "https://github.com/acme/alpha,alpha,200\n" +
+                "https://github.com/acme/Beta,Beta,300\n");
+
+        String stdout = readAndCapture("SortName", List.of("--sort=name", a));
+        int idxAlpha = stdout.indexOf("[alpha](");
+        int idxBeta = stdout.indexOf("[Beta](");
+        int idxZeta = stdout.indexOf("[zeta](");
+
+        assertTrue(idxAlpha >= 0 && idxBeta >= 0 && idxZeta >= 0, "all rows should print:\n" + stdout);
+        assertTrue(idxAlpha < idxBeta, "alpha < beta (case-insensitive)");
+        assertTrue(idxBeta < idxZeta, "beta < zeta");
+    }
+
+    @Test
+    void testTopNKeepsFirstNAfterSort() throws Exception {
+        String a = writeText(tmp, "a.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/tiny,tiny,1\n" +
+                "https://github.com/acme/big1,big1,5000\n" +
+                "https://github.com/acme/big2,big2,3000\n");
+
+        String stdout = readAndCapture("Top", List.of("--sort=size", "--top=2", a));
+        assertTrue(stdout.contains("[big1]("), "top should keep the largest row");
+        assertTrue(stdout.contains("[big2]("), "top should keep the second largest row");
+        assertFalse(stdout.contains("[tiny]("), "top should drop the smallest row");
+        assertTrue(stdout.contains("Processed 2 repos"), "summary should count printed rows:\n" + stdout);
+    }
+
+    @Test
+    void testDefaultKeepsInputOrderAndFormatCsv() throws Exception {
+        String a = writeText(tmp, "a.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/z,z,1024\n" +
+                "https://github.com/acme/a,a,2048\n");
+
+        String stdout = readAndCapture("CsvFormat", List.of("--format=csv", a));
+        assertTrue(stdout.contains("githuburl,reponame,filesize"), "csv format must include a header line");
+        assertTrue(stdout.contains("https://github.com/acme/z,z,1024"), "first input row preserved");
+        assertTrue(stdout.contains("https://github.com/acme/a,a,2048"), "plain-byte sizes expected");
+        assertFalse(stdout.contains("[z]("), "csv format must not emit markdown links");
+        assertFalse(stdout.contains("Processed"), "summary belongs to the default format only");
+    }
+
+    @Test
+    void testEmptyResultExitsWithCodeTwo() throws Exception {
+        String bad = writeText(tmp, "onlybad.csv",
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/bad,bad,oops\n");
+        assertEquals(2, RepoProcessor.run(List.of(bad)));
+    }
+
+    @Test
+    void testExcelInputStillWorks() throws Exception {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("Sheet1");
+        Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue("githuburl");
+        header.createCell(1).setCellValue("reponame");
+        header.createCell(2).setCellValue("filesize");
+        Row row = sheet.createRow(1);
+        row.createCell(0).setCellValue("https://github.com/org/x");
+        row.createCell(1).setCellValue("x");
+        row.createCell(2).setCellValue(2048);
+        Path path = tmp.resolve("book.xlsx");
+        try (FileOutputStream fos = new FileOutputStream(path.toFile())) {
+            wb.write(fos);
+        }
+
+        String stdout = readAndCapture("Xlsx", List.of(path.toString()));
+        assertTrue(stdout.contains("[x]("), "xlsx input should still be processed:\n" + stdout);
+        assertTrue(stdout.contains("2.00 KB"), "expected formatted size:\n" + stdout);
+        assertEquals(0, RepoProcessor.run(List.of(path.toString())),
+                "successful run should exit 0");
+    }
+
+    @AfterEach
+    void restoreStreams() {
+        System.setOut(System.out);
+        System.setErr(System.err);
+    }
+}

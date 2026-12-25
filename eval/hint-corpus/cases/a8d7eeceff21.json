@@ -1,0 +1,55 @@
+{
+ "id": "a8d7eeceff21",
+ "run": "results/ide-matrix/l1-se-qwen-or-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 179,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA && mvn compile 2>&1 | grep -E \"(ERROR|BUILD)\" | head -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[31,34] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[74,34] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[155,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[159,39] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[316,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[353,14] cannot find symbol\n[INFO] BUILD FAILURE\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[31,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[74,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[155,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[159,39] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 31,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 74,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 155,
+   "column": 25,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 159,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 316,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 353,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "9fa8c395f73a61ac9cedd33756f38d099dd401c3"
+ }
+}

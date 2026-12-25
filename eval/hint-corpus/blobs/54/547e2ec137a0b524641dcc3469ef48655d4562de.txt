@@ -1,0 +1,192 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * End-to-end tests for the ThreadEstimator CLI: multi-input merging, dedupe,
+ * malformed-row skipping, --sort, --top and --format=csv.
+ */
+class ThreadEstimatorTest {
+
+    @TempDir
+    Path tmp;
+
+    private Path write(String name, String content) throws IOException {
+        Path p = tmp.resolve(name);
+        Files.writeString(p, content, StandardCharsets.UTF_8);
+        return p;
+    }
+
+    private String run(String... args) throws IOException {
+        return runCapturing(args);
+    }
+
+    private String runCapturing(String[] args) throws IOException {
+        java.io.ByteArrayOutputStream outBytes = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream errBytes = new java.io.ByteArrayOutputStream();
+        int code = runWith(args, outBytes, errBytes);
+        return outBytes.toString(StandardCharsets.UTF_8);
+    }
+
+    // Simple redirect helpers kept minimal: we call run() with redirected streams.
+    private int runWith(String[] args, java.io.ByteArrayOutputStream out, java.io.ByteArrayOutputStream err) throws IOException {
+        java.io.PrintStream oldOut = System.out;
+        java.io.PrintStream oldErr = System.err;
+        try {
+            System.setOut(new java.io.PrintStream(out, true, StandardCharsets.UTF_8));
+            System.setErr(new java.io.PrintStream(err, true, StandardCharsets.UTF_8));
+            return ThreadEstimator.run(args);
+        } finally {
+            System.setOut(oldOut);
+            System.setErr(oldErr);
+        }
+    }
+
+    private String captureErr(String... args) {
+        java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream oldOut = System.out;
+        java.io.PrintStream oldErr = System.err;
+        try {
+            System.setOut(new java.io.PrintStream(out, true, StandardCharsets.UTF_8));
+            System.setErr(new java.io.PrintStream(err, true, StandardCharsets.UTF_8));
+            ThreadEstimator.run(args);
+        } finally {
+            System.setOut(oldOut);
+            System.setErr(oldErr);
+        }
+        return err.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void dedupeKeepsFirstAndReportsDropCount() throws IOException {
+        Path a = write("a.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/x/y,y,100\n");
+        Path b = write("b.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/x/y,dupe,999\n"
+                        + "https://github.com/z/z,z,50\n");
+
+        String result = run("a.csv", "b.csv", "--format=csv");
+        assertEquals(0, exitCode("a.csv", "b.csv", "--format=csv"));
+        assertTrue(result.contains("y,100"), "first occurrence should be kept");
+        assertTrue(!result.contains("dupe"), "duplicate url should be dropped");
+        // Drop count reported on stderr
+        assertTrue(captureErr("a.csv", "b.csv", "--format=csv").contains("Dropped 1 duplicate"),
+                "expected duplicate count on stderr, got: " + captureErr("a.csv", "b.csv", "--format=csv"));
+    }
+
+    @Test
+    void sortSizeDesc() throws IOException {
+        Path a = write("small.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,small,100\n");
+        Path b = write("big.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/b/b,big,500\n");
+
+        String result = run("small.csv", "big.csv", "--format=csv", "--sort=size");
+        int smallIdx = result.indexOf("small");
+        int bigIdx = result.indexOf("big");
+        assertTrue(smallIdx >= 0 && bigIdx >= 0 && bigIdx < smallIdx,
+                "size sort should put bigger first: " + result);
+    }
+
+    @Test
+    void sortNameCaseInsensitive() throws IOException {
+        Path a = write("n1.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/a/Zulu,zulu,1\n");
+        Path b = write("n2.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/b/alpha,alpha,2\n");
+        Path c = write("n3.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/c/beta,beta,3\n");
+
+        String result = run("n1.csv", "n2.csv", "n3.csv", "--format=csv", "--sort=name");
+        int alphaIdx = result.indexOf("alpha");
+        int betaIdx = result.indexOf("beta");
+        int zuluIdx = result.indexOf("zulu");
+        assertTrue(alphaIdx < betaIdx && betaIdx < zuluIdx,
+                "name sort should be case-insensitive alphabetical: " + result);
+    }
+
+    @Test
+    void topKeepsFirstAfterSort() throws IOException {
+        Path a = write("t1.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,one,10\n"
+                + "https://github.com/b/b,two,20\n"
+                + "https://github.com/c/c,three,30\n");
+        String result = run("t1.csv", "--format=csv", "--sort=size", "--top=2");
+        assertTrue(result.contains("three"), "top=2 should keep the two largest");
+        assertTrue(result.contains("two"), "top=2 should include the second largest");
+        assertTrue(!result.contains("one"), "top=2 should drop the smallest");
+    }
+
+    @Test
+    void malformedRowIsSkippedWithLocation() throws IOException {
+        Path good = write("g.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/g/g,good,1024\n");
+        Path bad = write("b.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/b/b,bad,not-a-size\n"
+                + "https://github.com/b/good,ok,2048\n");
+
+        String err = captureErr("g.csv", "bad.csv", "--format=csv");
+        assertTrue(err.contains("not-a-size"), "stderr should name the bad value: " + err);
+        assertTrue(err.contains("line 2"), "stderr should name the line number: " + err);
+        assertTrue(err.contains("b.csv"), "stderr should name the file: " + err);
+
+        String out = run("g.csv", "bad.csv", "--format=csv");
+        assertTrue(out.contains("good,1024"), "valid row in bad file should still print");
+        assertTrue(out.contains("ok,2048"), "row after the bad one should print");
+        assertTrue(!out.contains("bad,"), "malformed row should be dropped");
+    }
+
+    @Test
+    void exitsTwoWhenNothingPrinted() throws IOException {
+        Path only = write("only.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/n/n,badvalue,oops\n");
+        assertEquals(2, runCode("only.csv", "--format=csv"));
+    }
+
+    @Test
+    void defaultKeepsInputOrderAndPrintsSummary() throws IOException {
+        Path a = write("o1.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/a/a,first,1024\n");
+        Path b = write("o2.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/b/b,second,2048\n");
+        String result = run("o1.csv", "o2.csv");
+        int firstIdx = result.indexOf("first");
+        int secondIdx = result.indexOf("second");
+        assertTrue(firstIdx < secondIdx, "default order should be input order: " + result);
+        assertTrue(result.contains("Processed 2 repos, total size 3.00 KB"),
+                "summary line should count printed rows and total size: " + result);
+    }
+
+    // --- helpers -------------------------------------------------------
+
+    private int exitCode(String... args) {
+        return runWithStreams(args);
+    }
+
+    private String runCode(String... args) {
+        java.io.PrintStream oldOut = System.out;
+        java.io.PrintStream oldErr = System.err;
+        try {
+            System.setOut(new java.io.PrintStream(new java.io.ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+            System.setErr(new java.io.PrintStream(new java.io.ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+            ThreadEstimator.run(args);
+        } finally {
+            System.setOut(oldOut);
+            System.setErr(oldErr);
+        }
+        return "";
+    }
+}

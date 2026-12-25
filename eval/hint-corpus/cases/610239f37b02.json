@@ -1,0 +1,20 @@
+{
+ "id": "610239f37b02",
+ "run": "results/ide-matrix/adv-solar-v14-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 331,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[67,42] incompatible types: int[] cannot be converted to java.lang.String[]\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[67,42] incompatible types: int[] cannot be converted to java.lang.String[]\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 67,
+   "column": 42,
+   "message": "incompatible types: int[] cannot be converted to java.lang.String[]",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "a70845d50fafef8cac7d5b8effbd4f5a5ee741d4"
+ }
+}

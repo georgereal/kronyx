@@ -1,0 +1,116 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads a CSV file with a header row containing githuburl/reponame/filesize
+ * (header order is irrelevant; extra columns are ignored).
+ */
+public class CsvReader {
+
+    /** One parsed repository row: the raw fields plus the 1-based line number. */
+    public static final class RepoRow {
+        public final String githuburl;
+        public final String reponame;
+        public final String filesize;
+        public final int lineNumber;
+
+        RepoRow(String githuburl, String reponame, String filesize, int lineNumber) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesize = filesize;
+            this.lineNumber = lineNumber;
+        }
+    }
+
+    private final Path path;
+
+    public CsvReader(String filePath) {
+        this.path = Path.of(filePath);
+    }
+
+    public List<RepoRow> read() throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            int lineNumber = 0;
+            int[] indices = null;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (indices == null) {
+                    indices = headerIndices(line);
+                    if (indices == null) {
+                        throw new IOException("Missing required columns (githuburl,reponame,filesize) in " + path);
+                    }
+                    continue;
+                }
+                String[] fields = parseLine(line);
+                String githuburl = field(fields, indices[0]);
+                String reponame  = field(fields, indices[1]);
+                String filesize = field(fields, indices[2]);
+                if (githuburl.isBlank() || reponame.isBlank() || filesize.isBlank()) {
+                    continue;
+                }
+                rows.add(new RepoRow(githuburl, reponame, filesize, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    private static String field(String[] fields, int index) {
+        return index < 0 ? "" : (index < fields.length ? fields[index] : "");
+    }
+
+    /** Returns indices for githuburl/reponame/filesize, or null if any header is missing. */
+    private static int[] headerIndices(String headerLine) {
+        String[] headers = parseLine(headerLine);
+        int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+        for (int i = 0; i < headers.length; i++) {
+            switch (headers[i].trim().toLowerCase()) {
+                case Config.COL_GITHUB_URL: urlIdx = i; break;
+                case Config.COL_REPO_NAME:  nameIdx = i; break;
+                case Config.COL_FILE_SIZE:  sizeIdx = i; break;
+                default: break;
+            }
+        }
+        if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) return null;
+        return new int[]{urlIdx, nameIdx, sizeIdx};
+    }
+
+    /** Splits a CSV line honoring double-quoted fields with escaped quotes. */
+    static String[] parseLine(String line) {
+        List<String> out = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                out.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        out.add(current.toString());
+        return out.toArray(new String[0]);
+    }
+}

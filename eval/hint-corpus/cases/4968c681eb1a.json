@@ -1,0 +1,46 @@
+{
+ "id": "4968c681eb1a",
+ "run": "results/ide-matrix/adv-solar-v11-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 221,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[123,54] incompatible types: java.lang.String[] cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[124,17] cannot find symbol\n  symbol:   variable length\n  location: variable rest of type java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[125,34] array required, but java.lang.String found\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[125,70] array required, but java.lang.String found\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[123,54] incompatible types: java.lang.String[] cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[124,17] cannot find symbol\n[ERROR]   symbol:   variable length\n[ERROR]   location: variable rest of type java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[125,34] array required, but java.lang.String found\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lLFLWN/src/main/java/com/threadestimator/ThreadEstimator.java:[125,70] array required, but java.lang.String found\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 123,
+   "column": 54,
+   "message": "incompatible types: java.lang.String[] cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 124,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable length",
+    "location": "variable rest of type java.lang.String"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 125,
+   "column": 34,
+   "message": "array required, but java.lang.String found",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 125,
+   "column": 70,
+   "message": "array required, but java.lang.String found",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "CsvReader.java": "46b4e32aa08fc37804fd62025809c05d09eedc8f",
+  "src/main/java/com/threadestimator/CsvReader.java": "4a5a5a282ca692440e86908fd22c74015dc694b8",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "3bfc0a5c42d79cf7730989c56e77cc0b713c2595"
+ }
+}

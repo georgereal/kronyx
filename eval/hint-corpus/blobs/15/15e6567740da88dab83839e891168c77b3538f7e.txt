@@ -1,0 +1,109 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads rows from a comma-separated values file with the header
+ * {@code githuburl,reponame,filesize}. The header is matched case-insensitively and
+ * in any column order.
+ */
+public class CsvRepoReader {
+
+    private static final String GITHUB_URL = "githuburl";
+    private static final String REPO_NAME = "reponame";
+    private static final String FILE_SIZE = "filesize";
+
+    /** Parse a file size such as {@code 512KB}, {@code 1.5 MB} or {@code 1024} bytes. */
+    public static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("\\s", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default: return value;
+        }
+    }
+
+    private static List<String> splitLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields;
+    }
+
+    public List<RepoRow> read(Path path) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+        if (lines.isEmpty()) return rows;
+
+        List<String> header = splitLine(lines.get(0));
+        int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+        for (int i = 0; i < header.size(); i++) {
+            String h = header.get(i).trim().toLowerCase();
+            if (h.equals(GITHUB_URL)) urlIdx = i;
+            else if (h.equals(REPO_NAME)) nameIdx = i;
+            else if (h.equals(FILE_SIZE)) sizeIdx = i;
+        }
+        if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+            throw new IOException("CSV file '" + path + "' is missing required columns "
+                    + "(need githuburl, reponame, filesize).");
+        }
+
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.trim().isEmpty()) continue;
+            List<String> fields = splitLine(line);
+            if (fields.size() < Math.max(Math.max(urlIdx, nameIdx), sizeIdx) + 1) {
+                throw new IOException("CSV file '" + path + "' line " + (i + 1) + " has too few columns.");
+            }
+            String url = fields.get(urlIdx).trim();
+            String name = fields.get(nameIdx).trim();
+            String sizeText = fields.get(sizeIdx).trim();
+            if (url.isEmpty() || name.isEmpty()) continue;
+            double bytes = parseFileSize(sizeText);
+            if (bytes < 0) {
+                System.err.println("Skipping bad file size '" + sizeText + "' in " + path + " line " + (i + 1));
+                continue;
+            }
+            rows.add(new RepoRow(url, name, (long) bytes, path.toString(), i + 1));
+        }
+        return rows;
+    }
+}

@@ -1,0 +1,42 @@
+{
+ "id": "d57c151d1ecb",
+ "run": "results/ide-matrix/csv-solar-nemo-r3/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 192,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[217,17] cannot find symbol\n  symbol:   method getStderr()\n  location: class com.threadestimator.CsvReaderTest.Result\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[224,40] incompatible types: com.threadestimator.CsvReaderTest.Result cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[225,26] cannot find symbol\n  symbol:   method getStderr()\n  location: variable result of type java.lang.String\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[217,17] cannot find symbol\n[ERROR]   symbol:   method getStderr()\n[ERROR]   location: class com.threadestimator.CsvReaderTest.Result\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[224,40] incompatible types: com.threadestimator.CsvReaderTest.Result cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y/src/test/java/com/threadestimator/CsvReaderTest.java:[225,26] cannot find symbol\n[ERROR]   symbol:   method getStderr()\n[ERROR]   location: variable result of type java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 217,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStderr()",
+    "location": "class com.threadestimator.CsvReaderTest.Result"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 224,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CsvReaderTest.Result cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 225,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStderr()",
+    "location": "variable result of type java.lang.String"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "df5d42649b688b46c63fce7f85e86f1c581dc604",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "cf41ce65b00656a820a13b0753b569d47470556c",
+  "src/test/java/com/threadestimator/CsvReaderTest.java": "1e268718decb071ba10aeb861a7042a407b1e311"
+ }
+}

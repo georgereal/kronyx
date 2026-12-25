@@ -1,0 +1,344 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.exceptions.OpenXML4JException;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.eventusermodel.ReadOnlySharedStringsTable;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming Excel reader using Apache POI's XSSF event API for memory-efficient processing.
+ * Processes rows iteratively without loading the entire workbook into memory.
+ * Formula cells are read as cached/evaluated values.
+ */
+public class StreamingExcelReader {
+    private final String filePath;
+
+    public StreamingExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public List<RowData> read() throws IOException {
+        List<RowData> rows = new ArrayList<>();
+        try (OPCPackage pkg = OPCPackage.open(new FileInputStream(filePath))) {
+            XSSFReader xssfReader = new XSSFReader(pkg);
+            ReadOnlySharedStringsTable sst = new ReadOnlySharedStringsTable(pkg);
+            
+            SAXParserFactory spf = SAXParserFactory.newInstance();
+            spf.setNamespaceAware(false);
+            SAXParser saxParser = spf.newSAXParser();
+            
+            XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) xssfReader.getSheetsData();
+            while (sheets.hasNext()) {
+                InputStream sheetStream = sheets.next();
+                try {
+                    SheetHandler handler = new SheetHandler(sst, rows);
+                    saxParser.parse(new InputSource(sheetStream), handler);
+                } finally {
+                    sheetStream.close();
+                }
+            }
+        } catch (OpenXML4JException | SAXException | ParserConfigurationException e) {
+            throw new IOException("Failed to parse Excel file", e);
+        }
+        return rows;
+    }
+
+    /**
+     * Process rows and extract githuburl, reponame, filesize columns.
+     * Preserves the existing output format.
+     */
+    public void processRows(RowProcessor processor) throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(new FileInputStream(filePath))) {
+            XSSFReader xssfReader = new XSSFReader(pkg);
+            ReadOnlySharedStringsTable sst = new ReadOnlySharedStringsTable(pkg);
+            
+            SAXParserFactory spf = SAXParserFactory.newInstance();
+            spf.setNamespaceAware(false);
+            SAXParser saxParser = spf.newSAXParser();
+            
+            XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) xssfReader.getSheetsData();
+            boolean headerProcessed = false;
+            
+            while (sheets.hasNext()) {
+                InputStream sheetStream = sheets.next();
+                try {
+                    SheetHandler handler = new SheetHandler(sst, processor, headerProcessed);
+                    saxParser.parse(new InputSource(sheetStream), handler);
+                    headerProcessed = true;
+                } finally {
+                    sheetStream.close();
+                }
+            }
+        } catch (OpenXML4JException | SAXException | ParserConfigurationException e) {
+            throw new IOException("Failed to parse Excel file", e);
+        }
+    }
+
+    /**
+     * Sheet handler for SAX-based parsing that processes cells and formulas.
+     */
+    private static class SheetHandler extends DefaultHandler {
+        private final ReadOnlySharedStringsTable sst;
+        private final RowProcessor processor;
+        private final List<RowData> rows;
+        private final boolean[] headerProcessedRef;
+
+        private String lastContents;
+        private int nextColumn = 0;
+        private int nextRow = 0;
+        private List<CellData> currentRowCells;
+
+        SheetHandler(ReadOnlySharedStringsTable sst, List<RowData> rows, boolean[] headerProcessedRef) {
+            this.sst = sst;
+            this.processor = null;
+            this.rows = rows;
+            this.headerProcessedRef = headerProcessedRef;
+        }
+
+        SheetHandler(ReadOnlySharedStringsTable sst, RowProcessor processor, boolean[] headerProcessedRef) {
+            this.sst = sst;
+            this.processor = processor;
+            this.rows = null;
+            this.headerProcessedRef = headerProcessedRef;
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String name, Attributes attributes) throws SAXException {
+            if ("c".equals(name)) {
+                String cellType = attributes.getValue("t");
+                String cellStyle = attributes.getValue("s");
+                
+                CellData cell = new CellData();
+                cell.columnIndex = nextColumn++;
+                cell.cellType = cellType;
+                cell.styleIndex = cellStyle;
+                currentRowCells.add(cell);
+            } else if ("row".equals(name)) {
+                currentRowCells = new ArrayList<>();
+                String rowIndex = attributes.getValue("r");
+                if (rowIndex != null) {
+                    nextRow = Integer.parseInt(rowIndex) - 1;
+                }
+                nextColumn = 0;
+            }
+            lastContents = "";
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String name) throws SAXException {
+            if ("c".equals(name)) {
+                // Process cell value
+                CellData cell = currentRowCells.get(currentRowCells.size() - 1);
+                String value = parseCellValue(cell);
+                cell.value = value;
+            } else if ("row".equals(name)) {
+                // Process completed row
+                if (processor != null) {
+                    processRow(currentRowCells);
+                } else if (rows != null && !headerProcessed) {
+                    rows.add(new RowData(nextRow, currentRowCells));
+                }
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            lastContents += new String(ch, start, length);
+        }
+
+        /**
+         * Parse cell value, handling formulas with cached values.
+         */
+        private String parseCellValue(CellData cell) {
+            if (lastContents == null || lastContents.isEmpty()) {
+                return "";
+            }
+
+            // Handle formula cells - use cached result (t="s" for string, t="n" for numeric)
+            if ("f".equals(cell.cellType)) {
+                // Formula with inline value - use the cached value
+                return lastContents.trim();
+            }
+
+            // Handle shared string cells (t="s")
+            if ("s".equals(cell.cellType)) {
+                try {
+                    int idx = Integer.parseInt(lastContents);
+                    return sst.getItemAt(idx).getString().trim();
+                } catch (Exception e) {
+                    return lastContents.trim();
+                }
+            }
+
+            // Handle boolean cells (t="b")
+            if ("b".equals(cell.cellType)) {
+                return lastContents.trim();
+            }
+
+            // Handle numeric cells (t="n" or default for numbers)
+            // Check if it looks like a number
+            try {
+                Double.parseDouble(lastContents);
+                return lastContents.trim();
+            } catch (NumberFormatException e) {
+                return lastContents.trim();
+            }
+        }
+
+        /**
+         * Process row with header detection and column mapping.
+         */
+        private void processRow(List<CellData> rowCells) {
+            // Find column indices from header row
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            
+            // Check if this is the header row
+            if (!headerProcessedRef[0]) {
+                for (CellData cell : rowCells) {
+                    String value = cell.value != null ? cell.value.toLowerCase() : "";
+                    if (value.equals(Config.COL_GITHUB_URL)) {
+                        githuburlIdx = cell.columnIndex;
+                    } else if (value.equals(Config.COL_REPO_NAME)) {
+                        reponameIdx = cell.columnIndex;
+                    } else if (value.equals(Config.COL_FILE_SIZE)) {
+                        filesizeIdx = cell.columnIndex;
+                    }
+                }
+                
+                if (githuburlIdx != -1 && reponameIdx != -1 && filesizeIdx != -1) {
+                    headerProcessedRef[0] = true;
+                }
+                return;
+            }
+
+            // Skip if headers not found yet
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                // Find from first processed row
+                for (CellData cell : rowCells) {
+                    String value = cell.value != null ? cell.value.toLowerCase() : "";
+                    if (value.equals(Config.COL_GITHUB_URL)) {
+                        githuburlIdx = cell.columnIndex;
+                    } else if (value.equals(Config.COL_REPO_NAME)) {
+                        reponameIdx = cell.columnIndex;
+                    } else if (value.equals(Config.COL_FILE_SIZE)) {
+                        filesizeIdx = cell.columnIndex;
+                    }
+                }
+                
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    return;
+                }
+            }
+
+            // Extract values from row
+            String githuburl = getValueForRow(rowCells, githuburlIdx);
+            String reponame = getValueForRow(rowCells, reponameIdx);
+            String filesizeStr = getValueForRow(rowCells, filesizeIdx);
+
+            if (githuburl == null || githuburl.isBlank() || 
+                reponame == null || reponame.isBlank()) {
+                return;
+            }
+
+            // Parse file size
+            double filesize = parseFileSize(filesizeStr);
+
+            // Format and output
+            String formattedSize = formatFilesize(filesize);
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+
+        private String getValueForRow(List<CellData> cells, int columnIndex) {
+            for (CellData cell : cells) {
+                if (cell.columnIndex == columnIndex) {
+                    return cell.value != null ? cell.value.trim() : "";
+                }
+            }
+            return "";
+        }
+
+        private double parseFileSize(String value) {
+            if (value == null || value.isEmpty()) return 0.0;
+            try {
+                return Double.parseDouble(value);
+            } catch (NumberFormatException e) {
+                // Handle suffixed values like "1.5 MB", "500KB"
+                String upper = value.toUpperCase();
+                try {
+                    double numValue = Double.parseDouble(value.replaceAll("[A-Za-z\\s]", ""));
+                    String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+                    switch (suffix) {
+                        case "KB": return numValue * 1024;
+                        case "MB": return numValue * 1024 * 1024;
+                        case "GB": return numValue * 1024 * 1024 * 1024;
+                        default: return numValue;
+                    }
+                } catch (NumberFormatException ex) {
+                    return 0.0;
+                }
+            }
+        }
+
+        private String formatFilesize(double bytes) {
+            if (bytes <= 0) return "0 B";
+            final String[] units = {"B", "KB", "MB", "GB", "TB"};
+            int unitIndex = 0;
+            double size = bytes;
+            while (size >= 1024 && unitIndex < units.length - 1) {
+                size /= 1024;
+                unitIndex++;
+            }
+            if (unitIndex == 0) {
+                return String.format("%.0f %s", size, units[unitIndex]);
+            }
+            return String.format("%.2f %s", size, units[unitIndex]);
+        }
+    }
+
+    /**
+     * Cell data holder during SAX parsing.
+     */
+    private static class CellData {
+        int columnIndex;
+        String cellType;  // "s" for shared string, "n" for numeric, "b" for boolean, "f" for formula
+        String styleIndex;
+        String value;
+    }
+
+    /**
+     * Row data holder.
+     */
+    public static class RowData {
+        public final int rowIndex;
+        public final List<CellData> cells;
+
+        public RowData(int rowIndex, List<CellData> cells) {
+            this.rowIndex = rowIndex;
+            this.cells = cells;
+        }
+    }
+
+    /**
+     * Callback interface for row processing.
+     */
+    public interface RowProcessor {
+        void processHeader(int githuburlIdx, int reponameIdx, int filesizeIdx);
+        void processRow(List<CellData> cells);
+    }
+}

@@ -1,0 +1,52 @@
+{
+ "id": "8c0028180af6",
+ "run": "results/ide-matrix/adv-nemotron-v4-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 135,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[340,99] incompatible types: bad return type in lambda expression\n    java.lang.String cannot be converted to double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[356,13] cannot find symbol\n  symbol:   variable a\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[358,18] cannot find symbol\n  symbol:   variable a\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[358,33] cannot find symbol\n  symbol:   variable a\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[340,99] incompatible types: bad return type in lambda expression\n[ERROR]     java.lang.String cannot be converted to double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[356,13] cannot find symbol\n[ERROR]   symbol:   variable a\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[358,18] cannot find symbol\n[ERROR]   symbol:   variable a\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[358,33] cannot find symbol\n[ERROR]   symbol:   variable a\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 340,
+   "column": 99,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "java.lang.String cannot be converted to double"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 356,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable a",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 358,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable a",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 358,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable a",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c81dc8594bb7f0bfaaf69731bb0cadfb9dceff36"
+ }
+}

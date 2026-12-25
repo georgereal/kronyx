@@ -1,0 +1,139 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Reads repository rows from a CSV file whose header row contains
+ * githuburl, reponame and filesize columns (matched case-insensitively).
+ * Emits one "[reponame](githuburl),reponame,size" line per row.
+ */
+public class CSVReader {
+
+    /** Delimiter for CSV parsing. */
+    private static final char DELIMITER = ',';
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse a file size string: support plain bytes or KB/MB/GB suffixes. */
+    private static double parseFileSize(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+
+        String numberPart = trimmed.replaceAll("[A-Za-z]", "");
+        String suffixPart = trimmed.replaceAll("[0-9.,\\s]", "").toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(numberPart.replace(",", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (suffixPart) {
+            case "KB":
+                return value * 1024;
+            case "MB":
+                return value * 1024 * 1024;
+            case "GB":
+                return value * 1024 * 1024 * 1024;
+            default:
+                return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Parse a single CSV line into fields, honouring quoted values and escaped quotes. */
+    static String[] parseLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == DELIMITER) {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(filePath), StandardCharsets.UTF_8))) {
+            String line;
+            int lineNumber = 0;
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.trim().isEmpty()) continue; // skip blank lines
+
+                String[] fields = parseLine(line);
+
+                if (!headerParsed) {
+                    for (int i = 0; i < fields.length; i++) {
+                        String val = fields[i].trim().toLowerCase();
+                        if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                        if (val.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                        if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the CSV file.");
+                    return;
+                }
+
+                String githuburl = githuburlIdx < fields.length ? fields[githuburlIdx].trim() : "";
+                String reponame = reponameIdx < fields.length ? fields[reponameIdx].trim() : "";
+                if (githuburl.isEmpty() || reponame.isEmpty()) continue; // skip rows missing required values
+
+                String filesizeText = filesizeIdx < fields.length ? fields[filesizeIdx] : "";
+                double filesize = parseFileSize(filesizeText);
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+}

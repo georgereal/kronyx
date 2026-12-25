@@ -1,0 +1,22 @@
+{
+ "id": "7df344aa71fe",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 696,
+ "by": "model",
+ "command": "mvn test -Dtest=ExcelReaderTest 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,30] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.683 s\n[INFO] Finished at: 2026-12-17T11:36:46+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,30] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 92,
+   "column": 30,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "7de9ba71ec75e3204ac0071bbcdc59b6973f1773",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c8b2f2d8f5134657761baf04d2fcecf87337a28b",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "20a59a2a9f72eb6c13d87bc9305886ce10f2671e"
+ }
+}

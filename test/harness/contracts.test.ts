@@ -171,6 +171,7 @@ describe("task_step_update input aliases", () => {
 			complete: async () => {
 				calls++;
 				if (calls === 1) return { text: planJson, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 4) return { text: '{"steps":[{"task":"inv1","step":"s1","done":true,"reason":"done"}]}', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				return calls === 2
 					? { text: "", toolCalls: [{ callId: "c1", name: "task_step_update", input: { id: "inv1", stepId: "s1", status: "done" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }
 					: { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };

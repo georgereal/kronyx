@@ -1,0 +1,65 @@
+{
+ "id": "2f3e17baeb56",
+ "run": "results/ide-matrix/adv-solar-v7-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 152,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[35,29] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[35,50] cannot find symbol\n  symbol:   class IOException\n  location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[60,43] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[60,61] cannot find symbol\n  symbol:   class IOException\n  location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[38,14] cannot find symbol\n  symbol:   class Path\n  location: class com.threadestimator.RepoPipeline\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[35,29] cannot find symbol\n[ERROR]   symbol:   class Path\n[ERROR]   location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/Repo.java:[35,50] cannot find symbol\n[ERROR]   symbol:   class IOException\n[ERROR]   location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threade",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/Repo.java",
+   "line": 35,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Repo.java",
+   "line": 35,
+   "column": 50,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class IOException",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Repo.java",
+   "line": 60,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Repo.java",
+   "line": 60,
+   "column": 61,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class IOException",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Repo.java",
+   "line": 38,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Path",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "dbc5701f1d006e4e2b55889b98d8df33ff8fb475",
+  "src/main/java/com/threadestimator/SizeFormat.java": "781a984b99ccd48874fc5c0530cc70f4b5788ed8",
+  "src/main/java/com/threadestimator/Repo.java": "70ddac979b7517078c417474b4874bacfce7853a"
+ }
+}

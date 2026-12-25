@@ -156,7 +156,10 @@ describe("recovery-then-fresh-run (PLAN-022 1.1 production wedge)", () => {
 		const next: ModelPort = {
 			async complete() {
 				requests.push(++turn);
-				return turn === 1 ? { text: PLAN, toolCalls: [] } : { text: "findings", toolCalls: [] };
+				if (turn === 1) return { text: PLAN, toolCalls: [] };
+				if (turn === 2) return { text: "findings", toolCalls: [] };
+				// The stop-time round: the model answers per open step in the required format.
+				return { text: '{"steps":[{"task":"inv1","step":"s1","done":true,"reason":"findings given"}]}', toolCalls: [] };
 			},
 		};
 		const loop = new HarnessLoop({ runId: "r2", log: replay, model: next, tools: tools([]) });

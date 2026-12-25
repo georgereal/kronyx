@@ -1,0 +1,41 @@
+{
+ "id": "fd35e5cd075d",
+ "run": "results/ide-matrix/ab2-minimal-r2/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 80,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[67,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[95,49] incompatible types: inference variable T has incompatible bounds\n    equality constraints: java.lang.String[]\n    lower bounds: java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[111,49] incompatible types: inference variable T has incompatible bounds\n    equality constraints: java.lang.String[]\n    lower bounds: java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[67,9] cannot find symbol\n[ERROR]   symbol:   class List\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[95,49] incompatible types: inference variable T has incompatible bounds\n[ERROR]     equality constraints: java.lang.String[]\n[ERROR]     lower bounds: java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[111,49] incompatible types: inference variable T has incompatible bounds\n[ERROR]     equality constraints: java.lang.String[]\n[ERROR]     lower bounds: java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of t",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 67,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 95,
+   "column": 49,
+   "message": "incompatible types: inference variable T has incompatible bounds",
+   "detail": {
+    "cause": "equality constraints: java.lang.String[] lower bounds: java.lang.String"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 111,
+   "column": 49,
+   "message": "incompatible types: inference variable T has incompatible bounds",
+   "detail": {
+    "cause": "equality constraints: java.lang.String[] lower bounds: java.lang.String"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "b00035937e3bee4a6c187e42de6566f2a07390e6"
+ }
+}

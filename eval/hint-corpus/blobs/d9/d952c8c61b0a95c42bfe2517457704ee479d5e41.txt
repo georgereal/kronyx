@@ -1,0 +1,118 @@
+package com.threadestimator;
+
+import java.util.List;
+
+/** Entry point used by the CLI and by the end-to-end tests. Exits via the returned code instead of System.exit. */
+public final class ReportToolRunner {
+
+    private ReportToolRunner() {
+    }
+
+    public static int run(String[] args) {
+        List<String> paths = new java.util.ArrayList<>();
+        RepoReader.Format format = RepoReader.Format.DEFAULT;
+        String sort = "input";
+        int top = Integer.MAX_VALUE;
+
+        for (String arg : args) {
+            if (arg.equals("--help") || arg.equals("-h")) {
+                printUsage(System.out);
+                return 0;
+            } else if (arg.startsWith("--sort=")) {
+                sort = arg.substring("--sort=".length());
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                int parsed;
+                try {
+                    parsed = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    System.err.println("Error: --top expects an integer, got '" + value + "'");
+                    return 1;
+                }
+                if (parsed < 0) {
+                    System.err.println("Error: --top must be >= 0, got " + value);
+                    return 1;
+                }
+                top = parsed;
+            } else if (arg.startsWith("--format=")) {
+                String value = arg.substring("--format=".length());
+                try {
+                    format = RepoReader.Format.valueOf(value.toUpperCase(java.util.Locale.ROOT));
+                } catch (IllegalArgumentException e) {
+                    System.err.println("Error: --format expects 'default' or 'csv', got '" + value + "'");
+                    return 1;
+                }
+            } else if (arg.startsWith("-")) {
+                System.err.println("Error: unknown option '" + arg + "'");
+                printUsage(System.err);
+                return 1;
+            } else {
+                paths.add(arg);
+            }
+        }
+
+        if (paths.isEmpty()) {
+            paths.add(Config.DEFAULT_INPUT);
+        }
+
+        for (String path : paths) {
+            String lower = path.toLowerCase(java.util.Locale.ROOT);
+            if (!lower.endsWith(".csv") && !lower.endsWith(".xlsx")) {
+                System.err.println("Error: unsupported file type for '" + path
+                        + "' — expected .csv or .xlsx");
+                return 1;
+            }
+        }
+
+        try {
+            RepoReader.InputResult result = RepoReader.readAll(paths);
+
+            long duplicates = result.rows().size() - RepoReader.dedupe(result.rows()).size();
+            List<RepoReader.RepoRow> rows = RepoReader.dedupe(result.rows());
+            rows = RepoReader.sort(rows, sort);
+            rows = RepoReader.top(rows, top);
+
+            int skipped = result.skipped().size();
+            if (skipped > 0) {
+                System.err.println("Skipped " + skipped + " row(s) with unparsable filesize:");
+                for (RepoReader.BadRow bad : result.skipped()) {
+                    System.err.println("  " + bad.fileName() + ":" + bad.lineNumber()
+                            + " — bad value '" + bad.value() + "'");
+                }
+            }
+            if (duplicates > 0) {
+                System.err.println("Skipped " + duplicates + " duplicate githuburl(s) (kept first occurrence)");
+            }
+
+            System.out.println(formatOutput(format, rows));
+
+            if (!rows.isEmpty()) {
+                long total = 0;
+                for (RepoReader.RepoRow row : rows) {
+                    total += (long) Math.round(row.sizeBytes());
+                }
+                String sizeText = RepoReader.SizeParser.format(total);
+                System.out.println("Processed " + rows.size() + " repos, total size " + sizeText);
+            }
+
+            return rows.isEmpty() ? 2 : 0;
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            return 1;
+        } catch (Exception e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private static String formatOutput(RepoReader.Format format, List<RepoReader.RepoRow> rows) {
+        return format == RepoReader.Format.CSV ? RepoReader.formatCsv(rows) : RepoReader.formatDefault(rows);
+    }
+
+    /** Print command usage. */
+    private static void printUsage(java.io.PrintStream out) {
+        out.println("Usage: ThreadEstimator [--sort=size|name] [--top=N] [--format=default|csv] <input.csv|xlsx> [...]");
+        out.println("  With no input paths, uses " + Config.DEFAULT_INPUT + ".");
+        out.println("  Exit codes: 0 = at least one row printed, 2 = none printed, 1 = bad arguments or unreadable input.");
+    }
+}

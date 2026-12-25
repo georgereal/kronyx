@@ -41,3 +41,16 @@ describe("verification command semantics ledger", () => {
 		expect(verificationExitCanBeMasked("mvn test;")).toBe(false);
 	});
 });
+
+describe("classpath lookups are not verification", () => {
+	it("a dependency:build-classpath lookup is not a build or test command", () => {
+		expect(isVerificationCommand("mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout")).toBe(false);
+		expect(isVerificationCommand("mvn -q dependency:build-classpath 2>/dev/null | tail -1")).toBe(false);
+	});
+	it("real goals still validate, including plugin-qualified and whole-argument forms", () => {
+		expect(isVerificationCommand("mvn -q test")).toBe(true);
+		expect(isVerificationCommand("mvn clean compile")).toBe(true);
+		expect(isVerificationCommand("gradle :app:test")).toBe(true);
+		expect(isVerificationCommand("mvn surefire:test")).toBe(true);
+	});
+});

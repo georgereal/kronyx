@@ -358,7 +358,7 @@ export interface HarnessReport {
 const clip = (s: string, cap = TEXT_CAP): string => (s.length > cap ? `${s.slice(0, cap)}…` : s);
 
 /** Mirrors the kernel's divergence write set — the work that counts as off-plan when it serves no open signal. */
-const DIVERGENCE_WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "rename_symbol", "run_command", "start_process"]);
+const DIVERGENCE_WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch", "rename_symbol", "run_command", "start_process"]);
 const TASK_TOOL_SET_LOCAL = new Set(["task_create", "task_update", "task_step_update", "task_replace", "task_remove", "step_add", "save_plan", "read_plan", "list_plans"]);
 
 const taskView = (t: Task): ReportTask => ({
@@ -521,7 +521,7 @@ export function buildHarnessReport(events: readonly SessionEvent[], opts: { runI
 	};
 	const artifactMap = new Map<string, { tools: Set<string>; writes: number; firstAt: number; lastAt: number }>();
 	const fingerprints = new Map<string, number>();
-	const ARTIFACT_WRITE_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "apply_patch", "rename_symbol"]);
+	const ARTIFACT_WRITE_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "apply_patch", "rename_symbol"]);
 
 	/** Actor-attributed action logs per task/step — the "(i)" panel data. Bounded per entity. */
 	const ACTION_CAP = 40;

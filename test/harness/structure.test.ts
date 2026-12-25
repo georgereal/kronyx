@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { structureIssues } from "../../src/harness/tools/structure";
+import { fileSyntaxIssues, structureIssues } from "../../src/harness/tools/structure";
 
 const JAVA_OK = "public class T {\n  void f() {\n    g();\n  }\n}\n";
 
@@ -40,5 +40,20 @@ describe("structureIssues", () => {
 	it("says nothing for an unknown language or a file the write created", () => {
 		expect(structureIssues("notes.md", "a", "{")).toEqual([]);
 		expect(structureIssues("src/T.java", undefined, "class T {")).toEqual([]);
+	});
+});
+
+describe("fileSyntaxIssues", () => {
+	it("names the line of a closer with nothing open", () => {
+		expect(fileSyntaxIssues("src/T.java", "class T {\n  void f() {\n  }\n  }\n}\n").join(" ")).toMatch(/line 5: `}` has no matching opener/);
+	});
+
+	it("names the line of an opener that is never closed, in the whole file", () => {
+		expect(fileSyntaxIssues("src/T.java", "class T {\n  void f() {\n    g();\n}\n").join(" ")).toMatch(/line 1: `{` is never closed/);
+	});
+
+	it("is clean for a balanced file and ignores brackets in Java text blocks", () => {
+		expect(fileSyntaxIssues("src/T.java", JAVA_OK)).toEqual([]);
+		expect(fileSyntaxIssues("src/T.java", 'class T {\n  String s = """\n    {\n    """;\n}\n')).toEqual([]);
 	});
 });

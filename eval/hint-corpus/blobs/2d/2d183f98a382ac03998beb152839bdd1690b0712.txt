@@ -1,0 +1,59 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        // Default to the bundled Excel input when no path is given.
+        String filePath = (args.length > 0) ? args[0] : Config.DEFAULT_INPUT;
+        String extension = extensionOf(filePath);
+
+        try {
+            switch (extension) {
+                case "csv":
+                    new CSVReader(filePath).read();
+                    break;
+                case "xlsx":
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read(); // Assuming the ExcelReader class has a read method
+                    break;
+                case "":
+                    System.err.println("Error: no input file given. Usage: java -jar <jar> <input.csv|input.xlsx>");
+                    System.err.println("Default input is " + Config.DEFAULT_INPUT + " (.xlsx). See the README for usage.");
+                    System.exit(2);
+                    return;
+                default:
+                    System.err.println("Error: unsupported input format "
+                            + (extension.isEmpty() ? "(no extension)" : extension)
+                            + ". Only .csv and .xlsx are supported. Got: " + filePath);
+                    System.exit(2);
+                    return;
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the " + extension.toUpperCase() + " file: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static String extensionOf(String filePath) {
+        String name = Path.of(filePath).getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return (dot < 0 || dot == name.length() - 1) ? "" : name.substring(dot + 1).toLowerCase();
+    }
+}

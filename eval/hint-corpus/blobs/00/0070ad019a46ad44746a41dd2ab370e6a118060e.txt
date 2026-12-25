@@ -1,0 +1,120 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Unit tests for CsvReader covering:
+ *   • Multi-row CSV input
+ *   • Case-insensitive header matching
+ *   • Suffix-based file sizes (KB/MB/GB)
+ */
+class CsvReaderTest {
+
+    /** Capture System.out during a test, restoring the original stream afterward. */
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    /** Capture System.out output from a Runnable. */
+    private static String captureOutput(Runnable runnable) {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Run CsvReader.read() while capturing stdout. */
+    private static String readAndReadCsv(String csvPath) throws Exception {
+        return captureOutput(() -> {
+            try {
+                CsvReader reader = new CsvReader(csvPath);
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testMultiRowCsvInput() throws Exception {
+        // Create a temp CSV file with multiple rows
+        String csvContent = "githuburl,reponame,filesize\n" +
+                "https://github.com/org/repo1,repo1,1024\n" +
+                "https://github.com/org/repo2,repo2,2048\n" +
+                "https://github.com/org/repo3,repo3,3072\n";
+
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+
+        String output = readAndReadCsv(tmpFile.toString());
+
+        // Each row should produce a formatted line
+        assertTrue(output.contains("[repo1]("), "first row should have markdown link for repo name");
+        assertTrue(output.contains("[repo2]("), "second row should have markdown link for repo name");
+        assertTrue(output.contains("[repo3]("), "third row should have markdown link for repo name");
+        assertTrue(output.contains("https://github.com/org/repo1"), "should contain first GitHub URL");
+        assertTrue(output.contains("https://github.com/org/repo2"), "should contain second GitHub URL");
+        assertTrue(output.contains("https://github.com/org/repo3"), "should contain third GitHub URL");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        // CSV with mixed-case headers
+        String csvContent = "GithubUrl,REPONAME,FileSize\n" +
+                "https://github.com/org/repo1,repo1,1024\n";
+
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+
+        String output = readAndReadCsv(tmpFile.toString());
+
+        // Case-insensitive header matching should still work
+        assertTrue(output.contains("[repo1]("), "case-insensitive header matching should work");
+        assertTrue(output.contains("https://github.com/org/repo1"), "should contain GitHub URL");
+    }
+
+    @Test
+    void testSuffixBasedFileSizesCsv() throws Exception {
+        // CSV with suffix-based file sizes
+        String csvContent = "githuburl,reponame,filesize\n" +
+                "https://github.com/org/repoA,repoA,500KB\n" +
+                "https://github.com/org/repoB,repoB,1.5 MB\n" +
+                "https://github.com/org/repoC,repoC,2 GB\n";
+
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+
+        String output = readAndReadCsv(tmpFile.toString());
+
+        // All repos should appear in output
+        assertTrue(output.contains("repoA"), "repoA should appear in output");
+        assertTrue(output.contains("repoB"), "repoB should appear in output");
+        assertTrue(output.contains("repoC"), "repoC should appear in output");
+
+        // KB/MB/GB suffixes should be resolved to human-readable format
+        // 500KB = 512000 bytes ≈ 500 KB (our formatFilesize rounds accordingly)
+        // 1.5 MB ≈ 1.5 MB
+        // 2 GB ≈ 2.0 GB
+        assertTrue(output.contains("KB"), "KB suffix should produce KB in output");
+        assertTrue(output.contains("MB"), "MB suffix should produce MB in output");
+        assertTrue(output.contains("GB"), "GB suffix should produce GB in output");
+    }
+}

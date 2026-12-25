@@ -1,0 +1,160 @@
+{
+ "id": "26efaf81e90d",
+ "run": "results/ide-matrix/csv-nemotron-r36/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 127,
+ "by": "model",
+ "command": "mvn -q compile && mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[20,9] cannot find symbol\n  symbol:   class ByteArrayOutputStream  [× 10 occurrences in output]\n  location: class com.threadestimator.CSVReaderTest  [× 20 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[20,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[21,9] cannot find symbol\n  symbol:   class PrintStream  [× 10 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[22,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[37,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[37,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[38,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[39,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[55,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[55,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[56,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[57,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[75,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[75,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[76,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[77,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[92,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[92,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[93,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[94,27] cannot find symbol\n[INFO] 20 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.792 s\n[INFO] Finished at: 2026-12-20T13:54:12+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[20,9] cannot find symbol\n[ERROR]   symbol:   class ByteArrayOutputStream  [× 10 occurrences in output]\n[ERROR]   location: class com.threadestimator.CSVReaderTest  [× 20 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[20,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[21,9] cannot find symbol\n[ERROR]   symbol:   class PrintStream  [× 10 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[22,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[37,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[37,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[38,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[39,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[55,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[55,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[56,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[57,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[75,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[75,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[76,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[77,27] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[92,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[92,41] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[93,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[94,27] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 20,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 20,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 21,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 22,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 37,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 37,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 38,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 39,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 55,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 55,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 56,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 57,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 75,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 75,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 76,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 77,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 92,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 92,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 93,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 94,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6fc9c694a47072c81a3f8516d2950b3b8e21eda5",
+  "src/main/java/com/threadestimator/CSVReader.java": "7b96e6c05b3f41e6485ca63e6959d151beff56b0",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "dae76fb743108d7d0e3f0b92be98d4a003b1a0e7"
+ }
+}

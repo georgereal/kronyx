@@ -1,0 +1,23 @@
+{
+ "id": "fc720b3d1f97",
+ "run": "results/ide-matrix/adv-solar-v15-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 480,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ExcelReader.java:[49,39] illegal escape character\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5o2Rt4/src/main/java/com/threadestimator/ExcelReader.java:[49,39] illegal escape character\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 49,
+   "column": 39,
+   "message": "illegal escape character",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "0f6f78e169b040bffff3c49331378cf379a40ee2",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "deb3468757b9b4fbd1c9419dee265a7904423862",
+  "src/main/java/com/threadestimator/ExcelReader.java": "fed7630184eb1f0ca4b7a31d32dc8b0bc8cbd022",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "edbf0308b586b84fcf968889dc6e6b77a96e968a"
+ }
+}

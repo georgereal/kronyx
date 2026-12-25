@@ -1,0 +1,12 @@
+package com.threadestimator;
+
+/**
+ * One repository row from any supported input format.
+ *
+ * @param githuburl  repository URL (unique key)
+ * @param reponame   repository display name
+ * @param filesize   size in bytes, already resolved from a possibly suffixed value
+ * @param rawValue   the unparsed value as it appeared in the input (null when absent)
+ * @param lineNumber 1-based line number of the row within its input file
+ */
+public record RepoRow(String githuburl, String reponame, long filesize, String rawValue, int lineNumber) {}

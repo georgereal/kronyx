@@ -1,0 +1,17 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+/**
+ * Reads the header map of a table and yields data rows in document order.
+ *
+ * <p>Readers extend this so header lookup and row iteration share one contract.</p>
+ */
+public abstract class TableReader {
+
+    /** Read the table and return its rows in document order. */
+    public abstract java.util.List<RepoRow> read() throws IOException;
+
+    /** Filesystem path of the input this reader was constructed with. */
+    public abstract String getPath();
+}

@@ -1,0 +1,29 @@
+{
+ "id": "e3ec675f64c4",
+ "run": "results/ide-matrix/csv-solar-v15-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 116,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34 && mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/main/java/com/threadestimator/ThreadEstimator.java:[44,28] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/main/java/com/threadestimator/ThreadEstimator.java:[44,56] reached end of file while parsing\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/main/java/com/threadestimator/ThreadEstimator.java:[44,28] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/main/java/com/threadestimator/ThreadEstimator.java:[44,56] reached end of file while parsing\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 44,
+   "column": 28,
+   "message": "unclosed string literal",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 44,
+   "column": 56,
+   "message": "reached end of file while parsing",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "fe232c6e4fbcea44f9a56ccf08c4bd01f473a86f",
+  "src/main/java/com/threadestimator/ExcelReader.java": "6564ceb687837f17aa6765f8b34257dc086a3c3a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f9b23977cdbb7f3e4ae9d91c361f9a8715dd6698"
+ }
+}

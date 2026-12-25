@@ -238,7 +238,7 @@ describe("board integrity — no vacuous green", () => {
 	});
 
 	it("momentum says finish only when every acceptance check has passed; pending checks are named (csv-solar-v15 seq 184)", async () => {
-		const t = tools(async (name, input) => {
+		const t = tools(async (name, _input) => {
 			if (name !== "run_command") return { ok: true, output: "ok" };
 			return { ok: true, output: "BUILD SUCCESS" };
 		});

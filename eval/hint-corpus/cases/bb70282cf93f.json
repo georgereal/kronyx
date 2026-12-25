@@ -1,0 +1,87 @@
+{
+ "id": "bb70282cf93f",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 372,
+ "by": "model",
+ "command": "mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[152,39] cannot find symbol\n  symbol:   method getSharedStrings()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[161,60] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[165,31] cannot find symbol\n  symbol:   method getStyles()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[166,31] cannot find symbol\n  symbol:   method getSharedStrings()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,60] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[191,31] cannot find symbol\n  symbol:   method getStyles()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[192,31] cannot find symbol\n  symbol:   method getSharedStrings()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[279,39] non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[280,44] non-static method formatFilesize(double) cannot be referenced from a static context\n[INFO] 9 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.590 s\n[INFO] Finished at: 2026-12-17T11:30:37+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[152,39] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[161,60] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[165,31] cannot find symbol\n[ERROR]   symbol:   method getStyles()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[166,31] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,60] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[191,31] cannot find symbol\n[ERROR]   symbol:   method getStyles()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[192,31] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[279,39] non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[280,44] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 152,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStrings()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 161,
+   "column": 60,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 165,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStyles()"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 166,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStrings()"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 187,
+   "column": 60,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 191,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStyles()"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 192,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStrings()"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 279,
+   "column": 39,
+   "message": "non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 280,
+   "column": 44,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "a54a0ed1c59a658d0b457bc260fc6549937dd9c3"
+ }
+}

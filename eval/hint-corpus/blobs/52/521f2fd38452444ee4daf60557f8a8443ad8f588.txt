@@ -1,0 +1,46 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Reads the repo index from a CSV file with githuburl, reponame, filesize columns (matched by header name). */
+public class CSVReader {
+
+    private final String filePath;
+
+    public CSVReader(String filePath) throws IOException {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            if ((line = reader.readLine()) == null) return;
+            String[] headers = line.split(",", -1);
+            Map<String, Integer> columns = new HashMap<>();
+            for (int i = 0; i < headers.length; i++) {
+                String header = headers[i].trim().toLowerCase(Locale.ROOT);
+                columns.putIfAbsent(header, i);
+            }
+            Integer githuburlIdx = columns.get(Config.COL_GITHUB_URL);
+            Integer reponameIdx  = columns.get(Config.COL_REPO_NAME);
+            Integer filesizeIdx  = columns.get(Config.COL_FILE_SIZE);
+            if (githuburlIdx == null || reponameIdx == null || filesizeIdx == null) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                String[] fields = line.split(",", -1);
+                String githuburl = fields.length > githuburlIdx ? fields[githuburlIdx].trim() : "";
+                String reponame  = fields.length > reponameIdx  ? fields[reponameIdx].trim() : "";
+                String filesize  = fields.length > filesizeIdx  ? fields[filesizeIdx].trim() : "";
+                if (githuburl.isEmpty() || reponame.isEmpty() || filesize.isEmpty()) continue;
+                System.out.printf("[%s](%s),%s,%s%n", reponame, githuburl, reponame, FileSize.format(FileSize.parse(filesize)));
+            }
+        }
+    }
+}

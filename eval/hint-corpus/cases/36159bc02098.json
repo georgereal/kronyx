@@ -1,0 +1,68 @@
+{
+ "id": "36159bc02098",
+ "run": "results/ide-matrix/adv-solar-v20-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 234,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[178,20] method runCode(java.lang.String...) is already defined in class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[71,63] cannot find symbol\n  symbol:   method captureErr(java.lang.String,java.lang.String,java.lang.String)\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[70,20] cannot find symbol\n  symbol:   method captureErr(java.lang.String,java.lang.String,java.lang.String)\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[125,22] cannot find symbol\n  symbol:   method captureErr(java.lang.String,java.lang.String,java.lang.String)\n  location: class com.threadestimator.ThreadEstimatorTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[194,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[195,9] method does not override or implement a method from a supertype\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 178,
+   "column": 20,
+   "message": "method runCode(java.lang.String...) is already defined in class com.threadestimator.ThreadEstimatorTest",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 71,
+   "column": 63,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method captureErr(java.lang.String,java.lang.String,java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 70,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method captureErr(java.lang.String,java.lang.String,java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 125,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method captureErr(java.lang.String,java.lang.String,java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimatorTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 194,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 195,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "895e332693a0305bcc29ce7e3fd35f155b34522d",
+  "src/main/java/com/threadestimator/Repo.java": "f422e4c97f0b024ae9c85ec37542f7686d4bf090",
+  "src/main/java/com/threadestimator/FileSizes.java": "8e6ca1c3baf881de1a2119fc1e8037bb4954def6",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "59577091c98bbb4419f108d552598ae71981beb4",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "9fda4811bb5a69bc6d9b6fa52a134b13eaf32f8c"
+ }
+}

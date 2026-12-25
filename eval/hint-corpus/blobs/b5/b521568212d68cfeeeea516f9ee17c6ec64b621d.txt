@@ -1,0 +1,56 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        // No argument: use the default input path, exactly as before.
+        String filePath = (args.length > 0 && !args[0].isBlank())
+                ? args[0]
+                : Config.DEFAULT_INPUT;
+
+        String extension = extensionOf(filePath);
+        if (!extension.equals("csv") && !extension.equals("xlsx")) {
+            System.err.println("Unsupported input format: '"
+                    + (extension.isEmpty() ? filePath : filePath)
+                    + "'. Only .csv and .xlsx files are supported.");
+            System.exit(1);
+            return;
+        }
+
+        try {
+            if (extension.equals("csv")) {
+                new CsvReader(filePath).read();
+            } else {
+                new ExcelReader(filePath).read();
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the "
+                    + extension.toUpperCase(Locale.ROOT)
+                    + " file: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /** Lower-case file extension of the given path, without the dot; empty when there is none. */
+    private static String extensionOf(String filePath) {
+        String name = Path.of(filePath).getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+}

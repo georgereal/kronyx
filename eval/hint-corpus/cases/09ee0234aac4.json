@@ -1,0 +1,144 @@
+{
+ "id": "09ee0234aac4",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 314,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k && mvn -q compile 2>&1 | head -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[10,43] interface expected here\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[19,34] cannot find symbol\n  symbol:   class Cell  [× 6 occurrences in output]\n  location: class com.threadestimator.ExcelReader  [× 14 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[28,34] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[70,31] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n  required: no arguments\n  found:    java.lang.String\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[20,51] cannot find symbol\n  symbol:   variable CellType  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[21,35] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[30,35] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[71,14] cannot find symbol\n  symbol:   class Workbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[71,38] cannot find symbol\n  symbol:   class XSSFWorkbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[72,13] cannot find symbol\n  symbol:   class Sheet\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[76,18] cannot find symbol\n  symbol:   class Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[78,26] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[79,51] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[96,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[97,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[98,17] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[10,43] interface expected here\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[19,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ExcelReader.java:[28,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/RowSource.java:[70,31] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n[ERROR]   required: no arguments\n[ERROR]   found:    java.lang.String\n[ERROR]   reason: actual and formal argument lists differ in length",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 10,
+   "column": 43,
+   "message": "interface expected here",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 19,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Cell",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 28,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RowSource.java",
+   "line": 70,
+   "column": 31,
+   "message": "method read in class com.threadestimator.ExcelReader cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "java.lang.String",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 20,
+   "column": 51,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable CellType"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 21,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 30,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 71,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Workbook"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 71,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFWorkbook"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 72,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 76,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Row"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 78,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 79,
+   "column": 51,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 96,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 97,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 98,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RowSource.java": "088580db90fa17899cc2e1380206d813744090c5",
+  "src/main/java/com/threadestimator/CsvReader.java": "b494f2d46020acfdf78f416a62eccbcb7a0bba00",
+  "src/main/java/com/threadestimator/ExcelReader.java": "43cdaa8fa38af2e57ff4949804892f0697861e4a"
+ }
+}

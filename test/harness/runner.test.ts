@@ -44,6 +44,19 @@ describe("harness event to run-view mapping", () => {
 		expect(map({ ...meta, seq: 6, type: "verifier.result", taskId: "a", ok: false, detail: "suite red" })[0]).toMatchObject({ type: "check", ok: false, output: "suite red" });
 	});
 
+	it("the harness's own actions become harness steps", () => {
+		const build = map({ ...meta, seq: 20, type: "harness.check", check: "build", files: ["src/main/java/x/Main.java"], command: "mvn -q test-compile", ok: false, durationMs: 3100, output: "[ERROR] x" } as SessionEvent);
+		expect(build).toEqual([{ type: "harness-step", kind: "build", title: "Built after the edit to Main.java: `mvn -q test-compile`", ok: false, durationMs: 3100, detail: "[ERROR] x" }]);
+		const hints = map({ ...meta, seq: 21, type: "compile.hints", forSeq: 20, hints: [{ path: "src/main/java/x/Main.java", line: 70, error: "';' expected", fix: "Write it as `else if (…)`." }] } as SessionEvent);
+		expect(hints[0]).toMatchObject({ type: "harness-step", kind: "hints", title: "Read the build errors: line 70", detail: "Main.java line 70 (';' expected): Write it as `else if (…)`." });
+		const facts = map({ ...meta, seq: 22, type: "run.facts", text: "Project facts\nBaseline check, before any change: `mvn -q test` passes, 4s.", files: [{ path: "a", block: "x" }] } as SessionEvent);
+		expect(facts[0]).toMatchObject({ kind: "facts", title: "Read the project (1 file shown whole) · baseline `mvn -q test` passes" });
+		expect(map({ ...meta, seq: 23, type: "requirement.status", id: "r1", status: "open", reason: "no check" } as SessionEvent)).toEqual([]);
+		expect(map({ ...meta, seq: 24, type: "requirement.status", id: "r1", status: "met", reason: "passed" } as SessionEvent)[0]).toMatchObject({ kind: "requirement", title: "Requirement r1 met", ok: true });
+		expect(map({ ...meta, seq: 25, type: "example.result", command: "java x.Main a.csv", ok: true, output: "row" } as SessionEvent)[0]).toMatchObject({ kind: "example", ok: true, detail: "$ java x.Main a.csv\nrow" });
+		expect(map({ ...meta, seq: 26, type: "workspace.changed", callId: "c1", changes: [] } as SessionEvent)).toEqual([]);
+	});
+
 	it("shows the steer rule id only in debug mode", () => {
 		const e = { ...meta, seq: 7, type: "steer.note", rule: "reads.wander", text: "Still exploring." } as SessionEvent;
 		expect(map(e)[0]).toMatchObject({ type: "info", text: "Still exploring." });
@@ -211,5 +224,16 @@ describe("blocked reason translation", () => {
 		toViewEvents(created, t, 50);
 		const out = toViewEvents({ ...meta, seq: 34, type: "task.updated", id: "t1", to: "blocked", reason: "read-only run ended — implementation belongs to a code-mode run" }, t, 50) as RunViewEvent[];
 		expect((out[0] as { text: string }).text).toBe('Task "Survey feature directions" is blocked — it needs a code-mode run — this run was read-only');
+	});
+});
+
+describe("model calls in the chat", () => {
+	it("turns model.request into a model-call row and model.response into its reply, paired by turn", () => {
+		const request = map({ type: "model.request", turn: 3, payloadMode: "stateless", system: "SYS", messages: [{ role: "user", content: "hi" }], tools: ["read_file"] } as never);
+		expect(request).toEqual([{ type: "model-call", turn: 3, system: "SYS", messages: [{ role: "user", content: "hi" }], tools: ["read_file"] }]);
+		const reply = map({ type: "model.response", turn: 3, text: "Reading it.", toolCalls: [{ callId: "c", name: "read_file", input: {} }], usage: { inputTokens: 900, outputTokens: 12, cachedTokens: 0 } } as never);
+		expect(reply).toContainEqual(expect.objectContaining({ type: "model-reply", turn: 3, text: "Reading it.", toolCalls: ["read_file"], usage: { inputTokens: 900, outputTokens: 12, cachedTokens: 0 } }));
+		// The raw response travels with the reply for the ⓘ pane.
+		expect(reply.find((e: { type: string; turn?: number }) => e.type === "model-reply" && e.turn === 3)).toHaveProperty("response.toolCalls");
 	});
 });

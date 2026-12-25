@@ -1,0 +1,25 @@
+{
+ "id": "f65ad5dbb7bf",
+ "run": "results/ide-matrix/csv-nemotron-r32/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 163,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[36,43] cannot find symbol\n  symbol:   class IOException\n  location: class com.threadestimator.CSVReaderTest\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[36,43] cannot find symbol\n[ERROR]   symbol:   class IOException\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 36,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class IOException",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7c824ae6cb1cd18ca9782d2b2d9683fdb8fde0c6",
+  "src/main/java/com/threadestimator/CSVReader.java": "a9f167a8416b4cb360812a2550df3e957f0ca768",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "6ef0fa044401079e7da4dca7cb5c90c567dfdad8"
+ }
+}

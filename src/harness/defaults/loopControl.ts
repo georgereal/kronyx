@@ -14,13 +14,14 @@
 import { DEFAULT_LOOP_DETECTOR, type LoopDetectorConfig, type LoopLevel } from "../core/contracts";
 
 import { shellWriteTargets } from "../core/canonical";
+import { isReadOnlyCommand } from "../tools/shellReadOnly";
 
 import type { CallRecord, LoopReason, LoopControlPolicy } from "../core/policies/loopControl";
 
 export type { CallRecord, LoopReason };
 
 /** Write-ish tools: a state change. The fingerprint prefix is "tool:". */
-const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "rename_symbol"];
+const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch", "rename_symbol"];
 
 /** Write detection over a fingerprint, shell-aware: `sed -i`/`>`/`cp` edits are
  * writes exactly like write-tool edits — re-running tests or re-reading the file
@@ -128,7 +129,11 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	// most recent failure's signature and breaks on success or a different error.
 	let streak = 0;
 	let sig: string | undefined;
-	for (let i = history.length - 1; i >= 0; i--) {
+	// A read-only shell command (sed -n, cat, wc, grep) is investigation, not another attempt at the failing build:
+	// keyed on the tool name alone, the streak blocked v21-r1's first `sed -n '45,52p' CsvReader.java` because
+	// `mvn compile` had failed twice before it.
+	const readOnlyCommand = isCommand && isReadOnlyCommand(next.slice(next.indexOf(":") + 1));
+	for (let i = readOnlyCommand ? -1 : history.length - 1; i >= 0; i--) {
 		const r = history[i]!;
 		// A successful write changes the state a command runs against: re-running after it is a new
 		// experiment, the same rule the repeat detector applies above.

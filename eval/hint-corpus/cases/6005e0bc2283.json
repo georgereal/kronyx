@@ -1,0 +1,20 @@
+{
+ "id": "6005e0bc2283",
+ "run": "results/ide-matrix/excel-solar-or-r3/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 372,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo && mvn -q -o compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[307,1] class, interface, enum, or record expected\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[307,1] class, interface, enum, or record expected\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 307,
+   "column": 1,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "f9098f5eaefecfd1cf1d2d325b83c27f0e117964"
+ }
+}

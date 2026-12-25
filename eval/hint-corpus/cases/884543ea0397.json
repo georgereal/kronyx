@@ -1,0 +1,22 @@
+{
+ "id": "884543ea0397",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r5/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 730,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn test 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,30] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.635 s\n[INFO] Finished at: 2026-12-17T12:07:28+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,30] unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 92,
+   "column": 30,
+   "message": "unreported exception org.apache.poi.openxml4j.exceptions.InvalidFormatException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "11805158b319b467bd0cca62ab9287e46316a26a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "5d92e99f1f51dce86f065ed13a8f2dd7f8d7214c",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "20a59a2a9f72eb6c13d87bc9305886ce10f2671e"
+ }
+}

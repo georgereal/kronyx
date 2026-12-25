@@ -1,0 +1,43 @@
+{
+ "id": "fffcacbd52b9",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r16/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 54,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[94,51] invalid method reference\n  cannot find symbol\n    symbol:   method filesize()\n    location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[96,90] incompatible types: bad return type in lambda expression\n    java.lang.String cannot be converted to double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[209,18] cannot find symbol\n  symbol:   class Match\n  location: package java.util\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[94,51] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method filesize()\n[ERROR]     location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[96,90] incompatible types: bad return type in lambda expression\n[ERROR]     java.lang.String cannot be converted to double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wJ2Dh0/src/main/java/com/threadestimator/ThreadEstimator.java:[209,18] cannot find symbol\n[ERROR]   symbol:   class Match\n[ERROR]   location: package java.util\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 94,
+   "column": 51,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method filesize()",
+    "location": "class com.threadestimator.ThreadEstimator.RowData"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 96,
+   "column": 90,
+   "message": "incompatible types: bad return type in lambda expression",
+   "detail": {
+    "cause": "java.lang.String cannot be converted to double"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 209,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Match",
+    "location": "package java.util"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "bbedd18f120b06e18f7fdfaeaebd9ce9e18f6a28"
+ }
+}

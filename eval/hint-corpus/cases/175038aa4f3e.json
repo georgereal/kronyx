@@ -1,0 +1,23 @@
+{
+ "id": "175038aa4f3e",
+ "run": "results/ide-matrix/adv-solar-v6-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 142,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[190,34] method readExcel(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[190,34] method readExcel(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 190,
+   "column": 34,
+   "message": "method readExcel(java.lang.String) is already defined in class com.threadestimator.ThreadEstimator",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "69509d61b3a2a108e928099af7e5b921483521cd",
+  "src/main/java/com/threadestimator/CsvReader.java": "45a0e16884d2a7062299b8791e925518379ac386",
+  "src/main/java/com/threadestimator/Sizes.java": "fcbbb34b662f00a1a4b4f45e9d50a0ae8b7abc8a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f5d16207b00082fe5b08affa66a32c7ed0531d7a"
+ }
+}

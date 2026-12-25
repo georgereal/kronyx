@@ -99,13 +99,17 @@ const isBinaryNoise = (raw: string): boolean => {
  * carries its full information in the first occurrence. Only for shell-shaped
  * output: file contents must stay verbatim, so callers opt in per tool.
  * Short lines are exempt — structural lines (braces, separators) repeat
- * legitimately and carry positional meaning.
+ * legitimately and carry positional meaning. So are javac's detail lines
+ * (`symbol:`, `location:`, `required:`, `found:`): each belongs to the error
+ * line above it, and collapsed they left later errors as a bare "cannot find
+ * symbol" with nothing to say which name (56 errors in the hint corpus).
  */
+const JAVAC_DETAIL = /^(?:\[ERROR\]\s*)?\s+(?:symbol|location|required|found|reason):\s/;
 const collapseFrequentLines = (text: string): string => {
 	const lines = text.split("\n");
 	const counts = new Map<string, number>();
 	for (const line of lines) {
-		if (line.trim().length >= 12 && line.length <= 500) counts.set(line, (counts.get(line) ?? 0) + 1);
+		if (line.trim().length >= 12 && line.length <= 500 && !JAVAC_DETAIL.test(line)) counts.set(line, (counts.get(line) ?? 0) + 1);
 	}
 	const repeated = new Map([...counts].filter(([, n]) => n >= 4));
 	if (!repeated.size) return text;

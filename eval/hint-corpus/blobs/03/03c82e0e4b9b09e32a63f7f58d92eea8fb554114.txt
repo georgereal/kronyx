@@ -1,0 +1,205 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+public class ThreadEstimator {
+
+    private static final String EXIT_OK = "0";
+    private static final String EXIT_NO_ROWS = "2";
+    private static final String EXIT_USAGE = "2";
+
+    public static void main(String[] args) {
+        System.exit(run(args));
+    }
+
+    /** Runs the tool and returns the process exit code (0 when something was printed, 2 otherwise). */
+    static int run(String[] args) {
+        List<String> inputs = new ArrayList<>();
+        String sort = null;
+        String format = null;
+        Integer top = null;
+
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--help") || arg.equals("-h")) {
+                printUsage();
+                return EXIT_OK;
+            } else if (arg.equals("--sort") || arg.equals("--format") || arg.equals("--top")) {
+                if (i + 1 >= args.length) {
+                    System.err.println("Missing value for " + arg + ".");
+                    printUsage();
+                    return EXIT_USAGE;
+                }
+                String value = args[++i];
+                switch (arg) {
+                    case "--sort" -> {
+                        if (!value.equals("size") && !value.equals("name")) {
+                            System.err.println("Unknown --sort value '" + value + "'. Use 'size' or 'name'.");
+                            printUsage();
+                            return EXIT_USAGE;
+                        }
+                        sort = value;
+                    }
+                    case "--format" -> {
+                        if (!value.equals("csv")) {
+                            System.err.println("Unknown --format value '" + value + "'. Use 'csv'.");
+                            printUsage();
+                            return EXIT_USAGE;
+                        }
+                        format = value;
+                    }
+                    case "--top" -> {
+                        try {
+                            top = Integer.parseInt(value);
+                        } catch (NumberFormatException e) {
+                            System.err.println("Invalid --top value '" + value + "' (expected a positive integer).");
+                            printUsage();
+                            return EXIT_USAGE;
+                        }
+                        if (top <= 0) {
+                            System.err.println("Invalid --top value '" + value + "' (must be greater than zero).");
+                            printUsage();
+                            return EXIT_USAGE;
+                        }
+                    }
+                }
+            } else if (arg.startsWith("--")) {
+                System.err.println("Unknown option '" + arg + "'.");
+                printUsage();
+                return EXIT_USAGE;
+            } else {
+                inputs.add(arg);
+            }
+        }
+
+        if (inputs.isEmpty()) {
+            inputs.add(Config.DEFAULT_INPUT);
+        }
+
+        // Merge rows in argument order; duplicate githuburls keep their first occurrence.
+        List<RepoRow> rows = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        long duplicatesDropped = 0;
+        List<IOException> failures = new ArrayList<>();
+
+        for (String input : inputs) {
+            String extension = extensionOf(input);
+            if (extension == null) {
+                System.err.println("Unsupported input '" + input + "': expected a .csv or .xlsx file.");
+                printUsage();
+                return EXIT_USAGE;
+            }
+            try {
+                List<RepoRow> fileRows = readerFor(input).read();
+                for (RepoRow row : fileRows) {
+                    if (seen.add(row.getGithubUrl())) {
+                        rows.add(row);
+                    } else {
+                        duplicatesDropped++;
+                    }
+                }
+            } catch (IOException e) {
+                failures.add(e);
+            }
+        }
+
+        for (IOException e : failures) {
+            System.err.println("Error reading input: " + e.getMessage());
+        }
+
+        if (duplicatesDropped > 0) {
+            System.err.println("Dropped " + duplicatesDropped + " duplicate " + (duplicatesDropped == 1 ? "row" : "rows") + ".");
+        }
+
+        if (sort != null) {
+            if ("size".equals(sort)) {
+                rows.sort((a, b) -> Long.compare(b.getFilesize(), a.getFilesize()));
+            } else {
+                rows.sort((a, b) -> a.getRepoName().toLowerCase(Locale.ROOT)
+                        .compareTo(b.getRepoName().toLowerCase(Locale.ROOT)));
+            }
+        }
+        if (top != null && rows.size() > top) {
+            rows.subList(top, rows.size()).clear();
+        }
+
+        if (rows.isEmpty()) {
+            return EXIT_NO_ROWS;
+        }
+
+        boolean csvFormat = "csv".equals(format);
+        for (RepoRow row : rows) {
+            if (csvFormat) {
+                System.out.println(row.getGithubUrl() + "," + row.getRepoName() + "," + row.getFilesize());
+            } else {
+                System.out.printf("[%s](%s),%s,%s%n",
+                        row.getRepoName(), row.getGithubUrl(), row.getRepoName(),
+                        RepoRow.formatSize(row.getFilesize()));
+            }
+        }
+
+        if (csvFormat) {
+            System.out.println("Processed " + rows.size() + " repos, total size " + RepoRow.formatSize(totalSize(rows)));
+        }
+
+        return EXIT_OK;
+    }
+
+    private static long totalSize(List<RepoRow> rows) {
+        long total = 0;
+        for (RepoRow row : rows) {
+            total += row.getFilesize();
+        }
+        return total;
+    }
+
+    private static TableReader readerFor(String input) throws IOException {
+        String extension = extensionOf(input);
+        if ("csv".equals(extension)) {
+            return new CsvReader(input);
+        }
+        if ("xlsx".equals(extension)) {
+            ExcelReader excel = new ExcelReader(input);
+            return new TableReader() {
+                @Override
+                public List<RepoRow> read() throws IOException {
+                    excel.read();
+                    return List.of();
+                }
+
+                @Override
+                public String getPath() {
+                    return input;
+                }
+            };
+        }
+        throw new IOException("Unsupported input '" + input + "'");
+    }
+
+    /** Lower-case file extension without the dot, or null when there is none / is not .csv or .xlsx. */
+    static String extensionOf(String path) {
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        int dot = path.lastIndexOf('.');
+        if (dot <= slash + 1) return null;
+        String ext = path.substring(dot + 1).toLowerCase(Locale.ROOT);
+        return "csv".equals(ext) || "xlsx".equals(ext) ? ext : null;
+    }
+
+    private static void printUsage() {
+        System.err.println("Usage: ThreadEstimator [options] <input.csv> [input.xlsx ...]");
+        System.err.println("  --sort=size|name  sort output by byte size descending or reponame (case-insensitive)");
+        System.err.println("  --format=csv      print header githuburl,reponame,filesize with plain byte sizes");
+        System.err.println("  --top=N           keep only the first N rows after sorting");
+        System.err.println("  --help            show this message");
+        System.err.println("With no input, Config.DEFAULT_INPUT is used.");
+    }
+}

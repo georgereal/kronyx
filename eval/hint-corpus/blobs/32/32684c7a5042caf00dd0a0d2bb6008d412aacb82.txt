@@ -1,0 +1,46 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        String filePath;
+        if (args.length > 0) {
+            filePath = args[0];
+        } else {
+            filePath = Config.DEFAULT_INPUT;
+        }
+
+        String extension = "";
+        int dotIndex = filePath.lastIndexOf('.');
+        if (dotIndex > 0 && dotIndex < filePath.length() - 1) {
+            extension = filePath.substring(dotIndex + 1).toLowerCase();
+        }
+
+        switch (extension) {
+            case "xlsx":
+                try {
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read();
+                } catch (IOException e) {
+                    System.err.println("Error reading the Excel file: " + e.getMessage());
+                    System.exit(1);
+                }
+                break;
+            case "csv":
+                try {
+                    CsvReader csvReader = new CsvReader(filePath);
+                    csvReader.read();
+                } catch (IOException e) {
+                    System.err.println("Error reading the CSV file: " + e.getMessage());
+                    System.exit(1);
+                }
+                break;
+            default:
+                System.err.println("Error: Unsupported file extension '" + extension + "'. Supported extensions: .xlsx, .csv");
+                System.exit(1);
+                break;
+        }
+    }
+}

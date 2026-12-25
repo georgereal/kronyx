@@ -1,0 +1,22 @@
+{
+ "id": "670244c98647",
+ "run": "results/ide-matrix/adv-solar-v18-r3/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 956,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[139,43] incompatible types: java.util.Collection<com.threadestimator.RepoRow> cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[139,43] incompatible types: java.util.Collection<com.threadestimator.RepoRow> cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 139,
+   "column": 43,
+   "message": "incompatible types: java.util.Collection<com.threadestimator.RepoRow> cannot be converted to java.util.List<com.threadestimator.RepoRow>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "75896b73dd8029806db8fc71cb88515f0706ff54",
+  "src/main/java/com/threadestimator/ExcelReader.java": "71c7061e7da759c6d82c4dcbd3cc8706c1d63def",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "9627865e934e32ba284cc6fe436e9d4a77877a84"
+ }
+}

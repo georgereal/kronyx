@@ -1,0 +1,25 @@
+{
+ "id": "a33f93c77877",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 846,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[227,75] cannot find symbol\n  symbol:   variable sizeValue\n  location: class com.threadestimator.RepoReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[227,75] cannot find symbol\n[ERROR]   symbol:   variable sizeValue\n[ERROR]   location: class com.threadestimator.RepoReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 227,
+   "column": 75,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable sizeValue",
+    "location": "class com.threadestimator.RepoReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "5375a340d60c436d9fd3344acdbdc5e5413d59e7",
+  "src/test/java/com/threadestimator/ReportToolTest.java": "1cb1d44e85ac14594f1d07d1dc75a0b9d163a734",
+  "src/main/java/com/threadestimator/ReportToolRunner.java": "d952c8c61b0a95c42bfe2517457704ee479d5e41"
+ }
+}

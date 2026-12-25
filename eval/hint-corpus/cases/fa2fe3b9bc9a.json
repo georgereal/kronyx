@@ -1,0 +1,21 @@
+{
+ "id": "fa2fe3b9bc9a",
+ "run": "results/ide-matrix/ab2-minimal-r3/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 71,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-dD6Pvj/src/main/java/com/threadestimator/ThreadEstimator.java:[49,20] variable filePath is already defined in method main(java.lang.String[])\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-dD6Pvj/src/main/java/com/threadestimator/ThreadEstimator.java:[49,20] variable filePath is already defined in method main(java.lang.String[])\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 49,
+   "column": 20,
+   "message": "variable filePath is already defined in method main(java.lang.String[])",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "268c6c04ef239be920f9d72b256f5f1594c87253",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "22e9fb950d44a17bf6770425f4595fbc8e6f7b62"
+ }
+}

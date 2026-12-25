@@ -110,7 +110,7 @@
 
 	// Harness comments (the "kronyx plan —" lines and the debug board) are noise
 	// for a clean read — the toggle shows/hides them live in the timeline.
-	let showHarness = persisted.showHarness === true;
+	let showHarness = persisted.showHarness !== false;
 	const applyHarness = () => {
 		document.body.classList.toggle("hide-harness", !showHarness);
 		harnessBtn.classList.toggle("active", showHarness);
@@ -416,6 +416,44 @@
 	// Ledger refs (t1, s3, s3–s4) render as small chips — the id stays terse and
 	// the task/step it points at shows as a hover tooltip.
 	const clip = (/** @type {any} */ s = undefined, /** @type {any} */ n = undefined) => (s.length > n ? `${s.slice(0, n)}…` : s);
+	// ⓘ on a finished tool card: the exact input the model sent and the output the run got back, for auditing a
+	// turn. Built lazily and capped, so a large read does not slow the chat.
+	const IO_CAP = 60000;
+	// One row per model call in the chat (live and replayed), keyed by turn: model-call opens it, model-reply
+	// fills in the reply and the usage. The ⓘ pane shows exactly what was sent and what came back.
+	// Calls run one at a time, so a reply belongs to the newest call row still waiting for one. Keying by turn
+	// alone is wrong: the planner call and the first chat call are both turn 1.
+	const modelRows = [];
+	const ioText = (/** @type {any} */ v = undefined) => {
+		const t = typeof v === "string" ? v : JSON.stringify(v ?? {}, null, 2);
+		return t.length > IO_CAP ? `${t.slice(0, IO_CAP)}\n… (${t.length - IO_CAP} more characters not shown)` : t;
+	};
+	const attachIo = (/** @type {any} */ card = undefined, /** @type {any} */ input = undefined, /** @type {any} */ output = undefined, /** @type {any} */ ok = undefined) => {
+		if (!card || card.dataset.io) return;
+		card.dataset.io = "1";
+		const summary = card.querySelector(":scope > summary") || card;
+		const btn = el("button", "tool-io-btn", "ⓘ");
+		btn.type = "button";
+		btn.title = "Show the input sent and the output returned";
+		btn.addEventListener("click", (/** @type {any} */ ev) => {
+			ev.preventDefault();
+			ev.stopPropagation();
+			let pane = card.querySelector(":scope > .tool-io");
+			if (!pane) {
+				pane = el("div", "tool-io");
+				pane.appendChild(el("div", "tool-io-label", "Input"));
+				pane.appendChild(el("pre", "io", ioText(input)));
+				pane.appendChild(el("div", "tool-io-label", ok === false ? "Output (failed)" : "Output"));
+				pane.appendChild(el("pre", "io", ioText(output ?? "")));
+				card.appendChild(pane);
+				card.open = true;
+				return;
+			}
+			pane.hidden = !pane.hidden;
+			if (!pane.hidden) card.open = true;
+		});
+		summary.appendChild(btn);
+	};
 	const stepText = (/** @type {any} */ id = undefined) => {
 		for (const t of boardTasks.values()) {
 			const s = (t.steps || []).find((/** @type {any} */ x = undefined) => x.id === id);
@@ -831,6 +869,14 @@
 		return copy;
 	};
 
+	/** A section label with a copy button for the exact text beneath it (raw, not the formatted view). */
+	const copyLabel = (/** @type {string} */ label, /** @type {string} */ text, /** @type {string} */ title) => {
+	const head = el("div", "tool-result-head");
+	head.appendChild(el("span", "tool-io-label", label));
+	head.appendChild(copyIconButton(text, title));
+	return head;
+	};
+	
 	const commandResult = (/** @type {any} */ raw = undefined, /** @type {any} */ ok = undefined) => {
 		const clean = prettyOut(String(raw || "")).replace(/\x1b\[[0-9;]*m/g, "").trim();
 		const match = /^exit\s+(-?\d+)\s*(?:\n|$)/i.exec(clean);
@@ -2061,6 +2107,14 @@
 				add(card);
 				break;
 			}
+			case "assistant-clear": {
+				// The turn's deltas were recovered syntax or call-only noise with no
+				// final text — the streaming bubble must go, not freeze mid-fragment.
+				streamMsg?.remove();
+				streamMsg = null;
+				streamText = "";
+				break;
+			}
 			case "assistant-delta": {
 				if (!streamMsg) {
 					// Same boundary as assistant-text: close the work group first,
@@ -2150,6 +2204,7 @@
 				}
 				/** @type {any} */ const card = tools.get(msg.id);
 				if (!card) break;
+				attachIo(card, info?.input, msg.output, msg.ok);
 				if (card.classList.contains("diff-editor")) {
 					dropPending(card);
 					if (!msg.ok) {
@@ -2216,6 +2271,8 @@
 					card.open = false;
 				} else {
 					const cleanOutput = prettyOut(String(msg.output || "")).replace(/\x1b\[[0-9;]*m/g, "").trim();
+					// Copy gives the tool's output exactly as the model received it, not the formatted view.
+					if (cleanOutput) card.appendChild(copyLabel("Output", String(msg.output || ""), "Copy tool response"));
 					if (cleanOutput) {
 						if (msg.ok && READ_TOOLS.has(msg.name)) card.appendChild(renderReadOutput(cleanOutput));
 						else card.appendChild(el("pre", `io${msg.ok ? "" : " io-err"}`, cleanOutput));
@@ -2422,6 +2479,25 @@
 				add(row);
 				break;
 			}
+			case "harness-step": {
+				// What the harness did on its own (read the project, built after an edit, read the errors, ran a check),
+				// shown like a tool call: a title, its verdict, and the detail on expand.
+				ensureSegment();
+				const verdict = msg.ok === true ? "ok" : msg.ok === false ? "error" : "";
+				const card = el(msg.detail ? "details" : "div", `step tool harness-step${verdict ? ` ${verdict}` : ""}`);
+				const summary = el(msg.detail ? "summary" : "div", msg.detail ? "" : "harness-step-row");
+				if (msg.detail) summary.appendChild(el("span", "twisty", "›"));
+				summary.appendChild(el("span", "tool-name harness-badge", "harness"));
+				summary.appendChild(el("span", "tool-arg", msg.title));
+				const hstat = el("span", "tool-status");
+				if (msg.durationMs) hstat.appendChild(el("span", "tool-dur", fmtMs(msg.durationMs)));
+				if (msg.ok !== undefined) hstat.appendChild(el("span", `act-pill ${msg.ok ? "ok" : "err"}`, msg.ok ? "Passed" : "Failed"));
+				summary.appendChild(hstat);
+				card.appendChild(summary);
+				if (msg.detail) card.appendChild(el("pre", "io", msg.detail));
+				add(card);
+				break;
+			}
 			case "check": {
 				ensureSegment();
 				if (msg.ok) runStats.checksPassed++;
@@ -2576,6 +2652,47 @@
 				btns.appendChild(impl);
 				card.appendChild(btns);
 				add(card);
+				break;
+			}
+			case "model-call": {
+				const row = el("div", "step info model-call");
+				const head = el("div", "model-call-head");
+				const label = el("span", "model-call-label", `Model call · turn ${msg.turn}${msg.purpose ? ` · ${msg.purpose}` : ""} · ${Array.isArray(msg.messages) ? msg.messages.length : 0} messages`);
+				const btn = el("button", "tool-io-btn", "ⓘ");
+				btn.type = "button";
+				btn.title = "Show what was sent to the model, and its reply";
+				const pane = el("div", "tool-io");
+				pane.hidden = true;
+				if (msg.system) {
+					pane.appendChild(el("div", "tool-io-label", "System"));
+					pane.appendChild(el("pre", "io", ioText(msg.system)));
+				}
+				// The request as sent: the messages, unformatted, exactly as the harness built them.
+				const requestJson = JSON.stringify({ messages: msg.messages ?? [], ...(msg.tools ? { tools: msg.tools } : {}) }, null, 2);
+				pane.appendChild(copyLabel("Request (as sent)", requestJson, "Copy request"));
+				pane.appendChild(el("pre", "io", requestJson));
+				const replyBox = el("div", "model-reply");
+				pane.appendChild(replyBox);
+				btn.addEventListener("click", (/** @type {any} */ ev) => {
+					ev.preventDefault();
+					pane.hidden = !pane.hidden;
+				});
+				head.append(label, btn);
+				row.append(head, pane);
+				modelRows.push({ row, label, replyBox, replied: false });
+				add(row);
+				break;
+			}
+			case "model-reply": {
+				const entry = [...modelRows].reverse().find((r) => !r.replied);
+				if (!entry) break;
+				entry.replied = true;
+				const u = msg.usage;
+				if (u) entry.label.textContent += ` · ${u.inputTokens} in / ${u.outputTokens} out tokens`;
+				// The response as received, unformatted.
+				const responseJson = JSON.stringify(msg.response ?? { text: msg.text, toolCalls: msg.toolCalls }, null, 2);
+				entry.replyBox.appendChild(copyLabel("Response (as received)", responseJson, "Copy response"));
+				entry.replyBox.appendChild(el("pre", "io", responseJson));
 				break;
 			}
 			case "usage":

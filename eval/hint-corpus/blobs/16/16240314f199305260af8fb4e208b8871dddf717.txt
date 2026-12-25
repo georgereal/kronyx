@@ -1,0 +1,31 @@
+package com.threadestimator;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * A repository row ready for reporting: the parsed byte size plus the source location.
+ */
+public record RepoRow(String githuburl, String reponame, long bytes, String sourceFile, int lineNumber,
+                      boolean malformed, String rawSize) {
+
+    public RepoRow(String githuburl, String reponame, long bytes, String sourceFile, int lineNumber) {
+        this(githuburl, reponame, bytes, sourceFile, lineNumber, false, null);
+    }
+
+    /** A row whose filesize could not be parsed. */
+    public static RepoRow malformed(String githuburl, String reponame, String rawSize,
+                                    String sourceFile, int lineNumber) {
+        return new RepoRow(githuburl, reponame, 0L, sourceFile, lineNumber, true, rawSize);
+    }
+
+    /** Parseable rows only, in order. */
+    public List<RepoRow> valid() {
+        return malformed ? List.<RepoRow>of() : List.of(this);
+    }
+
+    public String humanSize() {
+        return InputReader.formatHuman(bytes);
+    }
+}

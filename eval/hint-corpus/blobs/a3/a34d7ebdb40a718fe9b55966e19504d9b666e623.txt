@@ -1,0 +1,98 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.openxml4j.opc.PackagePart;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.model.StylesTable;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming Excel reader using Apache POI's SAX event API to process large files
+ * without loading the entire workbook into memory.
+ */
+public class StreamingExcelReader extends DefaultHandler {
+    private final String filePath;
+    private final ExcelProcessor processor;
+
+    public StreamingExcelReader(String filePath, ExcelProcessor processor) {
+        this.filePath = filePath;
+        this.processor = processor;
+    }
+
+    public interface ExcelProcessor {
+        void processRow(List<String> rowCells, boolean isHeader);
+    }
+
+    public void read() throws Exception {
+        try (OPCPackage pkg = OPCPackage.open(new FileInputStream(filePath))) {
+            XSSFReader xssfReader = new XSSFReader(pkg);
+            
+            SharedStringsTable sst = new SharedStringsTable(xssfReader.getSharedStringsData());
+            StylesTable styles = new StylesTable(xssfReader.getStylesData());
+            
+            XSSFSheetXMLHandler handler = new XSSFSheetXMLHandler(
+                styles, sst, new SheetHandler(), false
+            );
+            
+            org.xml.sax.XMLReader parser = 
+                org.xml.sax.helpers.XMLReaderFactory.createXMLReader("com.sun.org.apache.xerces.internal.parsers.SAXParser");
+            parser.setContentHandler(handler);
+            
+            try (InputStream sheetInputStream = getFirstSheetStream(pkg)) {
+                parser.parse(new InputSource(sheetInputStream));
+            }
+        }
+    }
+
+    private InputStream getFirstSheetStream(OPCPackage pkg) throws Exception {
+        XSSFReader reader = new XSSFReader(pkg);
+        return reader.getSheet("rId1");
+    }
+
+    private class SheetHandler implements XSSFSheetXMLHandler.SheetContentsHandler {
+        private final List<String> currentRow = new ArrayList<>();
+        private boolean isHeader = true;
+        private boolean isCellValue = false;
+        private StringBuilder currentValue = new StringBuilder();
+
+        @Override
+        public void startRow(int rowNum) {
+            currentRow.clear();
+        }
+
+        @Override
+        public void endRow(int rowNum) {
+            if (currentRow.size() > 0) {
+                processor.processRow(new ArrayList<>(currentRow), isHeader);
+                if (isHeader) {
+                    isHeader = false;
+                }
+            }
+        }
+
+        @Override
+        public void cell(String cellReference, String formattedValue, org.apache.poi.xssf.usermodel.XSSFComment comment) {
+            currentRow.add(formattedValue != null ? formattedValue : "");
+        }
+
+        @Override
+        public void headerFooter(String text, boolean isHeader, String tagName) {
+            // Ignore header/footer
+        }
+
+        @Override
+        public void endSheet() {
+            // Ignore
+        }
+    }
+}

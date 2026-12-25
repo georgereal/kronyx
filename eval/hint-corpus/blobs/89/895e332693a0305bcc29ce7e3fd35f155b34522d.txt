@@ -1,0 +1,97 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Reads header-based CSV files with the same {@code githuburl,reponame,filesize} layout as the Excel input.
+ * Every cell is treated as text; a filesize that is not a valid size (including a header only file
+ * or a short row) is reported by the caller through {@link #read(Path, List)}.
+ * Rows with an unparsable filesize are reported to stderr with file, line number and the bad value,
+ * and are not added to {@code out}.
+ */
+public final class CsvReader {
+
+    private CsvReader() {
+        // Utility class only.
+    }
+
+    /**
+     * Reads rows from {@code path} into {@code out} (already trimmed).
+     *
+     * @param headerLine the first line of the file
+     * @param lines     remaining lines of the file, 1-based; line numbers include the header
+     * @param out       accumulator for parsed rows
+     * @return index (1-based, including header) of the last line that yielded a row
+     */
+    public static int read(Path path, List<String> lines, List<Repo> out) throws IOException {
+        if (lines.isEmpty()) {
+            System.err.println("CSV file is empty: " + path);
+            return -1;
+        }
+        List<String> headers = parseLine(lines.get(0));
+        int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+        for (int i = 0; i < headers.size(); i++) {
+            String h = headers.get(i).trim().toLowerCase();
+            if (h.equals(Config.COL_GITHUB_URL)) urlIdx = i;
+            if (h.equals(Config.COL_REPO_NAME)) nameIdx = i;
+            if (h.equals(Config.COL_FILE_SIZE)) sizeIdx = i;
+        }
+        if (urlIdx == -1 || nameIdx == -1 || sizeIdx == -1) {
+            System.err.println("Header columns not found in " + path + ": expected githuburl, reponame, filesize");
+            return -1;
+        }
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) continue;
+            List<String> cells = parseLine(line);
+            if (cells.size() <= Math.max(urlIdx, Math.max(nameIdx, sizeIdx))) continue;
+            String url = cells.get(urlIdx).trim();
+            String name = cells.get(nameIdx).trim();
+            if (url.isBlank() || name.isBlank()) continue;
+            String sizeText = cells.get(sizeIdx).trim();
+            Repo repo = new Repo(url, name, sizeText);
+            if (!repo.hasValidSize()) {
+                System.err.println("Skipping row in " + path + ": line " + (i + 1) + " has invalid filesize: " + sizeText);
+                continue;
+            }
+            out.add(repo);
+        }
+        return lines.size();
+    }
+
+    /** Minimal CSV split honoring quoted fields with doubled quotes. */
+    static List<String> parseLine(String line) {
+        List<String> cells = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                cells.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        cells.add(current.toString());
+        return cells;
+    }
+}

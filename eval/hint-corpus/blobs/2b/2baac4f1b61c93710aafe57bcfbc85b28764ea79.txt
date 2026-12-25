@@ -1,0 +1,134 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+
+/**
+ * Reads CSV inputs with the same column layout as the spreadsheet inputs
+ * (header: githuburl,reponame,filesize) and yields rows in file order.
+ */
+public class CsvReader {
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /**
+     * Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers.
+     * Returns null when the value cannot be parsed.
+     */
+    public static Double parseFileSize(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return null;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    public void read(java.util.function.Consumer<Row> rowConsumer) throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            int lineNumber = 0;
+            String[] header = null;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (lineNumber == 1) {
+                    header = parseHeader(line);
+                    continue;
+                }
+                if (line.isBlank()) continue;
+                String[] fields = parseCsvLine(line);
+                Row row = buildRow(fields, header, lineNumber);
+                if (row != null) rowConsumer.accept(row);
+            }
+        }
+    }
+
+    private String[] parseHeader(String line) {
+        String[] fields = parseCsvLine(line);
+        for (int i = 0; i < fields.length; i++) fields[i] = fields[i].trim();
+        return fields;
+    }
+
+    private Row buildRow(String[] fields, String[] header, int lineNumber) {
+        if (header == null) return null;
+        int githuburlIdx = indexOf(header, Config.COL_GITHUB_URL);
+        int reponameIdx = indexOf(header, Config.COL_REPO_NAME);
+        int filesizeIdx = indexOf(header, Config.COL_FILE_SIZE);
+        if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) {
+            System.err.println("Header columns not found in " + filePath + ". Please check the CSV file.");
+            return null;
+        }
+        String githuburl = getField(fields, githuburlIdx);
+        String reponame = getField(fields, reponameIdx);
+        String sizeText = getField(fields, filesizeIdx);
+        if (githuburl.isEmpty() || reponame.isEmpty()) return null;
+        Double filesize = parseFileSize(sizeText);
+        if (filesize == null) {
+            System.err.println("Skipping row " + lineNumber + " in " + filePath + ": unparseable filesize '" + sizeText + "'");
+            return null;
+        }
+        return new Row(githuburl, reponame, filesize);
+    }
+
+    private static String getField(String[] fields, int index) {
+        return index < fields.length ? fields[index].trim() : "";
+    }
+
+    private static int indexOf(String[] header, String name) {
+        for (int i = 0; i < header.length; i++) {
+            if (header[i].equalsIgnoreCase(name)) return i;
+        }
+        return -1;
+    }
+
+    /** Minimal RFC4180-style parsing supporting quoted fields. */
+    public static String[] parseCsvLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    public record Row(String githuburl, String reponame, double filesize) {
+        public String formatFilesize() {
+            return SizeFormat.formatFilesize(filesize);
+        }
+    }
+}

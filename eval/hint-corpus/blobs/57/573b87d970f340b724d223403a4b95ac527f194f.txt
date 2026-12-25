@@ -1,0 +1,22 @@
+package com.threadestimator;
+
+/** Human-readable byte formatting shared by the default rows, the CSV output and the summary. */
+final class SizeFormatter {
+
+    private static final String[] UNITS = {"B", "KB", "MB", "GB", "TB"};
+
+    private SizeFormatter() {}
+
+    /** Same rounding as the rows: whole bytes with no decimals, otherwise two decimals. */
+    static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        double size = bytes;
+        int unitIndex = 0;
+        while (size >= 1024 && unitIndex < UNITS.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) return String.format("%.0f %s", size, UNITS[unitIndex]);
+        return String.format("%.2f %s", size, UNITS[unitIndex]);
+    }
+}

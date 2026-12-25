@@ -1,0 +1,32 @@
+{
+ "id": "a5148208dda4",
+ "run": "results/ide-matrix/adv-solar-v1-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 667,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d && mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[61,17] 'try' without 'catch', 'finally' or resource declarations\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[64,11] 'else' without 'if'\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[61,17] 'try' without 'catch', 'finally' or resource declarations\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ExcelReader.java:[64,11] 'else' without 'if'\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 61,
+   "column": 17,
+   "message": "'try' without 'catch', 'finally' or resource declarations",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 64,
+   "column": 11,
+   "message": "'else' without 'if'",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6638c1879c96d3a39a276b4dece488fd39b53598",
+  "src/main/java/com/threadestimator/SizeParser.java": "b143e6bbf73243a151db1d9667960830577266ff",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "97fbd4d03c8b8e367fe8cbcc40ae47a564eb1f5d",
+  "src/main/java/com/threadestimator/ExcelReader.java": "27a27327aeca0b29f5a54f9f0b826c7cb7981843",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "be3fb9bb6da73881e9475fdb092757ed0f9d77b8",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f1bce1a0cc1fc9609a5b36eb292f327fce28cc1b"
+ }
+}

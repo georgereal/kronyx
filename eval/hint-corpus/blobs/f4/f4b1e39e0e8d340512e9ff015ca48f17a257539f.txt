@@ -1,0 +1,101 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Reads a CSV input file whose header row contains the same three columns as the
+ * spreadsheet used by {@link ExcelReader}: githuburl, reponame and filesize.
+ * Header names are matched case-insensitively. Rows missing a required value are skipped,
+ * and the output line format is identical to the Excel path.
+ */
+public class CSVReader {
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            Map<String, Integer> columns = indexColumns(headerLine);
+            if (!columns.containsKey(Config.COL_GITHUB_URL)
+                    || !columns.containsKey(Config.COL_REPO_NAME)
+                    || !columns.containsKey(Config.COL_FILE_SIZE)) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] fields = splitCsv(line);
+                String githuburl = field(fields, columns.get(Config.COL_GITHUB_URL));
+                String reponame  = field(fields, columns.get(Config.COL_REPO_NAME));
+                String filesize  = field(fields, columns.get(Config.COL_FILE_SIZE));
+
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                if (filesize.isBlank()) continue;
+
+                System.out.printf("[%s](%s),%s,%s%n", reponame, githuburl, reponame, FileSizes.format(filesize));
+            }
+        }
+    }
+
+    /**
+     * Map each header cell to its column index, keyed by lower-case header name.
+     * Cells are treated as CSV fields, so quoted headers are handled too.
+     */
+    static Map<String, Integer> indexColumns(String headerLine) {
+        Map<String, Integer> columns = new LinkedHashMap<>();
+        String[] fields = splitCsv(headerLine);
+        for (int i = 0; i < fields.length; i++) {
+            columns.putIfAbsent(fields[i].trim().toLowerCase(Locale.ROOT), i);
+        }
+        return columns;
+    }
+
+    private static String field(String[] fields, int index) {
+        if (index < 0 || index >= fields.length) return "";
+        return fields[index];
+    }
+
+    /** Split a CSV line on commas, honouring double quotes. */
+    static String[] splitCsv(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+}

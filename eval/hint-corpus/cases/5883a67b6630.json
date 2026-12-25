@@ -1,0 +1,41 @@
+{
+ "id": "5883a67b6630",
+ "run": "results/ide-matrix/l1-se-qwen-or-r6/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 256,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9 && mvn compile -q 2>&1 | head -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[72,53] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[72,54] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[73,70] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[125,2] reached end of file while parsing\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[72,53] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[72,54] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[73,70] ';' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[125,2] reached end of file while parsing\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 72,
+   "column": 53,
+   "message": "illegal character: '\\'",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 72,
+   "column": 54,
+   "message": "unclosed string literal",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 73,
+   "column": 70,
+   "message": "';' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 125,
+   "column": 2,
+   "message": "reached end of file while parsing",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "00cb614d6ee4a0f553d24d5405bc56c3d019abec"
+ }
+}

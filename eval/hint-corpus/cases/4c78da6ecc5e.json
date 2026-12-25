@@ -1,0 +1,24 @@
+{
+ "id": "4c78da6ecc5e",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r19/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 56,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-S1HeNS/src/main/java/com/threadestimator/ThreadEstimator.java:[262,53] invalid method reference\n  cannot find symbol\n    symbol:   method getFilesizeBytes()\n    location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-S1HeNS/src/main/java/com/threadestimator/ThreadEstimator.java:[262,53] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method getFilesizeBytes()\n[ERROR]     location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 262,
+   "column": 53,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method getFilesizeBytes()",
+    "location": "class com.threadestimator.ThreadEstimator.RowData"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "270ee9dfa14cb24089d882f06bfb5e2b8022f147"
+ }
+}

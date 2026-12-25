@@ -1,0 +1,156 @@
+{
+ "id": "e0ff0e337a55",
+ "run": "results/ide-matrix/excel-solar-or-r3/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 404,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo && mvn -q -o compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[162,23] cannot find symbol\n  symbol:   class SheetRowSink  [× 5 occurrences in output]\n  location: class com.threadestimator.ExcelReader.SheetContentHandler  [× 11 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[168,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[170,29] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[128,64] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[129,21] cannot find symbol\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[129,45] cannot find symbol\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[130,36] incompatible types: try-with-resources not applicable to variable type\n    (javax.xml.parsers.SAXParser cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[299,14] characters(char[],int,int) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement characters(char[],int,int) in org.xml.sax.ContentHandler\n  attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[280,14] endElement(java.lang.String,java.lang.String,java.lang.String) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement endElement(java.lang.String,java.lang.String,java.lang.String) in org.xml.sax.ContentHandler\n  attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[262,14] startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in org.xml.sax.ContentHandler\n  attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[267,17] cannot find symbol\n  symbol:   variable currentT  [× 8 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[271,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[273,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,33] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,44] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,55] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,80] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[289,17] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[162,23] cannot find symbol\n[ERROR]   symbol:   class SheetRowSink  [× 5 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetContentHandler  [× 11 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[168,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[170,29] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[128,64] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[129,21] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[129,45] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[130,36] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (javax.xml.parsers.SAXParser cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[299,14] characters(char[],int,int) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement characters(char[],int,int) in org.xml.sax.ContentHandler\n[ERROR]   attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[280,14] endElement(java.lang.String,java.lang.String,java.lang.String) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement endElement(java.lang.String,java.lang.String,java.lang.String) in org.xml.sax.ContentHandler\n[ERROR]   attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[262,14] startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in org.xml.sax.ContentHandler\n[ERROR]   attempting to assign weaker access privileges; was public\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[267,17] cannot find symbol\n[ERROR]   symbol:   variable currentT  [× 8 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[271,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[273,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,33] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,44] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,55] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[275,80] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[289,17] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 162,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetRowSink  [× 5 occurrences in output]",
+    "location": "class com.threadestimator.ExcelReader.SheetContentHandler  [× 11 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 168,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 170,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 128,
+   "column": 64,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 129,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 129,
+   "column": 45,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 130,
+   "column": 36,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(javax.xml.parsers.SAXParser cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 299,
+   "column": 14,
+   "message": "characters(char[],int,int) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement characters(char[],int,int) in org.xml.sax.ContentHandler",
+   "detail": {
+    "cause": "attempting to assign weaker access privileges; was public"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 280,
+   "column": 14,
+   "message": "endElement(java.lang.String,java.lang.String,java.lang.String) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement endElement(java.lang.String,java.lang.String,java.lang.String) in org.xml.sax.ContentHandler",
+   "detail": {
+    "cause": "attempting to assign weaker access privileges; was public"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 262,
+   "column": 14,
+   "message": "startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in com.threadestimator.ExcelReader.SheetContentHandler cannot implement startElement(java.lang.String,java.lang.String,java.lang.String,org.xml.sax.Attributes) in org.xml.sax.ContentHandler",
+   "detail": {
+    "cause": "attempting to assign weaker access privileges; was public"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 267,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable currentT  [× 8 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 271,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 273,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 275,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 275,
+   "column": 44,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 275,
+   "column": 55,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 275,
+   "column": 80,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 289,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "c238732143be8f41a9e7fd97e80c860348343088"
+ }
+}

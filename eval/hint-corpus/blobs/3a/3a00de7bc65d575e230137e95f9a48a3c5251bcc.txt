@@ -1,0 +1,72 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+public class ExcelReader extends BaseReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    @Override
+    public List<Record> readRecords() throws IOException {
+        List<Record> records = new ArrayList<>();
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = new XSSFWorkbook(fis)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            for (Row row : sheet) {
+                if (!headerParsed) {
+                    List<String> headers = new ArrayList<>();
+                    for (Cell cell : row) headers.add(getCellString(cell));
+                    int[] idx = resolveHeaders(headers);
+                    if (idx == null) {
+                        System.err.println("Header columns not found. Please check the Excel file.");
+                        return records;
+                    }
+                    githuburlIdx = idx[0];
+                    reponameIdx = idx[1];
+                    filesizeIdx = idx[2];
+                    headerParsed = true;
+                    continue;
+                }
+                Cell githuburlCell = row.getCell(githuburlIdx);
+                Cell reponameCell  = row.getCell(reponameIdx);
+                Cell filesizeCell  = row.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                String sizeText = getCellString(filesizeCell);
+                if (parseSize(sizeText) == null) {
+                    System.err.printf("Skipping row with unparseable filesize: %s%n", sizeText);
+                    continue;
+                }
+                records.add(new Record(githuburl, reponame, parseSize(sizeText)));
+            }
+        }
+        return records;
+    }
+}

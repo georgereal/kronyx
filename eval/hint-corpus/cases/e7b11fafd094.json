@@ -1,0 +1,28 @@
+{
+ "id": "e7b11fafd094",
+ "run": "results/ide-matrix/adv-solar-v12-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 468,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[91,9] cannot find symbol\n  symbol:   method readLegacyRows(System.err::println,java.util.ArrayList<java.lang.Object>)\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[91,9] cannot find symbol\n[ERROR]   symbol:   method readLegacyRows(System.err::println,java.util.ArrayList<java.lang.Object>)\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 91,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method readLegacyRows(System.err::println,java.util.ArrayList<java.lang.Object>)",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "61f65f49171f109300cf32b93f177cc495ddcf76",
+  "src/main/java/com/threadestimator/RowSource.java": "2485bdbeaa82d7f6a92c69192a12b58ca9231f65",
+  "src/main/java/com/threadestimator/CSVReader.java": "edf38405f3790e34d06bb5b540c775c3e422f5c3",
+  "src/main/java/com/threadestimator/ExcelReader.java": "57e88558a3ab0afde8300d3a46deb46e4b3887c8",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "bd72ce897f12aa120b264189aeaa47db9fa41e8c",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "4a91d0a70b4609a96d3bf411b39768285c1d9d59"
+ }
+}

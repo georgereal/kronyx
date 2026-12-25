@@ -98,6 +98,9 @@ function parseArgs(argv) {
 		}).filter((c) => c.model && c.tier);
 		else if (k === "cell-timeout-ms") args.cellTimeoutMs = Number(val);
 		else if (k === "token-ceiling") args.tokenCeiling = Number(val);
+		else if (k === "max-turns") args.maxTurns = Number(val);
+		else if (k === "context-scope") args.contextScope = val;
+		else if (k === "arm") args.arm = val;
 	}
 	return args;
 }
@@ -198,11 +201,26 @@ for (const cell of cells) {
 		`--results=${dir}`,
 		`--timeout=${args.cellTimeoutMs}`,
 		...(args.tokenCeiling ? [`--token-ceiling=${args.tokenCeiling}`] : []),
+		...(args.maxTurns ? [`--max-turns=${args.maxTurns}`] : []),
+		...(args.contextScope ? [`--context-scope=${args.contextScope}`] : []),
+		...(args.arm ? [`--arm=${args.arm}`] : []),
 	], { stdio: "inherit", env: { ...process.env, KRONYX_EVAL_EXTENSIONS: process.env.KRONYX_EVAL_EXTENSIONS ?? "redhat.java" } });
 	const durationMs = Date.now() - startedAt;
 
 	const donePath = path.join(dir, "eval-done.json");
 	const done = existsSync(donePath) ? JSON.parse(readFileSync(donePath, "utf8")) : undefined;
+	// Fold this cell into the eval store: model profile plus every shell call (command_runs). Idempotent per run.
+	if (existsSync(donePath)) {
+		const ingest = spawnSync("node", ["scripts/ingest-session.mjs", `--dir=${dir}`], { stdio: "inherit" });
+		if (ingest.status !== 0) console.error(`[matrix] ingest failed for ${key} (exit ${ingest.status}) — run: node scripts/ingest-session.mjs --dir=${dir}`);
+	}
+	// Post-run validation: common checks (rules, tools, context, memory, commands) plus this scenario's functional
+	// checks, written to postrun.json. Harness failures are reported loudly; the cell itself is not failed by them.
+	// The job writes postrun.json itself; run it here only for a job that did not (an older build, a crash).
+	if (existsSync(donePath) && !existsSync(path.join(dir, "postrun.json"))) spawnSync("node", ["scripts/post-run.mjs", `--dir=${dir}`], { stdio: "inherit" });
+	const postRunResults = existsSync(path.join(dir, "postrun.json")) ? JSON.parse(readFileSync(path.join(dir, "postrun.json"), "utf8")) : [];
+	const postRunFails = postRunResults.filter((r) => r.applicable && !r.pass && r.kind === "harness");
+	if (postRunFails.length) console.error(`[matrix] POST-RUN HARNESS FAIL ${key}: ${postRunFails.map((r) => r.id).join(", ")} — see ${path.join(dir, "trace.md")}`);
 	const control = harnessControlOf(dir);
 	const tierMismatch = cell.tier
 		? control && control.autonomy !== cell.tier

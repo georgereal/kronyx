@@ -1,0 +1,23 @@
+{
+ "id": "eef6d34f089e",
+ "run": "results/ide-matrix/adv-nemotron-v1-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 256,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[404,71] cannot find symbol\n  symbol:   variable filesizeBytes\n  location: variable row of type java.lang.Object\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[404,71] cannot find symbol\n[ERROR]   symbol:   variable filesizeBytes\n[ERROR]   location: variable row of type java.lang.Object\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 404,
+   "column": 71,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable filesizeBytes",
+    "location": "variable row of type java.lang.Object"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "aa3a60ea73255228edd53d453b09a0e7de163b37"
+ }
+}

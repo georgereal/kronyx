@@ -1,0 +1,32 @@
+{
+ "id": "30f1ce4b6dca",
+ "run": "results/ide-matrix/excel-solar-or-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 363,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -30 && echo \"=== COMPILE_DONE ===\" && mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[190,55] Alternatives in a multi-catch statement cannot be related by subclassing\n  Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[191,20] cannot find symbol\n  symbol:   class ParserConfigurationException\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[190,55] Alternatives in a multi-catch statement cannot be related by subclassing\n[ERROR]   Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[191,20] cannot find symbol\n[ERROR]   symbol:   class ParserConfigurationException\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 190,
+   "column": 55,
+   "message": "Alternatives in a multi-catch statement cannot be related by subclassing",
+   "detail": {
+    "cause": "Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 191,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ParserConfigurationException",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "bcbd08d717173f55a8e8265594772818425f42e1"
+ }
+}

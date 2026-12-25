@@ -1,0 +1,3928 @@
+[
+  {
+    "command": "node calculator.test.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 14,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 12,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 11,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "npm test",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 10,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 10,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test 2>&1 | tail -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 9,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1 | tail -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 8,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jPTBpn && mvn test -q 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 7,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "node --test",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 5,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 4,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NsFfpu && mvn test -q && echo 'test ok'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 4,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 4,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn -q compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn compile -q 2>&1 && cd src/test/resources && java -cp ../target/classes com.threadestimator.ThreadEstimator test-csv-test.foo 2>&1; echo \"EXIT: $?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "other",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile && mvn -q test",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO && mvn compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && cat src/main/java/com/threadestimator/ExcelReader.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && cat src/main/java/com/threadestimator/ExcelReader.java 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/ && cat src/main/resources/log4j2.xml",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 3,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "node --test calculator.test.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "node -e \"const c=require('./calculator.js'); if (typeof c.multiply !== 'function') process.exit(1); if (c.multiply(2,3)!==6) process.exit(2); if (c.multiply(-4,3)!==-12) process.exit(3); if (c.multiply(0,5)!==0) process.exit(4); if (c.add(2,3)!==5) process.exit(5); if (c.subtract(5,3)!==2) process.e",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cat calculator.test.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jPTBpn && mvn -q compile 2>&1 && mvn test -q 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn -q compile 2>&1 | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1 ; echo \"EXIT_CODE=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile 2>&1 && echo \"COMPILE OK\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile 2>&1 && echo \"COMPILE_OK\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q test 2>&1 | tail -80",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk && sed -n '110,125p' src/main/java/com/threadestimator/CSVReader.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-tOycsY && mvn test 2>&1 | tail -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QnuNR2 && mvn test -q 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-qCAHyy && mvn compile 2>&1 | grep -E \"^\\[ERROR\\]\" | head -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | grep -E \"^\\[ERROR\\]\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NXTRam && tail -20 src/test/java/com/threadestimator/ExcelReaderTest.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NXTRam && wc -l src/test/java/com/threadestimator/ExcelReaderTest.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn test -q 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn clean compile 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/ 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cat calculator.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cat >> calculator.test.js <<'EOF'\n\ntest(\"multiply multiplies\", () => {\n\tassert.strictEqual(multiply(3, 4), 12);\n});\nEOF\ncat calculator.test.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "write",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "grep -n multiply calculator.test.js && echo DONE || echo MISSING",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "search",
+        "echo",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "bash -lc 'npm test --silent'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "bash -lc 'node -e \"const { multiply } = require(\\'./calculator.js\\'); if (typeof multiply !== \\\"function\\\" || multiply(2,3) !== 6) { console.error(\\\"multiply not implemented correctly\\\"); process.exit(1); }\"'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "other",
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "bash -lc 'node --test'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "node -e \"const c=require('./calculator'); if (c.multiply(3,4)!==12) throw new Error('multiply failed'); console.log('multiply ok')\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cat >> calculator.test.js << 'EOF'\n\ntest(\"multiply multiplies\", () => {\n\tassert.strictEqual(multiply(3, 4), 12);\n});\nEOF\ncat calculator.test.js",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "write",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "node -e \"const c=require('./calculator'); if(c.multiply(3,4)!==12) process.exit(1)\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "node --test 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "node --test 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q -o dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -5; echo \"---\"; java -version 2>&1; echo \"---\"; ls ~/.m2/repository/org/apache/poi/poi-ooxml 2>/dev/null; grep -o 'poi-ooxml[^/]*' /tmp/cp.txt 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "echo",
+        "run",
+        "echo",
+        "scratch",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "javap -classpath ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/poi-ooxml-5.2.5.jar org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\\$SheetContentsHandler",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q -o dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt && java -cp \"$(cat /tmp/cp.txt):target/classes\" com.threadestimator.ThreadEstimator; echo \"EXIT:$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "javap -classpath ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/poi-ooxml-5.2.5.jar org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\\$SheetContentsHandler 2>&1 | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt && mvn -q test-compile 2>&1 | grep -A2 \"ERROR.*ExcelReaderTest.java\" | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UM1Zqt && mvn -q test-compile 2>&1 | grep -E \"ERROR|\\.java:\" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "javac --version 2>&1 && java -version 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG && mvn test 2>&1 | grep -E \"Tests run:|BUILD|Failures:\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && CP=\"target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout 2>/dev/null)\"; echo \"=== repos.csv ===\"; java -cp \"$CP\" com.threadestimator.ThreadEstimator repos.csv 2>/dev/null; echo \"exit=$?\"; echo; e",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "echo",
+        "scratch",
+        "echo",
+        "echo",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && CP=\"target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>/dev/null)\"; echo \"=== repos.csv ===\"; java -cp \"$CP:target/classes\" com.threadestimator.ThreadEstimator repos.csv 2>/dev/null; echo \"ex",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "echo",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cat src/test/java/com/threadestimator/ExcelReaderTest.java; echo ===; cat repos.csv 2>/dev/null; echo ===; cat repos_weird.csv 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read",
+        "echo",
+        "scratch",
+        "echo",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cat pom.xml && ls src/main/resources 2>/dev/null && cat repos.csv && cat repos_weird.csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read",
+        "scratch",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile exec:java -Dexec.args=\"repos.csv\" 2>/dev/null || java -cp target/classes com.threadestimator.ThreadEstimator repos.csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -2; java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator repos.csv && echo \"--- weird ---\" && java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator repos_weird.csv && echo \"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "run",
+        "echo",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -2; java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator repos.csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1 | tail -20; echo \"=== repos.csv ===\"; mvn -q exec:java -Dexec.mainClass=com.threadestimator.ThreadEstimator -Dexec.args=\"repos.csv\" 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo",
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "python3 - << 'EOF'\np='src/test/java/com/threadestimator/CsvReaderTest.java'\ns=open(p).read()\ns=s.replace('\"https://github.com/acme/alpha,alpha,1024\\\\n\"','\"https://github.com/acme/alpha,alpha,512\\\\n\"')\ns=s.replace('assertTrue(out.contains(\"[alpha](https://github.com/acme/alpha),alpha,1024 B\\\\n\")','as",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "mvn test 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1 | tail -5; echo === repos.csv ===; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo === repos_weird.csv ===; java -cp target/classes com.threadestimator.ThreadEstimator repos_weird.csv; echo === other ext ===; java -cp target/classes com.threadestimator",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo",
+        "run",
+        "echo",
+        "run",
+        "echo",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX && git diff src/test/java/com/threadestimator/CSVReaderTest.java 2>/dev/null || echo \"Not a git repo or no diff\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX && git checkout -- src/test/java/com/threadestimator/CSVReaderTest.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IswkgX && git checkout -- src/test/java/com/threadestimator/CSVReaderTest.java 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j && mvn -q compile exec:java -Dexec.mainClass=\"com.threadestimator.ThreadEstimator\" -Dexec.args=\"src/test/resources/repos.csv\" 2>&1 || true",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j && cat > /tmp/TestFormat2.java << 'EOF'\npackage com.threadestimator;\n\npublic class TestFormat2 {\n    public static void main(String[] args) {\n        double bytes = 512000; // 500 * 1024 = 500KB\n        System.out.println(form",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cat -A src/main/java/com/threadestimator/ThreadEstimator.java | tail -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "head -50 src/main/java/com/threadestimator/ThreadEstimator.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-2ikR7Y && git checkout -- src/test/java/com/threadestimator/ExcelReaderTest.java 2>/dev/null || echo \"git checkout failed, will restore manually\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | tail -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | tail -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | tail -80",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1 ; echo \"EXIT: $?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile 2>&1 | head -80",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx400000gn/T/kronyx-eval-ws-E55oEM && mvn compile -q 2>&1; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && javac -d /tmp/tsrc -cp target/classes src/main/java/com/threadestimator/CSVReader.java 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn compile -q 2>&1 && java -cp target/classes com.threadestimator.ThreadEstimator src/test/resources/test-csv-test.foo 2>&1; echo \"EXIT: $?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn compile -q 2>&1 && cd src/test/resources && java -cp ../target/classes com.threadestimator.ThreadEstimator test-csv-test.csv 2>&1; echo \"EXIT: $?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "other",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile test 2>&1 | grep -E \"(BUILD|FAILURE|ERROR|SUCCESS)\" | tail -5",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile test 2>&1 | grep -E \"(BUILD|FAILURE|ERROR|SUCCESS|Tests run)\" | tail -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q test 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q test 2>&1 | grep -E \"(Tests run:|BUILD|FAILURE)\" | tail -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q test -Dtest=CSVReaderTest 2>&1 | tail -15",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile test 2>&1 | grep -E \"(BUILD|Tests run:)\" | tail -5",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q test -Dtest=CSVReaderTest,ExcelReaderTest 2>&1 | grep -E \"(Tests run:|BUILD|FAILURE)\" | tail -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile test -Dtest=CSVReaderTest,ExcelReaderTest 2>&1 | grep -E \"(BUILD|Tests run:|FAILURE|SUCCESS)\" | tail -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile 2>&1 && echo \"---COMPILE OK---\" && mvn -q test -Dtest=CSVReaderTest 2>&1 && echo \"---TESTS OK---\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM && mvn test 2>&1 | grep -A 5 \"FAILURE\\|ERROR\\|testInvalidExtension\\|testSuffixBased\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q test 2>&1 | tail -40; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && java -cp \"target/classes:$(cat ~/.m2/poi_cp.txt 2>/dev/null)\" com.threadestimator.ThreadEstimator src/main/resources/tech_debt.xlsx 2>&1 | head; echo \"--- try pom deps ---\"; mvn -q dependency:build-classpath -Dmdep.outputFi",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "run",
+        "read",
+        "echo",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && mvn -q compile 2>&1 | tail -20; echo \"=== COMPILE EXIT $? ===\"; printf 'githuburl,reponame,filesize\\nhttps://github.com/a/b,b,1024\\nhttps://github.com/a/c,c,1536\\nhttps://github.com/a/d,d,0\\nhttps://github.com/a/e,e,1024KB\\",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -3; java -cp \"target/classes:$(cat /tmp/cp.txt)\" com.threadestimator.ThreadEstimator src/main/resources/tech_debt.xlsx 2>&1 | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "read",
+        "run",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RTLHgg && mvn -q compile 2>&1 | tail -20; echo \"EXIT:${PIPESTATUS[0]}\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RTLHgg && mvn -q test 2>&1 | grep -A 40 \"printsAllRowsInOrderWithFormattedSizes\" | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RTLHgg && mvn -q test -Dtest=CSVReaderTest 2>&1 | sed -n '/replaces replaced/,$p' | head -60; echo ---; mvn -q test -Dtest=CSVReaderTest 2>&1 | grep -E \"FAIL|expected|Tests run\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "other",
+        "read",
+        "echo",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RTLHgg && mvn -q test -Dtest=CSVReaderTest > /tmp/csvtest.log 2>&1; echo exit=$?; sed -n '/CSVReaderTest.printsAllRows/,/CSVReaderTest.supportsPlain/p' /tmp/csvtest.log | head -80",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo",
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-RTLHgg && mvn -q test -Dtest=CSVReaderTest > /tmp/csvtest.log 2>&1; echo exit=$?",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6 && cat src/test/java/com/threadestimator/CSVReaderTest.java | sed -n '25,35p;50,65p'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gFhzua && mvn -q compile 2>&1 | tail -30; echo \"COMPILE_EXIT=${PIPESTATUS[0]}\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1 | tail -30; echo \"EXIT: ${PIPESTATUS[0]}\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk && sed -n '105,125p' src/main/java/com/threadestimator/CSVReader.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk && sed -n '1,40p' src/main/java/com/threadestimator/Config.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk && sed -n '110,155p' src/main/java/com/threadestimator/CSVReader.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk && sed -n '45,70p' src/main/java/com/threadestimator/ExcelReader.java",
+    "refusedBy": [
+      "implementation.start"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q clean test 2>&1 | tail -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile 2>&1 | tail -20; echo \"=== TEST ===\"; mvn -q test 2>&1 | grep -E \"CSVReaderTest|Tests run|ERROR|expected|at \" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile 2>&1 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q test 2>&1 | grep -B2 -A2 -E \"Tests run|BUILD|ERROR\\]|ForkStarter.*Failed|No tests were executed|ClassNotFound|Could not resolve\" | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile 2>&1 | tail -20; echo \"=== TESTS ===\"; mvn test 2>&1 | grep -A15 \"CSVReaderTest\" | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q clean compile 2>&1 | tail -20 && echo \"=== COMPILE OK ===\" && mvn test 2>&1 | grep -E \"Tests run|ERROR|ForkStarter|caused by\" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn test 2>&1 | grep -E \"ForkStarter|java|Unable to|Could not find|release|Unsupported|command line\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn test 2>&1 | grep -A25 \"ForkStarter.fork\\|ERROR.*ForkStarter\\|surefire\" | head -60",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn test 2>&1 | grep -E \"Caused by|Error:|error:|fork\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile 2>&1 | tail -20; echo \"EXIT_COMPILE=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn test 2>&1 | grep -iE \"Caused by|error\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn test 2>&1 | grep -A40 \"ForkStarter.fork\" | grep -iE \"caused|error|exception|NoClassDef|release|module\" | head -25",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile 2>&1 | tail -20; echo \"=== TEST ===\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij && mvn -q test 2>&1 | tail -40; echo \"EXIT:$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij && cat > /tmp/t.csv <<'EOF'\nGitHubUrl,REPO_NAME,FileSize\nhttps://github.com/org/repo7,repo7,2097152\nEOF\nmvn -q compile 2>&1 | tail -5; java -cp target/classes:$(ls ~/.m2/repository/org/apache/poi/*/poi-ooxml-*.jar 2>/dev/null ",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "scratch",
+        "verify",
+        "read",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij && mvn -q test 2>&1 | tail -80",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && mvn -q compile 2>&1 | grep -E \"ERROR|error:\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && mvn clean test 2>&1 | grep -E \"Tests run:|FAIL|expected|got:|BUILD\" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg {\n    public static void main(String[] a) throws Exception {\n        String line = \"REPONAME,FileSize,GitHubUrl\";\n        String[] headers = line.spl",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg2.java <<'EOF'\npackage com.threadestimator;\nimport java.io.*;\nimport java.nio.file.*;\npublic class Dbg2 {\n  public static void main(String[] a) throws Exception {\n    Path f = Files.createTempFile(\"dbg\", \".csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Check.java <<'EOF'\npackage com.threadestimator;\npublic class Check {\n  public static void main(String[] a) throws Exception {\n    String[] headers = \"REPONAME,FileSize,GitHubUrl\".split(\",\", -1);\n    for (String h",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg3.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg3 {\n  public static void main(String[] a) throws Exception {\n    String csv = \"REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && printf 'REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n' > /tmp/dbg.csv && mvn -q compile && java -cp target/classes com.threadestimator.ThreadEstimator /tmp/dbg.csv 2>&1 | head",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "scratch",
+        "verify",
+        "run",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg5.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg5 {\n  public static void main(String[] a) throws Exception {\n    String csv = String.join(\"\\n\", \"REPONAME,FileSize,GitHubUrl\", \"https://github.com/ac",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg6.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg6 {\n  public static void main(String[] a) throws Exception {\n    String csv = String.join(\"\\n\", \"REPONAME,FileSize,GitHubUrl\", \"https://github.com/ac",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && printf 'REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n' > /tmp/t7.csv && java -cp target/classes com.threadestimator.ThreadEstimator /tmp/t7.csv 2>&1 | head -5; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "run",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && printf 'REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n' > /tmp/t8.csv && mvn -q compile && java -cp target/classes com.threadestimator.ThreadEstimator /tmp/t8.csv; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "scratch",
+        "verify",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/T.java <<'EOF'\npackage com.threadestimator;\nimport java.io.*;\nimport java.nio.file.*;\npublic class T {\n  public static void main(String[] a) throws Exception {\n    Path f = Files.createTempFile(\"dbg\", \".csv\");\n  ",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Trace.java <<'EOF'\npackage com.threadestimator;\npublic class Trace {\n  public static void main(String[] a) throws Exception {\n    java.io.PrintStream orig = System.out;\n    java.io.ByteArrayOutputStream bao = new",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg7.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg7 {\n  public static void main(String[] a) throws Exception {\n    String line = \"REPONAME,FileSize,GitHubUrl\";\n    String[] headers = line.split(\",\", ",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/T2.java <<'EOF'\npackage com.threadestimator;\npublic class T2 {\n  public static void main(String[] a) throws Exception {\n    String headerLine = \"REPONAME,FileSize,GitHubUrl\";\n    String[] headers = headerLine.spl",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lkYTI6; { echo \"== repos.csv (csv) ==\"; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo \"EXIT=$?\"; echo \"== repos_weird.csv (csv, mixed-case headers) ==\"; java -cp target/classes com.threadestimator.Thread",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "run",
+        "echo",
+        "echo",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cat > /tmp/P2.java <<'EOF'\nimport com.threadestimator.CsvReader;\npublic class P2 {\n  public static void main(String[] a) {\n    for (String s : new String[]{\"1024\",\"1024KB\",\"1.5 MB\",\"3GB\",\"777\",\"1 KB\",\"1024 B\",\"1,024\"})\n      System.out.println(\"[\" + s + \"] -> \" + CsvReader.parseFileSize(s));\n  }\n}\nE",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && mvn test 2>&1 | grep -E \"Tests run:|expected: <|but was: <|Caused by\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && mvn -o test 2>&1 | grep -E \"expected: <|but was: <|Tests run:.*CsvReaderTest|CsvReaderTest\\..*Time elapsed\" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && cat > /tmp/probe.java <<'EOF'\nimport com.threadestimator.CsvReader;\npublic class Probe {\n  public static void main(String[] a) {\n    String[] cases = {\"1 KB\",\"1024KB\",\"1.5MB\",\"2048MB\",\"1024GB\",\"777\",\"1KB\",\"1.5 MB\",\"512KB\",\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && echo \"=== repos.csv ===\"; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo \"EXIT=$?\"; echo; echo \"=== repos_weird.csv (case-insensitive headers) ===\"; java -cp target/classes com.threadestimator.T",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "echo",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && mvn -q compile 2>&1 | tail -5; echo \"COMPILE_EXIT=${PIPESTATUS[0]}\"; mvn test 2>&1 | grep -E \"Tests run:.*Failures|BUILD\" | tail -5",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-tOycsY && mvn -q test 2>&1 | grep -E \"^\\[|Tests run|FAIL|expected\" | head -40; echo \"=== TEST CONTENT ===\"; sed -n '125,150p' src/test/java/com/threadestimator/CSVReaderTest.java; echo \"=== main csv ===\"; cat repos.csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read",
+        "echo",
+        "other",
+        "echo",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-o8qecU && mvn -q clean test > /tmp/t.log 2>&1; echo \"MVN_EXIT=$?\"; grep -E \"Tests run|ERROR\\]\" /tmp/t.log | head -30",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "echo",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-o8qecU && CP=\"target/classes:$(find ~/.m2/repository -name '*.jar' | tr '\\n' ':')\" && printf 'githuburl,reponame,filesize\\nhttps://github.com/a/plain,plain,1024\\nhttps://github.com/a/kb,withkb,500KB\\nhttps://github.com/a/mb,withmb,1.",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "grep -n -B3 -A15 \"private String formatCellValue\\|cell(cellRef\" ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/org/apache/poi/xssf/eventusermodel/XSSFSheetXMLHandler.java",
+    "refusedBy": [
+      "implementation.start"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "grep -n -B5 -A40 \"private String formatCellValue\\|void processCell\\|cell(\" ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/org/apache/poi/xssf/eventusermodel/XSSFSheetXMLHandler.java | sed -n '1,120p'",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "search",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5 && unzip -o -q poi-ooxml-5.2.5-sources.jar && grep -n -A25 \"public class XSSFSheetXMLHandler\" org/apache/poi/xssf/eventusermodel/XSSFSheetXMLHandler.java | head -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /tmp/poi-src && sed -n '280,400p' org/apache/poi/xssf/eventusermodel/XSSFReader.java",
+    "refusedBy": [
+      "implementation.start"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr && mvn test -q 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q -o compile 2>&1 | tail -20; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "ls ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/ 2>/dev/null; find ~/.m2 -name \"poi-ooxml-5.2.5.jar\" 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "scratch",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo && mvn -q -o compile 2>&1 | tail -30; echo \"PIPE_EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ && mvn -q -o compile 2>&1 | tail -30; echo \"EXIT:$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP && grep -r \"SXSSFWorkbook\\|XSSFEvent\\|XSSFReader\" src/ 2>/dev/null || echo \"No streaming usage found\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP && grep -n \"Cell\" src/main/java/com/threadestimator/ExcelStreamingReader.java | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP && cat src/main/java/com/threadestimator/ExcelStreamingReader.java | head -250",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO && mvn clean compile 2>&1 | tail -100",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO && cat src/main/java/com/threadestimator/ExcelReader.java | head -200 | tail -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-quOGmO && cat src/main/java/com/threadestimator/ExcelReader.java | head -160 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QnuNR2 && mvn compile -q 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe && javap -cp $(find ~/.m2/repository -name 'poi-*.jar' | tr '\\n' ':') org.apache.poi.xssf.streaming.SXSSFWorkbook 2>/dev/null | grep -A5 'constructor\\|SXSSFWorkbook(' | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe && mvn compile -q 2>&1 | head -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC && mvn compile 2>&1 | grep -A 10 \"ERROR\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC && mvn compile 2>&1 | grep -A 5 \"ERROR\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NsFfpu && mvn compile -q 2>&1 || true",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NsFfpu && mvn test -q 2>&1 | head -50 || true",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "other"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-qCAHyy && javap -cp \"$(find ~/.m2/repository/org/apache/poi -name 'poi-ooxml-*.jar' | head -1)\" org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\\$SheetContentsHandler 2>/dev/null | grep -A5 \"cell\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-qCAHyy && javap -cp \"$(find ~/.m2/repository/org/apache/poi -name 'poi-ooxml-*.jar' | head -1)\" org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\\$SheetContentsHandler 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-qCAHyy && mvn test 2>&1 | grep -E \"^\\[ERROR\\]|assert|should\" | head -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn compile 2>&1 | grep -A2 \"error:\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YRQpJY && mvn compile 2>&1 | head -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-NXTRam && tail -100 src/test/java/com/threadestimator/ExcelReaderTest.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | tail -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -A 30 \"testStringFormulaCell\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -A 20 \"testStringFormulaCell\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -B5 -A10 \"a-test\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -A5 \"a-test\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -B10 -A10 \"a-test\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn test -Dtest=ExcelReaderTest#testStringFormulaCell 2>&1 | grep -B5 -A30 \"testStringFormulaCell\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14 && mvn compile 2>&1 | grep -A3 \"ERROR\" || echo \"No compilation errors\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "sed -n '124p' /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rdKAc7/src/main/java/com/threadestimator/ExcelReader.java | cat -A",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nBJZaf && javap -cp ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/poi-ooxml-5.2.5.jar org.apache.poi.xssf.usermodel.XSSFWorkbook 2>/dev/null | grep -E \"public.*XSSFWorkbook\" | head -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nBJZaf && javap -cp ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/poi-ooxml-5.2.5.jar org.apache.poi.openxml4j.opc.OPCPackage 2>/dev/null | grep -A 5 \"open\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn compile test-compile -q 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn clean compile 2>&1 | tail -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn test 2>&1 | grep -A5 \"Tests run:\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn test 2>&1 | grep -E \"(Tests run:|ERROR|FAILURE|test)\" | head -40",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn test 2>&1 | grep -E \"(Tests run:|BUILD|ERROR|FAILURE)\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn clean test 2>&1 | tail -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/java/com/threadestimator/ && wc -l src/main/java/com/threadestimator/ExcelReader.java",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn clean compile test-compile 2>&1 | tail -50",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"log4j*\" -o -name \"*.properties\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/java/com/threadestimator/",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn compile test-compile 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn compile 2>&1 | tail -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/ 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/ 2>&1 || echo \"Resources dir issue\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && cat src/main/java/com/threadestimator/ExcelReader.java 2>&1 | head -100",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && mvn clean compile 2>&1 | grep -v \"^\\[INFO\\]\" | grep -v \"^$\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"*.java\" -path \"*/src/main/*\" | head -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"*.java\" | grep -i excel",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "search"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/java/com/threadestimator/ 2>&1",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"ExcelReader.java\" -type f 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"ExcelReader.java\" 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && cat src/main/resources/log4j2.xml",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && find . -name \"*.java\" -path \"*/src/main/*\" -type f 2>/dev/null",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28iVg2 && ls -la src/main/resources/ 2>&1 || echo \"Directory does not exist\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "sed -n '72p' /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java | cat -A",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && javap -cp ~/.m2/repository/org/apache/poi/poi-ooxml/5.2.5/poi-ooxml-5.2.5.jar org.apache.poi.xssf.eventusermodel.XSSFReader 2>/dev/null | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn test -Dtest=ExcelReaderTest 2>&1 | grep -E \"(FAILURE|testColumn|testNormal)\" | head -30",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn test -Dtest=ExcelReaderTest#testNormalOutput_CSVFormat 2>&1 | grep -E \"(FAILURE|AssertionError|expected|actual)\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn test -Dtest=ExcelReaderTest#testExtraColumns_Ignored 2>&1 | grep -E \"(expected|actual|FAILURE|ERROR)\" | head -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn test -Dtest=ExcelReaderTest#testNormalOutput_CSVFormat 2>&1 | grep -E \"(testNormal|expected|actual|FAIL)\" | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "search",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "node -e \"const c=require('./calculator.js'); if (typeof c.multiply !== 'function') process.exit(1); if (c.multiply(2,3)!==6) process.exit(2); if (c.multiply(-4,3)!==-12) process.exit(3); if (c.multiply(0,5)!==0) process.exit(4); if (c.add(2,3)!==5) process.exit(5); if (c.subtract(5,3)!==2) process.exit(6);\" && node --test",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 2,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "run",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && CP=\"target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout 2>/dev/null)\"; echo \"=== repos.csv ===\"; java -cp \"$CP\" com.threadestimator.ThreadEstimator repos.csv 2>/dev/null; echo \"exit=$?\"; echo; echo \"=== no arg (default xlsx) ===\"; java -cp \"$CP\" com.threadestimator.ThreadEstimator 2>/dev/null; echo \"exit=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "echo",
+        "scratch",
+        "echo",
+        "echo",
+        "echo",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && CP=\"target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>/dev/null)\"; echo \"=== repos.csv ===\"; java -cp \"$CP:target/classes\" com.threadestimator.ThreadEstimator repos.csv 2>/dev/null; echo \"exit=$?\"; echo; echo \"=== no arg (default xlsx) ===\"; java -cp \"$CP:target/classes\" com.threadestimator.ThreadEstimator 2>/dev/null; echo \"exit=$?\"; echo; echo \"=== bad ext ===\"; java -cp \"$CP:target/classes\" com.threadestimator.ThreadEstimator data.json 2>/tmp/e.txt >/tmp/o.txt; echo \"exit=$?\"; echo \"stderr: $(cat /tmp/e.txt)\"; echo \"stdout: [$(cat /tmp/o.txt)]\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "echo",
+        "scratch",
+        "echo",
+        "echo",
+        "echo",
+        "scratch",
+        "echo",
+        "echo",
+        "echo",
+        "scratch",
+        "echo",
+        "echo",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -2; java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator repos.csv && echo \"--- weird ---\" && java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator repos_weird.csv && echo \"--- bad ext ---\"; java -cp target/classes:$(cat /tmp/cp.txt) com.threadestimator.ThreadEstimator foo.txt; echo \"exit=$?\"",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "read",
+        "run",
+        "echo",
+        "run",
+        "echo",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "python3 - << 'EOF'\np='src/test/java/com/threadestimator/CsvReaderTest.java'\ns=open(p).read()\ns=s.replace('\"https://github.com/acme/alpha,alpha,1024\\\\n\"','\"https://github.com/acme/alpha,alpha,512\\\\n\"')\ns=s.replace('assertTrue(out.contains(\"[alpha](https://github.com/acme/alpha),alpha,1024 B\\\\n\")','assertTrue(out.contains(\"[alpha](https://github.com/acme/alpha),alpha,512 B\\\\n\")')\ns=s.replace('\"https://github.com/acme/bytes,bytes,1024\\\\n\"','\"https://github.com/acme/bytes,bytes,512\\\\n\"')\ns=s.replace('assertTrue(out.contains(\"[bytes](https://github.com/acme/bytes),bytes,1024 B\\\\n\")','assertTrue(out.contains(\"[bytes](https://github.com/acme/bytes),bytes,512 B\\\\n\")')\nopen(p,'w').write(s)\nEOF\nmvn test 2>&1 | tail -15",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "run",
+        "verify",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "mvn -q compile 2>&1 | tail -5; echo === repos.csv ===; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo === repos_weird.csv ===; java -cp target/classes com.threadestimator.ThreadEstimator repos_weird.csv; echo === other ext ===; java -cp target/classes com.threadestimator.ThreadEstimator repos.txt; echo \"exit=$?\"; echo === default (xlsx) ===; java -cp target/classes com.threadestimator.ThreadEstimator 2>&1 | head -10",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "verify",
+        "read",
+        "echo",
+        "run",
+        "echo",
+        "run",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "run",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j && cat > /tmp/TestFormat2.java << 'EOF'\npackage com.threadestimator;\n\npublic class TestFormat2 {\n    public static void main(String[] args) {\n        double bytes = 512000; // 500 * 1024 = 500KB\n        System.out.println(formatFilesize(bytes));\n        \n        bytes = 1572864; // 1.5 * 1024 * 1024 = 1.5 MB\n        System.out.println(formatFilesize(bytes));\n        \n        bytes = 2147483648L; // 2 GB\n        System.out.println(formatFilesize(bytes));\n    }\n    \n    static String formatFilesize(double bytes) {\n        if (bytes <= 0) return \"0 B\";\n        final String[] units = {\"B\", \"KB\", \"MB\", \"GB\", \"TB\"};\n        int unitIndex = 0;\n        double size = bytes;\n        while (size >= 1024 && unitIndex < units.length - 1) {\n            size /= 1024;\n            unitIndex++;\n        }\n        String formatted;\n        if (unitIndex == 0) {\n            formatted = String.format(\"%.0f %s\", size, units[unitIndex]);\n        } else {\n            formatted = String.format(\"%.2f %s\", size, units[unitIndex]);\n            if (formatted.endsWith(\".00\")) {\n                formatted = formatted.substring(0, formatted.length() - 3);\n            }\n        }\n        return formatted;\n    }\n}\nEOF\njavac /tmp/TestFormat2.java -d /tmp && java -cp /tmp com.threadestimator.TestFormat2",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && java -cp \"target/classes:$(cat ~/.m2/poi_cp.txt 2>/dev/null)\" com.threadestimator.ThreadEstimator src/main/resources/tech_debt.xlsx 2>&1 | head; echo \"--- try pom deps ---\"; mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -5",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "run",
+        "read",
+        "echo",
+        "other",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fSMH1y && mvn -q compile 2>&1 | tail -20; echo \"=== COMPILE EXIT $? ===\"; printf 'githuburl,reponame,filesize\\nhttps://github.com/a/b,b,1024\\nhttps://github.com/a/c,c,1536\\nhttps://github.com/a/d,d,0\\nhttps://github.com/a/e,e,1024KB\\nhttps://github.com/a/f,f,1024kb\\nhttps://github.com/a/g,g,1.5MB\\nhttps://github.com/a/h,h,0.5 GB\\nhttps://github.com/a/i,i,1048576\\nhttps://github.com/a/j,j,1073741824\\nhttps://github.com/a/k,k,1TB\\nhttps://github.com/a/l,l,not-a-size\\n' > /tmp/t3.csv && java -cp target/classes com.threadestimator.ThreadEstimator /tmp/t3.csv",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "verify",
+        "read",
+        "echo",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij && cat > /tmp/t.csv <<'EOF'\nGitHubUrl,REPO_NAME,FileSize\nhttps://github.com/org/repo7,repo7,2097152\nEOF\nmvn -q compile 2>&1 | tail -5; java -cp target/classes:$(ls ~/.m2/repository/org/apache/poi/*/poi-ooxml-*.jar 2>/dev/null | tr '\\n' ':') com.threadestimator.CSVReader /tmp/t.csv 2>&1 | head -20",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": true,
+      "roles": [
+        "other",
+        "scratch",
+        "verify",
+        "read",
+        "scratch",
+        "read"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg {\n    public static void main(String[] a) throws Exception {\n        String line = \"REPONAME,FileSize,GitHubUrl\";\n        String[] headers = line.split(\",\", -1);\n        for (int i = 0; i < headers.length; i++) {\n            System.out.println(\"[\" + i + \"] raw=[\" + headers[i] + \"] lower=[\" + headers[i].trim().toLowerCase() + \"] equals-repo=\" + headers[i].trim().toLowerCase().equals(Config.COL_REPO_NAME));\n        }\n        System.out.println(\"Config values: url=[\" + Config.COL_GITHUB_URL + \"] name=[\" + Config.COL_REPO_NAME + \"] size=[\" + Config.COL_FILE_SIZE + \"]\");\n        System.out.println(\"CSVReader hashCode=\" + String.valueOf(new CSVReader(\"/tmp/x.csv\")).hashCode());\n    }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg.java && java -cp target/classes:/tmp com.threadestimator.Dbg",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg2.java <<'EOF'\npackage com.threadestimator;\nimport java.io.*;\nimport java.nio.file.*;\npublic class Dbg2 {\n  public static void main(String[] a) throws Exception {\n    Path f = Files.createTempFile(\"dbg\", \".csv\");\n    Files.writeString(f, \"REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n\");\n    String headerLine = Files.readAllLines(f).get(0);\n    System.out.println(\"consts: [\" + Config.COL_GITHUB_URL + \"] [\" + Config.COL_REPO_NAME + \"] [\" + Config.COL_FILE_SIZE + \"]\");\n    String[] headers = headerLine.split(\",\", -1);\n    for (int i = 0; i < headers.length; i++) {\n      String h = headers[i].trim().toLowerCase();\n      System.out.println(\"hdr[\" + i + \"]=\" + h + \" eqUrl=\" + h.equals(Config.COL_GITHUB_URL) + \" eqName=\" + h.equals(Config.COL_REPO_NAME) + \" eqSize=\" + h.equals(Config.COL_FILE_SIZE));\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg2.java && java -cp target/classes:/tmp com.threadestimator.Dbg2",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Check.java <<'EOF'\npackage com.threadestimator;\npublic class Check {\n  public static void main(String[] a) throws Exception {\n    String[] headers = \"REPONAME,FileSize,GitHubUrl\".split(\",\", -1);\n    for (String h : headers) {\n      String lower = h.trim().toLowerCase();\n      System.out.println(\"hdr=[\" + h + \"] lower=[\" + lower + \"]\");\n    }\n    System.out.println(\"Config cols: [\" + Config.COL_GITHUB_URL + \"][\" + Config.COL_REPO_NAME + \"][\" + Config.COL_FILE_SIZE + \"]\");\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Check.java && java -cp target/classes:/tmp com.threadestimator.Check",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg3.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg3 {\n  public static void main(String[] a) throws Exception {\n    String csv = \"REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n\";\n    String[] headers = csv.split(\"\\n\")[0].split(\",\", -1);\n    for (String h : headers) {\n      String lower = h.trim().toLowerCase();\n      System.out.println(\"hdr=[\" + h + \"] lower=[\" + lower + \"] urlEq=\" + lower.equals(Config.COL_GITHUB_URL)\n        + \" nameEq=\" + lower.equals(Config.COL_REPO_NAME) + \" sizeEq=\" + lower.equals(Config.COL_FILE_SIZE));\n    }\n    System.out.println(\"URL=[\" + Config.COL_GITHUB_URL + \"] NAME=[\" + Config.COL_REPO_NAME + \"] SIZE=[\" + Config.COL_FILE_SIZE + \"]\");\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg3.java && java -cp target/classes:/tmp com.threadestimator.Dbg3",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg5.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg5 {\n  public static void main(String[] a) throws Exception {\n    String csv = String.join(\"\\n\", \"REPONAME,FileSize,GitHubUrl\", \"https://github.com/acme/zeta,zeta,1536\") + \"\\n\";\n    String[] headers = csv.split(\"\\n\")[0].split(\",\", -1);\n    for (String h : headers) {\n      String low = h.trim().toLowerCase();\n      System.out.println(\"hdr=[\" + h + \"] lower=[\" + low + \"] urlEq=\" + low.equals(Config.COL_GITHUB_URL) + \" nameEq=\" + low.equals(Config.COL_REPO_NAME) + \" sizeEq=\" + low.equals(Config.COL_FILE_SIZE));\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg5.java && java -cp target/classes:/tmp com.threadestimator.Dbg5",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg6.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg6 {\n  public static void main(String[] a) throws Exception {\n    String csv = String.join(\"\\n\", \"REPONAME,FileSize,GitHubUrl\", \"https://github.com/acme/zeta,zeta,1536\") + \"\\n\";\n    String[] headers = csv.split(\"\\n\")[0].split(\",\", -1);\n    for (int i = 0; i < headers.length; i++) {\n      String low = headers[i].trim().toLowerCase();\n      System.out.println(\"i=\" + i + \" raw=[\" + headers[i] + \"] low=[\" + low + \"] -> \" + switch (low) {\n        case Config.COL_GITHUB_URL: System.out.print(\"URL match\"); break;\n        case Config.COL_REPO_NAME: System.out.print(\"NAME match\"); break;\n        case Config.COL_FILE_SIZE: System.out.print(\"SIZE match\"); break;\n        default: System.out.print(\"no match\");\n      });\n      System.out.println();\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg6.java && java -cp target/classes:/tmp com.threadestimator.Dbg6",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/T.java <<'EOF'\npackage com.threadestimator;\nimport java.io.*;\nimport java.nio.file.*;\npublic class T {\n  public static void main(String[] a) throws Exception {\n    Path f = Files.createTempFile(\"dbg\", \".csv\");\n    Files.writeString(f, \"REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n\");\n    System.out.println(\"readLine=[\" + Files.readAllLines(f).get(0) + \"]\");\n    for (String s : Files.readAllLines(f).get(0).split(\",\", -1)) {\n      String low = s.trim().toLowerCase();\n      System.out.println(\"low=[\" + low + \"] eqUrl=\" + low.equals(Config.COL_GITHUB_URL) + \" eqName=\" + low.equals(Config.COL_REPO_NAME) + \" eqSize=\" + low.equals(Config.COL_FILE_SIZE));\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/T.java && java -cp target/classes:/tmp com.threadestimator.T",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Trace.java <<'EOF'\npackage com.threadestimator;\npublic class Trace {\n  public static void main(String[] a) throws Exception {\n    java.io.PrintStream orig = System.out;\n    java.io.ByteArrayOutputStream bao = new java.io.ByteArrayOutputStream();\n    System.setOut(new java.io.PrintStream(bao, true, \"UTF-8\"));\n    java.nio.file.Files.writeString(java.nio.file.Path.of(\"/tmp/trace.csv\"),\n      \"REPONAME,FileSize,GitHubUrl\\nhttps://github.com/acme/zeta,zeta,1536\\n\");\n    new CSVReader(\"/tmp/trace.csv\").read();\n    System.setOut(orig);\n    String out = bao.toString(\"UTF-8\");\n    System.out.println(\"STDOUT=[\" + out + \"]\");\n    for (String line : out.split(\"\\\\R\")) {\n      if (line.startsWith(\"[\")) System.out.println(\"LINE=[\" + line + \"]\");\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Trace.java && java -cp target/classes:/tmp com.threadestimator.Trace",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/Dbg7.java <<'EOF'\npackage com.threadestimator;\npublic class Dbg7 {\n  public static void main(String[] a) throws Exception {\n    String line = \"REPONAME,FileSize,GitHubUrl\";\n    String[] headers = line.split(\",\", -1);\n    for (String h : headers) {\n      String low = h.trim().toLowerCase();\n      System.out.println(\"hdr=[\" + h + \"] low=[\" + low + \"] urlEq=\" + low.equals(Config.COL_GITHUB_URL) + \" nameEq=\" + low.equals(Config.COL_REPO_NAME) + \" sizeEq=\" + low.equals(Config.COL_FILE_SIZE));\n    }\n    System.out.println(\"consts: [\" + Config.COL_GITHUB_URL + \"][\" + Config.COL_REPO_NAME + \"][\" + Config.COL_FILE_SIZE + \"]\");\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/Dbg7.java && java -cp target/classes:/tmp com.threadestimator.Dbg7",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-OPjnO6 && cat > /tmp/T2.java <<'EOF'\npackage com.threadestimator;\npublic class T2 {\n  public static void main(String[] a) throws Exception {\n    String headerLine = \"REPONAME,FileSize,GitHubUrl\";\n    String[] headers = headerLine.split(\",\", -1);\n    for (int i = 0; i < headers.length; i++) {\n      String h = headers[i].trim().toLowerCase();\n      System.out.println(\"i=\" + i + \" raw=[\" + headers[i] + \"] low=[\" + h + \"]\"\n        + \" urlEq=\" + h.equals(Config.COL_GITHUB_URL)\n        + \" nameEq=\" + h.equals(Config.COL_REPO_NAME)\n        + \" sizeEq=\" + h.equals(Config.COL_FILE_SIZE));\n    }\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/T2.java && java -cp target/classes:/tmp com.threadestimator.T2",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lkYTI6; { echo \"== repos.csv (csv) ==\"; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo \"EXIT=$?\"; echo \"== repos_weird.csv (csv, mixed-case headers) ==\"; java -cp target/classes com.threadestimator.ThreadEstimator repos_weird.csv; echo \"EXIT=$?\"; echo \"== default (no arg, xlsx) ==\"; java -cp target/classes com.threadestimator.ThreadEstimator; echo \"EXIT=$?\"; echo \"== bad extension ==\"; java -cp target/classes com.threadestimator.ThreadEstimator data.txt; echo \"EXIT=$?\"; } > /tmp/cli2.txt 2>&1; echo \"collected\"",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "run",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "scratch",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cat > /tmp/P2.java <<'EOF'\nimport com.threadestimator.CsvReader;\npublic class P2 {\n  public static void main(String[] a) {\n    for (String s : new String[]{\"1024\",\"1024KB\",\"1.5 MB\",\"3GB\",\"777\",\"1 KB\",\"1024 B\",\"1,024\"})\n      System.out.println(\"[\" + s + \"] -> \" + CsvReader.parseFileSize(s));\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/P2.java && java -cp target/classes:/tmp P2",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && cat > /tmp/probe.java <<'EOF'\nimport com.threadestimator.CsvReader;\npublic class Probe {\n  public static void main(String[] a) {\n    String[] cases = {\"1 KB\",\"1024KB\",\"1.5MB\",\"2048MB\",\"1024GB\",\"777\",\"1KB\",\"1.5 MB\",\"512KB\",\"2 GB\",\"1024\"};\n    for (String s : cases) System.out.printf(\"[%s] -> %.0f%n\", s, CsvReader.parseFileSize(s));\n  }\n}\nEOF\njavac -cp target/classes -d /tmp /tmp/probe.java && java -cp target/classes:/tmp Probe",
+    "refusedBy": [
+      "implementation.verify-before-reconstruction"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "scratch",
+        "scratch",
+        "run"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gCpQ08 && echo \"=== repos.csv ===\"; java -cp target/classes com.threadestimator.ThreadEstimator repos.csv; echo \"EXIT=$?\"; echo; echo \"=== repos_weird.csv (case-insensitive headers) ===\"; java -cp target/classes com.threadestimator.ThreadEstimator repos_weird.csv; echo \"EXIT=$?\"; echo; echo \"=== xlsx default (no args) ===\"; java -cp target/classes com.threadestimator.ThreadEstimator 2>&1; echo \"EXIT=$?\"; echo; echo \"=== unsupported ext ===\"; java -cp target/classes com.threadestimator.ThreadEstimator README.md; echo \"EXIT=$?\"; echo; echo \"=== missing file ===\"; java -cp target/classes com.threadestimator.ThreadEstimator nope.csv; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "echo",
+        "run",
+        "echo",
+        "echo",
+        "echo",
+        "run",
+        "echo"
+      ]
+    }
+  },
+  {
+    "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-o8qecU && CP=\"target/classes:$(find ~/.m2/repository -name '*.jar' | tr '\\n' ':')\" && printf 'githuburl,reponame,filesize\\nhttps://github.com/a/plain,plain,1024\\nhttps://github.com/a/kb,withkb,500KB\\nhttps://github.com/a/mb,withmb,1.5MB\\nhttps://github.com/a/quoted,\"Comma, Inc\",2 GB\\n' > /tmp/dbg2.csv && java -cp \"$CP\" com.threadestimator.ThreadEstimator /tmp/dbg2.csv; echo \"EXIT=$?\"",
+    "refusedBy": [
+      "implementation.verify-starvation"
+    ],
+    "runs": 1,
+    "expect": {
+      "verify": false,
+      "roles": [
+        "other",
+        "other",
+        "scratch",
+        "run",
+        "echo"
+      ]
+    }
+  }
+]

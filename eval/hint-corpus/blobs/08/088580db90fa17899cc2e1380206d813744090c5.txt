@@ -1,0 +1,75 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+
+/**
+ * Reads rows (githuburl, reponame, fileSizeBytes) from one or more inputs, in argument order,
+ * de-duplicating by githuburl (first occurrence wins) and reporting duplicates on stderr.
+ */
+public final class RowSource {
+
+    /** A single repo row. {@code lineNumber} is 1-based and is the report line number. */
+    public static final class Row {
+        private final String githuburl;
+        private final String reponame;
+        private final long fileSizeBytes;
+        private final String sourceFile;
+        private final int lineNumber;
+
+        Row(String githuburl, String reponame, long fileSizeBytes, String sourceFile, int lineNumber) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.fileSizeBytes = fileSizeBytes;
+            this.sourceFile = sourceFile;
+            this.lineNumber = lineNumber;
+        }
+
+        public String getGithuburl()   { return githuburl; }
+        public String getReponame()    { return reponame; }
+        public long   getFileSizeBytes() { return fileSizeBytes; }
+        public String getSourceFile()  { return sourceFile; }
+        public int    getLineNumber()  { return lineNumber; }
+    }
+
+    private RowSource() { }
+
+    /**
+     * Read every row from {@code inputs} in order, dropping duplicate githuburls (keeping the first).
+     * Writes a message for every duplicate and every row whose file size cannot be parsed.
+     *
+     * @return the surviving rows in argument/row order
+     */
+    public static List<Row> read(List<String> inputs) throws IOException {
+        List<Row> rows = new java.util.ArrayList<>();
+        Map<String, Boolean> seen = new LinkedHashMap<>();
+        for (String input : inputs) {
+            List<Row> fromInput = readInput(input);
+            for (Row row : fromInput) {
+                if (seen.containsKey(row.getGithuburl())) {
+                    System.err.println("Duplicate githuburl skipped: " + row.getGithuburl()
+                            + " (already seen from " + row.getSourceFile()
+                            + " line " + row.getLineNumber() + ")");
+                    continue;
+                }
+                seen.put(row.getGithuburl(), Boolean.TRUE);
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    private static List<Row> readInput(String input) throws IOException {
+        String lower = input.toLowerCase();
+        if (lower.endsWith(".csv")) {
+            return CsvReader.read(input);
+        }
+        if (lower.endsWith(".xlsx")) {
+            return ExcelReader.read(input);
+        }
+        throw new IOException("Unsupported input file type for '" + input
+                + "': only .csv and .xlsx are supported.");
+    }
+}

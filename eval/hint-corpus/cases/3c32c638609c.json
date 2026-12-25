@@ -1,0 +1,43 @@
+{
+ "id": "3c32c638609c",
+ "run": "results/ide-matrix/csv-nemotron-r37/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 229,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j && mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[19,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[29,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[40,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[52,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[19,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[29,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[40,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/test/java/com/threadestimator/CSVReaderTest.java:[52,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 19,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 29,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 40,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 52,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f0b219997d8b212b22cbae37ae63c28f046b38a9",
+  "src/main/java/com/threadestimator/CSVReader.java": "39ccc3eac8feec49360fd454195438362c3ef0cb",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "9f929b6ca797cf41abec8011d2f443268604a1ca"
+ }
+}

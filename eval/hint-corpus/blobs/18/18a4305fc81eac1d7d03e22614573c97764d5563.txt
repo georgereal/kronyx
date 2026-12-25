@@ -1,0 +1,206 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.Sheet;
+
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.BufferedInputStream;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Streams the first sheet of an .xlsx workbook cell by cell so that large sheets do not
+ * need to be loaded fully into memory. No {@link org.apache.poi.xssf.usermodel.XSSFWorkbook}
+ * is constructed: parsing goes through the XSSF event reader, which hands out one row at a
+ * time.
+ *
+ * <p>Formula cells are reported by the event reader as their cached (evaluated) value, which
+ * is how Excel stores results, so numeric and string formulas behave the same as literal
+ * cells while the formula text is never used.</p>
+ */
+public class ExcelReader {
+
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a file size cell: support plain bytes (numeric), or KB/MB/GB suffixed strings. */
+    private static double parseFileSize(CellType type, String value) {
+        if (value == null) return 0.0;
+        String text = value.trim();
+        if (text.isEmpty()) return 0.0;
+
+        if (type == CellType.NUMERIC) {
+            try {
+                return Double.parseDouble(text);
+            } catch (NumberFormatException e) {
+                return 0.0;
+            }
+        }
+        // Suffixed strings, e.g. "1.5 MB" or "500KB".
+        String upper = text.toUpperCase(Locale.ROOT);
+        double number;
+        String suffix;
+        try {
+            int split = 0;
+            while (split < upper.length() && (Character.isDigit(upper.charAt(split))
+                    || upper.charAt(split) == '.' || upper.charAt(split) == '-')) {
+                split++;
+            }
+            number = Double.parseDouble(upper.substring(0, split));
+            suffix = upper.substring(split).trim();
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (suffix) {
+            case "KB": return number * 1024;
+            case "MB": return number * 1024 * 1024;
+            case "GB": return number * 1024 * 1024 * 1024;
+            case "TB": return number * 1024 * 1024 * 1024 * 1024;
+            case "":   return number; // plain numeric string treated as bytes
+            default:   return number; // unknown unit: treat numeric part as bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) return String.format("%.0f %s", size, units[unitIndex]);
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Read the first sheet and print one output line per row that has a URL and repo name. */
+    public void read() throws IOException {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(filePath));
+             OPCPackage pkg = OPCPackage.open(in);
+             XSSFReader reader = new XSSFReader(pkg)) {
+            XSSFReader.SheetIterator sheetIterator = reader.getSheetsData();
+            if (!sheetIterator.hasNext()) return;
+
+            RowHandler handler = new RowHandler();
+            XSSFSheetXMLHandler sheetXmlHandler = new XSSFSheetXMLHandler(
+                    reader.getSharedStringsTable(), null, handler, true);
+
+            try (InputStream sheetIn = sheetIterator.next()) {
+                SAXParserFactory factory = SAXParserFactory.newInstance();
+                factory.setNamespaceAware(true);
+                SAXParser parser = factory.newSAXParser();
+                parser.parse(new BufferedInputStream(sheetIn), sheetXmlHandler);
+            }
+        } catch (IOException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IOException("Error reading " + filePath, e);
+        } catch (Exception e) {
+            throw new IOException("Error reading " + filePath, e);
+        }
+    }
+
+    /** Buffers one row at a time and emits its output as soon as the row ends. */
+    private class RowHandler implements SheetContentsHandler {
+
+        private final Map<Integer, String> row = new LinkedHashMap<>();
+        private int githuburlIdx = -1;
+        private int reponameIdx = -1;
+        private int filesizeIdx = -1;
+        private boolean headerSeen = false;
+
+        @Override
+        public void startRow(int rowIndex) {
+            row.clear();
+        }
+
+        @Override
+        public void endRow(int rowIndex) {
+            if (!headerSeen) {
+                githuburlIdx = indexOf(row, Config.COL_GITHUB_URL);
+                reponameIdx = indexOf(row, Config.COL_REPO_NAME);
+                filesizeIdx = indexOf(row, Config.COL_FILE_SIZE);
+                headerSeen = true;
+                row.clear();
+                return;
+            }
+            if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) {
+                System.err.println("Header columns not found. Please check the Excel file.");
+                row.clear();
+                return;
+            }
+            String githuburl = get(row, githuburlIdx);
+            String reponame = get(row, reponameIdx);
+            if (githuburl.isEmpty() || reponame.isEmpty()) {
+                row.clear();
+                return;
+            }
+            double filesize = parseFileSize(null, get(row, filesizeIdx));
+            System.out.printf("[%s](%s),%s,%s%n", reponame, githuburl, reponame,
+                    formatFilesize(filesize));
+            row.clear();
+        }
+
+        @Override
+        public void cell(Sheet sheet, CellReference cellReference, CellType cellType, String value) {
+            row.put(cellReference.getCol(), value == null ? "" : value);
+        }
+
+        @Override
+        public void cell(Sheet sheet, CellReference cellReference, double value) {
+            row.put(cellReference.getCol(), String.valueOf(value));
+        }
+
+        @Override
+        public void cell(Sheet sheet, CellReference cellReference, boolean value) {
+            row.put(cellReference.getCol(), String.valueOf(value));
+        }
+
+        @Override
+        public void blankCell(CellReference cellReference) {
+            row.put(cellReference.getCol(), "");
+        }
+
+        @Override
+        public void note(int row, int col, String text) {
+            // Ignored: notes are not part of the CSV output.
+        }
+
+        @Override
+        public void closed() {
+            row.clear();
+        }
+
+        private static int indexOf(Map<Integer, String> cells, String header) {
+            String wanted = header.toLowerCase(Locale.ROOT);
+            for (Map.Entry<Integer, String> entry : cells.entrySet()) {
+                String candidate = entry.getValue();
+                if (candidate != null && candidate.trim().equalsIgnoreCase(wanted)) {
+                    return entry.getKey();
+                }
+            }
+            return -1;
+        }
+
+        private static String get(Map<Integer, String> cells, int col) {
+            String value = cells.get(col);
+            return value == null ? "" : value.trim();
+        }
+    }
+}

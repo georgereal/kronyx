@@ -1,0 +1,23 @@
+{
+ "id": "35f63f1aa2ba",
+ "run": "results/ide-matrix/adv-nemotron-v7-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 220,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[245,40] cannot find symbol\n  symbol:   class usermodel\n  location: package org.apache.poi.xssf\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[245,40] cannot find symbol\n[ERROR]   symbol:   class usermodel\n[ERROR]   location: package org.apache.poi.xssf\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 245,
+   "column": 40,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class usermodel",
+    "location": "package org.apache.poi.xssf"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "05274f6047edb6127d5a78ef8de8149b3b0f1395"
+ }
+}

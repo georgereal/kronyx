@@ -76,7 +76,17 @@ export interface ModelRequest {
 	onTextDelta?: (text: string) => void;
 	/** Continue this server-side conversation. `messages` is then only the delta the conversation has not seen. */
 	conversation?: { id: string };
+	/** The model must call a tool this turn: any of `tools` ("required"), or the one named. Adapters map it to the
+	 *  wire's tool_choice; one that cannot leaves it out. */
+	toolChoice?: "required" | { name: string };
+	/** How much hidden reasoning this turn may spend, for providers that take a reasoning effort. */
+	reasoningEffort?: ReasoningEffort;
+	/** This turn's output cap, when lower than the port's configured one. Effort is a hint the provider may ignore
+	 *  (OpenRouter nemotron-3.5: `reasoning.max_tokens: 200` still reasoned 1,320 tokens); only the cap bounds a turn. */
+	maxOutputTokens?: number;
 }
+
+export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high";
 
 export interface ModelResponse {
 	text: string;
@@ -85,6 +95,8 @@ export interface ModelResponse {
 	/** Final reasoning/thinking text for the turn, when the provider emits it. */
 	reasoning?: string;
 	responseId?: string;
+	/** The upstream a router sent the request to (OpenRouter's provider name), when it says. */
+	upstream?: string;
 	providerItems?: ProviderItems;
 	/** Exact provider-boundary exchange when the host enabled wire capture.
 	 *  Observability only — never replayed or shown to the model. */

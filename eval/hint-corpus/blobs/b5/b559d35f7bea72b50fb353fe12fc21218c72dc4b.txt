@@ -1,0 +1,64 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.File;
+
+public class CSVReader {
+    private final String filePath;
+    private final boolean isFile;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+        this.isFile = new File(filePath).exists();
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader br = isFile
+                ? new BufferedReader(new FileReader(filePath))
+                : new BufferedReader(new StringReader(filePath))) {
+            String line;
+            // Read header line
+            if ((line = br.readLine()) == null) {
+                return;
+            }
+            String[] headers = line.split(",");
+            // Normalize headers to lower case for case-insensitive matching
+            String githuburlHeader = null;
+            String reponameHeader = null;
+            String filesizeHeader = null;
+
+            for (String header : headers) {
+                String h = header.trim().toLowerCase();
+                if (h.equals("githuburl")) githuburlHeader = header;
+                else if (h.equals("reponame")) reponameHeader = header;
+                else if (h.equals("filesize")) filesizeHeader = header;
+            }
+
+            if (githuburlHeader == null || reponameHeader == null || filesizeHeader == null) {
+                System.err.println("CSV header must contain githuburl, reponame, and filesize columns");
+                return;
+            }
+
+            // Process data rows
+            while ((line = br.readLine()) != null) {
+                String[] values = line.split(",", -1);
+                // Ensure array has enough elements
+                while (values.length < 3) {
+                    values = java.util.Arrays.copyOf(values, 3, String[].class);
+                }
+
+                String githuburl = values[0] == null ? "" : values[0].trim();
+                String reponame = values[1] == null ? "" : values[1].trim();
+                String filesize = values[2] == null ? "" : values[2].trim();
+
+                // Skip rows with missing required values
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                // Output in the same format as Excel: [reponame](githuburl),reponame,filesize
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, filesize);
+            }
+        }
+    }
+}

@@ -75,6 +75,22 @@ describe("chat webview smoke", () => {
 		expect(timeline.innerHTML).toContain("Finish refused: open work remains");
 	});
 
+	it("harness steps render as cards beside the tool calls, with verdict and detail, shown by default", async () => {
+		const { post, timeline, win } = bootChat();
+		post({ type: "run-started" });
+		post({ type: "harness-step", kind: "build", title: "Built after the edit to Main.java: `mvn -q test-compile`", ok: false, durationMs: 3100, detail: "[ERROR] Main.java:[70,45] ';' expected" });
+		post({ type: "harness-step", kind: "workspace", title: "Changed outside the run: Main.java" });
+		await flush();
+		const cards = timeline.querySelectorAll(".step.harness-step");
+		expect(cards.length).toBe(2);
+		expect(cards[0]!.className).toContain("error");
+		expect(cards[0]!.textContent).toContain("harness");
+		expect(cards[0]!.textContent).toContain("Failed");
+		expect(cards[0]!.querySelector("pre")!.textContent).toContain("';' expected");
+		expect(cards[1]!.tagName).toBe("DIV");
+		expect(win.document.body.classList.contains("hide-harness")).toBe(false);
+	});
+
 	it("task-board messages render the board state", async () => {
 		const { post, timeline } = bootChat();
 		post({ type: "run-started" });
@@ -94,5 +110,30 @@ describe("chat webview smoke", () => {
 		post({ type: "assistant-delta", text: "still here" });
 		await flush();
 		expect(phase()).not.toContain("No activity");
+	});
+
+	it("model calls, replies and tool cards paint in event order, and a reply lands on its own call", async () => {
+		const { post, timeline } = bootChat();
+		post({ type: "run-started" });
+		// The planner call and the first chat call are both turn 1: the reply must go to the chat call.
+		post({ type: "model-call", turn: 1, purpose: "planning", messages: [{ role: "user", content: "plan" }] });
+		post({ type: "model-call", turn: 1, messages: [{ role: "user", content: "task" }] });
+		post({ type: "model-reply", turn: 1, text: "", toolCalls: ["list_files"], usage: { inputTokens: 6171, outputTokens: 51, cachedTokens: 0 }, response: { toolCalls: [] } });
+		post({ type: "tool-started", id: "c1", name: "list_files", input: { path: "." } });
+		post({ type: "tool-finished", id: "c1", name: "list_files", ok: true, output: "src/" });
+		post({ type: "model-call", turn: 2, messages: [{ role: "user", content: "next" }] });
+		await flush();
+		const rows = [...timeline.querySelectorAll(".model-call, .tool")].map((n) => (n.classList.contains("model-call") ? `model:${n.querySelector(".model-call-label")?.textContent}` : `tool:${(n as HTMLElement).dataset.tool}`));
+		expect(rows).toEqual([
+			"model:Model call · turn 1 · planning · 1 messages",
+			"model:Model call · turn 1 · 1 messages · 6171 in / 51 out tokens",
+			"tool:list_files",
+			"model:Model call · turn 2 · 1 messages",
+		]);
+		// Request, response and tool output each carry a copy button for the raw text.
+		const titles = (sel: string) => [...timeline.querySelectorAll(`${sel} button.perm-copy`)].map((b) => (b as HTMLElement).title);
+		const chatCall = timeline.querySelectorAll(".model-call")[1]!;
+		expect([...chatCall.querySelectorAll("button.perm-copy")].map((b) => (b as HTMLElement).title)).toEqual(["Copy request", "Copy response"]);
+		expect(titles(".tool")).toContain("Copy tool response");
 	});
 });

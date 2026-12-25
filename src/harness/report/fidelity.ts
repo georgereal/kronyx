@@ -9,7 +9,7 @@
 import type { SessionEvent } from "../core/contracts";
 import { harnessGate, type Gate } from "./gates";
 
-const WRITE_TOOLS = /^(write_file|edit_file|file_editor|append_file|insert_lines|apply_patch)$/;
+const WRITE_TOOLS = /^(write_file|edit_file|file_editor|append_file|insert_lines|replace_lines|apply_patch)$/;
 const NO_MATCHES = "exit 1\n(no matches";
 /** The premise-check guidance the grep no-match result must carry. */
 const PREMISE_GUIDANCE = /negative result/;

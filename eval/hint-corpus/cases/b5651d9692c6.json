@@ -1,0 +1,38 @@
+{
+ "id": "b5651d9692c6",
+ "run": "results/ide-matrix/csv-3model-r1/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 196,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG && mvn test -Dtest=CSVReaderTest#multiRowInput -Dsurefire.useFile=false 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[76,13] implicitly declared classes are a preview feature and are disabled by default.\n  (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[122,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[1,1] implicitly declared class should not have package declaration\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.492 s\n[INFO] Finished at: 2026-12-21T10:58:51+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[76,13] implicitly declared classes are a preview feature and are disabled by default.\n[ERROR]   (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[122,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xWJmSG/src/main/java/com/threadestimator/CSVReader.java:[1,1] implicitly declared class should not have package declaration\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 76,
+   "column": 13,
+   "message": "implicitly declared classes are a preview feature and are disabled by default.",
+   "detail": {
+    "cause": "(use --enable-preview to enable implicitly declared classes)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 122,
+   "column": 1,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 1,
+   "column": 1,
+   "message": "implicitly declared class should not have package declaration",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "057be3a88b83585a8b729a041e52a9b785f50b46",
+  "src/main/java/com/threadestimator/CSVReader.java": "e1054ae203c75f856593902e2537e703793d750b",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "21238d0cc782e6883b191cb5ac9bd9b5d257afb6"
+ }
+}

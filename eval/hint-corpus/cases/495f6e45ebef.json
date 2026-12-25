@@ -1,0 +1,43 @@
+{
+ "id": "495f6e45ebef",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 111,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[231,23] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReaderStreaming.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[239,22] cannot find symbol\n  symbol:   class SharedStrings\n  location: class com.threadestimator.ExcelReaderStreaming.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[93,48] cannot find symbol\n  symbol:   method getSharedStrings()\n  location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[231,23] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReaderStreaming.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[239,22] cannot find symbol\n[ERROR]   symbol:   class SharedStrings\n[ERROR]   location: class com.threadestimator.ExcelReaderStreaming.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ExcelReaderStreaming.java:[93,48] cannot find symbol\n[ERROR]   symbol:   method getSharedStrings()\n[ERROR]   location: variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReaderStreaming.java",
+   "line": 231,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReaderStreaming.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReaderStreaming.java",
+   "line": 239,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStrings",
+    "location": "class com.threadestimator.ExcelReaderStreaming.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReaderStreaming.java",
+   "line": 93,
+   "column": 48,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSharedStrings()",
+    "location": "variable reader of type org.apache.poi.xssf.eventusermodel.XSSFReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReaderStreaming.java": "bd38d37f8a1d5163d7e4b34de2a04b4df5f10c44"
+ }
+}

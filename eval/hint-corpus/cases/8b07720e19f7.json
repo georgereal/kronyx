@@ -1,0 +1,20 @@
+{
+ "id": "8b07720e19f7",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 262,
+ "by": "model",
+ "command": "mvn compile 2>&1 | head -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[172,39] not a statement\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  1.134 s\n[INFO] Finished at: 2026-12-17T11:29:04+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[172,39] not a statement\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 172,
+   "column": 39,
+   "message": "not a statement",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "b52a815b84db2f8ef462439bc2cd44d86dfe2ee8"
+ }
+}

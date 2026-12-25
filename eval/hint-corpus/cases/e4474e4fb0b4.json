@@ -1,0 +1,25 @@
+{
+ "id": "e4474e4fb0b4",
+ "run": "results/ide-matrix/adv-solar-v14-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 635,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/test/java/com/threadestimator/ThreadEstimatorReportTest.java:[25,6] cannot find symbol\n  symbol:   class AfterEach\n  location: class com.threadestimator.ThreadEstimatorReportTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/test/java/com/threadestimator/ThreadEstimatorReportTest.java:[25,6] cannot find symbol\n[ERROR]   symbol:   class AfterEach\n[ERROR]   location: class com.threadestimator.ThreadEstimatorReportTest\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorReportTest.java",
+   "line": 25,
+   "column": 6,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class AfterEach",
+    "location": "class com.threadestimator.ThreadEstimatorReportTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "d05a59cadd7ed43c08c15a783b8eee83111671d9",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "a1be7b983ab8b4277edbd3bf33462047580457dc",
+  "src/test/java/com/threadestimator/ThreadEstimatorReportTest.java": "c0369433f06bb12a86f8221f78c8656d7471db01"
+ }
+}

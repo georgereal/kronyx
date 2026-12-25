@@ -1,0 +1,20 @@
+{
+ "id": "f914f4523f67",
+ "run": "results/ide-matrix/csv-solar-r7/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 111,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij/src/main/java/com/threadestimator/CSVReader.java:[51,51] formatFilesize(double) has private access in com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-YFUeij/src/main/java/com/threadestimator/CSVReader.java:[51,51] formatFilesize(double) has private access in com.threadestimator.ExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 51,
+   "message": "formatFilesize(double) has private access in com.threadestimator.ExcelReader",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "35636ad66143e2e5f4ed9e875120f042887acfc3"
+ }
+}

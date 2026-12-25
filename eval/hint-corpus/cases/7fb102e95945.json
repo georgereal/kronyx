@@ -1,0 +1,23 @@
+{
+ "id": "7fb102e95945",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r7/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 91,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY && mvn compile 2>&1 | head -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY/src/main/java/com/threadestimator/ExcelReader.java:[5,48] cannot find symbol\n  symbol:   class XSSFCellExtensions\n  location: package org.apache.poi.xssf.usermodel.extensions\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-V8NNkY/src/main/java/com/threadestimator/ExcelReader.java:[5,48] cannot find symbol\n[ERROR]   symbol:   class XSSFCellExtensions\n[ERROR]   location: package org.apache.poi.xssf.usermodel.extensions\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 5,
+   "column": 48,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFCellExtensions",
+    "location": "package org.apache.poi.xssf.usermodel.extensions"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "f099f94baa6668ad1788c210af35060d8cc6052e"
+ }
+}

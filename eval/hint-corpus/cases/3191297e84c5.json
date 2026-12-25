@@ -1,0 +1,51 @@
+{
+ "id": "3191297e84c5",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r12/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 59,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[108,55] incompatible types: possible lossy conversion from double to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[196,31] cannot find symbol\n  symbol:   method parseFileSizeStr(java.lang.String)\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[199,97] incompatible types: java.lang.String cannot be converted to double\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[219,52] incompatible types: void cannot be converted to java.io.PrintStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[264,99] incompatible types: java.lang.String cannot be converted to double\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[108,55] incompatible types: possible lossy conversion from double to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEstimator.java:[196,31] cannot find symbol\n[ERROR]   symbol:   method parseFileSizeStr(java.lang.String)\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xTrT03/src/main/java/com/threadestimator/ThreadEst",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 108,
+   "column": 55,
+   "message": "incompatible types: possible lossy conversion from double to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 196,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method parseFileSizeStr(java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 199,
+   "column": 97,
+   "message": "incompatible types: java.lang.String cannot be converted to double",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 219,
+   "column": 52,
+   "message": "incompatible types: void cannot be converted to java.io.PrintStream",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 264,
+   "column": 99,
+   "message": "incompatible types: java.lang.String cannot be converted to double",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "70f39ab0fc3ff0594272563257b5b352db9a8f91"
+ }
+}

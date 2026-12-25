@@ -1,0 +1,194 @@
+package com.threadestimator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the CSV input path: header handling (case-insensitive, extra columns ignored),
+ * multi-row output, suffix-based file sizes, skipping rows with missing values, malformed
+ * sizes, missing files and unsupported file extensions.
+ */
+class CSVReaderTest {
+
+    // ---------- helpers ----------
+
+    private static final String HEADERS = "githuburl,reponame,filesize\n";
+
+    /** Write CSV content to a temp file and return its path. */
+    private static String writeCsv(String content) throws IOException {
+        File tmp = File.createTempFile("test-", ".csv");
+        tmp.deleteOnExit();
+        try (var out = new java.io.FileWriter(tmp, StandardCharsets.UTF_8)) {
+            out.write(content);
+        }
+        return tmp.getAbsolutePath();
+    }
+
+    /** Run a runnable while capturing stdout, restoring the stream afterward. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Run {@link CSVReader#read()} while capturing stdout, wrapping IOException. */
+    private static String readAndCapture(String path) {
+        return captureStdout(() -> {
+            try {
+                new CSVReader(path).read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testMultiRowInput_PrintOneLinePerRow() throws IOException {
+        String content = HEADERS
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n"
+                + "https://github.com/acme/gamma,Gamma Utils,2 GB\n";
+        String output = readAndCapture(writeCsv(content));
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(3, lines.length, "expected one output line per valid row");
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,500.00 KB", lines[0]);
+        assertEquals("[beta](https://github.com/acme/beta),beta,1.50 MB", lines[1]);
+        assertEquals("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB", lines[2]);
+        assertTrue(output.contains("512KB"), "suffix value 512KB should render as 500.00 KB");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        String content = "GithubURL,RepoName,FILE_SIZE\n"
+                + "https://github.com/acme/case1,Case1,2097152\n";
+        String output = readAndCapture(writeCsv(content));
+
+        assertEquals("[Case1](https://github.com/acme/case1),Case1,2.00 MB", output.trim());
+    }
+
+    @Test
+    void testExtraColumns_IgnoredAndHeaderPositionAgnostic() throws IOException {
+        String content = "filesize,notes,reponame,GITHUBURL\n"
+                + "1048576,ignored,Extra Repo,https://github.com/acme/extra\n";
+        String output = readAndCapture(writeCsv(content));
+
+        assertEquals("[Extra Repo](https://github.com/acme/extra),Extra Repo,1.00 MB", output.trim());
+        assertFalse(output.contains("ignored"));
+    }
+
+    @Test
+    void testSuffixBasedSizes() throws IOException {
+        String content = HEADERS
+                + "https://github.com/acme/kb,kb,512KB\n"
+                + "https://github.com/acme/mb,mb,1.5MB\n"
+                + "https://github.com/acme/mb2,mb2,1.5 MB\n"
+                + "https://github.com/acme/gb,gb,3GB\n";
+        String output = readAndCapture(writeCsv(content));
+
+        assertTrue(output.contains("500.00 KB"), "512KB should render as 500.00 KB");
+        assertTrue(output.contains("1.50 MB"), "1.5MB should render as 1.50 MB");
+        assertTrue(output.contains("1.50 MB"), "1.5 MB should render as 1.50 MB");
+        assertTrue(output.contains("3.00 GB"), "3GB should render as 3.00 GB");
+    }
+
+    @Test
+    void testRowsWithMissingValues_areSkipped() throws IOException {
+        String content = HEADERS
+                + "https://github.com/acme/keep,keep,1024\n"
+                + ",missingName,1024\n"
+                + "https://github.com/acme/noSize,noSize,\n"
+                + "https://github.com/acme/noUrl,,2048\n"
+                + "https://github.com/acme/trailing,trailing,2048\n";
+        String output = readAndCapture(writeCsv(content));
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(2, lines.length, "only rows with all three values should be printed");
+        assertTrue(output.contains("[keep](https://github.com/acme/keep)"));
+        assertTrue(output.contains("[trailing](https://github.com/acme/trailing)"));
+        assertFalse(output.contains("missingName"));
+        assertFalse(output.contains("noSize"));
+        assertFalse(output.contains("noUrl"));
+    }
+
+    @Test
+    void testMissingHeaders_PrintsError_NoDataRows() throws IOException {
+        String content = "githuburl,filesize\n"
+                + "https://github.com/acme/only,1024\n";
+        String output = readAndCapture(writeCsv(content));
+
+        assertFalse(output.contains("only"), "should not print data rows when a required header is missing");
+    }
+
+    @Test
+    void testPlainBytesAndSuffixesParseSharedHelper() {
+        assertEquals(1024.0, CSVReader.parseFileSize("1024"), 1e-9);
+        assertEquals(1024.0, CSVReader.parseFileSize("1 KB"), 1e-9);
+        assertEquals(512 * 1024, CSVReader.parseFileSize("512KB"), 1e-9);
+        assertEquals(1.5 * 1024 * 1024, CSVReader.parseFileSize("1.5 MB"), 1e-9);
+        assertEquals(3L * 1024 * 1024 * 1024, CSVReader.parseFileSize("3GB"), 1e-9);
+        assertEquals(0.0, CSVReader.parseFileSize("not_a_number"), 1e-9);
+        assertEquals(0.0, CSVReader.parseFileSize(""), 1e-9);
+    }
+
+    @Test
+    void testUnsupportedExtension_ErrorAndExit() throws Exception {
+        File tmp = File.createTempFile("bad-input", ".txt");
+        tmp.deleteOnExit();
+        try (var out = new java.io.FileWriter(tmp)) {
+            out.write("whatever");
+        }
+
+        Process process = new ProcessBuilder(
+                System.getProperty("java.home") + "/bin/java",
+                "-cp",
+                System.getProperty("java.class.path"),
+                "com.threadestimator.ThreadEstimator",
+                tmp.getAbsolutePath())
+                .redirectErrorStream(true)
+                .start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+
+        assertEquals(1, exit, "unsupported extension should exit non-zero");
+        assertTrue(output.contains("unsupported input file type"), "should print a clear error: " + output);
+        assertFalse(output.contains("Hello World!"), "should not process the file");
+    }
+
+    @Test
+    void testMissingFile_ErrorAndExit() throws Exception {
+        Process process = new ProcessBuilder(
+                System.getProperty("java.home") + "/bin/java",
+                "-cp",
+                System.getProperty("java.class.path"),
+                "com.threadestimator.ThreadEstimator",
+                "/nonexistent/path/file.csv")
+                .redirectErrorStream(true)
+                .start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+
+        assertEquals(1, exit, "missing input file should exit non-zero");
+        assertTrue(output.contains("not found or not readable"), "should print a clear error: " + output);
+    }
+}

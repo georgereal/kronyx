@@ -1,0 +1,33 @@
+{
+ "id": "dbcc6c3cb0ae",
+ "run": "results/ide-matrix/l1-se-qwen-or-r2/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 176,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PGaolM && mvn clean compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PGaolM/src/main/java/com/threadestimator/ExcelReader.java:[8,37] cannot find symbol\n  symbol:   class DefaultSheetTrackingListener\n  location: package org.apache.poi.xssf.usermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PGaolM/src/main/java/com/threadestimator/ExcelReader.java:[9,37] cannot find symbol\n  symbol:   class StreamingSheetReader\n  location: package org.apache.poi.xssf.usermodel\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PGaolM/src/main/java/com/threadestimator/ExcelReader.java:[8,37] cannot find symbol\n[ERROR]   symbol:   class DefaultSheetTrackingListener\n[ERROR]   location: package org.apache.poi.xssf.usermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PGaolM/src/main/java/com/threadestimator/ExcelReader.java:[9,37] cannot find symbol\n[ERROR]   symbol:   class StreamingSheetReader\n[ERROR]   location: package org.apache.poi.xssf.usermodel\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 8,
+   "column": 37,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class DefaultSheetTrackingListener",
+    "location": "package org.apache.poi.xssf.usermodel"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 9,
+   "column": 37,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StreamingSheetReader",
+    "location": "package org.apache.poi.xssf.usermodel"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "8ede028269d7638455e2498961f0d061a75d4fb8"
+ }
+}

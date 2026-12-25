@@ -1,0 +1,33 @@
+{
+ "id": "a8e3aa7e78e4",
+ "run": "results/ide-matrix/ab2-full-r2/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 39,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/main/java/com/threadestimator/ThreadEstimator.java:[29,21] cannot find symbol\n  symbol:   class CsvReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/main/java/com/threadestimator/ThreadEstimator.java:[29,47] cannot find symbol\n  symbol:   class CsvReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/main/java/com/threadestimator/ThreadEstimator.java:[29,21] cannot find symbol\n[ERROR]   symbol:   class CsvReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BjUv3S/src/main/java/com/threadestimator/ThreadEstimator.java:[29,47] cannot find symbol\n[ERROR]   symbol:   class CsvReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CsvReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CsvReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "985d275fb9b007a63c4538491da1329d91f58a61"
+ }
+}

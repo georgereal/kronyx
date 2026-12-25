@@ -1,0 +1,44 @@
+package com.threadestimator;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Shared file-size parsing and human formatting. */
+public final class Sizes {
+
+    private static final Pattern SIZE_WITH_UNIT = Pattern.compile("^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([a-zA-Z]*)\\s*$");
+
+    /** Parse a size like "512KB", "1.5 MB", "2 GB" or plain bytes ("1024"). */
+    public static double parse(String text) {
+        if (text == null) throw new NumberFormatException("null");
+        String t = text.trim();
+        if (t.isEmpty()) throw new NumberFormatException("empty");
+        Matcher m = SIZE_WITH_UNIT.matcher(t);
+        if (!m.matches()) throw new NumberFormatException("not a size: " + text);
+        double value = Double.parseDouble(m.group(1));
+        String unit = m.group(2).toUpperCase();
+        switch (unit) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value; // plain bytes
+        }
+    }
+
+    /** Format bytes as B/KB/MB/GB/TB with the same two-decimal rule as the Excel reader. */
+    public static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

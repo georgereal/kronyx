@@ -1,0 +1,47 @@
+{
+ "id": "b8adfa19a3ec",
+ "run": "results/ide-matrix/csv-nemotron-r3/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 124,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[18,19] package com.opencsv does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[19,30] package com.opencsv.exceptions does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[68,14] cannot find symbol\n  symbol:   class CSVReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[68,37] cannot find symbol\n  symbol:   class CSVReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[18,19] package com.opencsv does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[19,30] package com.opencsv.exceptions does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[68,14] cannot find symbol\n[ERROR]   symbol:   class CSVReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wmFoy1/src/main/java/com/threadestimator/ThreadEstimator.java:[68,37] cannot find symbol\n[ERROR]   symbol:   class CSVReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 18,
+   "column": 19,
+   "message": "package com.opencsv does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 19,
+   "column": 30,
+   "message": "package com.opencsv.exceptions does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 68,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CSVReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 68,
+   "column": 37,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CSVReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6086313a45e0dc86e9f6b900d64b8e499b105770"
+ }
+}

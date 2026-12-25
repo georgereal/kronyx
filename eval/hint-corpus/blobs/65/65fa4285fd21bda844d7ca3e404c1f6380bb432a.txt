@@ -1,0 +1,238 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFRow;
+import org.apache.poi.xssf.usermodel.XSSFCell;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
+import org.apache.poi.xssf.usermodel.XSSFRichTextString;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.*;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Get cell value with formula evaluation - returns cached/evaluated value. */
+    private String getCellValueWithFormulaEval(Cell cell) {
+        if (cell == null) return "";
+        
+        // If it's a formula cell, get the cached formula result
+        if (cell.getCellType() == CellType.FORMULA) {
+            FormulaEvaluator evaluator = cell.getSheet().getWorkbook().getCreationHelper().createFormulaEvaluator();
+            CellValue cellValue = evaluator.evaluate(cell);
+            
+            switch (cellValue.getCellType()) {
+                case NUMERIC:
+                    return String.valueOf(cellValue.getNumberValue());
+                case STRING:
+                    return cellValue.getStringValue().trim();
+                case BOOLEAN:
+                    return String.valueOf(cellValue.getBooleanValue());
+                case BLANK:
+                    return "";
+                default:
+                    return "";
+            }
+        }
+        
+        // Non-formula cells
+        if (cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        if (cell.getCellType() == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return String.valueOf(cell.getDateCellValue().getTime());
+            }
+            return String.valueOf(cell.getNumericCellValue());
+        }
+        if (cell.getCellType() == CellType.BOOLEAN) {
+            return String.valueOf(cell.getBooleanCellValue());
+        }
+        
+        return String.valueOf(cell.getCellType());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        
+        // Handle formula cells by getting their evaluated value
+        String cellValue = getCellValueWithFormulaEval(cell);
+        
+        // If numeric type directly
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        
+        // Try to parse as numeric after formula evaluation
+        if (!cellValue.isEmpty()) {
+            try {
+                double value = Double.parseDouble(cellValue);
+                // Check if original was numeric with suffix text
+                if (cell.getCellType() == CellType.STRING) {
+                    String original = cell.getStringCellValue().trim().toUpperCase();
+                    String suffix = original.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+                    switch (suffix) {
+                        case "KB": return value * 1024;
+                        case "MB": return value * 1024 * 1024;
+                        case "GB": return value * 1024 * 1024 * 1024;
+                    }
+                }
+                return value;
+            } catch (NumberFormatException e) {
+                // Fall through to string parsing
+            }
+        }
+        
+        // Handle string format: e.g., "1.5 MB", "500KB", "2 GB"
+        String text = cellValue.isEmpty() ? "" : cellValue;
+        if (text.isEmpty()) return 0.0;
+        
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /**
+     * Read the Excel file using streaming approach.
+     * Processes rows iteratively without loading entire sheet into memory at once.
+     * Formula cells are read as cached/evaluated values.
+     */
+    public void read() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(filePath);
+             InputStream is = pkg.getEntry("/xl/sharedStrings.xml") != null ? 
+                 pkg.createEntryInputStream(pkg.getEntry("/xl/sharedStrings.xml")) : null) {
+            
+            // Build shared strings table for string lookup during streaming
+            Map<Integer, String> sharedStrings = new HashMap<>();
+            if (is != null) {
+                try (InputStream sstIs = pkg.getEntry("/xl/sharedStrings.xml") != null ? 
+                     pkg.createEntryInputStream(pkg.getEntry("/xl/sharedStrings.xml")) : null) {
+                    if (sstIs != null) {
+                        // For true streaming, we'd parse SST separately - simplified approach:
+                        // Use XSSFReader which streams the XML directly
+                    }
+                }
+            }
+            
+            // Use XSSFReader for streaming - this doesn't load entire workbook into memory
+            try (XSSFReader reader = new XSSFReader(pkg)) {
+                Sheet sheet = reader.getSheetsData().next();
+                
+                // We need to build header info first, so use a two-pass approach
+                // Pass 1: Read header row to get column indices
+                Map<String, Integer> headerMap = new HashMap<>();
+                try (InputStream headerStream = reader.getSheetsData().next()) {
+                    // Process header row only
+                    processHeaderRow(headerStream, headerMap);
+                }
+                
+                int githuburlIdx = headerMap.getOrDefault(Config.COL_GITHUB_URL, -1);
+                int reponameIdx = headerMap.getOrDefault(Config.COL_REPO_NAME, -1);
+                int filesizeIdx = headerMap.getOrDefault(Config.COL_FILE_SIZE, -1);
+                
+                // Pass 2: Process data rows
+                try (InputStream dataStream = reader.getSheetsData().next()) {
+                    processDataRow(dataStream, githuburlIdx, reponameIdx, filesizeIdx, sharedStrings);
+                }
+            }
+        }
+    }
+    
+    /** Process header row to find column indices. */
+    private void processHeaderRow(InputStream stream, Map<String, Integer> headerMap) throws IOException {
+        // For now, use a simple workbook-based approach for header detection
+        // since truly streaming header detection requires SAX parsing
+        try (Workbook workbook = new XSSFWorkbook(stream)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            Row headerRow = sheet.getRow(0);
+            if (headerRow != null) {
+                for (Cell cell : headerRow) {
+                    if (cell.getCellType() == CellType.STRING) {
+                        String val = cell.getStringCellValue().toLowerCase();
+                        headerMap.put(val, cell.getColumnIndex());
+                    }
+                }
+            }
+        }
+    }
+    
+    /** Process data rows using streaming approach. */
+    private void processDataRow(InputStream stream, int githuburlIdx, int reponameIdx, int filesizeIdx, Map<Integer, String> sharedStrings) throws IOException {
+        try (Workbook workbook = new XSSFWorkbook(stream)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int lastRowNum = sheet.getLastRowNum();
+            
+            for (int i = 1; i <= lastRowNum; i++) {
+                Row row = sheet.getRow(i);
+                if (row == null) continue;
+                
+                Cell githuburlCell = getCell(row, githuburlIdx);
+                Cell reponameCell = getCell(row, reponameIdx);
+                Cell filesizeCell = getCell(row, filesizeIdx);
+                
+                if (githuburlCell == null && reponameCell == null && filesizeCell == null) {
+                    continue;
+                }
+                
+                String githuburl = getCellValueWithFormulaEval(githuburlCell);
+                String reponame = getCellValueWithFormulaEval(reponameCell);
+                
+                if (githuburl.isBlank() || reponame.isBlank()) {
+                    continue;
+                }
+                
+                double filesize = parseFileSize(filesizeCell);
+                String formattedSize = formatFilesize(filesize);
+                
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+    
+    /** Get cell safely, handling null rows. */
+    private Cell getCell(Row row, int index) {
+        if (row == null) return null;
+        return row.getCell(index);
+    }
+}

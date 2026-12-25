@@ -1,0 +1,142 @@
+package com.threadestimator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Reads a CSV or XLSX input (by extension) and returns its rows with byte sizes.
+ * Rows are returned in file order, including malformed ones flagged by
+ * {@link RepoRow#malformed()}.
+ */
+public class InputReader {
+
+    /** Parses a size expressed in bytes or with KB/MB/GB/TB suffixes. */
+    private static final Pattern SUFFIXED_SIZE =
+            Pattern.compile("^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*([A-Za-z]*)\\s*$");
+    private static final Pattern PLAIN_SIZE =
+            Pattern.compile("^\\s*\\+?[0-9]+(?:\\.[0-9]+)?\\s*$");
+
+    public List<RepoRow> read(String filePath) throws IOException {
+        Path path = Path.of(filePath);
+        String extension = extensionOf(path);
+        return switch (extension) {
+            case "csv" -> readCsv(path);
+            case "xlsx" -> readXlsx(path);
+            default -> throw new IOException("Unsupported input file extension '" + extension
+                    + "' (expected .csv or .xlsx): " + path);
+        };
+    }
+
+    private static String extensionOf(Path path) {
+        String name = path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return "";
+        String ext = name.substring(dot + 1);
+        return ext.isEmpty() ? "" : ext.toLowerCase(Locale.ROOT);
+    }
+
+    private List<RepoRow> readCsv(Path path) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        for (CsvReader.RepoRow row : new CsvReader(path.toString()).read()) {
+            Long bytes = parseSize(row.filesize);
+            rows.add(new RepoRow(row.githuburl, row.reponame,
+                    bytes == null ? 0L : bytes, path.toString(), row.lineNumber,
+                    bytes == null, row.filesize));
+        }
+        return rows;
+    }
+
+    /**
+     * Reads the workbook through the unchanged {@link ExcelReader} (which prints
+     * markdown rows) and captures that output back into parsed rows.
+     */
+    private List<RepoRow> readXlsx(Path path) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        PrintStream original = System.out;
+        try (PrintStream capture = new PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+            System.setOut(capture);
+            try {
+                new ExcelReader(path.toString()).printRows();
+            } finally {
+                System.setOut(original);
+            }
+        }
+        List<RepoRow> rows = new ArrayList<>();
+        int lineNumber = 0;
+        for (String line : buffer.toString(StandardCharsets.UTF_8).split("\\R")) {
+            lineNumber++;
+            if (line.isBlank()) continue;
+            String githuburl = linkTarget(line);
+            if (githuburl.isEmpty()) continue;
+            rows.add(new RepoRow(githuburl, leadingLinkText(line), -1L, path.toString(), lineNumber));
+        }
+        return rows;
+    }
+
+    private static String leadingLinkText(String line) {
+        int open = line.indexOf('[');
+        int close = open < 0 ? -1 : line.indexOf(']', open + 1);
+        return close < 0 ? "" : line.substring(open + 1, close);
+    }
+
+    private static String linkTarget(String line) {
+        int open = line.indexOf('(');
+        int close = open < 0 ? -1 : line.indexOf(')', open + 1);
+        return close < 0 ? "" : line.substring(open + 1, close);
+    }
+
+    /**
+     * Parses a byte count, tolerating KB/MB/GB/TB suffixes. Returns {@code null}
+     * when the value is not a valid size.
+     */
+    static Long parseSize(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        Matcher plain = PLAIN_SIZE.matcher(trimmed);
+        if (plain.matches()) {
+            try {
+                return (long) Math.round(Double.parseDouble(trimmed.replace("+", "")));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        Matcher suffixed = SUFFIXED_SIZE.matcher(trimmed);
+        if (!suffixed.matches()) return null;
+        double value;
+        try {
+            value = Double.parseDouble(suffixed.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        switch (suffixed.group(2).toUpperCase(Locale.ROOT)) {
+            case "": return (long) Math.round(value);
+            case "KB": return Math.round(value * 1024);
+            case "MB": return Math.round(value * 1024 * 1024);
+            case "GB": return Math.round(value * 1024 * 1024 * 1024);
+            case "TB": return Math.round(value * 1024 * 1024 * 1024 * 1024);
+            default: return null;
+        }
+    }
+
+    /** Formats a byte count the same way the default output rows do. */
+    static String formatHuman(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) return String.format(Locale.ROOT, "%.0f %s", size, units[unitIndex]);
+        return String.format(Locale.ROOT, "%.2f %s", size, units[unitIndex]);
+    }
+}

@@ -1,0 +1,38 @@
+{
+ "id": "22cad311dfbb",
+ "run": "results/ide-matrix/adv-solar-v1-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 427,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d && mvn -q compile 2>&1 | head -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ThreadEstimator.java:[207,29] cannot find symbol\n  symbol:   class Row\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ThreadEstimator.java:[208,29] cannot find symbol\n  symbol:   class Row\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ThreadEstimator.java:[207,29] cannot find symbol\n[ERROR]   symbol:   class Row\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/main/java/com/threadestimator/ThreadEstimator.java:[208,29] cannot find symbol\n[ERROR]   symbol:   class Row\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 207,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Row",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 208,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Row",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6638c1879c96d3a39a276b4dece488fd39b53598",
+  "src/main/java/com/threadestimator/SizeParser.java": "59129919b9996192af49d28cbfc6e348518f6775",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "0836352d3bd912fe58e8405ee3c269958b1dfd14",
+  "src/main/java/com/threadestimator/ExcelReader.java": "5042836165536c8a92c6d902e896502976d4e25c",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "a3073e6cf31649f5c4a2c74426c32869455b3458",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f1bce1a0cc1fc9609a5b36eb292f327fce28cc1b"
+ }
+}

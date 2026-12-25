@@ -1,0 +1,68 @@
+{
+ "id": "f9b2ab0d6134",
+ "run": "results/ide-matrix/adv-solar-v14-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 283,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[67,19] variable headers is already defined in method read()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[70,58] bad operand types for binary operator '=='\n  first type:  java.lang.String\n  second type: int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[71,64] bad operand types for binary operator '=='\n  first type:  java.lang.String\n  second type: int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[72,64] bad operand types for binary operator '=='\n  first type:  java.lang.String\n  second type: int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[75,50] incompatible types: java.lang.String[] cannot be converted to int[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[76,50] incompatible types: java.lang.String[] cannot be converted to int[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[77,50] incompatible types: java.lang.String[] cannot be converted to int[]\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/CsvReader.java:[67,19] variable headers is already defined in method read()\n[ERROR] /private/var/folders/fw/3q31mh555yv13",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 67,
+   "column": 19,
+   "message": "variable headers is already defined in method read()",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 70,
+   "column": 58,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  java.lang.String second type: int"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 71,
+   "column": 64,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  java.lang.String second type: int"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 72,
+   "column": 64,
+   "message": "bad operand types for binary operator '=='",
+   "detail": {
+    "cause": "first type:  java.lang.String second type: int"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 75,
+   "column": 50,
+   "message": "incompatible types: java.lang.String[] cannot be converted to int[]",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 76,
+   "column": 50,
+   "message": "incompatible types: java.lang.String[] cannot be converted to int[]",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 77,
+   "column": 50,
+   "message": "incompatible types: java.lang.String[] cannot be converted to int[]",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6514c21fc170d852a176743e58bfb9885cb587a8"
+ }
+}

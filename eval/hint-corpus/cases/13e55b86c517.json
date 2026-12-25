@@ -1,0 +1,22 @@
+{
+ "id": "13e55b86c517",
+ "run": "results/ide-matrix/csv-nemotron-r38/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 253,
+ "by": "model",
+ "command": "mvn test -Dtest=ThreadEstimatorTest#testMultiRowInput 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/main/java/com/threadestimator/ThreadEstimator.java:[56,13] unreachable statement\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.638 s\n[INFO] Finished at: 2026-12-20T17:04:50+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/main/java/com/threadestimator/ThreadEstimator.java:[56,13] unreachable statement\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 56,
+   "column": 13,
+   "message": "unreachable statement",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "49bb952001aa84a53dd7a05bd47216a426f87dd7",
+  "src/main/java/com/threadestimator/CSVReader.java": "6b845523abb7efee974d0b9e7f9b810e59d6175a",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "51aa48e2f900944c395c613ce5c35bb39ecb13a7"
+ }
+}

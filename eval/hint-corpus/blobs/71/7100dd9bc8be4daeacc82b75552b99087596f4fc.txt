@@ -1,0 +1,65 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        try {
+            run(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static void run(String[] args) {
+        String filePath;
+        if (args.length == 0) {
+            filePath = Config.DEFAULT_INPUT;
+            try {
+                ExcelReader excelReader = new ExcelReader(filePath);
+                excelReader.read();
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Error reading the Excel file: " + e.getMessage());
+            }
+        } else {
+            filePath = args[0];
+            var ext = filePath.substring(filePath.lastIndexOf('.')).toLowerCase();
+            switch (ext) {
+                case ".xlsx" -> {
+                    try {
+                        ExcelReader excelReader = new ExcelReader(filePath);
+                        excelReader.read();
+                    } catch (IOException e) {
+                        throw new IllegalArgumentException("Error reading the Excel file: " + e.getMessage());
+                    }
+                    return;
+                }
+                case ".csv" -> {
+                    try {
+                        CSVReader csvReader = new CSVReader(filePath);
+                        csvReader.read();
+                    } catch (IOException e) {
+                        throw new IllegalArgumentException("Error reading the CSV file: " + e.getMessage());
+                    }
+                    return;
+                }
+                default -> {
+                    throw new IllegalArgumentException("Error: Unsupported file extension " + ext + ". Use .csv or .xlsx.");
+                }
+            }
+        }
+    }
+}
+

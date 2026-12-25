@@ -1,0 +1,11 @@
+package com.threadestimator;
+
+/**
+ * A repository row ready for reporting: the parsed byte size plus the source location.
+ */
+public record RepoRow(String githuburl, String reponame, long bytes, String sourceFile, int lineNumber) {
+
+    public String reponameForSort() {
+        return reponame;
+    }
+}

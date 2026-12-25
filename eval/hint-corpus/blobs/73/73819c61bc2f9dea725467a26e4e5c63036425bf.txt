@@ -1,0 +1,107 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** JUnit tests for the CSV reading path of ThreadEstimator. */
+class CSVReaderTest {
+
+    private ByteArrayOutputStream captureOutput() {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream ps = new PrintStream(baos);
+        PrintStream old = System.out;
+        System.setOut(ps);
+        return baos;
+    }
+
+    private void restoreOutput(PrintStream old) {
+        System.setOut(old);
+    }
+
+    @Test
+    void multiRowInput() throws Exception {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/acme/alpha,alpha,512 KB\n"
+                   + "https://github.com/acme/beta,beta,1.5 MB\n"
+                   + "https://github.com/acme/gamma,Gamma Utils,2 GB\n";
+        ByteArrayOutputStream baos = captureOutput();
+        PrintStream ps = new PrintStream(baos);
+        System.setOut(ps);
+
+        new CSVReader(csv).read();
+
+        restoreOutput(ps);
+        String output = baos.toString();
+        System.out.println("Output: " + output);
+        assertTrue(output.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                      "Expected alpha row not found");
+        assertTrue(output.contains("[beta](https://github.com/acme/beta),beta,1.50 MB"),
+                     "Expected beta row not found");
+        assertTrue(output.contains("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"),
+                     "Expected Gamma Utils row not found");
+    }
+
+    @Test
+    void caseInsensitiveHeaders() throws Exception {
+        String csv = "GITHUBURL,REPONAME,FILESIZE\n"
+                   + "https://github.com/acme/alpha,alpha,512 KB\n";
+        ByteArrayOutputStream baos = captureOutput();
+        PrintStream ps = new PrintStream(baos);
+        System.setOut(ps);
+
+        new CSVReader(csv).read();
+
+        restoreOutput(ps);
+        String output = baos.toString();
+        assertTrue(output.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                     "Expected row with case-insensitive headers not found");
+    }
+
+    @Test
+    void suffixBasedFileSizes() throws Exception {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/acme/a,small,1024\n"
+                   + "https://github.com/acme/b,medium,1048576\n"
+                   + "https://github.com/acme/c,large,1073741824\n";
+        ByteArrayOutputStream baos = captureOutput();
+        PrintStream ps = new PrintStream(baos);
+        System.setOut(ps);
+
+        new CSVReader(csv).read();
+
+        restoreOutput(ps);
+        String output = baos.toString();
+        System.out.println("Output: " + output);
+        assertTrue(output.contains("[small](https://github.com/acme/a),small,1.00 KB"),
+                     "Expected 1024 bytes formatted as KB not found");
+        assertTrue(output.contains("[medium](https://github.com/acme/b),medium,1.00 MB"),
+                     "Expected 1048576 bytes formatted as MB not found");
+        assertTrue(output.contains("[large](https://github.com/acme/c),large,1.00 GB"),
+                     "Expected 1073741824 bytes formatted as GB not found");
+    }
+
+    @Test
+    void rowsWithMissingValuesAreSkipped() throws Exception {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/acme/alpha,alpha,512 KB\n"
+                   + ",beta,1 MB\n"
+                   + "https://github.com/acme/,\n"
+                   + "https://github.com/acme/delta,delta,";
+        ByteArrayOutputStream baos = captureOutput();
+        PrintStream ps = new PrintStream(baos);
+        System.setOut(ps);
+
+        new CSVReader(csv).read();
+
+        restoreOutput(ps);
+        String output = baos.toString();
+        // Only the first row should remain (alpha has all values)
+        assertTrue(output.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                     "Expected alpha row to be present");
+        assertFalse(output.contains("[beta]"), "Row with missing githuburl should be skipped");
+        assertFalse(output.contains("[delta]"), "Row with missing filesize should be skipped");
+    }
+}

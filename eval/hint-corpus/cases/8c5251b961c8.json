@@ -1,0 +1,23 @@
+{
+ "id": "8c5251b961c8",
+ "run": "results/ide-matrix/excel-nemotron-lightning-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 141,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr && mvn compile -q",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[88,21] cannot find symbol\n  symbol:   method setFormulaEvaluator(org.apache.poi.xssf.usermodel.XSSFFormulaEvaluator)\n  location: variable workbook of type org.apache.poi.xssf.streaming.SXSSFWorkbook\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[88,21] cannot find symbol\n[ERROR]   symbol:   method setFormulaEvaluator(org.apache.poi.xssf.usermodel.XSSFFormulaEvaluator)\n[ERROR]   location: variable workbook of type org.apache.poi.xssf.streaming.SXSSFWorkbook\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 88,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method setFormulaEvaluator(org.apache.poi.xssf.usermodel.XSSFFormulaEvaluator)",
+    "location": "variable workbook of type org.apache.poi.xssf.streaming.SXSSFWorkbook"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "6dab5a2ff6d66e2812556ee5df768c49c517cb45"
+ }
+}

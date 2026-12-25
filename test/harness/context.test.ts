@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolSpec } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
-import { buildContext, compactHistory, COMPACT_CHUNK, COMPACT_HEAD_CHARS, COMPACT_OVER_CHARS, DIGEST_OVER_CHARS, KEEP_RECENT_MESSAGES, KEEP_RECENT_RESULTS, LOG_SLICE_SPEC, makeContextPolicy, prefixHash, SYSTEM_INSTRUCTIONS, taskBoard } from "../../src/harness/defaults/context";
+import { buildContext, compactHistory, COMPACT_CHUNK, COMPACT_HEAD_CHARS, COMPACT_OVER_CHARS, DIGEST_OVER_CHARS, KEEP_RECENT_MESSAGES, KEEP_WHOLE_CHARS, KEEP_RECENT_RESULTS, LOG_SLICE_SPEC, makeContextPolicy, prefixHash, SYSTEM_INSTRUCTIONS, taskBoard } from "../../src/harness/defaults/context";
 import { inputBudgetForWindow } from "../../src/context/adapters/harnessProjection";
 import { maybeHarnessRecap } from "../../src/context/adapters/harnessRecap";
 import type { ModelPort } from "../../src/harness/core/contracts";
@@ -44,7 +44,7 @@ describe("context projection (M6)", () => {
 	});
 
 	it("collapses an old large tool result to a pointer with its seq and leaves the current turn intact", async () => {
-		const log = await bigResultLog(DIGEST_OVER_CHARS + 500);
+		const log = await bigResultLog(KEEP_WHOLE_CHARS + 500);
 		await log.append({ type: "model.response", text: "", toolCalls: [{ callId: "after", name: "read_file", input: { path: "b" } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 		await log.append({ type: "tool.requested", callId: "after", name: "read_file", input: { path: "b" }, runId: "r" } as never);
 		await log.append({ type: "tool.finished", callId: "after", name: "read_file", ok: true, output: "ok", runId: "r" } as never);
@@ -70,7 +70,7 @@ describe("context projection (M6)", () => {
 			};
 			await log.append({ type: "tool.finished", callId, name: "run_command", ok, output, envelope, runId: "r" } as never);
 		};
-		const bigOut = (fill: string) => fill + "\n" + "x".repeat(DIGEST_OVER_CHARS + 600);
+		const bigOut = (fill: string) => fill + "\n" + "x".repeat(KEEP_WHOLE_CHARS + 600);
 
 		it("collapses a resolved failure to a pattern mention as soon as the pass lands", async () => {
 			const log = new MemoryEventLog(() => 1);
@@ -128,7 +128,7 @@ describe("context projection (M6)", () => {
 		});
 
 		it("superseded pointers no longer invite recovery of stale content", async () => {
-			const log = await bigResultLog(DIGEST_OVER_CHARS + 500);
+			const log = await bigResultLog(KEEP_WHOLE_CHARS + 500);
 			// re-read the same file so the first read supersedes
 			await log.append({ type: "model.response", text: "", toolCalls: [{ callId: "r2", name: "read_file", input: { path: "a" } }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
 			await log.append({ type: "tool.requested", callId: "r2", name: "read_file", input: { path: "a" }, runId: "r" } as never);
@@ -141,7 +141,7 @@ describe("context projection (M6)", () => {
 
 	it("compresses collapsed results to their semantic answer when the envelope has one", async () => {
 		const log = new MemoryEventLog(() => 1);
-		const big = "x".repeat(DIGEST_OVER_CHARS + 500);
+		const big = "x".repeat(KEEP_WHOLE_CHARS + 500);
 		const body = [
 			{ type: "user.input", text: "go" },
 			{ type: "tool.requested", callId: "big", name: "run_command", input: { command: "npm test" } },
@@ -168,7 +168,7 @@ describe("context projection (M6)", () => {
 	});
 
 	it("recovers a digested result byte-for-byte from the log through log_slice", async () => {
-		const size = DIGEST_OVER_CHARS + 500;
+		const size = KEEP_WHOLE_CHARS + 500;
 		const log = await bigResultLog(size);
 		const events = await log.read();
 		const finished = events.find((e) => e.type === "tool.finished" && e.callId === "big");
@@ -192,7 +192,7 @@ describe("context projection (M6)", () => {
 			runId: "r",
 		});
 		const state = stateFrom(await log.read());
-		expect(taskBoard(state)).toMatch(/t \[pending\] Parse\n {4}- s1 \[pending\] write/);
+		expect(taskBoard(state)).toMatch(/t \[pending\] Parse\n {4}acceptance `npm test`\n {4}- s1 \[pending\] write/);
 		const ctx = buildContext(state, tools);
 		expect(ctx.messages.at(-1)).toMatchObject({ kind: "system" });
 	});
@@ -312,17 +312,17 @@ describe("context projection (M6)", () => {
 			expect(stale?.kind === "tool" && stale.output).not.toContain("x".repeat(500));
 		});
 
-		it("keeps the latest read of a file intact", async () => {
+		it("keeps every read of an unchanged file intact: only a change to the file retires a read", async () => {
 			const state = await logWith([
 				{ type: "user.input", text: "go" },
 				...readResult("r1", 2000),
 				...readResult("r2", 2000),
 			]);
 			const ctx = buildContext(state, tools);
-			const latest = ctx.messages.find((m) => m.kind === "tool" && m.callId === "r2");
-			expect(latest?.kind === "tool" && latest.output).toContain("x".repeat(500));
-			const stale = ctx.messages.find((m) => m.kind === "tool" && m.callId === "r1");
-			expect(stale?.kind === "tool" && stale.output).toMatch(/superseded tool result/);
+			for (const id of ["r1", "r2"]) {
+				const read = ctx.messages.find((m) => m.kind === "tool" && m.callId === id);
+				expect(read?.kind === "tool" && read.output).toContain("x".repeat(500));
+			}
 		});
 
 		it("superseded pointers name the recovery path without inviting it", async () => {
@@ -369,7 +369,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "user.input", text: "go", runId: "r" });
 			for (let i = 0; i < KEEP_RECENT_RESULTS + 3; i++) {
 				await log.append({ type: "model.response", turn: i + 1, text: "", toolCalls: [{ callId: `c${i}`, name: "run_command", input: { command: `cmd${i}` } }], runId: "r" });
-				await log.append({ type: "tool.finished", callId: `c${i}`, name: "run_command", ok: true, output: `output ${i} ` + "y".repeat(3000), runId: "r" });
+				await log.append({ type: "tool.finished", callId: `c${i}`, name: "run_command", ok: true, output: `output ${i} ` + "y".repeat(KEEP_WHOLE_CHARS + 1000), runId: "r" });
 			}
 			const state = stateFrom(await log.read());
 			const wide = buildContext(state, tools);
@@ -488,7 +488,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "tool.requested", callId, name, input: {}, runId: "r" } as never);
 			await log.append({ type: "tool.finished", callId, name, ok: true, output, envelope: envelopeFor(callId, name, retentionClass, `${name} done`), runId: "r" } as never);
 		};
-		const big = (fill: string) => fill + "\n" + "y".repeat(DIGEST_OVER_CHARS + 800);
+		const big = (fill: string) => fill + "\n" + "y".repeat(KEEP_WHOLE_CHARS + 800);
 
 		it("compactable results collapse to pointers while failed critical results keep digests at the same age", async () => {
 			const log = new MemoryEventLog(() => 1);
@@ -530,8 +530,8 @@ describe("context projection (M6)", () => {
 		it("evidence-consumed results decay regardless of size once their step closes", async () => {
 			const log = new MemoryEventLog(() => 1);
 			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
-			// a small read — under every size threshold, would normally replay verbatim forever
-			await toolTurn(log, "evid", "read_file", "small but important content");
+			// a read over the keep-whole size — it would otherwise replay verbatim forever once its step closes
+			await toolTurn(log, "evid", "read_file", "small but important content " + "z".repeat(KEEP_WHOLE_CHARS + 500));
 			await toolTurn(log, "plain", "read_file", "equally small content");
 			// close a step with evid as its evidence
 			await log.append({
@@ -592,5 +592,23 @@ describe("plan-admin collapse (work vs plan-management separation)", () => {
 		expect(admin?.output).toContain("[plan admin: task_replace");
 		expect(admin?.output).toContain("not work output");
 		expect(admin?.output.length).toBeLessThan(200);
+	});
+
+	describe("keep-whole small results (listings and reads)", () => {
+		const toolTurn = async (log: MemoryEventLog, callId: string, name: string, output: string) => {
+			await log.append({ type: "model.response", text: "", toolCalls: [{ callId, name, input: {} }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
+			await log.append({ type: "tool.requested", callId, name, input: {}, runId: "r" } as never);
+			await log.append({ type: "tool.finished", callId, name, ok: true, output, runId: "r" } as never);
+		};
+		it("an old small listing stays whole in later requests, with its paths", async () => {
+			const log = new MemoryEventLog(() => 1);
+			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
+			const listing = Array.from({ length: 40 }, (_, i) => `src/main/java/com/x/File${i}.java`).join("\n");
+			await toolTurn(log, "tree", "list_files", listing);
+			for (let i = 0; i < KEEP_RECENT_RESULTS + 2; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
+			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const tree = ctx.messages.find((m) => m.kind === "tool" && m.callId === "tree");
+			expect(tree?.kind === "tool" && tree.output).toBe(listing);
+		});
 	});
 });

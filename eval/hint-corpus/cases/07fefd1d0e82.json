@@ -1,0 +1,57 @@
+{
+ "id": "07fefd1d0e82",
+ "run": "results/ide-matrix/csv-solar-r2/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 368,
+ "by": "model",
+ "command": "mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[33,87] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[61,73] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[75,71] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[89,73] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[106,77] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[117,85] ')' or ',' expected\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[33,87] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[61,73] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[75,71] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[89,73] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[106,77] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[117,85] ')' or ',' expected\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 33,
+   "column": 87,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 61,
+   "column": 73,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 75,
+   "column": 71,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 89,
+   "column": 73,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 106,
+   "column": 77,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 117,
+   "column": 85,
+   "message": "')' or ',' expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "9e3be3f3fba63c323e16f48ea51a6126886aa5d1",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "2d183f98a382ac03998beb152839bdd1690b0712",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "88aca12e8743c4e1a14a55273f571f497d2d8d8c"
+ }
+}

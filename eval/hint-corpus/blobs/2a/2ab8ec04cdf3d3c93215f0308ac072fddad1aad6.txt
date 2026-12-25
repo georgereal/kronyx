@@ -1,0 +1,49 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static int main(String[] args) {
+
+        // Use the first CLI argument as the input file if supplied, otherwise fall back to the default.
+        String filePath = (args != null && args.length > 0 && !args[0].isBlank()) ? args[0] : Config.DEFAULT_INPUT;
+
+        if ("--help".equalsIgnoreCase(filePath) || "-h".equalsIgnoreCase(filePath)) {
+            System.out.println("Usage: java -cp target/classes com.threadestimator.ThreadEstimator [input-file]");
+            System.out.println("  input-file  .xlsx (existing support) or .csv (githuburl,reponame,filesize header)");
+            System.out.println("              Defaults to Config.DEFAULT_INPUT (" + Config.DEFAULT_INPUT + ").");
+            return;
+        }
+
+        String extension = extensionOf(filePath);
+        if (!extension.equals("xlsx") && !extension.equals("csv")) {
+            System.err.println("Unsupported file extension '" + extension + "' for input '" + filePath + "'. "
+                    + "Only .xlsx and .csv are supported.");
+            System.exit(1);
+            return;
+        }
+
+        try {
+            if (extension.equals("csv")) {
+                new CSVReader(filePath).read();
+            } else {
+                new ExcelReader(filePath).read();
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading the " + extension.toUpperCase() + " file '" + filePath + "': " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static String extensionOf(String filePath) {
+        int dot = filePath.lastIndexOf('.');
+        if (dot < 0 || dot == filePath.length() - 1) return "";
+        return filePath.substring(dot + 1).toLowerCase();
+    }
+}

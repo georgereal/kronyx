@@ -1,0 +1,201 @@
+package com.threadestimator;
+
+import org.apache.poi.ooxml.util.SAXHelper;
+import org.apache.poi.ooxml.util.SAXHelper;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.xssf.usermodel.XSSFComment;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+import javax.xml.parsers.ParserConfigurationException;
+import org.apache.poi.ooxml.POIXMLException;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.XMLReader;
+
+/**
+ * Streams an xlsx workbook through the Apache POI XSSF SAX (event) reader, so the
+ * workbook is never materialised as a full {@code XSSFWorkbook}. Only header row
+ * metadata is retained and each data row is processed and discarded as it arrives.
+ *
+ * <p>Formula cells report their cached value (the value Excel last stored), so
+ * numeric formulas stay numeric and string formulas stay string, exactly like a
+ * normal workbook read. The public API ({@link #ExcelReader(String)} / {@link #read()})
+ * and the emitted output format are unchanged.</p>
+ */
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Parse a file size: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        double value;
+        try {
+            value = Double.parseDouble(upper.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String suffix = upper.replaceAll("[0-9.]", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Column indexes for the position-independent headers, resolved from the header row. */
+    private static final class HeaderIndex {
+        int githuburl = -1;
+        int reponame = -1;
+        int filesize = -1;
+
+        boolean complete() {
+            return githuburl >= 0 && reponame >= 0 && filesize >= 0;
+        }
+    }
+
+    /** Collects header metadata, then consumes data rows and prints one line per usable row. */
+    private static final class EventSheetHandler implements SheetContentsHandler {
+        private final HeaderIndex index = new HeaderIndex();
+        private boolean headerRowSeen = false;
+        private boolean inHeaderRow = false;
+        private final Map<Integer, String> rowValues = new HashMap<>();
+
+        @Override
+        public void startRow(int rowNum) {
+            inHeaderRow = !headerRowSeen;
+            rowValues.clear();
+        }
+
+        @Override
+        public void endRow(int rowNum) {
+            if (headerRowSeen && !inHeaderRow) {
+                processRow();
+            }
+        }
+
+        @Override
+        public void cell(String cellReference, String formattedValue, XSSFComment comment) {
+            int col = columnIndex(cellReference);
+            if (col < 0) return;
+            String value = formattedValue == null ? "" : formattedValue;
+            if (!headerRowSeen) {
+                // First data row: treat it as the header row and resolve column positions.
+                indexCandidate(value.trim().toLowerCase(Locale.ROOT), col);
+                rowValues.put(col, value);
+            } else if (inHeaderRow) {
+                indexCandidate(value.trim().toLowerCase(Locale.ROOT), col);
+            } else {
+                rowValues.put(col, value);
+            }
+        }
+
+        /** True when the header row is complete: all three required headers have been located. */
+        boolean headerComplete() {
+            return index.complete();
+        }
+
+        private void indexCandidate(String lower, int col) {
+            if (lower.equals("githuburl")) index.githuburl = col;
+            else if (lower.equals("reponame")) index.reponame = col;
+            else if (lower.equals("filesize")) index.filesize = col;
+        }
+
+        /** Converts an A1 reference like "C5" into a 0-based column index (only column letters). */
+        private static int columnIndex(String cellReference) {
+            if (cellReference == null) return -1;
+            int i = 0;
+            int n = cellReference.length();
+            int col = 0;
+            while (i < n && Character.isLetter(cellReference.charAt(i))) {
+                char c = Character.toUpperCase(cellReference.charAt(i));
+                if (c < 'A' || c > 'Z') return -1;
+                col = col * 26 + (c - 'A' + 1);
+                i++;
+            }
+            return i == 0 ? -1 : col - 1;
+        }
+
+        private void processRow() {
+            if (!index.complete()) return;
+            String url = rowValues.getOrDefault(index.githuburl, "");
+            String name = rowValues.getOrDefault(index.reponame, "");
+            String size = rowValues.getOrDefault(index.filesize, "");
+            if (url.isEmpty() || name.isEmpty() || size.isEmpty()) return;
+            String formatted = String.format("[%s](%s),%s,%s",
+                    name, url, name, formatFilesize(parseFileSize(size)));
+            System.out.println(formatted);
+        }
+    }
+
+    /** Streams the first sheet using the event-based XSSF SAX reader so no full workbook object is constructed. */
+    public void read() throws IOException {
+        try (InputStream in = new FileInputStream(filePath);
+             OPCPackage pkg = OPCPackage.open(in)) {
+
+            XSSFReader reader = new XSSFReader(pkg);
+            SharedStringsTable sharedStrings = reader.getSharedStringsTable();
+
+            final EventSheetHandler handler = new EventSheetHandler();
+
+            // 4-arg ctor: styles, sharedStrings, contents handler, DataFormatter, and whether to
+            // treat shared strings as formatted values (true -> formula results/cached values are
+            // reported as formatted text, so numeric formulas stay numeric and string formulas stay string).
+            XSSFSheetXMLHandler sheetHandler = new XSSFSheetXMLHandler(
+                    null, sharedStrings, handler, new DataFormatter(), true);
+
+            XMLReader xmlReader;
+            try {
+                xmlReader = SAXHelper.newXMLReader();
+            } catch (ParserConfigurationException | SAXException e) {
+                throw new IOException("Unable to create SAX reader", e);
+            }
+
+            // Read only the first sheet's XML stream so the workbook is streamed, not materialised.
+            try (InputStream sheetStream = reader.getSheetsData().iterator().next()) {
+                sheetHandler.process(xmlReader, new InputSource(
+                        new InputStreamReader(sheetStream, StandardCharsets.UTF_8)));
+            }
+        } catch (POIXMLException e) {
+            throw new IOException(e);
+        } catch (SAXException e) {
+            throw new IOException(e);
+        }
+    }
+}

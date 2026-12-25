@@ -1,0 +1,25 @@
+{
+ "id": "59439dff7147",
+ "run": "results/ide-matrix/csv-solar-v20-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 167,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mJFSUr && mvn -q test > /tmp/testlog2.txt 2>&1; echo \"MNS=$?\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mJFSUr/src/test/java/com/threadestimator/CSVReaderTest.java:[27,43] cannot find symbol\n  symbol:   method newWriter(java.io.FileOutputStream,java.nio.charset.Charset)\n  location: class java.io.OutputStreamWriter\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mJFSUr/src/test/java/com/threadestimator/CSVReaderTest.java:[27,43] cannot find symbol\n[ERROR]   symbol:   method newWriter(java.io.FileOutputStream,java.nio.charset.Charset)\n[ERROR]   location: class java.io.OutputStreamWriter\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 27,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method newWriter(java.io.FileOutputStream,java.nio.charset.Charset)",
+    "location": "class java.io.OutputStreamWriter"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "7ff592c11a031d0183952b0779ae20675ec5eb35",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "d862d0644445a8853eaabe17653305231339c987",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "d3f5c5790e9b83261ba523919d0fa0fba1334d34"
+ }
+}

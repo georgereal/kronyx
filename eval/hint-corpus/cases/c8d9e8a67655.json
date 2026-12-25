@@ -1,0 +1,57 @@
+{
+ "id": "c8d9e8a67655",
+ "run": "results/ide-matrix/cp-on-qwen-or/qwen_qwen3-coder-next/lean/session.jsonl",
+ "seq": 120,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW && mvn compile 2>&1 | head -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[29,46] cannot find symbol\n  symbol:   method getCellFormulaEvaluator()\n  location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[72,46] cannot find symbol\n  symbol:   method getCellFormulaEvaluator()\n  location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[121,46] cannot find symbol\n  symbol:   method getCellFormulaEvaluator()\n  location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[171,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[325,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[INFO] 5 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.874 s\n[INFO] Finished at: 2026-12-16T17:43:42+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[29,46] cannot find symbol\n[ERROR]   symbol:   method getCellFormulaEvaluator()\n[ERROR]   location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[72,46] cannot find symbol\n[ERROR]   symbol:   method getCellFormulaEvaluator()\n[ERROR]   location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[121,46] cannot find symbol\n[ERROR]   symbol:   method getCellFormulaEvaluator()\n[ERROR]   location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[171,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1d0uBW/src/main/java/com/threadestimator/ExcelReader.java:[325,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 29,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellFormulaEvaluator()",
+    "location": "variable cell of type org.apache.poi.ss.usermodel.Cell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 72,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellFormulaEvaluator()",
+    "location": "variable cell of type org.apache.poi.ss.usermodel.Cell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 121,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellFormulaEvaluator()",
+    "location": "variable cell of type org.apache.poi.ss.usermodel.Cell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 171,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 325,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "f5205a2df3210121f01c871565ff527b34b8dec8"
+ }
+}

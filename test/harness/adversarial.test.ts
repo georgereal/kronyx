@@ -95,6 +95,7 @@ describe("adversarial: loop escalation (scripted model, real kernel)", () => {
 			acting(call("u1", "task_update", { id: "inv1", status: "blocked", reason: "no module found" })),
 			acting(call("rp", "task_replace", replacement)),
 			finish("replaced the board"),
+			finish('{"steps":[{"task":"t1","step":"s1","done":true,"reason":"written"}]}'),
 		];
 		const log = new MemoryEventLog(() => 1);
 		const { model } = scriptedModel(script);

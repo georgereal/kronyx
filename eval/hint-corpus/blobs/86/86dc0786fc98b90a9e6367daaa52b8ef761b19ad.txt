@@ -1,0 +1,96 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+/**
+ * Reads a CSV file with the same three columns as ExcelReader
+ * (githuburl, reponame, filesize), matched by header name case-insensitively,
+ * and prints one "[reponame](githuburl),reponame,size" line per valid row.
+ */
+public class CSVReader {
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        try (Reader reader = Files.newBufferedReader(java.nio.file.Path.of(filePath), StandardCharsets.UTF_8);
+             BufferedReader br = new BufferedReader(reader)) {
+            String headerLine = br.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            String[] headers = parseCsvLine(headerLine);
+            for (int i = 0; i < headers.length; i++) {
+                String h = headers[i].trim().toLowerCase();
+                if (h.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (h.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                if (h.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String[] cols = parseCsvLine(line);
+                if (cols.length <= Math.max(githuburlIdx, Math.max(reponameIdx, filesizeIdx))) continue;
+
+                String githuburl = cols[githuburlIdx].trim();
+                String reponame  = cols[reponameIdx].trim();
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                String filesizeText = cols[filesizeIdx].trim();
+                if (filesizeText.isEmpty()) continue;
+
+                double filesize = ExcelReader.parseFileSizeText(filesizeText);
+                String formattedSize = ExcelReader.formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    /** Parse a size string: plain bytes or KB/MB/GB suffixed values (reuses ExcelReader's logic). */
+    private static double parseFileSize(String text) {
+        return ExcelReader.parseFileSizeText(text);
+    }
+
+    /** Minimal RFC-4180-style parser supporting quoted fields (with doubled quotes inside quotes). */
+    private static String[] parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        cur.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    cur.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(cur.toString());
+                cur.setLength(0);
+            } else {
+                cur.append(c);
+            }
+        }
+        fields.add(cur.toString());
+        return fields.toArray(new String[0]);
+    }
+}

@@ -1,0 +1,25 @@
+{
+ "id": "7475182fe5b2",
+ "run": "results/ide-matrix/adv-solar-v12-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 130,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[90,30] no suitable method found for read((row)->{ },this::printRow)\n    method com.threadestimator.ExcelReader.read() is not applicable\n      (actual and formal argument lists differ in length)\n    method com.threadestimator.ExcelReader.read(java.util.function.Consumer<com.threadestimator.RepoRow>) is not applicable\n      (actual and formal argument lists differ in length)\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[90,30] no suitable method found for read((row)->{ },this::printRow)\n[ERROR]     method com.threadestimator.ExcelReader.read() is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR]     method com.threadestimator.ExcelReader.read(java.util.function.Consumer<com.threadestimator.RepoRow>) is not applicable\n[ERROR]       (actual and formal argument lists differ in length)\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 90,
+   "column": 30,
+   "message": "no suitable method found for read((row)->{ },this::printRow)",
+   "detail": {
+    "cause": "method com.threadestimator.ExcelReader.read() is not applicable (actual and formal argument lists differ in length) method com.threadestimator.ExcelReader.read(java.util.function.Consumer<com.threadestimator.RepoRow>) is not applicable (actual and formal argument lists differ in length)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "61f65f49171f109300cf32b93f177cc495ddcf76",
+  "src/main/java/com/threadestimator/RowSource.java": "2485bdbeaa82d7f6a92c69192a12b58ca9231f65",
+  "src/main/java/com/threadestimator/CSVReader.java": "18300b781992f49afe2f8e22f60298215690b281",
+  "src/main/java/com/threadestimator/ExcelReader.java": "ec753d043573d688dc8fb82ca25dc0e790b96424"
+ }
+}

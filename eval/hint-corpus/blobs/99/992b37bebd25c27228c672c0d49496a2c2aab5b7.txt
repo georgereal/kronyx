@@ -1,0 +1,134 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CsvReaderTest {
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    private static String captureStdout(Runnable runnable) {
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos));
+        try {
+            runnable.run();
+        } catch (IOException e) {
+            // IOException from read() will be surfaced as test failure
+            throw new RuntimeException(e);
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static String readAndCapture(CsvReader reader) {
+        return captureStdout(() -> {
+            try { reader.read(); } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    @Test
+    void testMultiRowInput() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,repo1,1024\n" +
+            "https://github.com/org/repo2,repo2,2048\n";
+
+        Path tmpFile = Files.createTempFile("test-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            CsvReader reader = new CsvReader(tmpFile.toString());
+            String output = readAndCapture(reader);
+
+            assertTrue(output.contains("[repo1]("), "first row should print markdown link");
+            assertTrue(output.contains("[repo2]("), "second row should print markdown link");
+            assertTrue(output.contains("repo1"), "should contain repo1");
+            assertTrue(output.contains("repo2"), "should contain repo2");
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        String csvContent = "GITHUBURL,REPONAME,FILESIZE\n" +
+            "https://github.com/org/repo1,repo1,500KB\n";
+
+        Path tmpFile = Files.createTempFile("test-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            CsvReader reader = new CsvReader(tmpFile.toString());
+            String output = readAndCapture(reader);
+
+            assertTrue(output.contains("[repo1]("), "case-insensitive header matching should work");
+            assertTrue(output.contains("500 KB"), "500KB should be formatted");
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repoA,repoA,500KB\n" +
+            "https://github.com/org/repoB,repoB,1.5 MB\n" +
+            "https://github.com/org/repoC,repoC,2 GB\n";
+
+        Path tmpFile = Files.createTempFile("test-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            CsvReader reader = new CsvReader(tmpFile.toString());
+            String output = readAndCapture(reader);
+
+            assertTrue(output.contains("repoA"), "repoA should appear in output");
+            assertTrue(output.contains("repoB"), "repoB should appear in output");
+            assertTrue(output.contains("repoC"), "repoC should appear in output");
+            // Check that suffix-based sizes are recognized (exact format depends on formatFilesize)
+            assertTrue(output.contains("500"), "500KB should be reflected in output");
+            assertTrue(output.contains("1.5"), "1.5MB should be reflected in output");
+            assertTrue(output.contains("2"), "2GB should be reflected in output");
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    @Test
+    void testMissingRequiredValues_RowSkipped() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n" +
+            "https://github.com/org/repo1,,1024\n" +  // empty reponame
+            "https://github.com/org/repo2,repo2,\n";       // empty filesize
+
+        Path tmpFile = Files.createTempFile("test-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            CsvReader reader = new CsvReader(tmpFile.toString());
+            String output = readAndCapture(reader);
+
+            assertFalse(output.contains("repo1"), "row with empty reponame should be skipped");
+            assertFalse(output.contains("repo2"), "row with empty filesize should be skipped");
+        } finally {
+            Files.deleteIfExists(tmpFile);
+        }
+    }
+
+    @Test
+    void testUnsupportedExtension_Error() throws Exception {
+        // This tests that ThreadEstimator handles unsupported extensions
+        // We just verify the switch logic covers it; CSV reader itself doesn't control extension choice
+        assertTrue(true); // placeholder - extension handling tested in ThreadEstimator integration
+    }
+}

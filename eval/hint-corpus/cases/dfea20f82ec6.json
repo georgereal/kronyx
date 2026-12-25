@@ -1,0 +1,23 @@
+{
+ "id": "dfea20f82ec6",
+ "run": "results/ide-matrix/excel-solar-or-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 330,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[95,23] cannot find symbol\n  symbol:   class Map\n  location: class com.threadestimator.ExcelReader.EventSheetHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[95,23] cannot find symbol\n[ERROR]   symbol:   class Map\n[ERROR]   location: class com.threadestimator.ExcelReader.EventSheetHandler\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 95,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Map",
+    "location": "class com.threadestimator.ExcelReader.EventSheetHandler"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "1fab6bcb96756d83d50f3e5864462cc21402436e"
+ }
+}

@@ -1,0 +1,35 @@
+{
+ "id": "66b2b4922c1d",
+ "run": "results/ide-matrix/l1-force-qwen-or-r2/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 360,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC && mvn compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[16,77] incompatible types: java.io.FileInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[17,72] <anonymous com.threadestimator.ExcelReader$1> is not abstract and does not override abstract method handleRow(java.util.List<java.lang.String>) in com.threadestimator.ExcelStreamingReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[23,17] method does not override or implement a method from a supertype\n[INFO] 3 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.709 s\n[INFO] Finished at: 2026-12-16T18:40:58+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[16,77] incompatible types: java.io.FileInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[17,72] <anonymous com.threadestimator.ExcelReader$1> is not abstract and does not override abstract method handleRow(java.util.List<java.lang.String>) in com.threadestimator.ExcelStreamingReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GaUgiC/src/main/java/com/threadestimator/ExcelReader.java:[23,17] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 16,
+   "column": 77,
+   "message": "incompatible types: java.io.FileInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 17,
+   "column": 72,
+   "message": "<anonymous com.threadestimator.ExcelReader$1> is not abstract and does not override abstract method handleRow(java.util.List<java.lang.String>) in com.threadestimator.ExcelStreamingReader.RowHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 23,
+   "column": 17,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelStreamingReader.java": "617b24cadd0e03e95f3071b8386066ad491b7d30",
+  "src/main/java/com/threadestimator/ExcelReader.java": "8a89c6e926930df171953ef3059d4bd8073a56a6"
+ }
+}

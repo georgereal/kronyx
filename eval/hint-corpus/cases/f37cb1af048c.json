@@ -1,0 +1,73 @@
+{
+ "id": "f37cb1af048c",
+ "run": "results/ide-matrix/l1-se-qwen-or-r7/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 291,
+ "by": "model",
+ "command": "mvn compile 2>&1 | grep -A5 \"ERROR\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[137,78] cannot find symbol\n  symbol:   class Attributes\n  location: class com.threadestimator.ExcelReader.HeaderFinder\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[209,78] cannot find symbol\n  symbol:   class Attributes\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[282,31] non-static method parseFileSize(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[283,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[310,29] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[311,70] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[330,61] cannot find symbol\n  symbol:   method getSheetId()\n  location: variable sheets of type org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator\n[INFO] 7 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[137,78] cannot find symbol\n[ERROR]   symbol:   class Attributes\n[ERROR]   location: class com.threadestimator.ExcelReader.HeaderFinder\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[209,78] cannot find symbol\n[ERROR]   symbol:   class Attributes\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[282,31] non-static method parseFileSize(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[283,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[310,29] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[311,70] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-QVNxJY/src/main/java/com/threadestimator/ExcelReader.java:[330,61] cannot find symbol\n[ERROR]   symbol:   method getSheetId()\n[ERROR]   location: variable sheets of type org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 137,
+   "column": 78,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Attributes",
+    "location": "class com.threadestimator.ExcelReader.HeaderFinder"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 209,
+   "column": 78,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Attributes",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 282,
+   "column": 31,
+   "message": "non-static method parseFileSize(java.lang.String) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 283,
+   "column": 36,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 310,
+   "column": 29,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 311,
+   "column": 70,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 330,
+   "column": 61,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getSheetId()",
+    "location": "variable sheets of type org.apache.poi.xssf.eventusermodel.XSSFReader.SheetIterator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "e12da7757a0b2fe569f246512e277160deee9683"
+ }
+}

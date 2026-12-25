@@ -1,0 +1,25 @@
+{
+ "id": "ce2fd17032ee",
+ "run": "results/ide-matrix/adv-solar-v6-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 252,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[170,58] incompatible types: bad type in switch expression\n    void cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[170,58] incompatible types: bad type in switch expression\n[ERROR]     void cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 170,
+   "column": 58,
+   "message": "incompatible types: bad type in switch expression",
+   "detail": {
+    "cause": "void cannot be converted to java.util.List<com.threadestimator.RepoRow>"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "69509d61b3a2a108e928099af7e5b921483521cd",
+  "src/main/java/com/threadestimator/CsvReader.java": "b9a4dac9830f3cddbab0813fc572c3e6781b8868",
+  "src/main/java/com/threadestimator/Sizes.java": "fcbbb34b662f00a1a4b4f45e9d50a0ae8b7abc8a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "95e4e80f85bb434d0a0e5dc579fea7922cd8ae31"
+ }
+}

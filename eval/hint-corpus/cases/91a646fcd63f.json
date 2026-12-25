@@ -1,0 +1,50 @@
+{
+ "id": "91a646fcd63f",
+ "run": "results/ide-matrix/csv-nemotron-r34/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 108,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[29,17] cannot find symbol\n  symbol:   variable Files\n  location: class com.threadestimator.ThreadEstimator  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[29,30] cannot find symbol\n  symbol:   variable Paths\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[32,21] cannot find symbol\n  symbol:   class CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[32,47] cannot find symbol\n  symbol:   class CsvReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[29,17] cannot find symbol\n[ERROR]   symbol:   variable Files\n[ERROR]   location: class com.threadestimator.ThreadEstimator  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[29,30] cannot find symbol\n[ERROR]   symbol:   variable Paths\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[32,21] cannot find symbol\n[ERROR]   symbol:   class CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-k8x1YV/src/main/java/com/threadestimator/ThreadEstimator.java:[32,47] cannot find symbol\n[ERROR]   symbol:   class CsvReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Files",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 29,
+   "column": 30,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Paths"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 32,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CsvReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 32,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class CsvReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ea817d57a3d3369ae36a0e75d6d3c5380ca75865"
+ }
+}

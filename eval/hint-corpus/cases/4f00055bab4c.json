@@ -1,0 +1,38 @@
+{
+ "id": "4f00055bab4c",
+ "run": "results/ide-matrix/csv-nemotron-r2/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 148,
+ "by": "model",
+ "command": "mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[19,53] unreported exception java.io.FileNotFoundException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[19,29] unreported exception java.io.IOException; must be caught or declared to be thrown\n  exception thrown from implicit call to close() on resource variable 'br'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[24,39] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[19,53] unreported exception java.io.FileNotFoundException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[19,29] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR]   exception thrown from implicit call to close() on resource variable 'br'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[24,39] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 19,
+   "column": 53,
+   "message": "unreported exception java.io.FileNotFoundException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 19,
+   "column": 29,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {
+    "cause": "exception thrown from implicit call to close() on resource variable 'br'"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 24,
+   "column": 39,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7c5fab17b7ac4f7ab48b1d964107a5345c0d382d",
+  "src/main/java/com/threadestimator/CSVReader.java": "ac12a88770bc23fb8488973619b73bc86a59902d",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "d11e06d73a82b9042fd26c8e83e112a2556f3e93"
+ }
+}

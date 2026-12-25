@@ -1,0 +1,23 @@
+{
+ "id": "f1bd8019fa0d",
+ "run": "results/ide-matrix/excel-solar-or-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 273,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | head -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[196,47] cannot find symbol\n  symbol:   class XMLReaderWrapper\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-hJJbNl/src/main/java/com/threadestimator/ExcelReader.java:[196,47] cannot find symbol\n[ERROR]   symbol:   class XMLReaderWrapper\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 196,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XMLReaderWrapper",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "9868bc85b7bcd775d69cb4e516145c7cbdbe2dc4"
+ }
+}

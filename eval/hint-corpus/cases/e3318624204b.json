@@ -1,0 +1,64 @@
+{
+ "id": "e3318624204b",
+ "run": "results/ide-matrix/l1-se-qwen-or-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 361,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA && mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[195,27] method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[469,17] method read() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[277,13] cannot find symbol\n  symbol:   class SharedStringsTable\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[434,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[477,13] cannot find symbol\n  symbol:   class SharedStringsTable\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[478,26] cannot find symbol\n  symbol:   variable sheetStream\n  location: class com.threadestimator.ExcelReader\n[INFO] 6 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[195,27] method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[469,17] method read() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[277,13] cannot find symbol\n[ERROR]   symbol:   class SharedStringsTable\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[434,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[477,13] cannot find symbol\n[ERROR]   symbol:   class SharedStringsTable\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[478,26] cannot find symbol\n[ERROR]   symbol:   variable sheetStream\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 195,
+   "column": 27,
+   "message": "method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 469,
+   "column": 17,
+   "message": "method read() is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 277,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStringsTable",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 434,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 477,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStringsTable",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 478,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable sheetStream",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "4a8fd870a0cb72cb6377f8d6c27e68fe5572c8d3"
+ }
+}

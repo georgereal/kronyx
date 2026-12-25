@@ -41,7 +41,7 @@ const ATTACH_RE = /^--- attached file: (.+?) ---\n[\s\S]*?--- end \1 ---$/;
 
 /** Tools whose successful call mutates a path — later writes supersede every
  *  earlier result on that path (stale reads AND earlier write results). */
-const PATH_WRITE_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines"]);
+const PATH_WRITE_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "replace_lines"]);
 const FILE_EDITOR_WRITE_COMMANDS = new Set(["create", "str_replace", "insert", "undo_edit", "replace_function"]);
 
 const isPathWrite = (toolName: string, input: unknown): boolean => {

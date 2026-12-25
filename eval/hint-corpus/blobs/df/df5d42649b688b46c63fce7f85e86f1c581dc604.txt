@@ -1,0 +1,133 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Reads a CSV input file with the same columns as the Excel sheet:
+ * githuburl, reponame, filesize (matched by header name, case-insensitively).
+ */
+public class CsvReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath, StandardCharsets.UTF_8))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = findColumn(headerLine, Config.COL_GITHUB_URL);
+            int reponameIdx = findColumn(headerLine, Config.COL_REPO_NAME);
+            int filesizeIdx = findColumn(headerLine, Config.COL_FILE_SIZE);
+
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] fields = parseCsvLine(line);
+                if (fields.length == 0) continue;
+
+                String githuburl = getField(fields, githuburlIdx);
+                String reponame  = getField(fields, reponameIdx);
+                if (githuburl.isEmpty() || reponame.isEmpty()) continue;
+
+                String sizeText = getField(fields, filesizeIdx);
+                if (sizeText.isEmpty()) continue;
+
+                double filesize = parseFileSize(sizeText);
+
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    private int findColumn(String headerLine, String target) {
+        String[] fields = parseCsvLine(headerLine);
+        for (int i = 0; i < fields.length; i++) {
+            if (fields[i].equalsIgnoreCase(target)) return i;
+        }
+        return -1;
+    }
+
+    private String getField(String[] fields, int index) {
+        return index < fields.length ? fields[index] : "";
+    }
+
+    /** Minimal RFC-4180-style parser: supports quoted fields and escaped quotes. */
+    private static String[] parseCsvLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    /** Parse a file size value: plain bytes or KB/MB/GB suffixed strings (case-insensitive). */
+    private double parseFileSize(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(upper.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("\\s", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

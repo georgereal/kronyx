@@ -196,6 +196,7 @@ export async function emitHarnessContextManifest(
 		...(ctx.hiddenTools?.length ? { hiddenTools: [...ctx.hiddenTools] } : {}),
 		...(ctx.stripped ? { stripped: true } : {}),
 		...(ctx.implementationStartLocked ? { implementationStartLocked: true } : {}),
+		...(ctx.controls ? { controls: ctx.controls } : {}),
 	});
 	const manifest = ctx.behavior.context.manifest ? await ctx.behavior.context.manifest(request) : buildHarnessContextManifest(request);
 	await ctx.emit({ type: "context.manifest", manifest });

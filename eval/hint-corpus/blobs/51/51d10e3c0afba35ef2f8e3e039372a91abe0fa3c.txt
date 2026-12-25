@@ -1,0 +1,297 @@
+package com.threadestimator;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Reads a repository row (GitHub URL, repo name, file size) from a CSV or XLSX file.
+ * The extension decides the reader: .csv uses CSVReader, .xlsx uses ExcelReader.
+ */
+public class RepoReader {
+
+    private static final Pattern SIZE_WITH_UNIT =
+            Pattern.compile("^\\s*(\\d+(?:\\.\\d+)?)\\s*(B|KB|MB|GB|TB)\\s*$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PLAIN_SIZE = Pattern.compile("^\\s*-?\\d+(?:\\.\\d+)?\\s*$");
+
+    public enum Format { DEFAULT, CSV }
+
+    /** One repo row before merging; size is in bytes. */
+    public record RepoRow(String githubUrl, String repoName, double sizeBytes, long sourceLineNumber) {
+    }
+
+    /** Raw row parsed from a single file, before merging/deduping. */
+    private record RawRow(String githubUrl, String repoName, String sizeText, long lineNumber) {
+    }
+
+    /** A row that was skipped because its size could not be parsed. */
+    private record BadRow(String fileName, long lineNumber, String value) {
+    }
+
+    /** Result of reading every input file in order. */
+    public record InputResult(List<RepoRow> rows, List<BadRow> skipped, int malformedCount) {
+    }
+
+    /** All parsing helpers shared by the CSV and XLSX readers. */
+    public static final class SizeParser {
+
+        private SizeParser() {
+        }
+
+        /** Parse a human-readable size ("1.5 MB", "512KB", "1024") into bytes. Returns null when unparseable. */
+        public static Double parse(String text) {
+            String trimmed = text == null ? "" : text.trim();
+            if (trimmed.isEmpty()) return null;
+
+            Matcher unitMatch = SIZE_WITH_UNIT.matcher(trimmed);
+            if (unitMatch.matches()) {
+                double value = Double.parseDouble(unitMatch.group(1));
+                String unit = unitMatch.group(2).toUpperCase();
+                return switch (unit) {
+                    case "B" -> value;
+                    case "KB" -> value * 1024;
+                    case "MB" -> value * 1024 * 1024;
+                    case "GB" -> value * 1024 * 1024 * 1024;
+                    case "TB" -> value * 1024 * 1024 * 1024 * 1024;
+                    default -> throw new IllegalStateException("unreachable");
+                };
+            }
+            if (PLAIN_SIZE.matcher(trimmed).matches()) {
+                return Double.parseDouble(trimmed);
+            }
+            return null;
+        }
+
+        /** Format bytes for human output (B/KB/MB/GB/TB). */
+        public static String format(double bytes) {
+            if (bytes <= 0) return "0 B";
+            final String[] units = {"B", "KB", "MB", "GB", "TB"};
+            int unitIndex = 0;
+            double size = bytes;
+            while (size >= 1024 && unitIndex < units.length - 1) {
+                size /= 1024;
+                unitIndex++;
+            }
+            if (unitIndex == 0) {
+                return String.format("%.0f %s", size, units[unitIndex]);
+            }
+            return String.format("%.2f %s", size, units[unitIndex]);
+        }
+
+        /** Plain byte count, no unit suffix. */
+        public static String formatPlain(double bytes) {
+            if (bytes <= 0) return "0";
+            long rounded = Math.round(bytes);
+            return Long.toString(rounded);
+        }
+    }
+
+    /** Reads one file into raw rows (line numbers come from the source file). */
+    public interface RawSource {
+        List<RawRow> read() throws Exception;
+    }
+
+    private static final String[] CSV_HEADERS = {Config.COL_GITHUB_URL, Config.COL_REPO_NAME, Config.COL_FILE_SIZE};
+
+    public static final class CsvSource implements RawSource {
+
+        private final String filePath;
+
+        public CsvSource(String filePath) {
+            this.filePath = filePath;
+        }
+
+        @Override
+        public List<RawRow> read() throws Exception {
+            List<RawRow> rows = new ArrayList<>();
+            try (java.io.BufferedReader reader = java.nio.file.Files.newBufferedReader(new File(filePath).toPath(),
+                    java.nio.charset.StandardCharsets.UTF_8)) {
+                String headerLine = reader.readLine();
+                if (headerLine == null) return rows;
+                String[] header = headerLine.split(",", -1);
+                int urlIdx = indexOfIgnoreCase(header, Config.COL_GITHUB_URL);
+                int nameIdx = indexOfIgnoreCase(header, Config.COL_REPO_NAME);
+                int sizeIdx = indexOfIgnoreCase(header, Config.COL_FILE_SIZE);
+                if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+                    throw new IllegalArgumentException("Missing required columns in " + filePath
+                            + " (expected " + String.join(", ", CSV_HEADERS) + ")");
+                }
+                String line;
+                long lineNumber = 1;
+                while ((line = reader.readLine()) != null) {
+                    lineNumber++;
+                    if (line.isBlank()) continue;
+                    String[] cols = line.split(",", -1);
+                    String url = cell(cols, urlIdx);
+                    String name = cell(cols, nameIdx);
+                    String size = cell(cols, sizeIdx);
+                    if (url.isBlank() && name.isBlank() && size.isBlank()) continue;
+                    rows.add(new RawRow(url, name, size, lineNumber));
+                }
+            }
+            return rows;
+        }
+
+        private static int indexOfIgnoreCase(String[] header, String name) {
+            for (int i = 0; i < header.length; i++) {
+                if (header[i] == null) continue;
+                if (header[i].trim().equalsIgnoreCase(name)) return i;
+            }
+            return -1;
+        }
+
+        private static String cell(String[] cols, int idx) {
+            if (idx < 0 || idx >= cols.length) return "";
+            return cols[idx].trim();
+        }
+    }
+
+    public static final class ExcelSource implements RawSource {
+
+        private final String filePath;
+
+        public ExcelSource(String filePath) {
+            this.filePath = filePath;
+        }
+
+        @Override
+        public List<RawRow> read() throws Exception {
+            List<RawRow> rows = new ArrayList<>();
+            try (java.io.InputStream in = new java.io.FileInputStream(filePath);
+                 org.apache.poi.xssf.usermodel.XSSFWorkbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(in)) {
+                org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+                int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+                boolean headerParsed = false;
+                for (org.apache.poi.ss.usermodel.Row row : sheet) {
+                    if (!headerParsed) {
+                        for (org.apache.poi.ss.usermodel.Cell cell : row) {
+                            if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                                String val = cell.getStringCellValue().trim().toLowerCase();
+                                if (val.equals(Config.COL_GITHUB_URL)) urlIdx = cell.getColumnIndex();
+                                if (val.equals(Config.COL_REPO_NAME)) nameIdx = cell.getColumnIndex();
+                                if (val.equals(Config.COL_FILE_SIZE)) sizeIdx = cell.getColumnIndex();
+                            }
+                        }
+                        headerParsed = true;
+                        continue;
+                    }
+                    if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+                        throw new IllegalArgumentException("Missing required columns in " + filePath
+                                + " (expected " + String.join(", ", CSV_HEADERS) + ")");
+                    }
+                    String url = cellString(row, urlIdx);
+                    String name = cellString(row, nameIdx);
+                    String size = cellString(row, sizeIdx);
+                    if (url.isBlank() && name.isBlank() && size.isBlank()) continue;
+                    rows.add(new RawRow(url, name, size, row.getRowNum() + 1));
+                }
+            }
+            return rows;
+        }
+
+        private static String cellString(org.apache.poi.ss.usermodel.Row row, int idx) {
+            org.apache.poi.ss.usermodel.Cell cell = row.getCell(idx);
+            if (cell == null || cell.getCellType() == org.apache.poi.ss.usermodel.CellType.BLANK) return "";
+            if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                return cell.getStringCellValue().trim();
+            }
+            if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC) {
+                return cell.getNumericCellValue().toString();
+            }
+            return String.valueOf(cell.getCellType());
+        }
+    }
+
+    /** Reads every input file in order, skipping malformed sizes (not deduplicated yet). */
+    public static InputResult readAll(List<String> paths) throws Exception {
+        List<RawRow> all = new ArrayList<>();
+        List<BadRow> bad = new ArrayList<>();
+        for (String path : paths) {
+            RawSource source = isXlsx(path) ? new ExcelSource(path) : new CsvSource(path);
+            for (RawRow row : source.read()) {
+                Double size = SizeParser.parse(row.sizeText());
+                if (size == null) {
+                    bad.add(new BadRow(path, row.lineNumber(), row.sizeText()));
+                    continue;
+                }
+                all.add(new RepoRow(row.githubUrl(), row.repoName(), size, row.lineNumber()));
+            }
+        }
+        return new InputResult(all, bad, bad.size());
+    }
+
+    public static boolean isXlsx(String path) {
+        String name = path.toLowerCase(java.util.Locale.ROOT);
+        return name.endsWith(".xlsx");
+    }
+
+    /** Deduplicates by githuburl keeping the first occurrence. */
+    public static List<RepoRow> dedupe(List<RepoRow> rows) {
+        Map<String, RepoRow> seen = new LinkedHashMap<>();
+        for (RepoRow row : rows) {
+            seen.putIfAbsent(row.githubUrl(), row);
+        }
+        return new ArrayList<>(seen.values());
+    }
+
+    /** Human-readable markdown rows in the given order. */
+    public static String formatDefault(List<RepoRow> rows) {
+        StringBuilder sb = new StringBuilder();
+        for (RepoRow row : rows) {
+            sb.append("[").append(row.repoName()).append("](").append(row.githubUrl())
+                    .append("),").append(row.repoName()).append(',')
+                    .append(SizeParser.format(row.sizeBytes())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** CSV rows with a header and plain byte sizes. */
+    public static String formatCsv(List<RepoRow> rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(Config.COL_GITHUB_URL).append(',').append(Config.COL_REPO_NAME).append(',').append(Config.COL_FILE_SIZE).append('\n');
+        for (RepoRow row : rows) {
+            sb.append(row.githubUrl()).append(',').append(row.repoName()).append(',')
+                    .append(SizeParser.formatPlain(row.sizeBytes())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    public static List<RepoRow> sort(List<RepoRow> rows, String sort) {
+        List<RepoRow> copy = new ArrayList<>(rows);
+        if (sort == null || sort.isEmpty() || "input".equalsIgnoreCase(sort)) return copy;
+        switch (sort.toLowerCase(java.util.Locale.ROOT)) {
+            case "size":
+                copy.sort((a, b) -> {
+                    int cmp = Double.compare(b.sizeBytes(), a.sizeBytes());
+                    return cmp != 0 ? cmp : Integer.compare(indexOf(rows, a), indexOf(rows, b));
+                });
+                return copy;
+            case "name":
+                copy.sort((a, b) -> {
+                    int cmp = a.repoName().compareToIgnoreCase(b.repoName());
+                    if (cmp != 0) cmp = a.repoName().compareTo(b.repoName());
+                    if (cmp != 0) cmp = a.githubUrl().compareTo(b.githubUrl());
+                    return cmp != 0 ? cmp : Integer.compare(indexOf(rows, a), indexOf(rows, b));
+                });
+                return copy;
+            default:
+                throw new IllegalArgumentException("Unknown sort order: " + sort);
+        }
+    }
+
+    private static int indexOf(List<RepoRow> rows, RepoRow row) {
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i) == row) return i;
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    public static List<RepoRow> top(List<RepoRow> rows, int n) {
+        if (n < 0) throw new IllegalArgumentException("--top must be >= 0");
+        return n == 0 ? List.of() : new ArrayList<>(rows.subList(0, Math.min(n, rows.size())));
+    }
+}

@@ -185,6 +185,7 @@ describe("full-suite finish gate", () => {
 			script: [
 				acting(call("c-t1", "task_create", { id: "t1", title: "stream impl", acceptance: { kind: "command", command: "mvn -q test -Dtest=Foo" }, steps: [{ id: "s1", text: "do the work" }] })),
 				finish("done"),
+				finish('{"steps":[{"task":"t1","step":"s1","done":true,"reason":"done"}]}'),
 				acting(call("fix", "noop", {})),
 				acting(call("u1", "task_update", { id: "t1", status: "done" })),
 				finish("really done"),
@@ -214,6 +215,7 @@ describe("full-suite finish gate", () => {
 			script: [
 				acting(call("c-t1", "task_create", { id: "t1", title: "work", acceptance: { kind: "command", command: "npm test" }, steps: [{ id: "s1", text: "work" }] })),
 				finish("done"),
+				finish('{"steps":[{"task":"t1","step":"s1","done":true,"reason":"done"}]}'),
 			],
 		});
 		const outcome = await loop.run("do work");
@@ -236,6 +238,7 @@ describe("closeBoard", () => {
 				acting(call("tr", "task_replace", { tasks: [{ id: "t2", title: "new plan", acceptance: { kind: "none" }, steps: [{ id: "s1", text: "write a note" }] }] })),
 				acting(call("w", "write_file", { path: "notes.md", content: "hi" })),
 				finish("done"),
+				finish('{"steps":[{"task":"t2","step":"s1","done":true,"reason":"written"}]}'),
 			],
 		});
 		const outcome = await loop.run("do the thing");

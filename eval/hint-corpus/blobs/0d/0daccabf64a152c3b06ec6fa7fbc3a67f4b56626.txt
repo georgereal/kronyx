@@ -1,0 +1,208 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * CLI for ThreadEstimator: reads one or more repository report files
+ * (.csv or .xlsx) and prints one line per repository.
+ */
+public class ThreadEstimator {
+
+    private static final int EXIT_OK = 0;
+    private static final int EXIT_NO_ROWS = 2;
+    private static final int EXIT_USAGE = 1;
+
+    /** A parsed repository row. */
+    private record RepoRow(String githubUrl, String repoName, long bytes, int sourceLine, String sourceFile) { }
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        if (exitCode != EXIT_OK) {
+            System.exit(exitCode);
+        }
+    }
+
+    /** Program entry; returns the process exit code so it can be tested directly. */
+    static int run(String[] args) {
+        List<String> inputPaths = new ArrayList<>();
+        String sortKey = null;
+        Integer top = null;
+        String format = null;
+
+        for (String arg : args) {
+            if (arg == null) continue;
+            if (arg.startsWith("--sort=")) {
+                sortKey = arg.substring("--sort=".length()).trim().toLowerCase(Locale.ROOT);
+                if (!sortKey.equals("size") && !sortKey.equals("name")) {
+                    System.err.println("Error: unknown --sort value '" + sortKey + "' (use 'size' or 'name')");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--top=")) {
+                try {
+                    top = Integer.parseInt(arg.substring("--top=".length()).trim());
+                    if (top < 0) throw new NumberFormatException();
+                } catch (NumberFormatException e) {
+                    System.err.println("Error: --top expects a non-negative integer, got '" + arg + "'");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--format=")) {
+                format = arg.substring("--format=".length()).trim().toLowerCase(Locale.ROOT);
+                if (!format.equals("csv") && !format.equals("human")) {
+                    System.err.println("Error: unknown --format value '" + format + "' (use 'csv' or 'human')");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--")) {
+                System.err.println("Error: unknown option '" + arg + "'");
+                return EXIT_USAGE;
+            } else {
+                inputPaths.add(arg);
+            }
+        }
+
+        if (sortKey == null) sortKey = "none";
+        boolean human = format == null || format.equals("human");
+
+        if (inputPaths.isEmpty()) {
+            inputPaths.add(Config.DEFAULT_INPUT);
+        }
+
+        List<RepoRow> rows = new ArrayList<>();
+        int duplicateDrops = 0;
+
+        for (String path : inputPaths) {
+            String extension = extensionOf(path);
+            try {
+                if (extension.equals("csv")) {
+                    readCsv(path, rows);
+                } else if (extension.equals("xlsx")) {
+                    readExcel(path, rows);
+                } else {
+                    System.err.println("Error: unsupported input extension '" + extension
+                            + "' for '" + path + "' (expected .csv or .xlsx)");
+                    return EXIT_USAGE;
+                }
+            } catch (IOException e) {
+                System.err.println("Error: could not read '" + path + "': " + e.getMessage());
+                return EXIT_USAGE;
+            }
+        }
+
+        System.err.println("Dropped " + duplicateDrops + " duplicate githuburl(s).");
+
+        // Dedupe on githuburl, keeping the first occurrence (argument order).
+        List<RepoRow> deduped = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (RepoRow row : rows) {
+            if (!seen.add(row.githubUrl())) {
+                duplicateDrops++;
+            } else {
+                deduped.add(row);
+            }
+        }
+
+        if ("size".equals(sortKey)) {
+            deduped.sort(Comparator.comparingLong(RepoRow::bytes).reversed()
+                    .thenComparing(RepoRow::repoName, String.CASE_INSENSITIVE_ORDER));
+        } else if ("name".equals(sortKey)) {
+            deduped.sort(Comparator.comparing(RepoRow::repoName, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(RepoRow::githubUrl));
+        }
+
+        if (top != null && top < deduped.size()) {
+            deduped = new ArrayList<>(deduped.subList(0, top));
+        }
+
+        if (deduped.isEmpty()) {
+            System.out.println("Processed 0 repos, total size 0 B");
+            return EXIT_NO_ROWS;
+        }
+
+        Map<String, Long> totals = new LinkedHashMap<>();
+        long totalBytes = 0;
+        for (RepoRow row : deduped) {
+            if (human) {
+                System.out.printf("[%s](%s),%s,%s%n", row.repoName(), row.githubUrl(), row.repoName(), humanBytes(row.bytes()));
+            } else {
+                System.out.printf("%s,%s,%d%n", row.githubUrl(), row.repoName(), row.bytes());
+            }
+            totalBytes += row.bytes();
+        }
+
+        if (human) {
+            System.out.printf("Processed %d repos, total size %s%n", deduped.size(), humanBytes(totalBytes));
+        }
+
+        return EXIT_OK;
+    }
+
+    private static void readCsv(String path, List<RepoRow> rows) throws IOException {
+        for (CsvReader.Row row : new CsvReader(path).read()) {
+            rows.add(new RepoRow(row.githubUrl(), row.repoName(), row.bytes(), row.lineNumber(), path));
+        }
+    }
+
+    private static void readExcel(String path, List<RepoRow> rows) throws IOException {
+        // ExcelReader prints directly to stdout in the original format; capture that.
+        System.setProperty("threadestimator.capture", "1");
+        int before = rows.size();
+        List<String> printed = new ArrayList<>();
+        PrintStream original = System.out;
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (PrintStream sink = new PrintStream(buffer, true, java.nio.charset.StandardCharsets.UTF_8)) {
+            System.out = sink;
+            new ExcelReader(path).read();
+        } finally {
+            System.out = original;
+        }
+        for (String line : buffer.toString(java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+            if (line.isBlank()) continue;
+            // line: [reponame](url),reponame,size
+            int open = line.indexOf('](');
+            if (open < 0) continue;
+            int close = line.indexOf(')', open);
+            String name = line.substring(1, open);
+            String url = line.substring(open + 2, close);
+            String size = line.substring(close + 1);
+            int firstComma = size.indexOf(',');
+            if (firstComma < 0) continue;
+            long bytes = parseHumanSize(size.substring(firstComma + 1).trim());
+            rows.add(new RepoRow(url, name, bytes, -1, path));
+        }
+        // rows.size() bookkeeping
+        rows.setSize(before + (rows.size() - before));
+    }
+
+    private static long parseHumanSize(String text) {
+        Long parsed = CsvReader.parseSize(text);
+        return parsed == null ? 0 : parsed;
+    }
+
+    private static String humanBytes(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) return String.format("%.0f %s", size, units[unitIndex]);
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    private static String extensionOf(String path) {
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        int dot = path.lastIndexOf('.');
+        if (dot < 0 || dot < slash) return "";
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+}

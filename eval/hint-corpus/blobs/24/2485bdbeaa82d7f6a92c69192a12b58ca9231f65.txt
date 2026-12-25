@@ -1,0 +1,25 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.List;
+
+/**
+ * Source of repository rows, backed either by a CSV or an XLSX file.
+ *
+ * @param sourceName display name of the input file, used in diagnostic messages
+ */
+public interface RowSource {
+
+    /** @return display name of the input file, used in diagnostic messages */
+    String sourceName();
+
+    /**
+     * Read all rows.
+     *
+     * @param onMalformed called when a row's filesize cannot be parsed; the
+     *                   implementation must also print the diagnostic itself
+     * @return rows in input order (or sheet order for XLSX)
+     * @throws IOException if the file cannot be read or has no usable header row
+     */
+    List<RepoRow> read(java.util.function.Consumer<RepoRow> onMalformed) throws IOException;
+}

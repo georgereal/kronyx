@@ -1,0 +1,64 @@
+{
+ "id": "4aa09f09f372",
+ "run": "results/ide-matrix/excel-solar-or-r3/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 453,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo && mvn -q -o compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[281,17] cannot find symbol\n  symbol:   variable currentTypeAttr\n  location: class com.threadestimator.ExcelReader.SheetContentHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[294,17] cannot find symbol\n  symbol:   variable currentTypeAttr\n  location: class com.threadestimator.ExcelReader.SheetContentHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[145,64] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[146,41] com.threadestimator.ExcelReader.SheetRowSink is abstract; cannot be instantiated\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[263,17] cannot find symbol\n[ERROR]   symbol:   variable currentTypeAttr  [× 4 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetContentHandler  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[276,44] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[281,17] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-cauefo/src/main/java/com/threadestimator/ExcelReader.java:[294,17] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 281,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable currentTypeAttr",
+    "location": "class com.threadestimator.ExcelReader.SheetContentHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 294,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable currentTypeAttr",
+    "location": "class com.threadestimator.ExcelReader.SheetContentHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 145,
+   "column": 64,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 146,
+   "column": 41,
+   "message": "com.threadestimator.ExcelReader.SheetRowSink is abstract; cannot be instantiated",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 263,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable currentTypeAttr  [× 4 occurrences in output]",
+    "location": "class com.threadestimator.ExcelReader.SheetContentHandler  [× 4 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 276,
+   "column": 44,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "59db0d1097bdd85bfe9218aaf6280eeed378a6d1"
+ }
+}

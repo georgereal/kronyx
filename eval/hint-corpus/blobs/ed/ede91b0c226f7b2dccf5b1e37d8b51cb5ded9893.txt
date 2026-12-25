@@ -1,0 +1,116 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class CSVReaderTest {
+
+    @TempDir
+    Path tempDir;
+
+    private Path writeCsv(String name, String content) throws IOException {
+        Path file = tempDir.resolve(name);
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    /** Read the CSV into a list of lines, with everything printed to stdout captured. */
+    private static List<String> readAndCapture(String path) throws IOException {
+        List<String> lines = new ArrayList<>();
+        PrintStream original = System.out;
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        try (PrintStream capture = new PrintStream(buffer, true, "UTF-8")) {
+            System.setOut(capture);
+            new CSVReader(path).read();
+            System.setOut(original);
+            capture.flush();
+        }
+        String text = buffer.toString("UTF-8");
+        if (text.isEmpty()) return List.of();
+        return List.of(text.split("\n"));
+    }
+
+    @Test
+    void readsMultiRowInputAndPrintsFormattedOutput() throws IOException {
+        Path csv = writeCsv("multi.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,512KB\n"
+                        + "https://github.com/acme/beta,beta,1.5 MB\n"
+                        + "https://github.com/acme/gamma,Gamma Utils,2 GB\n"
+                        + "https://github.com/acme/delta,delta,1024\n");
+
+        assertEquals(List.of(
+                "[alpha](https://github.com/acme/alpha),alpha,512 KB",
+                "[beta](https://github.com/acme/beta),beta,1.50 MB",
+                "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB",
+                "[delta](https://github.com/acme/delta),delta,1.00 KB"
+        ), readAndCapture(csv.toString()));
+    }
+
+    @Test
+    void matchesHeadersCaseInsensitivelyAndAllowsReorderedColumns() throws IOException {
+        Path csv = writeCsv("odd.csv",
+                "RepoName,FilesIZE,GitHubURL\n"
+                        + "zeta,3GB,https://github.com/acme/zeta\n"
+                        + "epsilon,256 KB,https://github.com/acme/epsilon\n");
+
+        assertEquals(List.of(
+                "[zeta](https://github.com/acme/zeta),zeta,3.00 GB",
+                "[epsilon](https://github.com/acme/epsilon),epsilon,256.00 KB"
+        ), readAndCapture(csv.toString()));
+    }
+
+    @Test
+    void skipsRowsMissingRequiredValues() throws IOException {
+        Path csv = writeCsv("gaps.csv",
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/ok,ok,1 KB\n"
+                        + ",missing-url,2 KB\n"
+                        + "https://github.com/acme/noname,,3 KB\n"
+                        + "https://github.com/acme/nosize,4,\n"
+                        + "https://github.com/acme/trailing, trailing ,4 KB\n");
+
+        assertEquals(List.of(
+                "[ok](https://github.com/acme/ok),ok,1.00 KB",
+                "[trailing](https://github.com/acme/trailing),trailing,4.00 KB"
+        ), readAndCapture(csv.toString()));
+    }
+
+    @Test
+    void parsesSuffixAndPlainSizes() {
+        assertEquals(512 * 1024, CSVReader.parseFileSize("512KB"), 1e-9);
+        assertEquals(1.5 * 1024 * 1024, CSVReader.parseFileSize("1.5 MB"), 1e-9);
+        assertEquals(2L * 1024 * 1024 * 1024, CSVReader.parseFileSize("2 GB"), 1e-9);
+        assertEquals(1024, CSVReader.parseFileSize("1024"), 1e-9);
+        assertEquals(7, CSVReader.parseFileSize("7"), 1e-9);
+    }
+
+    @Test
+    void formatsSizesInHumanUnits() {
+        assertEquals("0 B", CSVReader.formatFilesize(0));
+        assertEquals("1.00 KB", CSVReader.formatFilesize(1024));
+        assertEquals("1.50 MB", CSVReader.formatFilesize(1.5 * 1024 * 1024));
+        assertEquals("2.00 GB", CSVReader.formatFilesize(2L * 1024 * 1024 * 1024));
+        assertEquals("512.00 KB", CSVReader.formatFilesize(512 * 1024));
+        assertEquals("3.00 GB", CSVReader.formatFilesize(3L * 1024 * 1024 * 1024));
+    }
+
+    @Test
+    void rejectsCsvMissingRequiredHeaders() throws IOException {
+        Path csv = writeCsv("bad.csv",
+                "url,name,notes\n"
+                        + "https://github.com/acme/x,x,1 KB\n");
+
+        assertEquals(List.of(), readAndCapture(csv.toString()));
+    }
+}

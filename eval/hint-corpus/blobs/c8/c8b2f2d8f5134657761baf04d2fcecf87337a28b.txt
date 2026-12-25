@@ -1,0 +1,37 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
+import org.apache.poi.openxml4j.exceptions.OpenXML4JException;
+
+ public class ThreadEstimator {
+
+     public static void main(String[] args) {
+
+         
+         System.out.println("Hello World!");
+
+         // Load excel file 
+         String filePath = Config.DEFAULT_INPUT;
+         try {
+             ExcelReader excelReader = new ExcelReader(filePath);
+             excelReader.read(); // Assuming the ExcelReader class has a read method
+         } catch (IOException e) {
+             System.err.println("Error reading the Excel file: " + e.getMessage());
+         } catch (InvalidFormatException e) {
+             System.err.println("Invalid Excel file format: " + e.getMessage());
+         } catch (OpenXML4JException e) {
+             System.err.println("Error opening Excel file: " + e.getMessage());
+         }
+     }
+}

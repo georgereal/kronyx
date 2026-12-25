@@ -1,3 +1,4 @@
+import { compileFixHints } from "../tools/compileHints";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";
@@ -17,11 +18,12 @@ import { classpathFactsRule } from "./classpathFacts";
 import type { HookPoint, HookRule, ToolCall } from "../core/contracts";
 import type { HookDecision } from "../core/contracts/ports";
 import type { SteeringPolicy } from "../core/policies/steering";
-import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
+import { verificationExitCanBeMasked } from "../tools/verification";
 import { isBehaviorFailure } from "../tools/failureKind";
 import { VERIFICATION_RULES } from "../tools/verificationRules";
 import { classifyCallShape } from "../core/projections";
 import { shellWriteTargets } from "../core/canonical";
+import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
 import { callIsReadOnly, LANGUAGE_INTEL_TOOLS, READ_ONLY_TOOL_NAMES, SHELL_TOOL_NAMES } from "../tools/readOnly";
 import { activePlanId, describeOpenWork, openTasks, tasksOfRun, TASK_TOOL_NAMES, TASK_TOOL_SET, WRITE_ISH, type Ledger } from "../core/taskLedger";
 import { callServesPlan, divergenceCount, isDivergenceCandidate } from "../core/divergence";
@@ -33,6 +35,7 @@ import type { ReferenceProbe } from "../core/policies/references";
 import { symbolGroundingRules } from "./symbolGrounding";
 import { scriptEditRules } from "./scriptEditNotes";
 import { failureDigest } from "../../context/ingest/failureDigest";
+import { classifyCompileErrors } from "../tools/compileErrorKind";
 import { checkedExceptionRule } from "./checkedExceptions";
 import { fixtureMappingRule } from "./fixtureMapping";
 
@@ -43,7 +46,7 @@ export interface SteerContext {
 	beforeModel: { turn: number; ledger: Ledger; recentTurns: ReadonlyArray<{ calls: readonly string[]; readOnly?: readonly boolean[]; text?: string }> };
 	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; /** The workspace observer's content hash for a path (disk, editor buffers, watcher events): null = missing, undefined = not observed. */ observedHash?: (path: string) => string | null | undefined; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">>; /** Calls observed (workspace.changed) to have written files, whatever tool they were. */ observedWriteCalls?: ReadonlySet<string>; turn?: number; available?: ReadonlySet<string>; task?: string };
 	/** `available`: tool names offered to the model this run (deferred tools excluded) — notes name only these. */
-	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; observedHash?: (path: string) => string | null | undefined; turn?: number; firstUserInput?: string; available?: ReadonlySet<string> };
+	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; observedHash?: (path: string) => string | null | undefined; /** Files the workspace observer saw this call change (any tool, including shell scripts). */ observedWrites?: readonly string[]; turn?: number; firstUserInput?: string; available?: ReadonlySet<string>; /** Where a symbol is declared only in the run's own edits that never landed (it is the model's own code, not a library class). */ unappliedDeclaration?: (symbol: string) => { path: string; seq: number } | undefined };
 	onStop: { ledger: Ledger };
 	onError: { message: string; ledger: Ledger };
 }
@@ -184,7 +187,7 @@ function isSingleTestCommand(command: string): boolean {
 /** A shell read of the build's test reports, or of the files they name — diagnosis, not reconstruction. */
 function readsSurefireReport(call: { name: string; input: unknown }): boolean {
 	const command = String(((call.input ?? {}) as { command?: unknown }).command ?? "");
-	return /surefire-reports|target\/|build\/reports|\.pytest_cache|junit\.xml/.test(command) && !isVerificationCommand(command);
+	return /surefire-reports|target\/|build\/reports|\.pytest_cache|junit\.xml/.test(command) && !isCheckCommand(command);
 }
 
 /** A genuine change is a new file state, not a new tool call: these helpers compute the state an edit would produce. */
@@ -273,6 +276,10 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			if (call.name !== TASK_TOOL_NAMES.stepUpdate) return { kind: "allow" };
 			const input = (call.input ?? {}) as { taskId?: unknown; stepId?: unknown; status?: unknown; callIds?: unknown };
 			if (input.status !== "done") return { kind: "allow" };
+			// A step that is already done has its proof on the board; re-closing it is answered by the ledger
+			// ("already done"), not by a grounding refusal that says no proof exists (csv-nemotron v17 seq 320–324).
+			const doneStep = ledger.tasks[String(input.taskId)]?.steps?.find((s) => s.id === String(input.stepId));
+			if (doneStep?.status === "done") return { kind: "allow" };
 			const ids = Array.isArray(input.callIds) ? input.callIds.map(String) : [];
 			if (!ids.length) {
 				// The empty-window denial is where doom spirals are born: a bare
@@ -285,7 +292,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				const text0 = ((step0 as { text?: string } | undefined)?.text ?? "").slice(0, 80);
 				const verbs0 = /\b(implement|add|create|write|fix|build|modify|refactor|wire|scaffold|extend|introduce)\b/i;
 				let proof = "investigate first — read the relevant files or search the codebase; the read results are the proof, then mark the step done.";
-				if (/^(write_file|edit_file|append_file|insert_lines|file_editor)$/.test(signal0) || (!signal0 && verbs0.test(text0))) {
+				if (/^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor)$/.test(signal0) || (!signal0 && verbs0.test(text0))) {
 					proof = "do the implementation — make the actual edits or run the build; write/run evidence is required, then mark the step done.";
 				} else if (signal0 === "run_command" || signal0 === "start_process") {
 					proof = `run the command this step names — its output is the proof, then mark the step done.`;
@@ -303,7 +310,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			const step = task?.steps?.find((s) => s.id === String(input.stepId));
 			if (!step) return { kind: "allow" };
 			const signalTool = (step as { signal?: { tool?: string } }).signal?.tool ?? "";
-			const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|file_editor)$/;
+			const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor)$/;
 			const text = (step as { text?: string }).text ?? "";
 			const implementationVerbs = /\b(implement|add|create|write|fix|build|modify|refactor|wire|scaffold|extend|introduce)\b/i;
 			const needsWrite = WRITE_TOOLS.test(signalTool);
@@ -413,7 +420,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 		// writes). A program run, a grep or a masked check changes nothing: counting it as a change blocked
 		// a plain `java … repos.csv` run as "30 changes have run" (csv-solar v17 seq 502).
 		const mutating = (call: ToolCall): boolean =>
-			classifyCallShape(call.name, call.input) === "write" || (isShell(call) && shellWriteTargets(shellCommand(call)).length > 0);
+			classifyCallShape(call.name, call.input) === "write" || (isShell(call) && (shellWriteTargets(shellCommand(call)).length > 0 || analyzeShell(shellCommand(call), workspaceRoot).roles.some((r) => r.role === "write")));
 		const starvingTasks = (ledger: Ledger): string[] =>
 			openTasks(ledger).filter((id) => {
 				const task = ledger.tasks[id];
@@ -432,7 +439,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			order: 13,
 			decide: ({ call, ledger, observedHash }) => {
 				// A masked verification is not a change, but it is the one call that must reach the refusal that says why it gives no verdict.
-				const maskedCheck = isShell(call) && isVerificationCommand(shellCommand(call)) && verificationExitCanBeMasked(shellCommand(call));
+				const maskedCheck = isShell(call) && isCheckCommand(shellCommand(call), opts.workspaceRoot) && verificationExitCanBeMasked(shellCommand(call));
 				if (TASK_TOOL_SET.has(call.name) || (!mutating(call) && !maskedCheck)) return { kind: "allow" };
 				// Repairing the file the failing verification names is not "mutating unverified": the gate
 				// refused the very edits that clear a known compile error (csv-solar-v13: seq 299, 312).
@@ -447,7 +454,10 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					const observed = observedHash?.(path);
 					const currentHash = observed !== undefined ? observed ?? undefined : (() => { const t = readWorkspaceFile(workspaceRoot, path); return t === undefined ? undefined : stateHash(t); })();
 					if (currentHash !== undefined && currentHash === nextHash) {
-						return { kind: "deny", reason: `This edit leaves ${path} unchanged, so the failing verification would run the same code again. Change the code before rerunning it.` };
+						// Say what the change is when the build's error tells it (r14 T14-T15: the same no-op edit twice,
+						// while the line had one `)` too many).
+						const hint = compileFixHints(unrepairedFailure, (p) => readWorkspaceFile(workspaceRoot, p)).find((h) => h.path === path || path.endsWith(h.path) || h.path.endsWith(path));
+						return { kind: "deny", reason: `This edit leaves ${path} unchanged, so the failing verification would run the same code again. Change the code before rerunning it.${hint ? ` The error: ${hint.fix}` : ""}` };
 					}
 					if (failedStates.get(failureKey)?.has(nextHash)) {
 						return { kind: "deny", reason: `This edit reproduces a state of ${path} that already failed with the same error (${failureKey}). Make a different change: the earlier version failed the same way.` };
@@ -465,9 +475,9 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				if (!starving.length || ops < STARVE_AT) return { kind: "allow" };
 				// Verification commands stay open — they feed the repair loop; the
 				// gate targets mutation, not measurement.
-				if (isShell(call) && isVerificationCommand(shellCommand(call)) && !verificationExitCanBeMasked(shellCommand(call))) return { kind: "allow" };
+				if (isShell(call) && isCheckCommand(shellCommand(call), opts.workspaceRoot) && !verificationExitCanBeMasked(shellCommand(call))) return { kind: "allow" };
 				const starvingAcceptance = starving.map((id) => ledger.tasks[id]?.acceptance.kind === "command" ? `\`${(ledger.tasks[id]!.acceptance as { command: string }).command}\`` : id).join(", ");
-				if (isShell(call) && isVerificationCommand(shellCommand(call))) {
+				if (isShell(call) && isCheckCommand(shellCommand(call), opts.workspaceRoot)) {
 					// Verification with a masked exit gives no verdict; say why, instead of the generic mutation refusal
 					// (csv-solar v17 seq 511 was refused for a pipe while being told to run the acceptance command).
 					return { kind: "deny", reason: `This check's exit status is hidden by the pipe or separator in its command, so it cannot show whether the work passes. Run the acceptance command without a pipe: ${starvingAcceptance}.` };
@@ -485,7 +495,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			decide: ({ call, ok, output, ledger, observedHash }) => {
 				const pathArg = (call.input as { path?: unknown } | undefined)?.path;
 				if (mutating(call) && typeof pathArg === "string" && pathArg !== "") touched.add(pathArg);
-				if (isShell(call) && isVerificationCommand(shellCommand(call)) && !verificationExitCanBeMasked(shellCommand(call))) {
+				if (isShell(call) && isCheckCommand(shellCommand(call), opts.workspaceRoot) && !verificationExitCanBeMasked(shellCommand(call))) {
 					unrepairedFailure = ok ? "" : (output ?? "");
 					if (ok) {
 						failedStates.clear();
@@ -566,7 +576,16 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 						if (!implementsAnything) {
 							if (sketchNoted.has(planId ?? "")) return { kind: "allow" };
 							sketchNoted.add(planId ?? "");
-							return { kind: "note", text: "Your changes are not on the board: it is still the investigation sketch, which has no implementation steps. Replace it with your implementation plan (one task_replace) so the work is tracked." };
+							// Facts-first runs have no sketch: say what is true (nemotron adv-v8-r1 was told "it is still the investigation sketch").
+							const live = tasksOfRun(ledger, runId).map((id) => ledger.tasks[id]).filter((t): t is NonNullable<typeof t> => !!t && t.origin !== "divergence" && t.status !== "stale");
+							// A plan of implementation tasks whose steps name no file is the harness's bookkeeping gap, not the
+							// model's: say nothing (nemotron adv-v10-plan-r9 was told "it is still the investigation sketch" about a
+							// 10-task plan covering every requirement). A plan of reads alone still gets the note.
+							if (live.some((t) => !/^inv\d+$/.test(t.id) && ((t.covers?.length ?? 0) > 0 || t.steps.some((st) => !st.signal)))) return { kind: "allow" };
+							const anyLive = live.length > 0;
+							return { kind: "note", text: anyLive
+								? "Your changes are not on the board: it is still the investigation sketch, which has no implementation steps. Replace it with your implementation plan (one task_replace) so the work is tracked."
+								: "Your changes are not on the board: there is no plan yet. Write your plan (one task_replace) so the work is tracked." };
 						}
 						const episodes = divergenceCount(ledger, runId, planId);
 						if (episodes < DIVERGENCE_CAP) return { kind: "allow" };
@@ -648,7 +667,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 		// shell stay under the repairReads budget; writes, verification, board tools, ask_user and
 		// external research (use_tool/fetch_url) stay open as the exits.
 		const isRepairLookup = (call: ToolCall): boolean =>
-			LANGUAGE_INTEL_TOOLS.has(call.name) || (isShell(call) && !isVerificationCommand(shellCommand(call)));
+			LANGUAGE_INTEL_TOOLS.has(call.name) || (isShell(call) && !isCheckCommand(shellCommand(call), opts.workspaceRoot));
 		const targetMatches = (signalPath: string, actualPath: string): boolean => {
 			const wanted = normalizeTarget(signalPath);
 			const actual = normalizeTarget(actualPath);
@@ -701,9 +720,14 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			order: 11,
 			decide: ({ call, turn, ledger }) => {
 				const command = shellCommand(call);
-				const verification = isShell(call) && isVerificationCommand(command);
+				// A check is a verify segment in the command, not the whole string: a probe that compiles and runs
+				// a scratch program is not a rerun of the failed build (csv-solar v17 seq 197, 455).
+				const verification = isShell(call) && analyzeShell(command, opts.workspaceRoot).roles.some((r) => r.role === "verify");
 				if (verification && verificationExitCanBeMasked(command)) {
-					if (opts.maskedVerifyExit === "notes") return { kind: "note", text: `This verification command can hide failure behind later shell control flow (${command.slice(0, 120)}). It ran; check its exit status before relying on a pass.` };
+					// A note by default: the command runs and its masked exit counts as neither pass nor failure. Refusing
+					// it gated diagnostic runs after a green build (nemotron adv-v10-plan-r21 T14: running the program on
+					// two inputs with `;` between; tools.no-refusal-after-green). `enforce` keeps the refusal for a profile.
+					if (opts.maskedVerifyExit !== "enforce") return { kind: "note", text: `This verification command can hide failure behind later shell control flow (${command.slice(0, 120)}). It ran; check its exit status before relying on a pass.` };
 					return { kind: "deny", reason: `This verification command can hide failure behind later shell control flow. Run compile/test as one failure-closed command (for example \`mvn test\` or \`npm test\`); use \`&&\` if a follow-up truly must run, or inspect output in a separate call.` };
 				}
 				// Post-failure lookup budget — sits before the language-intel exemption because
@@ -717,7 +741,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					}
 					if (t !== repairSinceTurn && repairLookupTurns > MAX_REPAIR_LOOKUP_TURNS) {
 						const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
-						const guided = readGuidance(`lookup:${repairSinceTurn}`, `The failed verification output is the edit specification, and this failure streak has had ${MAX_REPAIR_LOOKUP_TURNS} lookup turns. Consider making the smallest edit against the first named error now${spec}, then rerun the same verification.`);
+						const guided = readGuidance(`lookup:${repairSinceTurn}`, `The failed verification output is the edit specification, and this failure streak has had ${MAX_REPAIR_LOOKUP_TURNS} lookup turns. Consider making the smallest edits against the named errors now (several in one edit_file call)${spec}, then rerun the same verification.`);
 						if (guided.kind === "note") return guided;
 					}
 				}
@@ -750,7 +774,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					if (targets.length > 0 && !targets.some((target) => targetMatches(target.path!, actual))) {
 						const target = nextWriteTarget(ledger)!;
 						const aim = target.path ? ` targets ${target.path}` : "";
-						return { kind: "note", text: `The current implementation compiles. Helper-only polishing is not progress: the next write-signaled step is the better use of this change. Next write-signaled step ${target.taskId}/${target.stepId}${aim} — "${target.text}". If compilation broke, run the failing verification first and repair that error.` };
+						return { kind: "note", text: `This edit is not on the next write-signaled step. Helper-only polishing is not progress: that step is the better use of the change. Next write-signaled step ${target.taskId}/${target.stepId}${aim} — "${target.text}". This edit has not been built: run the verification before relying on it, and repair the first error it reports.` };
 					}
 				}
 				if (owedSinceTurn !== undefined && isShell(call) && !verification && (turn ?? 0) !== owedSinceTurn) {
@@ -761,11 +785,11 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				if (lastFailureBehavior && reconstruction && readsSurefireReport(call)) return { kind: "allow" };
 				if (verification && repairSinceTurn !== undefined && (turn ?? 0) !== repairSinceTurn) {
 					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
-					return { kind: "deny", reason: `This verification already failed and no successful edit has landed since. Do not rerun it unchanged: make the smallest edit against the first compiler/test error first, then rerun the same command.${spec}` };
+					return { kind: "deny", reason: `This verification already failed and no successful edit has landed since. Do not rerun it unchanged: make the smallest edits against the named compiler/test errors first (several in one edit_file call), then rerun the same command.${spec}` };
 				}
 				if (!verification && repairSinceTurn !== undefined && reconstruction && (turn ?? 0) !== repairSinceTurn && repairReads >= MAX_REPAIR_READS) {
 					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
-					const guided = readGuidance(`repair:${repairSinceTurn}`, `The failed compile/test output is the edit specification, and you have re-read context ${MAX_REPAIR_READS} times since it failed. Consider making the smallest edit against the first named error now${spec}, then rerun the same verification.`);
+					const guided = readGuidance(`repair:${repairSinceTurn}`, `The failed compile/test output is the edit specification, and you have re-read context ${MAX_REPAIR_READS} times since it failed. Consider making the smallest edits against the named errors now (several in one edit_file call)${spec}, then rerun the same verification.`);
 					if (guided.kind === "note") return guided;
 				}
 				if (owedSinceTurn === undefined || verification) return { kind: "allow" };
@@ -781,7 +805,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			id: "implementation.verify-before-reconstruction.state",
 			point: "afterTool",
 			order: 11,
-			decide: ({ call, ok, turn, output, ledger }) => {
+			decide: ({ call, ok, turn, output, ledger, observedWrites }) => {
 				// File sizes from the run's own evidence: write contents and "(lines a-b of N)" headers.
 				if (ok) {
 					const input = (call.input ?? {}) as { path?: unknown; content?: unknown };
@@ -792,7 +816,13 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				// Build files change what compiles: editing one is a real change that re-arms verification, the same
 				// as a source edit (measured 2026-12-17: pom.xml edits never counted, so every re-run and read was
 				// refused as "no successful edit since the failure" — 47 refusals).
-				if (ok && classifyCallShape(call.name, call.input) === "write" && (implementationFile(sourcePath(call)) || isBuildFile(sourcePath(call)))) {
+				// A write is a write whichever tool made it: a shell script that rewrites a source file (python3 heredoc,
+				// sed -i through a variable path) is observed by the workspace observer even when its command text names
+				// no file (adv-solar-v1 T44: a python edit landed, and the next five compiles were refused as "no
+				// successful edit has landed since").
+				const shapedWrite = ok && classifyCallShape(call.name, call.input) === "write" && (implementationFile(sourcePath(call)) || isBuildFile(sourcePath(call)));
+				const observedSources = ok ? (observedWrites ?? []).filter((p) => implementationFile(p) || isBuildFile(p)) : [];
+				if (shapedWrite || observedSources.length > 0) {
 					owedSinceTurn = turn ?? 0;
 					repairSinceTurn = undefined;
 					repairReads = 0;
@@ -801,14 +831,15 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					lastFailureSpec = "";
 					// A build-file edit re-arms verification but is not implementation progress (it must not arm the
 					// integration gate or count as the run's implementation writes).
-					if (!implementationFile(sourcePath(call))) return { kind: "allow" };
-					const written = normalizeTarget(sourcePath(call));
-					implementationWritePaths.add(written);
-					if (!integrationStarted && openWriteTargets(ledger).some((target) => target.path && targetMatches(target.path, written))) integrationStarted = true;
+					const writtenPaths = (shapedWrite ? [sourcePath(call)] : observedSources).filter(implementationFile).map(normalizeTarget);
+					for (const written of writtenPaths) {
+						implementationWritePaths.add(written);
+						if (!integrationStarted && openWriteTargets(ledger).some((target) => target.path && targetMatches(target.path, written))) integrationStarted = true;
+					}
 					return { kind: "allow" };
 				}
 				const command = shellCommand(call);
-				const verifying = isShell(call) && isVerificationCommand(command) && !verificationExitCanBeMasked(command, output);
+				const verifying = isShell(call) && isCheckCommand(command, opts.workspaceRoot) && !verificationExitCanBeMasked(command, output);
 				if (verifying && !harnessRefusal(output)) {
 					owedSinceTurn = undefined;
 					if (!ok) {
@@ -841,7 +872,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			decide: ({ call, ok, output }) => {
 				if (ok || failureRepairNotes >= 3 || harnessRefusal(output)) return { kind: "allow" };
 				const command = shellCommand(call);
-				if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command, output)) return { kind: "allow" };
+				if (!isShell(call) || !isCheckCommand(command, opts.workspaceRoot) || verificationExitCanBeMasked(command, output)) return { kind: "allow" };
 				failureRepairNotes++;
 				const first =
 					failureDigest(output ?? "", 1).lines[0]?.trim() ??
@@ -849,10 +880,13 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 						.split(/\r?\n/)
 						.map((line) => line.trim())
 						.find((line) => line.length > 0 && !EXIT_BANNER.test(line) && /\berror\b|\bfailed\b|cannot find symbol|expected|ERR!/i.test(line));
-				const detail = first ? ` First error: ${first.slice(0, 240)}` : "";
+				const hint = classifyCompileErrors(output ?? "").find((e) => e.hint)?.hint;
+				// The digest line carries the hint too; say it once, whole.
+				const firstLine = hint && first ? first.replace(` — ${hint}`, "") : first;
+				const detail = (firstLine ? ` First error: ${firstLine.slice(0, 240)}` : "") + (hint ? ` What it means: ${hint}` : "");
 				return {
 					kind: "note",
-					text: `Verification failed. Do not redesign or rewrite the whole implementation. Treat the compiler/test output as the edit specification: repair only the first named error with the smallest edit — often deleting or fixing the exact lines it names — then rerun the same verification. One error at a time.${detail}`,
+					text: `Verification failed. Do not redesign or rewrite the whole implementation. Treat the compiler/test output as the edit specification: repair the errors it names with the smallest edits — often deleting or fixing the exact lines it names; several listed compile errors go in one edit_file call (it takes several edits) — then rerun the same verification.${detail}`,
 				};
 			},
 		};
@@ -876,7 +910,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			order: 12,
 			decide: ({ call, ok, output }) => {
 				const command = shellCommand(call);
-				if (!isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command, output) || harnessRefusal(output)) return { kind: "allow" };
+				if (!isShell(call) || !isCheckCommand(command, opts.workspaceRoot) || verificationExitCanBeMasked(command, output) || harnessRefusal(output)) return { kind: "allow" };
 				if (ok) {
 					trendPrevSpec = "";
 					trendPrevLineCount = 0;
@@ -915,7 +949,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			order: 13,
 			decide: ({ call, ok, ledger }) => {
 				const command = shellCommand(call);
-				if (!ok || !isShell(call) || !isVerificationCommand(command) || verificationExitCanBeMasked(command)) return { kind: "allow" };
+				if (!ok || !isShell(call) || !isCheckCommand(command, opts.workspaceRoot) || verificationExitCanBeMasked(command)) return { kind: "allow" };
 				for (const taskId of openTasks(ledger)) {
 					const task = ledger.tasks[taskId];
 					if (!task || task.origin === "divergence") continue;
@@ -953,7 +987,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			order: 15,
 			decide: ({ call, ok, ledger }) => {
 				const command = shellCommand(call);
-				if (isShell(call) && isVerificationCommand(command)) {
+				if (isShell(call) && isCheckCommand(command, opts.workspaceRoot)) {
 					buildOwed.clear();
 					return { kind: "allow" };
 				}
@@ -1050,7 +1084,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 		{ point: "beforeTool", rule: revertsLandedEdit as HookRule<unknown> },
 		{ point: "beforeTool", rule: binaryPlaceholder as HookRule<unknown> },
 		...implementationVerification({ buildPacing: opts.buildPacing === true }),
-		...symbolGroundingRules(),
+		...symbolGroundingRules({ workspaceRoot: opts.workspaceRoot }),
 		// Script edits (edit_file with script): the change is only known after it runs, so these checks read the diff afterwards.
 		...scriptEditRules({ workspaceRoot: opts.workspaceRoot }),
 		...(opts.scaffold === false ? [] : verificationStarvation(opts.workspaceRoot)),

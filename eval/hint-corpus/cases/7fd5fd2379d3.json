@@ -1,0 +1,52 @@
+{
+ "id": "7fd5fd2379d3",
+ "run": "results/ide-matrix/csv-nemotron-r30/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 406,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM && mvn test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[403,28] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[404,23] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[408,5] implicitly declared classes are a preview feature and are disabled by default.\n  (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[425,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[1,1] implicitly declared class should not have package declaration\n[INFO] 5 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.483 s\n[INFO] Finished at: 2026-12-20T12:50:18+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[403,28] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[404,23] <identifier> expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[408,5] implicitly declared classes are a preview feature and are disabled by default.\n[ERROR]   (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[425,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[1,1] implicitly declared class should not have package declaration\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 403,
+   "column": 28,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 404,
+   "column": 23,
+   "message": "<identifier> expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 408,
+   "column": 5,
+   "message": "implicitly declared classes are a preview feature and are disabled by default.",
+   "detail": {
+    "cause": "(use --enable-preview to enable implicitly declared classes)"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 425,
+   "column": 1,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 1,
+   "column": 1,
+   "message": "implicitly declared class should not have package declaration",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "631fb8cd046e4e11aa8ddda13d7edd9b9c067a76",
+  "src/main/java/com/threadestimator/CSVReader.java": "751140f08e43c1bbd18957cdf9d974c94b909608",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "fb4c431cff3001df7448f47210a87113e505ab02"
+ }
+}

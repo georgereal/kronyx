@@ -93,6 +93,7 @@ describe("HarnessLoop: steering", () => {
 			script: [
 				acting(call("c-a", "task_create", { id: "a", title: "a", acceptance: { kind: "command", command: "npm test" }, steps: [{ id: "s1", text: "work", signal: { tool: "noop" } }] })),
 				finish("all done"),
+				finish('{"steps":[]}'), // the status round at the stop
 				acting(call("w", "noop", {})),
 				finish("now done"),
 			],
@@ -112,13 +113,15 @@ describe("HarnessLoop: steering", () => {
 		const { loop, log } = harness({
 			verifier: passingVerifier,
 			tools: fakeTools([noopSpec]),
-			script: [acting(createTask("a")), finish("done")],
+			script: [acting(createTask("a")), finish("done"), finish('{"steps":[{"task":"a","step":"s1","done":true,"reason":"finished"}]}')],
 		});
 		const outcome = await loop.run("do a");
 		expect(outcome.status).toBe("completed");
 		const events = await log.read();
-		expect(events.some((e) => e.type === "stop.refused")).toBe(false);
 		expect(events.some((e) => e.type === "verifier.result" && e.ok)).toBe(true);
+		// The signal-free step waited for the model's answer; the pass did not close it on its own.
+		const s1 = events.find((e) => e.type === "step.updated" && e.stepId === "s1" && e.to === "done");
+		expect(s1?.type === "step.updated" && s1.reason).toMatch(/^reconciled:/);
 		expect(loop.projection.ledger.tasks.a?.status).toBe("done");
 	});
 
@@ -126,7 +129,7 @@ describe("HarnessLoop: steering", () => {
 		const { loop, log } = harness({
 			verifier: failingVerifier,
 			limits: { maxRefusals: 2 },
-			script: [acting(createTask("a")), finish(), finish(), finish()],
+			script: [acting(createTask("a")), finish(), finish('{"steps":[]}'), finish(), finish()],
 		});
 		const outcome = await loop.run("do a");
 		expect(outcome).toMatchObject({ status: "paused" });
@@ -1699,7 +1702,9 @@ describe("HarnessLoop: implementation-step signal inference", () => {
 				if (calls === 3) return { text: "", toolCalls: [{ callId: "replace", name: "task_replace", input: { tasks: replacementTasks } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				if (calls === 4) return { text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "implementation" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 				if (calls === 5) return { text: "", toolCalls: [{ callId: "v1", name: "run_command", input: { command: "mvn -q test" } }], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
-				return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				if (calls === 6) return { text: "done", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
+				// The stop-time round: s1 has no target, so it closes on the model's claim, not on s2's write.
+				return { text: '{"steps":[{"task":"n1","step":"s1","done":true,"reason":"behaviour preserved, tests pass"}]}', toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } };
 			},
 		};
 		const specs = ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} }));
@@ -1715,6 +1720,8 @@ describe("HarnessLoop: implementation-step signal inference", () => {
 		const testClosed = events.find((e) => e.type === "step.updated" && e.stepId === "s3" && e.to === "done") as { callIds?: string[] } | undefined;
 		expect(writeClosed?.callIds).toEqual(["w1"]);
 		expect(testClosed?.callIds).toEqual(["v1"]);
+		const constraintClosed = events.find((e) => e.type === "step.updated" && e.stepId === "s1" && (e as { taskId?: string }).taskId === "n1" && e.to === "done") as { reason?: string; callIds?: string[] } | undefined;
+		expect(constraintClosed?.reason).toMatch(/^reconciled:/);
 		expect(loop.projection.ledger.tasks.n1?.status).toBe("done");
 	});
 });
@@ -1957,8 +1964,9 @@ describe("HarnessLoop: implementation-start control", () => {
 		expect(outcome.status).toBe("completed");
 		const events = await log.read();
 		const note = events.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "provider.output-truncated") as { text?: string } | undefined;
-		expect(note?.text).toContain("compiling skeleton");
-		expect(note?.text).toContain("smallest implementation action");
+		// With a plan on the board the note names its next open step and asks for that code as the call itself.
+		expect(note?.text).toContain("as the tool call itself, not in your reasoning");
+		expect(note?.text).not.toContain("smallest implementation action");
 	});
 
 	it("re-arms the investigation budget after each write: a short mid-implementation lookup is not refused", async () => {

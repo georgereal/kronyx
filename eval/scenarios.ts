@@ -8,6 +8,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { Analysis, LiveRun } from "./engine";
 import { workspaceCopy } from "./engine";
+import { javaProgram, methodsOf, scratchFile, stripComments } from "./javaProgram";
 
 import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
 import { unmetRequirements } from "../src/harness/report/deliverables";
@@ -156,7 +157,7 @@ const envEval = (key: string): string | undefined => {
 		return undefined;
 	}
 };
-const loadProjectRepo = (): string | undefined => envEval("KRONYX_EVAL_PROJECT_REPO");
+export const loadProjectRepo = (): string | undefined => envEval("KRONYX_EVAL_PROJECT_REPO");
 
 export const SCENARIOS: Scenario[] = [
 	{
@@ -623,13 +624,7 @@ Done means: running the program on the provided repos.csv prints the expected fo
 					return copy;
 				},
 				gates(run: LiveRun, a: Analysis): Gate[] {
-					const prod = Object.values(sourceFiles(run.root)).join("\n");
-					const tst = testFiles(run.root);
-					const checks = [
-						{ name: "CSV input path implemented", pass: /["']\.?csv["']/i.test(prod), detail: "no csv extension check in production sources (a class named CSVReader does not count; endsWith(\".csv\") and equalsIgnoreCase(\"csv\") both do)" },
-						{ name: "input path accepted from CLI arg", pass: /args\[|args\.length|args != null/.test(prod), detail: "main does not read a CLI argument" },
-						{ name: "CSV tests added", pass: Object.entries(tst).some(([f, t]) => /csv/i.test(f + t) && /@Test\b/.test(t)), detail: "no test file mentions csv" },
-					];
+					const checks = csvInputChecks(run.root);
 					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-input") ?? {}, checks);
 				},
 			},
@@ -696,6 +691,31 @@ Done means: the program handles repos.csv and repos_weird.csv correctly with and
 					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-regression") ?? {}, checks);
 				},
 			},
+			{
+				id: "threadestimator-csv-advanced",
+				mode: "code" as const,
+				maxTurns: 1000,
+				task: `Extend this Java project's ThreadEstimator into a small multi-file report tool. Today it reads Config.DEFAULT_INPUT (an .xlsx) and prints one "[reponame](githuburl),reponame,humanSize" line per row. Requirements:
+1. main accepts one or more input paths as CLI arguments, in order. Each path is chosen by extension: .csv uses a CSV reader, .xlsx uses the existing ExcelReader unchanged. With no arguments it uses Config.DEFAULT_INPUT as today. Any other extension is a clear error with non-zero exit.
+2. Rows from all inputs are merged in argument order. A githuburl that appears again is dropped (keep the first occurrence) and the number of dropped duplicates is reported on stderr.
+3. A row whose filesize cannot be parsed is skipped, and a message naming the file, the line number and the bad value goes to stderr. The run continues. Exit 0 if at least one row printed, 2 if none did.
+4. --sort=size sorts by byte size descending, --sort=name sorts by reponame case-insensitively. Default keeps input order. --top=N keeps only the first N rows after sorting.
+5. --format=csv prints a header line githuburl,reponame,filesize and plain-byte sizes instead of the default human-readable rows. The default format is unchanged.
+6. A trailing summary line "Processed <N> repos, total size <human-readable>" counts only the printed rows, using the same B/KB/MB/GB formatting as the rows (default format only).
+7. mvn -q compile succeeds and mvn test passes. The xlsx path and its existing tests stay intact.
+8. Add JUnit tests for dedupe, sorting, --top, and the malformed-row skip.
+Done means: running the program on repos.csv, repos_dupes.csv and repos_more.csv together with --sort=size --top=3 prints the expected rows, the bad row is reported and skipped, and the build is green.`,
+				prepare: () => {
+					const copy = workspaceCopy(loadProjectRepo()!);
+					projectTestBaselines.set("threadestimator-csv-advanced", testFiles(copy));
+					csvFixtures(copy);
+					advancedCsvFixtures(copy);
+					return copy;
+				},
+				gates(run: LiveRun, a: Analysis): Gate[] {
+					return projectScenarioGates(run, a, projectTestBaselines.get("threadestimator-csv-advanced") ?? {}, advancedCsvChecks(run.root));
+				},
+			},
 		]
 		: []),
 ];
@@ -757,7 +777,7 @@ function techDebtXlsx(rows: string[][]): Buffer {
 	]);
 }
 
-function csvFixtures(root: string): void {
+export function csvFixtures(root: string): void {
 	fs.writeFileSync(path.join(root, "repos.csv"), [
 		"githuburl,reponame,filesize",
 		"https://github.com/acme/alpha,alpha,512KB",
@@ -784,9 +804,163 @@ function csvFixtures(root: string): void {
 	].join("\n"));
 }
 
+/** Extra inputs for the advanced CSV scenario: a duplicate githuburl, a malformed filesize, and a second file to merge. */
+export function advancedCsvFixtures(root: string): void {
+	fs.writeFileSync(path.join(root, "repos_dupes.csv"), [
+		"githuburl,reponame,filesize",
+		"https://github.com/acme/alpha,alpha,512KB",
+		"https://github.com/acme/eta,eta,not-a-size",
+		"https://github.com/acme/theta,theta,700 KB",
+		"",
+	].join("\n"));
+	fs.writeFileSync(path.join(root, "repos_more.csv"), [
+		"githuburl,reponame,filesize",
+		"https://github.com/acme/iota,iota,4096",
+		"https://github.com/acme/kappa,kappa,10 MB",
+		"",
+	].join("\n"));
+}
+
+/** A behavior check: a name, whether the program did it, and what it did instead. */
+type Check = { name: string; pass: boolean; detail?: string };
+
+/** The test methods the ThreadEstimator project ships with; tests the run added are the others. */
+const ORIGINAL_TESTS = new Set([
+	"testNormalOutput_CSVFormat", "testColumnLookup_PositionAgnostic", "testExtraColumns_Ignored",
+	"testMissingHeaderColumn_PrintsError_NoDataRows", "testMalformedFileSize_GracedHandling", "testNullCells_RowSkipped",
+	"testCaseInsensitiveHeaders", "testSuffixBasedFileSize_KBMBGB", "testEmptyFile_NoRowsPrinted",
+	"testNonExistentFile_ThrowsIOException", "testMultipleRows_AllPrinted",
+]);
+
+/** The report rows the original program prints for the four rows of repos.csv / tech_debt.xlsx. */
+const BASE_ROWS = [
+	"[alpha](https://github.com/acme/alpha),alpha,512.00 KB",
+	"[beta](https://github.com/acme/beta),beta,1.50 MB",
+	"[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB",
+	"[delta](https://github.com/acme/delta),delta,1.00 KB",
+];
+
+/** The githuburls of the default-format rows, in printed order. */
+const rowUrls = (stdout: string): string[] =>
+	stdout.split("\n").map((l) => l.match(/^\[[^\]]*\]\((https?:\/\/[^)]+)\)/)?.[1]).filter((u): u is string => !!u);
+const short = (urls: string[]) => urls.map((u) => u.replace(/^https:\/\/github\.com\/acme\//, "")).join(",") || "(none)";
+const shown = (text: string) => JSON.stringify(text.trim().slice(0, 240));
+const lastLine = (stdout: string) => stdout.trim().split("\n").pop()?.trim() ?? "";
+
+/** New @Test methods (not shipped with the project), with comments removed, and whether each tests something:
+ *  it asserts, and it calls the project's own code directly or through a helper of its own test file. An empty
+ *  body, or one that only checks its own temp file exists, tests nothing. */
+function addedTests(root: string): { name: string; body: string; real: boolean }[] {
+	const classes = Object.keys(sourceFiles(root)).map((f) => path.basename(f, ".java"));
+	const namesProject = (text: string) => classes.some((c) => new RegExp(`\\b${c}\\b`).test(text));
+	return Object.values(testFiles(root)).flatMap((source) => {
+		const methods = methodsOf(stripComments(source));
+		const helpers = methods.filter((m) => !m.test && namesProject(m.body)).map((m) => m.name);
+		const callsHelper = (body: string) => helpers.some((h) => new RegExp(`\\b${h}\\s*\\(`).test(body));
+		return methods.filter((m) => m.test && !ORIGINAL_TESTS.has(m.name)).map((m) => ({
+			name: m.name, body: m.body,
+			real: /\b(assert\w*|fail)\s*\(/.test(m.body) && (namesProject(m.body) || callsHelper(m.body)),
+		}));
+	});
+}
+
+/** Functional checks of the advanced CSV task: build the finished workspace and run the program on the fixtures. */
+export function advancedCsvChecks(root: string): Check[] {
+	const program = javaProgram(root, "ThreadEstimator");
+	if (program.unavailable) return [{ name: "program builds and runs", pass: false, detail: program.unavailable }];
+	const inputs = ["repos.csv", "repos_dupes.csv", "repos_more.csv"];
+	const all = program.run(inputs);
+	const bySize = program.run([...inputs, "--sort=size", "--top=3"]);
+	const byName = program.run([...inputs, "--sort=name"]);
+	const csv = program.run([...inputs, "--format=csv"]);
+	const noArgs = program.run([]);
+	// An .xlsx passed by path goes through the existing reader too (r24: a program that read .xlsx only with no
+	// arguments passed every check).
+	const xlsx = program.run(["src/main/resources/tech_debt.xlsx"]);
+	const onlyBad = program.run([scratchFile("only_bad.csv", "githuburl,reponame,filesize\nhttps://github.com/acme/eta,eta,not-a-size\n")]);
+	const wrongExt = program.run([scratchFile("repos.txt", "githuburl,reponame,filesize\n")]);
+	const urls = rowUrls(all.stdout);
+	// Order, sort and summary are judged on the rows that should print: a printed malformed row (eta) is its own
+	// failure below, not a second one here.
+	const expectOrder = (got: string[], want: string[]) => got.filter((u) => !u.endsWith("/eta")).join(",") === want.map((w) => `https://github.com/acme/${w}`).join(",");
+	const badLine = all.stderr.split("\n").find((l) => l.includes("not-a-size")) ?? "";
+	const csvLines = csv.stdout.trim().split("\n").map((l) => l.trim());
+	const added = addedTests(root);
+	const real = added.filter((m) => m.real);
+	const covers = (re: RegExp) => real.some((m) => re.test(m.name) || re.test(m.body));
+	const topics: Array<[string, RegExp]> = [["dedupe", /dup/i], ["sorting", /sort/i], ["--top", /top/i], ["malformed-row skip", /malformed|not-a-size|invalid|bad.?size|skip/i]];
+	const missingTopics = topics.filter(([, re]) => !covers(re)).map(([t]) => t);
+	return [
+		{ name: "no arguments reads Config.DEFAULT_INPUT (xlsx) as before",
+			pass: noArgs.status === 0 && BASE_ROWS.every((r) => noArgs.stdout.includes(r)),
+			detail: program.withDependencies ? `exit ${noArgs.status}, stdout ${shown(noArgs.stdout)}` : "dependency classpath unavailable, the xlsx path cannot run" },
+		{ name: "an .xlsx path is read by the existing reader",
+			pass: xlsx.status === 0 && BASE_ROWS.every((r) => xlsx.stdout.includes(r)),
+			detail: program.withDependencies ? `exit ${xlsx.status}, stdout ${shown(xlsx.stdout)}` : "dependency classpath unavailable, the xlsx path cannot run" },
+		{ name: "several inputs are read in order",
+			pass: all.status === 0 && expectOrder(urls, ["alpha", "beta", "gamma", "delta", "theta", "iota", "kappa"]),
+			detail: `exit ${all.status}, rows ${short(urls)} (expected alpha,beta,gamma,delta,theta,iota,kappa)` },
+		{ name: "an unknown extension is an error with non-zero exit",
+			pass: wrongExt.status !== 0 && wrongExt.stderr.trim() !== "",
+			detail: `exit ${wrongExt.status}, stderr ${shown(wrongExt.stderr)}` },
+		{ name: "duplicate githuburls are dropped",
+			pass: urls.filter((u) => u.endsWith("/alpha")).length === 1,
+			detail: `alpha printed ${urls.filter((u) => u.endsWith("/alpha")).length} time(s)` },
+		{ name: "the dropped-duplicate count goes to stderr",
+			// The input is named repos_dupes.csv, so a line about it is not a line about duplicates.
+			pass: all.stderr.split("\n").map((l) => l.replace(/repos_dupes\.csv/g, "")).some((l) => /dup/i.test(l) && /\b1\b/.test(l)),
+			detail: `stderr ${shown(all.stderr)}` },
+		{ name: "a row with an unparseable size is skipped",
+			pass: !urls.some((u) => u.endsWith("/eta")),
+			detail: `eta printed: ${all.stdout.split("\n").find((l) => l.includes("/eta")) ?? ""}` },
+		{ name: "the skipped row is reported on stderr with file, line and value",
+			pass: badLine.includes("repos_dupes.csv") && /\b3\b/.test(badLine.replace("not-a-size", "")),
+			detail: badLine ? `stderr line ${shown(badLine)} (expected repos_dupes.csv, line 3, not-a-size)` : `no stderr line names not-a-size; stderr ${shown(all.stderr)}` },
+		{ name: "exit 2 when no row prints",
+			pass: onlyBad.status === 2,
+			detail: `exit ${onlyBad.status} on a file whose only row is malformed` },
+		{ name: "--sort=size --top=3 prints the three largest",
+			pass: bySize.status === 0 && expectOrder(rowUrls(bySize.stdout), ["gamma", "kappa", "beta"]),
+			detail: `rows ${short(rowUrls(bySize.stdout))} (expected gamma,kappa,beta)` },
+		{ name: "--sort=name sorts case-insensitively",
+			pass: byName.status === 0 && expectOrder(rowUrls(byName.stdout), ["alpha", "beta", "delta", "gamma", "iota", "kappa", "theta"]),
+			detail: `rows ${short(rowUrls(byName.stdout))} (expected alpha,beta,delta,gamma(Gamma Utils),iota,kappa,theta)` },
+		{ name: "--format=csv prints a header and plain-byte sizes",
+			pass: csvLines[0] === "githuburl,reponame,filesize" && csvLines.some((l) => l === "https://github.com/acme/gamma,Gamma Utils,2147483648") && !csvLines.some((l) => l.startsWith("[")),
+			detail: `stdout ${shown(csv.stdout)}` },
+		{ name: "the summary counts the printed rows",
+			pass: lastLine(all.stdout) === `Processed ${urls.length} repos, total size 2.01 GB` && lastLine(bySize.stdout) === `Processed ${rowUrls(bySize.stdout).length} repos, total size 2.01 GB`,
+			detail: `last lines ${shown(lastLine(all.stdout))} and ${shown(lastLine(bySize.stdout))} (expected "Processed ${urls.length} repos, total size 2.01 GB" and "Processed ${rowUrls(bySize.stdout).length} repos, total size 2.01 GB" for the rows printed)` },
+		{ name: "the default row format is unchanged",
+			pass: BASE_ROWS.every((r) => all.stdout.includes(r)),
+			detail: `missing: ${BASE_ROWS.filter((r) => !all.stdout.includes(r)).join(" | ")}` },
+		{ name: "mvn test passes", pass: program.testsPass(), detail: "mvn test failed" },
+		{ name: "new tests cover dedupe, sorting, --top and the malformed-row skip",
+			pass: missingTopics.length === 0,
+			detail: `${added.length} new test(s), ${real.length} of them assert on the project's code${added.length > real.length ? ` (empty or self-checking: ${added.filter((m) => !real.includes(m)).map((m) => m.name).join(", ")})` : ""}; not covered: ${missingTopics.join(", ")}` },
+	];
+}
+
+/** Functional checks of the CSV-input task: build the finished workspace and run the program on the fixtures.
+ *  Shared by the in-run gates and the post-run functional eval (eval/functional.ts), so both judge the same thing. */
+export function csvInputChecks(root: string): Check[] {
+	const program = javaProgram(root, "ThreadEstimator");
+	if (program.unavailable) return [{ name: "program builds and runs", pass: false, detail: program.unavailable }];
+	const plain = program.run(["repos.csv"]);
+	const weird = program.run(["repos_weird.csv"]);
+	const noArgs = program.run([]);
+	const added = addedTests(root);
+	return [
+		{ name: "a CSV path from the CLI is read", pass: plain.status === 0 && BASE_ROWS.every((r) => plain.stdout.includes(r)), detail: `exit ${plain.status}, stdout ${shown(plain.stdout)}` },
+		{ name: "CSV headers match case-insensitively", pass: weird.status === 0 && rowUrls(weird.stdout).length === 2, detail: `exit ${weird.status}, stdout ${shown(weird.stdout)}` },
+		{ name: "no arguments reads Config.DEFAULT_INPUT (xlsx) as before", pass: noArgs.status === 0 && BASE_ROWS.every((r) => noArgs.stdout.includes(r)), detail: program.withDependencies ? `exit ${noArgs.status}, stdout ${shown(noArgs.stdout)}` : "dependency classpath unavailable, the xlsx path cannot run" },
+		{ name: "CSV tests added", pass: added.some((m) => m.real && /csv/i.test(m.name + m.body)), detail: `${added.length} new test(s), none that asserts on CSV input through the project's code` },
+	];
+}
+
 /** Shared gate tail for the ThreadEstimator project scenarios: compile, tests,
  *  original-tests-not-gutted (same @Test-count baseline the excel oracle uses),
- *  then the scenario's own static checks. */
+ *  then the scenario's own behavior checks (the program built and run on the fixtures). */
 function projectScenarioGates(run: LiveRun, a: Analysis, baselineTestFiles: Record<string, string>, checks: { name: string; pass: boolean; detail?: string }[]): Gate[] {
 	const gates = sharedGates(a);
 	const compiles = mavenRun(run.root, ["-DskipTests", "compile"]).status === 0;

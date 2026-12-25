@@ -30,6 +30,8 @@ import { singleEditorHidden } from "./tools/toolSurface";
 import { FOCUSED_DEFER, withDeferred } from "./tools/deferredTools";
 import { withRecall, type RecallScorer, type RunSearch } from "./tools/recall";
 import { CommandVerifier } from "./defaults/verifier";
+import { detectProjectCompileCommand } from "./tools/projectTest";
+import { clearJvmClassOutputs, confirmJvmPass, purgeIdeStubClasses } from "../tools/staleBuild";
 import { buildSystemPrompt } from "../agent/systemPrompt";
 import { isConversationalTask } from "../agent/taskGuard";
 import { READ_ONLY_HIDDEN, type ToolSet } from "../agent/toolSet";
@@ -73,6 +75,8 @@ export interface RunAssembly {
 	system: string;
 	toolPort: ToolPort;
 	verifier: CommandVerifier;
+	/** Compile check run after Java edits (undefined when the project has no JVM build file). */
+	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
 	hidden: Set<string>;
 	nudgeWrites: boolean;
 	plan: boolean;
@@ -138,6 +142,8 @@ export async function assembleHarnessRun(args: {
 		maxOutputTokens: clampedMaxTokens,
 		capabilities: model.capabilities,
 		...(settings.autonomy ? { autonomy: settings.autonomy } : {}),
+		...(settings.contextScope ? { contextScope: settings.contextScope } : {}),
+		...(settings.arm ? { arm: settings.arm } : {}),
 		...(settings.autonomySource ? { autonomySource: settings.autonomySource } : {}),
 		executionMode: settings.executionMode,
 		...(args.provenance ? { provenance: args.provenance } : {}),
@@ -194,6 +200,27 @@ export async function assembleHarnessRun(args: {
 		(await seams.confirm("run_command", { command })) ? seams.shellExec(command) : { ok: false, output: "Acceptance command was not approved." },
 	);
 
+	// The compile check is the harness's own fact, not a model-chosen command: it runs the project's compile-only
+	// target directly (no approval prompt, no verifier.result), and the loop reports only failures.
+	const compileCommand = detectProjectCompileCommand(root);
+	// The Java language server writes stub class files for sources with errors into target/; Maven then reports
+	// "Nothing to compile" and passes. run_command purges those stubs before a build, so this check must too
+	// (adv-nemotron-v2: the four writes whose compiles failed all left such a stub, and no build note followed).
+	const postEditCheck = compileCommand
+		? async () => {
+				const purged = purgeIdeStubClasses(root).length;
+				// Full rebuild: an incremental compile can report "up to date" on stale stubs (see clearJvmClassOutputs).
+				clearJvmClassOutputs(root);
+				const result = await seams.shellExec(compileCommand);
+				if (!result.ok) return { ...result, command: compileCommand, purged };
+				// A stub the language server wrote during the build means the pass skipped that source (confirmJvmPass).
+				const confirmed = await confirmJvmPass(root, () => seams.shellExec(compileCommand));
+				if (!confirmed.result) return { ...result, command: compileCommand, purged };
+				const output = [confirmed.note, confirmed.stubErrors ? `[ERROR] COMPILATION ERROR (reported by the Java language server):\n${confirmed.stubErrors}` : "", confirmed.result.output].filter(Boolean).join("\n");
+				return { ok: confirmed.result.ok, output, command: compileCommand, purged };
+			}
+		: undefined;
+
 	const conversational = isConversationalTask(task);
 	const traits = (await seams.traits?.().catch(() => [] as string[])) ?? [];
 
@@ -203,6 +230,7 @@ export async function assembleHarnessRun(args: {
 		system,
 		toolPort,
 		verifier,
+		...(postEditCheck ? { postEditCheck } : {}),
 		hidden,
 		// Conversational tasks never nudge writes — a question is not an
 		// implementation ask, and the finish challenge would heckle a correct answer.

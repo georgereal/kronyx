@@ -1,0 +1,71 @@
+{
+ "id": "fb9cb48ca4b7",
+ "run": "results/ide-matrix/csv-nemotron-r36/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 325,
+ "by": "model",
+ "command": "mvn -q compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,46] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,62] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,63] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,64] case, default, or '}' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,65] case, default, or '}' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,70] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[102,98] illegal escape character\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[102,153] illegal escape character\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,46] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,62] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,63] illegal character: '\\'\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,64] case, default, or '}' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,65] case, default, or '}' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[51,70] unclosed string literal\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[102,98] illegal escape character\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/main/java/com/threadestimator/CSVReader.java:[102,153] illegal escape character\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 46,
+   "message": "')' or ',' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 62,
+   "message": "illegal character: '\\'",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 63,
+   "message": "illegal character: '\\'",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 64,
+   "message": "case, default, or '}' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 65,
+   "message": "case, default, or '}' expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 51,
+   "column": 70,
+   "message": "unclosed string literal",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 102,
+   "column": 98,
+   "message": "illegal escape character",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 102,
+   "column": 153,
+   "message": "illegal escape character",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6fc9c694a47072c81a3f8516d2950b3b8e21eda5",
+  "src/main/java/com/threadestimator/CSVReader.java": "110e46fdc27535171d8b4a847fff63c91dccd1b3",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "4a9924c100d9aba4b399b375b8ee76918e97d7a9"
+ }
+}

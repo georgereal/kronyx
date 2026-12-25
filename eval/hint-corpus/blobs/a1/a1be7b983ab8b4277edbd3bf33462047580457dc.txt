@@ -1,0 +1,291 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+
+import java.io.FileNotFoundException;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads repository inputs (.csv or .xlsx), merges them in argument order, drops duplicate
+ * GitHub URLs, optionally sorts/truncates them, prints one row per repository, and ends with
+ * a summary line.
+ */
+public class ThreadEstimator {
+
+    private static final String USAGE = "Usage: ThreadEstimator [options] [input.csv|xlsx ...]"
+            + System.lineSeparator()
+            + "  --sort=size|name   sort by filesize descending or reponame case-insensitively (default: input order)"
+            + System.lineSeparator()
+            + "  --top=N            keep only the first N rows after sorting"
+            + System.lineSeparator()
+            + "  --format=csv       print header githuburl,reponame,filesize and plain byte sizes"
+            + System.lineSeparator()
+            + "  --help             show this help";
+
+    private static final int EXIT_OK = 0;
+    private static final int EXIT_ERROR = 1;
+    private static final int EXIT_NO_ROWS = 2;
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        if (exitCode != EXIT_OK) {
+            System.exit(exitCode);
+        }
+    }
+
+    static int run(String[] args) {
+        List<String> inputs = new ArrayList<>();
+        String sort = null;
+        Integer top = null;
+        boolean csvFormat = false;
+        boolean help = false;
+
+        for (String arg : args) {
+            if ("--help".equals(arg) || "-h".equals(arg)) {
+                help = true;
+            } else if ("--format=csv".equals(arg)) {
+                csvFormat = true;
+            } else if ("--sort=size".equals(arg)) {
+                sort = "size";
+            } else if ("--sort=name".equals(arg)) {
+                sort = "name";
+            } else if (arg.startsWith("--sort=")) {
+                System.err.println("Unknown sort option: " + arg + " (expected --sort=size or --sort=name)");
+                return EXIT_ERROR;
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    top = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    System.err.println("Invalid --top value: " + value);
+                    return EXIT_ERROR;
+                }
+                if (top != null && top < 0) {
+                    System.err.println("Invalid --top value: " + value + " (must be >= 0)");
+                    return EXIT_ERROR;
+                }
+            } else if (arg.startsWith("-")) {
+                System.err.println("Unknown option: " + arg);
+                System.err.println(USAGE);
+                return EXIT_ERROR;
+            } else {
+                inputs.add(arg);
+            }
+        }
+
+        if (help) {
+            System.out.println(USAGE);
+            return EXIT_OK;
+        }
+
+        if (inputs.isEmpty()) {
+            inputs.add(Config.DEFAULT_INPUT);
+        }
+
+        List<CsvReader.Row> allRows = new ArrayList<>();
+        for (String input : inputs) {
+            String lower = input.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".csv") && !lower.endsWith(".xlsx")) {
+                System.err.println("Unsupported input type for '" + input + "': only .csv and .xlsx files are supported");
+                return EXIT_ERROR;
+            }
+            try {
+                if (lower.endsWith(".csv")) {
+                    allRows.addAll(new CsvReader(input).read());
+                } else {
+                    allRows.addAll(readExcel(input));
+                }
+            } catch (FileNotFoundException e) {
+                System.err.println("Input file not found: " + input);
+                return EXIT_ERROR;
+            } catch (IOException e) {
+                System.err.println("Error reading " + input + ": " + e.getMessage());
+                return EXIT_ERROR;
+            }
+        }
+
+        // Merge in argument order: first occurrence of a githuburl wins.
+        List<CsvReader.Row> deduped = new ArrayList<>();
+        LinkedHashMap<String, CsvReader.Row> byUrl = new LinkedHashMap<>();
+        int dropped = 0;
+        for (CsvReader.Row row : allRows) {
+            if (byUrl.containsKey(row.getGithuburl())) {
+                dropped++;
+            } else {
+                byUrl.put(row.getGithuburl(), row);
+                deduped.add(row);
+            }
+        }
+        if (dropped > 0) {
+            System.err.println("Dropped " + dropped + " duplicate githuburl"
+                    + (dropped == 1 ? "" : "s"));
+        }
+
+        List<CsvReader.Row> skipped = new ArrayList<>();
+        for (CsvReader.Row row : deduped) {
+            if (parseBytes(row.getFilesize()) == null) {
+                skipped.add(row);
+            }
+        }
+        for (CsvReader.Row row : skipped) {
+            System.err.println("Skipping " + row.getSourceFile() + ":" + row.getLineNumber()
+                    + " - unparseable filesize '" + row.getFilesize() + "'");
+        }
+        List<CsvReader.Row> rows = new ArrayList<>();
+        for (CsvReader.Row row : deduped) {
+            if (parseBytes(row.getFilesize()) != null) {
+                rows.add(row);
+            }
+        }
+
+        if (sort != null) {
+            if ("size".equals(sort)) {
+                rows.sort((a, b) -> {
+                    int cmp = Long.compare(parseBytes(b.getFilesize()), parseBytes(a.getFilesize()));
+                    if (cmp != 0) {
+                        return cmp;
+                    }
+                    return a.getGithuburl().compareToIgnoreCase(b.getGithuburl());
+                });
+            } else {
+                rows.sort((a, b) -> a.getReponame().compareToIgnoreCase(b.getReponame()));
+            }
+        }
+
+        if (top != null && rows.size() > top) {
+            rows.subList(top, rows.size()).clear();
+        }
+
+        if (rows.isEmpty()) {
+            if (!skipped.isEmpty()) {
+                System.err.println("No rows could be printed.");
+            }
+            return EXIT_NO_ROWS;
+        }
+
+        long total = 0L;
+        boolean headerPrinted = false;
+        for (CsvReader.Row row : rows) {
+            long bytes = parseBytes(row.getFilesize());
+            total += bytes;
+            if (csvFormat) {
+                if (!headerPrinted) {
+                    System.out.println("githuburl,reponame,filesize");
+                    headerPrinted = true;
+                }
+                System.out.println(row.getGithuburl() + "," + row.getReponame() + "," + bytes);
+            } else {
+                System.out.printf("[%s](%s),%s,%s%n",
+                        row.getReponame(), row.getGithuburl(), row.getReponame(), formatBytes(bytes));
+            }
+        }
+
+        if (!csvFormat) {
+            System.out.println("Processed " + rows.size() + " repos, total size " + formatBytes(total));
+        }
+
+        return EXIT_OK;
+    }
+
+    /** Read the first sheet of an .xlsx, reusing ExcelReader's column/format rules. */
+    private static List<CsvReader.Row> readExcel(String input) throws IOException {
+        List<CsvReader.Row> out = new ArrayList<>();
+        try (FileInputStream fis = new FileInputStream(input);
+             Workbook workbook = new XSSFWorkbook(fis)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            for (Row row : sheet) {
+                if (!headerParsed) {
+                    for (Cell cell : row) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().toLowerCase(Locale.ROOT);
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    break;
+                }
+                Cell githuburlCell = row.getCell(githuburlIdx);
+                Cell reponameCell  = row.getCell(reponameIdx);
+                Cell filesizeCell  = row.getCell(filesizeIdx);
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+                String githuburl = cellString(githuburlCell);
+                String reponame  = cellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                out.add(new CsvReader.Row(githuburl, reponame, cellString(filesizeCell), input,
+                        row.getRowNum() + 1));
+            }
+        }
+        return out;
+    }
+
+    private static String cellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) return cell.getStringCellValue().trim();
+        double numeric = cell.getNumericCellValue();
+        return numeric == Math.rint(numeric) ? Long.toString((long) numeric) : Double.toString(numeric);
+    }
+
+    private static void readExcelOrphan(String input, List<CsvReader.Row> out) throws IOException {}
+
+    /** Parse a size such as "1024", "512KB", "1.5 MB", "2 GB" into bytes; null when unparseable. */
+    static Long parseBytes(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        String upper = text.toUpperCase(Locale.ROOT);
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) return null;
+        String suffix = upper.replaceAll("[0-9.+\\s]", "");
+        switch (suffix) {
+            case "KB": return Math.round(value * 1024);
+            case "MB": return Math.round(value * 1024 * 1024);
+            case "GB": return Math.round(value * 1024 * 1024 * 1024);
+            default:   return Math.round(value);
+        }
+    }
+
+    /** Format bytes like the existing Excel output: "512 KB", "1.50 MB", "2 GB". */
+    static String formatBytes(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format(Locale.ROOT, "%.0f %s", size, units[unitIndex]);
+        }
+        return String.format(Locale.ROOT, "%.2f %s", size, units[unitIndex]);
+    }
+}

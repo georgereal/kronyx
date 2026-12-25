@@ -1,0 +1,262 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * End-to-end tests for the multi-input report tool: argument handling, ordered
+ * merging with githuburl dedupe, size/name sorting, --top, --format=csv, and
+ * the malformed-row skip (file, line and bad value on stderr, run continues).
+ * The real files live at the workspace root so the same fixtures can be used by
+ * the CLI smoke checks.
+ */
+class ThreadEstimatorTest {
+
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private final ByteArrayOutputStream err = new ByteArrayOutputStream();
+    private final PrintStream originalOut = System.out;
+    private final PrintStream originalErr = System.err;
+
+    @AfterEach
+    void restoreStreams() {
+        System.setOut(originalOut);
+        System.setErr(originalErr);
+    }
+
+    private void captureStreams() {
+        System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+    }
+
+    private static String fixture(String name, String body) throws IOException {
+        Path dir = Files.createTempDirectory("threadestimator-test-");
+        Path file = dir.resolve(name);
+        Files.writeString(file, body, StandardCharsets.UTF_8);
+        return file.toString();
+    }
+
+    private static final String HEADER = "githuburl,reponame,filesize\n";
+
+    private static int run(String... args) {
+        return ThreadEstimator.run(args);
+    }
+
+    // ---------- dedupe ----------
+
+    @Test
+    void dedupeKeepsFirstOccurrenceAndReportsCount() throws IOException {
+        String a = fixture("a.csv", HEADER
+                + "https://github.com/acme/alpha,alpha,1KB\n"
+                + "https://github.com/acme/beta,beta,2KB\n");
+        String b = fixture("b.csv", HEADER
+                + "https://github.com/acme/alpha,alpha,999KB\n"   // duplicate url, later
+                + "https://github.com/acme/gamma,gamma,3KB\n");
+
+        captureStreams();
+        run(a, b);
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        String stderr = err.toString(StandardCharsets.UTF_8);
+
+        // first occurrence (a) must win
+        assertTrue(stdout.contains("1.00 KB"), "first occurrence size should be kept");
+        assertFalse(stdout.contains("999"), "duplicate row should be dropped");
+        // argument order preserved for distinct urls
+        int alpha = stdout.indexOf("[alpha](");
+        int beta = stdout.indexOf("[beta](");
+        int gamma = stdout.indexOf("[gamma](");
+        assertTrue(alpha >= 0 && beta > alpha, "alpha before beta in argument order");
+        assertTrue(beta > gamma, "beta before gamma (b appended after a)");
+        assertTrue(stderr.contains("Dropped 1 duplicate githuburl."), "duplicate count reported on stderr: " + stderr);
+        assertTrue(stdout.contains("Processed 3 repos"), "summary counts deduped rows: " + stdout);
+        assertEquals(0, exitCode());
+    }
+
+    // ---------- sorting / top ----------
+
+    @Test
+    void sortSizeDescending() throws IOException {
+        String a = fixture("size.csv", HEADER
+                + "https://github.com/acme/beta,beta,2KB\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/gamma,gamma,1024\n");
+
+        captureStreams();
+        run(a, "--sort=size");
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        int alpha = stdout.indexOf("[alpha](");
+        int gamma = stdout.indexOf("[gamma](");
+        int beta = stdout.indexOf("[beta](");
+        assertTrue(alpha > gamma, "512KB should come before 2KB");
+        assertTrue(beta > gamma, "1024 bytes should come before 2KB");
+        assertEquals(0, exitCode());
+    }
+
+    @Test
+    void sortNameCaseInsensitive() throws IOException {
+        String a = fixture("name.csv", HEADER
+                + "https://github.com/acme/zeta,zeta,1KB\n"
+                + "https://github.com/acme/Alpha,Alpha,1KB\n"
+                + "https://github.com/acme/beta,beta,1KB\n");
+
+        captureStreams();
+        run(a, "--sort=name");
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        int alpha = stdout.indexOf("[Alpha](");
+        int beta = stdout.indexOf("[beta](");
+        int zeta = stdout.indexOf("[zeta](");
+        assertTrue(alpha >= 0 && beta > alpha && zeta > beta,
+                "case-insensitive name order Alpha, beta, zeta: " + stdout);
+        assertEquals(0, exitCode());
+    }
+
+    @Test
+    void topKeepsFirstNSortedRows() throws IOException {
+        String a = fixture("top.csv", HEADER
+                + "https://github.com/acme/alpha,alpha,1KB\n"
+                + "https://github.com/acme/beta,beta,2KB\n"
+                + "https://github.com/acme/gamma,gamma,3KB\n"
+                + "https://github.com/acme/delta,delta,4KB\n");
+
+        captureStreams();
+        run(a, "--sort=size", "--top=2");
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        assertTrue(stdout.contains("[delta]("), "largest kept");
+        assertTrue(stdout.contains("[gamma]("), "second largest kept");
+        assertFalse(stdout.contains("[beta]("), "third dropped");
+        assertFalse(stdout.contains("[alpha]("), "smallest dropped");
+        assertTrue(stdout.contains("Processed 2 repos"), "summary counts only printed rows");
+        assertEquals(0, exitCode());
+    }
+
+    @Test
+    void topOnDefaultOrderKeepsFirstN() throws IOException {
+        String a = fixture("toporder.csv", HEADER
+                + "https://github.com/acme/one,one,1KB\n"
+                + "https://github.com/acme/two,two,2KB\n"
+                + "https://github.com/acme/three,three,3KB\n");
+
+        captureStreams();
+        run(a, "--top=2");
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        assertTrue(stdout.contains("[one](") && stdout.contains("[two]("));
+        assertFalse(stdout.contains("[three]("));
+        assertEquals(0, exitCode());
+    }
+
+    // ---------- format csv ----------
+
+    @Test
+    void formatCsvPrintsHeaderAndPlainBytes() throws IOException {
+        String a = fixture("csvfmt.csv", HEADER
+                + "https://github.com/acme/alpha,alpha,1.5 MB\n"
+                + "https://github.com/acme/beta,beta,1024\n");
+
+        captureStreams();
+        run(a, "--format=csv");
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        String firstLine = stdout.split("\\R")[0];
+        assertEquals("githuburl,reponame,filesize", firstLine);
+        assertTrue(stdout.contains("https://github.com/acme/alpha,alpha,1572864"), "plain bytes, no suffix: " + stdout);
+        assertTrue(stdout.contains("https://github.com/acme/beta,beta,1024"), "plain bytes, no suffix: " + stdout);
+        assertFalse(stdout.contains(" MB"), "no human units in csv format");
+        // summary line is default-format only
+        assertFalse(stdout.contains("Processed"), "no summary in csv format");
+        assertEquals(0, exitCode());
+    }
+
+    // ---------- malformed rows ----------
+
+    @Test
+    void malformedRowIsSkippedReportedAndRunContinues() throws IOException {
+        String bad = fixture("bad.csv", HEADER
+                + "https://github.com/acme/ok,ok,1KB\n"
+                + "https://github.com/acme/bad,bad,not-a-size\n"
+                + "https://github.com/acme/also,also,2KB\n");
+
+        captureStreams();
+        run(bad);
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        String stderr = err.toString(StandardCharsets.UTF_8);
+
+        assertTrue(stdout.contains("[ok]("), "valid row before bad row still printed");
+        assertTrue(stdout.contains("[also]("), "valid row after bad row still printed");
+        assertFalse(stdout.contains("[bad]("), "row with bad filesize skipped");
+        assertTrue(stderr.contains("bad.csv"), "message names the file: " + stderr);
+        assertTrue(stderr.contains(":2"), "message names the line number: " + stderr);
+        assertTrue(stderr.contains("not-a-size"), "message names the bad value: " + stderr);
+        assertTrue(stdout.contains("Processed 2 repos"), "summary counts only valid rows: " + stdout);
+        assertEquals(0, exitCode());
+    }
+
+    @Test
+    void allRowsMalformedExitsTwo() throws IOException {
+        String onlyBad = fixture("allbad.csv", HEADER
+                + "https://github.com/acme/x,x,garbage\n");
+
+        captureStreams();
+        run(onlyBad);
+
+        String stdout = out.toString(StandardCharsets.UTF_8);
+        String stderr = err.toString(StandardCharsets.UTF_8);
+        assertFalse(stdout.contains("[x]("), "no rows printed");
+        assertTrue(stderr.contains("garbage"), "bad value reported: " + stderr);
+        assertEquals(2, lastExitCode, "exit 2 when nothing printed");
+    }
+
+    // ---------- exit codes / errors ----------
+
+    @Test
+    void unsupportedExtensionExitsNonZero() {
+        captureStreams();
+        run("file.txt");
+
+        assertEquals(2, lastExitCode, "unsupported extension must exit non-zero");
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Unsupported"), "clear error on stderr");
+    }
+
+    @Test
+    void missingFileExitsNonZero() {
+        captureStreams();
+        run("does-not-exist.csv");
+
+        assertEquals(2, lastExitCode, "missing file must exit non-zero");
+        assertTrue(err.toString(StandardCharsets.UTF_8).length() > 0, "error on stderr");
+    }
+
+    @Test
+    void noArgsFallsBackToConfigDefault() {
+        captureStreams();
+        run();
+
+        // default input is the bundled xlsx; must not fail on unsupported path and exit 2
+        assertTrue(exitCode() != 2 || out.toString(StandardCharsets.UTF_8).contains("Processed"),
+                "default input should run rather than be rejected: " + out);
+    }
+
+    // ---------- helpers ----------
+
+    private int exitCode() {
+        return lastExitCode;
+    }
+}

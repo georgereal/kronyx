@@ -1,0 +1,34 @@
+{
+ "id": "fcb500d54fbb",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 209,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[73,31] cannot find symbol\n  symbol:   class IOException\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[75,38] cannot find symbol\n  symbol:   class XSSFWorkbook\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[73,31] cannot find symbol\n[ERROR]   symbol:   class IOException\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ExcelReader.java:[75,38] cannot find symbol\n[ERROR]   symbol:   class XSSFWorkbook\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 73,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class IOException",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 75,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFWorkbook",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "4ed30aa52fca110c9d1700ca0b3f321bcf05b048",
+  "src/main/java/com/threadestimator/ExcelReader.java": "586580af871e2fbc3ee00569edc26b5c75cae89c"
+ }
+}

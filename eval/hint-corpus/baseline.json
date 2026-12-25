@@ -1,0 +1,11 @@
+{
+ "cases": 591,
+ "errors": 1960,
+ "hinted": 1442,
+ "corrected": 275,
+ "none": 518,
+ "withFix": 110,
+ "exact": 9,
+ "different": 0,
+ "fixNone": 0
+}

@@ -1,0 +1,141 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads every input path in order, applies CLI options, and prints the report.
+ */
+public class Report {
+
+    enum SortMode {
+        NONE, SIZE, NAME
+    }
+
+    record Cli(List<String> paths, SortMode sort, int top, boolean csvFormat) {
+    }
+
+    /** A merged row plus the file it came from, used for error messages. */
+    record MergedRow(CsvReader.Row row, String source) {
+    }
+
+    public static void main(String[] args) {
+        Cli cli;
+        try {
+            cli = parseArgs(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+            return;
+        }
+
+        List<InputReader.SourceRow> rows;
+        try {
+            rows = InputReader.readAll(cli.paths);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+            return;
+        } catch (IOException e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            System.exit(2);
+            return;
+        }
+
+        Map<String, MergedRow> kept = new LinkedHashMap<>();
+        for (MergedRow row : rows) {
+            kept.putIfAbsent(row.row().githuburl(), row);
+        }
+        long droppedDuplicates = rows.size() - kept.size();
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate githuburl entries.");
+        }
+
+        List<MergedRow> sorted = new ArrayList<>(kept.values());
+        switch (cli.sort) {
+            case SIZE -> sorted.sort((a, b) -> Double.compare(b.row().filesize(), a.row().filesize()));
+            case NAME -> sorted.sort((a, b) -> {
+                int cmp = a.row().reponame().compareToIgnoreCase(b.row().reponame());
+                return cmp != 0 ? cmp : a.row().reponame().compareTo(b.row().reponame());
+            });
+            case NONE -> { }
+        }
+        if (cli.top > 0 && sorted.size() > cli.top) {
+            sorted = new ArrayList<>(sorted.subList(0, cli.top));
+        }
+
+        if (sorted.isEmpty()) {
+            System.exit(2);
+            return;
+        }
+
+        printRows(sorted, cli.csvFormat);
+        System.out.println("Processed " + sorted.size() + " repos, total size "
+                + (cli.csvFormat ? totalBytes(sorted) : formatTotal(sorted)));
+    }
+
+    private static void printRows(List<MergedRow> rows, boolean csvFormat) {
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+        }
+        for (MergedRow row : rows) {
+            CsvReader.Row r = row.row();
+            if (csvFormat) {
+                System.out.printf("%s,%s,%d%n", r.githuburl(), r.reponame(), (long) r.filesize());
+            } else {
+                System.out.printf("[%s](%s),%s,%s%n", r.reponame(), r.githuburl(), r.reponame(), r.formatFilesize());
+            }
+        }
+    }
+
+    private static String formatTotal(List<MergedRow> rows) {
+        double total = 0;
+        for (MergedRow row : rows) total += row.row().filesize();
+        return SizeFormatter.formatFilesize(total);
+    }
+
+    private static String totalBytes(List<MergedRow> rows) {
+        long total = 0;
+        for (MergedRow row : rows) total += Math.round(row.row().filesize());
+        return Long.toString(total);
+    }
+
+    static Cli parseArgs(String[] args) {
+        List<String> paths = new ArrayList<>();
+        SortMode sort = SortMode.NONE;
+        int top = 0;
+        boolean csvFormat = false;
+        for (String arg : args) {
+            if (arg.equals("--sort=size")) {
+                sort = SortMode.SIZE;
+            } else if (arg.equals("--sort=name")) {
+                sort = SortMode.NAME;
+            } else if (arg.startsWith("--sort=")) {
+                throw new IllegalArgumentException("Unknown sort option: " + arg + " (use --sort=size or --sort=name)");
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    top = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Invalid --top value: " + value);
+                }
+                if (top < 0) throw new IllegalArgumentException("--top must not be negative");
+            } else if (arg.equals("--format=csv")) {
+                csvFormat = true;
+            } else if (arg.equals("--format=human") || arg.equals("--format=default")) {
+                csvFormat = false;
+            } else if (arg.startsWith("--format=")) {
+                throw new IllegalArgumentException("Unknown format option: " + arg + " (use --format=csv)");
+            } else if (arg.startsWith("-")) {
+                throw new IllegalArgumentException("Unknown option: " + arg);
+            } else {
+                paths.add(arg);
+            }
+        }
+        if (paths.isEmpty()) paths.add(Config.DEFAULT_INPUT);
+        return new Cli(List.copyOf(paths), sort, top, csvFormat);
+    }
+}

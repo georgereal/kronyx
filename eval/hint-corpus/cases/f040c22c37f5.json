@@ -1,0 +1,25 @@
+{
+ "id": "f040c22c37f5",
+ "run": "results/ide-matrix/adv-solar-v1-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 501,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d && mvn -q compile 2>&1 | head -30 && echo \"COMPILE DONE\" && mvn test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[191,11] exception java.io.IOException is never thrown in body of corresponding try statement\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.595 s\n[INFO] Finished at: 2026-12-21T18:37:12+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-96G95d/src/test/java/com/threadestimator/ExcelReaderTest.java:[191,11] exception java.io.IOException is never thrown in body of corresponding try statement\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 191,
+   "column": 11,
+   "message": "exception java.io.IOException is never thrown in body of corresponding try statement",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6638c1879c96d3a39a276b4dece488fd39b53598",
+  "src/main/java/com/threadestimator/SizeParser.java": "59129919b9996192af49d28cbfc6e348518f6775",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6ad3e67c1f5c80c0d68b2b602a7420104050b283",
+  "src/main/java/com/threadestimator/ExcelReader.java": "5042836165536c8a92c6d902e896502976d4e25c",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "ac505926cfef34a45868de24ba0cefad9180b309",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "f1bce1a0cc1fc9609a5b36eb292f327fce28cc1b"
+ }
+}

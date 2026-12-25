@@ -1,0 +1,81 @@
+package com.threadestimator;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        StreamingExcelReader streamingReader = new StreamingExcelReader(filePath);
+        streamingReader.setRowHandler((rowValues, rowIndex) -> {
+            // Skip header row
+            if (rowIndex == 0) {
+                return;
+            }
+
+            // Check if we have enough columns
+            if (rowValues.size() < 3) {
+                return;
+            }
+
+            String githuburl = rowValues.get(0).trim();
+            String reponame = rowValues.get(1).trim();
+            String filesizeStr = rowValues.get(2).trim();
+
+            if (githuburl.isBlank() || reponame.isBlank()) {
+                return;
+            }
+
+            double filesize = parseFileSizeString(filesizeStr);
+            String formattedSize = formatFilesize(filesize);
+
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        });
+
+        try {
+            streamingReader.read();
+        } catch (Exception e) {
+            throw new IOException("Failed to read Excel file", e);
+        }
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSizeString(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

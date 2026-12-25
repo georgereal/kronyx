@@ -1,0 +1,43 @@
+{
+ "id": "c1b3fc7951c2",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 99,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[39,61] incompatible types: org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[40,34] no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)\n    constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable\n      (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart)\n    constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable\n      (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to java.io.InputStream)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[44,30] incompatible types: com.threadestimator.StreamingExcelReader.SheetHandler cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[66,37] incompatible types: boolean cannot be converted to org.apache.poi.ss.usermodel.DataFormatter\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[39,61] incompatible types: org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[40,34] no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)\n[ERROR]     constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable\n[ERROR]       (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart)\n[ERROR]     constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable\n[ERROR]       (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to java.io.InputStream)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[44,30] incompatible types: com.threadestimator.StreamingExcelReader.SheetHandler cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[66,37] incompatible types: boolean cannot be converted to org.apache.poi.ss.usermodel.DataFormatter\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 39,
+   "column": 61,
+   "message": "incompatible types: org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 40,
+   "column": 34,
+   "message": "no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)",
+   "detail": {
+    "cause": "constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart) constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to java.io.InputStream)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 44,
+   "column": 30,
+   "message": "incompatible types: com.threadestimator.StreamingExcelReader.SheetHandler cannot be converted to org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 66,
+   "column": 37,
+   "message": "incompatible types: boolean cannot be converted to org.apache.poi.ss.usermodel.DataFormatter",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "cc0951a4ea8272e50e4051f9c9deec5f7306435e"
+ }
+}

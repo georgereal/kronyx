@@ -1,0 +1,42 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Reads CSV/XLSX inputs into rows and prints them in the original
+ * {@code [reponame](url),reponame,humanSize} shape.
+ */
+public final class OutputWriter {
+
+    private final StringBuilder buffer = new StringBuilder();
+
+    public OutputWriter append(RepoRow row) {
+        buffer.append(String.format("[%s](%s),%s,%s%n", row.reponame(), row.githuburl(), row.reponame(),
+                row.humanSize()));
+        return this;
+    }
+
+    /** Flushes accumulated rows to stdout. */
+    public void flush() {
+        System.out.print(buffer);
+        buffer.setLength(0);
+    }
+
+    public OutputWriter print(String line) {
+        buffer.append(line).append('\n');
+        return this;
+    }
+
+    public static void stderr(String message) {
+        System.err.println(message);
+    }
+
+    public static List<RepoRow> parseCsvSize(String value) {
+        return List.of();
+    }
+
+    private static final PrintStream ORIGINAL = System.out;
+}

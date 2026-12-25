@@ -1,0 +1,113 @@
+package com.threadestimator;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+/**
+ * Reads an XLSX workbook (first sheet) and exposes one {@link RepoRow} per data row,
+ * in file order. {@link #read()} also prints the original markdown rows to stdout so
+ * existing callers and {@code ExcelReaderTest} keep their behaviour; {@link #rows()}
+ * returns the parsed rows without printing.
+ */
+public class ExcelReader {
+
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /**
+     * Reads a workbook and returns its parsed rows, in file order.
+     */
+    public List<RepoRow> rows() throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        try (FileInputStream fis = new FileInputStream(filePath);
+             XSSFWorkbook workbook = new XSSFWorkbook(fis)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            for (Row row : sheet) {
+                if (!headerParsed) {
+                    for (Cell cell : row) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    break;
+                }
+                Cell githuburlCell = row.getCell(githuburlIdx);
+                Cell reponameCell  = row.getCell(reponameIdx);
+                Cell filesizeCell  = row.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+
+                String filesizeText = filesizeCell.getCellType() == CellType.STRING
+                        ? filesizeCell.getStringCellValue().trim()
+                        : formatNumber(filesizeCell.getNumericCellValue());
+
+                // Numeric cells hold raw bytes, so strip any trailing '.0' before parsing.
+                if (filesizeCell.getCellType() != CellType.STRING
+                        && filesizeText.endsWith(".0")) {
+                    filesizeText = filesizeText.substring(0, filesizeText.length() - 2);
+                }
+
+                rows.add(RepoRow.malformed(githuburl, reponame, filesizeText, filePath, row.getRowNum() + 1));
+            }
+        }
+        return rows;
+    }
+
+    /** Read the workbook and print one markdown row per *valid* data row, in file order.
+     *
+     * Malformed filesize rows are reported on stderr and skipped, so the printed
+     * output only contains parseable rows.
+     */
+    public List<String> read() throws IOException {
+        List<String> lines = new ArrayList<>();
+        for (RepoRow row : rows()) {
+            if (row.malformed()) {
+                System.err.println(String.format("Skipping %s:%d: unparsable filesize '%s'",
+                        row.sourceFile(), row.lineNumber(), row.rawSize()));
+                continue;
+            }
+            lines.add(String.format("[%s](%s),%s,%s", row.reponame(), row.githuburl(), row.reponame(),
+                    row.humanSize()));
+        }
+        for (String line : lines) System.out.println(line);
+        return lines;
+    }
+
+    /** Print a workbook's rows to stdout in the original markdown shape. */
+    public void printRows() throws IOException {
+        read();
+    }
+}

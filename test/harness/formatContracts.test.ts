@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { existingTestContracts, unitPrecisionConflicts, unitQuantityConflicts, writtenFacts } from "../../src/harness/tools/formatContracts";
+import { existingTestContracts, unitPrecisionConflicts, unitQuantityConflicts, writtenFacts, statesLiteral } from "../../src/harness/tools/formatContracts";
 
 const workspace = (files: Record<string, string>): string => {
 	const root = mkdtempSync(path.join(tmpdir(), "fmt-contracts-"));
@@ -49,7 +49,7 @@ describe("existingTestContracts", () => {
 	});
 
 	it("caps the number of lines shown", () => {
-		const root = workspace({ "src/test/A.java": Array.from({ length: 10 }, (_, i) => `assertEquals("v${i}x", a);`).join("\n") });
+		const root = workspace({ "src/test/A.java": Array.from({ length: 10 }, (_, i) => `assertEquals("v", a${i});`).join("\n") });
 		const found = existingTestContracts(root, { symbols: [], quoted: ["v"], sizes: [] }, 3);
 		expect(found).toHaveLength(3);
 	});
@@ -65,6 +65,23 @@ describe("unitPrecisionConflicts", () => {
 		expect(found).toHaveLength(1);
 		expect(found[0]!.unit).toBe("KB");
 		expect(found[0]!.variants.map((v) => v.decimals).sort()).toEqual([1, 2]);
+	});
+
+	it("lists every line that disagrees with the rule, not just the first at each precision", () => {
+		// Regression: qwen 2m-r2 (adv) — the 0-decimal lines at CSVReaderTest.java:43 and :109 were one variant, so line 109
+		// never reached the model and its wrong expectation stayed in place for the rest of the run.
+		const csv = ["", "", 'assertTrue(out.contains("512 KB"));', "", "", "", "", "", "", "", "", 'assertTrue(out.contains("256 KB"));', ""].join("\n");
+		const root = workspace({
+			"src/test/java/ExcelReaderTest.java": 'assertTrue(out.contains("1.00 KB"));\n',
+			"src/test/java/CSVReaderTest.java": csv,
+		});
+		const found = unitPrecisionConflicts(root);
+		expect(found).toHaveLength(1);
+		const lines = found[0]!.variants.map((v) => `${v.path}:${v.line}`);
+		expect(lines).toContain("src/test/java/CSVReaderTest.java:3");
+		expect(lines).toContain("src/test/java/CSVReaderTest.java:12");
+		// Which precision is the rule is decided by the caller (the test that was not just written); the detector lists both sides.
+		expect(new Set(found[0]!.variants.map((v) => v.decimals))).toEqual(new Set([0, 2]));
 	});
 
 	it("does not flag one precision, or data rows that are not assertions", () => {
@@ -92,5 +109,33 @@ describe("unitQuantityConflicts", () => {
 			"src/test/SizeFormatterTest.java": 'assertTrue(out.contains("a,1.00 KB"));\nassertTrue(out.contains("b,1.00 MB"));\nassertTrue(out.contains("c,2000 B"));\nassertTrue(out.contains("d,2.00 KB"));\n',
 		});
 		expect(unitQuantityConflicts(root)).toEqual([]);
+	});
+});
+
+describe("assertion messages are not expectations", () => {
+	it("reads only compared values, never a failure message", async () => {
+		const { isAssertionMessage } = await import("../../src/harness/tools/formatContracts");
+		const at = (line: string, lit: string) => line.indexOf(`"${lit}`);
+		const msg = 'assertTrue(alpha > beta, "512KB should come before 2KB");';
+		expect(isAssertionMessage(msg, at(msg, "512KB"))).toBe(true);
+		const contains = 'assertTrue(stdout().contains("1.00 KB"), "first occurrence size should be kept");';
+		expect(isAssertionMessage(contains, at(contains, "1.00 KB"))).toBe(false);
+		expect(isAssertionMessage(contains, at(contains, "first occurrence"))).toBe(true);
+		const eq3 = 'assertEquals("2.00 KB", fmt(2048), "two kilobytes");';
+		expect(isAssertionMessage(eq3, at(eq3, "2.00 KB"))).toBe(false);
+		expect(isAssertionMessage(eq3, at(eq3, "two kilobytes"))).toBe(true);
+		const eq2 = 'assertEquals("512 KB", fmt(x));';
+		expect(isAssertionMessage(eq2, at(eq2, "512 KB"))).toBe(false);
+	});
+});
+
+describe("statesLiteral", () => {
+	it("a short plain word is stated only as a whole literal; a distinctive one also as a token", () => {
+		expect(statesLiteral('String[] headers = {"githuburl", "reponame", "filesize"};', "size")).toBe(false);
+		expect(statesLiteral('assertTrue(output.contains("[repo1]("), "should contain markdown link for repo name");', "name")).toBe(false);
+		expect(statesLiteral('assertEquals("size", x);', "size")).toBe(true);
+		expect(statesLiteral('assertTrue(out.contains("[repo5]("));', "[repo5](")).toBe(true);
+		expect(statesLiteral('assertTrue(err.contains("Skipping malformed row"));', "Skipping malformed")).toBe(true);
+		expect(statesLiteral('x("a.b")', ".b")).toBe(false);
 	});
 });

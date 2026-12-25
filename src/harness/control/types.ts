@@ -28,7 +28,7 @@ export interface WorkingFilesBudget {
 	/** "written": pin only files this run changed; "all" also pins read files. Default "all". */
 	scope?: "written" | "all";
 	/** Larger caps for models whose window holds the whole working set (the cap exists to protect small windows). */
-	largeWindow?: { minTokens: number; maxFiles: number; maxChars: number; maxFileChars: number };
+	largeWindow?: { minTokens: number; maxFiles: number; maxChars: number; maxFileChars: number; scope?: "written" | "all" };
 }
 
 export interface RunControl {
@@ -39,7 +39,11 @@ export interface RunControl {
 	behaviorProfile?: string;
 	autonomy: AutonomyTier;
 	autonomySource: AutonomySource;
-	planning: { owner: PlanningOwner; bootstrapBoard: boolean };
+	/** requirementChecks (PLAN-026): "enforce" judges each requirement from the checks of the tasks that cover it
+	 *  and refuses a stop while one is not met; "off" leaves completion to the board. Absent in older logs = off. */
+	/** factsFirst (PLAN-026 phase 4): "on" reads the project before the first turn and puts the facts in the request in
+	 *  place of the planner's investigation sketch; the model's first job is the plan. Absent in older logs means off. */
+	planning: { owner: PlanningOwner; bootstrapBoard: boolean; requirementChecks?: "enforce" | "off"; factsFirst?: "on" | "off" };
 	board: { authority: BoardAuthority };
 	steering: Record<string, ControlMode>;
 	loopControl: {
@@ -149,6 +153,7 @@ export function parseRunControl(value: unknown, path = "control"): RunControl {
 							maxFiles: expectInteger(expectObject(w.largeWindow, `${path}.contextAids.workingFiles.largeWindow`).maxFiles, `${path}.contextAids.workingFiles.largeWindow.maxFiles`, 1),
 							maxChars: expectInteger(expectObject(w.largeWindow, `${path}.contextAids.workingFiles.largeWindow`).maxChars, `${path}.contextAids.workingFiles.largeWindow.maxChars`, 1),
 							maxFileChars: expectInteger(expectObject(w.largeWindow, `${path}.contextAids.workingFiles.largeWindow`).maxFileChars, `${path}.contextAids.workingFiles.largeWindow.maxFileChars`, 1),
+							...((w.largeWindow as { scope?: unknown }).scope === "written" || (w.largeWindow as { scope?: unknown }).scope === "all" ? { scope: (w.largeWindow as { scope: "written" | "all" }).scope } : {}),
 						},
 					}
 				: {}),
@@ -167,6 +172,8 @@ export function parseRunControl(value: unknown, path = "control"): RunControl {
 		planning: {
 			owner: expectOneOf(planning.owner, ["harness", "model"] as const, `${path}.planning.owner`),
 			bootstrapBoard: expectBoolean(planning.bootstrapBoard, `${path}.planning.bootstrapBoard`),
+			...(planning.requirementChecks === undefined ? {} : { requirementChecks: expectOneOf(planning.requirementChecks, ["enforce", "off"] as const, `${path}.planning.requirementChecks`) }),
+			...(planning.factsFirst === undefined ? {} : { factsFirst: expectOneOf(planning.factsFirst, ["on", "off"] as const, `${path}.planning.factsFirst`) }),
 		},
 		board: { authority: expectOneOf(board.authority, ["harness-enforced", "harness-managed", "model-owned"] as const, `${path}.board.authority`) },
 		steering,

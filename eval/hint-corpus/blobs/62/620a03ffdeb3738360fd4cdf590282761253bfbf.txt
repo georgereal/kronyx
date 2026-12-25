@@ -1,0 +1,91 @@
+package com.threadestimator;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Rows that survived reading and de-duplication, in argument order. */
+public final class Report {
+
+    private final List<RowSource.Row> rows;
+
+    private Report(List<RowSource.Row> rows) {
+        this.rows = rows;
+    }
+
+    public static Report from(List<RowSource.Row> rows) {
+        return new Report(new ArrayList<>(rows));
+    }
+
+    public List<RowSource.Row> rows() {
+        return rows;
+    }
+
+    /** Sort by byte size descending (stable) or by reponame case-insensitively (stable). */
+    public Report sorted(SortOrder order) {
+        List<RowSource.Row> copy = new ArrayList<>(rows);
+        copy.sort(order.comparator());
+        return new Report(copy);
+    }
+
+    /** Keep only the first {@code top} rows after sorting. */
+    public Report top(int top) {
+        if (top <= 0 || rows.size() <= top) {
+            return new Report(new ArrayList<>(rows));
+        }
+        return new Report(new ArrayList<>(rows.subList(0, top)));
+    }
+
+    /** Number of printed rows. */
+    public int count() {
+        return rows.size();
+    }
+
+    /** Total size in bytes of the printed rows. */
+    public long totalSize() {
+        long total = 0;
+        for (RowSource.Row row : rows) {
+            total += row.getFileSizeBytes();
+        }
+        return total;
+    }
+
+    /** Deduplicate by githuburl, keeping the first occurrence. */
+    public Report dedupe() {
+        List<RowSource.Row> out = new ArrayList<>();
+        Map<String, Boolean> seen = new LinkedHashMap<>();
+        for (RowSource.Row row : rows) {
+            if (seen.putIfAbsent(row.getGithuburl(), Boolean.TRUE) != null) {
+                continue;
+            }
+            out.add(row);
+        }
+        return new Report(out);
+    }
+
+    public enum SortOrder {
+        INPUT {
+            @Override
+            java.util.Comparator<RowSource.Row> comparator() {
+                return (a, b) -> 0;
+            }
+        },
+        SIZE {
+            @Override
+            java.util.Comparator<RowSource.Row> comparator() {
+                return java.util.Comparator.comparingLong(RowSource.Row::getFileSizeBytes)
+                        .reversed();
+            }
+        },
+        NAME {
+            @Override
+            java.util.Comparator<RowSource.Row> comparator() {
+                return java.util.Comparator.comparing(RowSource.Row::getReponame,
+                        String.CASE_INSENSITIVE_ORDER);
+            }
+        };
+
+        abstract java.util.Comparator<RowSource.Row> comparator();
+    }
+}

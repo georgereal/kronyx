@@ -1,0 +1,35 @@
+{
+ "id": "7551df8b8866",
+ "run": "results/ide-matrix/adv-solar-v10-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 144,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[31,32] incompatible types: try-with-resources not applicable to variable type\n    (com.threadestimator.CsvReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[35,38] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n  required: no arguments\n  found:    (row)->row[...]ath))\n  reason: actual and formal argument lists differ in length\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[31,32] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (com.threadestimator.CsvReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[35,38] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n[ERROR]   required: no arguments\n[ERROR]   found:    (row)->row[...]ath))\n[ERROR]   reason: actual and formal argument lists differ in length\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 31,
+   "column": 32,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(com.threadestimator.CsvReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 35,
+   "column": 38,
+   "message": "method read in class com.threadestimator.ExcelReader cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "(row)->row[...]ath))",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "43c52d3d79b068dadb3fbb035375c9e200ceb43a",
+  "src/main/java/com/threadestimator/SizeFormatter.java": "04e687bed6f2e121174ce2239823e421d42fca10",
+  "src/main/java/com/threadestimator/InputReader.java": "a3cacc1d0ab4870620b389b3380e60a1d04851f1"
+ }
+}

@@ -1,0 +1,160 @@
+package com.threadestimator;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Parses command-line options and runs the report pipeline over one or more inputs.
+ */
+public final class ThreadEstimator {
+
+    public static final String SORT_SIZE = "--sort=size";
+    public static final String SORT_NAME = "--sort=name";
+
+    private static final String OPT_SORT = "--sort";
+    private static final String OPT_TOP = "--top";
+    private static final String OPT_FORMAT = "--format";
+
+    private enum SortOrder { INPUT, SIZE_DESC, NAME_ASC }
+
+    private enum Format { HUMAN, CSV }
+
+    private final List<String> inputs = new ArrayList<>();
+    private SortOrder sortOrder = SortOrder.INPUT;
+    private Format format = Format.HUMAN;
+    private Integer top;
+
+    /** Parses arguments, throwing {@link IllegalArgumentException} on bad usage. */
+    public static ThreadEstimator parse(String[] args) {
+        ThreadEstimator estimator = new ThreadEstimator();
+        for (String arg : args) {
+            if (arg == null || arg.isEmpty()) continue;
+            if (arg.equals("--sort=size")) {
+                estimator.sortOrder = SortOrder.SIZE_DESC;
+            } else if (arg.equals("--sort=name")) {
+                estimator.sortOrder = SortOrder.NAME_ASC;
+            } else if (arg.equals("--sort")) {
+                throw new IllegalArgumentException("--sort requires a value: --sort=size or --sort=name");
+            } else if (arg.startsWith("--sort=")) {
+                throw new IllegalArgumentException("Unknown sort option: " + arg
+                        + " (use --sort=size or --sort=name)");
+            } else if (arg.equals("--top")) {
+                throw new IllegalArgumentException("--top requires a value: --top=N");
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    int n = Integer.parseInt(value);
+                    if (n <= 0) throw new IllegalArgumentException("--top must be a positive integer");
+                    estimator.top = n;
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("--top expects a positive integer but got '" + value + "'");
+                }
+            } else if (arg.equals("--format")) {
+                throw new IllegalArgumentException("--format requires a value: --format=csv");
+            } else if (arg.startsWith("--format=")) {
+                String value = arg.substring("--format=".length());
+                if (value.equals("csv")) {
+                    estimator.format = Format.CSV;
+                } else if (value.equals("human")) {
+                    estimator.format = Format.HUMAN;
+                } else {
+                    throw new IllegalArgumentException("Unknown format '" + value + "' (use --format=csv)");
+                }
+            } else if (arg.startsWith("-")) {
+                throw new IllegalArgumentException("Unknown option: " + arg);
+            } else {
+                estimator.inputs.add(arg);
+            }
+        }
+        if (estimator.inputs.isEmpty()) estimator.inputs.add(Config.DEFAULT_INPUT);
+        return estimator;
+    }
+
+    public int run() {
+        List<RepoRow> seen = new ArrayList<>();
+        Map<String, RepoRow> byUrl = new LinkedHashMap<>();
+        long droppedDuplicates = 0;
+        List<String> errors = new ArrayList<>();
+
+        for (String input : inputs) {
+            try {
+                List<RepoRow> rows = new InputReader().read(input);
+                for (RepoRow row : rows) {
+                    if (row.malformed()) {
+                        errors.add(String.format(Locale.ROOT,
+                                "Skipping %s:%d: unparsable filesize '%s'",
+                                row.sourceFile(), row.lineNumber(), row.rawSize()));
+                        continue;
+                    }
+                    if (byUrl.containsKey(row.githuburl())) {
+                        droppedDuplicates++;
+                        continue;
+                    }
+                    byUrl.put(row.githuburl(), row);
+                    seen.add(row);
+                }
+            } catch (Exception e) {
+                System.err.println("Error reading input '" + input + "': " + e.getMessage());
+                return 2;
+            }
+        }
+
+        List<RepoRow> merged = new ArrayList<>(seen);
+        if (sortOrder == SortOrder.SIZE_DESC) {
+            merged.sort(Comparator.comparingLong(RepoRow::bytes).reversed()
+                    .thenComparing(RepoRow::githuburl, String.CASE_INSENSITIVE_ORDER));
+        } else if (sortOrder == SortOrder.NAME_ASC) {
+            merged.sort(Comparator.comparing(RepoRow::reponame, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(RepoRow::githuburl, String.CASE_INSENSITIVE_ORDER));
+        }
+        if (top != null && top >= 0 && top < merged.size()) {
+            merged = new ArrayList<>(merged.subList(0, top));
+        }
+
+        for (String error : errors) System.err.println(error);
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate githuburl"
+                    + (droppedDuplicates == 1 ? "" : "s") + ".");
+        }
+
+        if (merged.isEmpty()) return 2;
+
+        StringBuilder out = new StringBuilder();
+        if (format == Format.CSV) {
+            out.append("githuburl,reponame,filesize\n");
+            for (RepoRow row : merged) {
+                out.append(row.githuburl()).append(',').append(row.reponame()).append(',')
+                        .append(row.bytes()).append('\n');
+            }
+        } else {
+            for (RepoRow row : merged) {
+                out.append(String.format("[%s](%s),%s,%s%n", row.reponame(), row.githuburl(), row.reponame(),
+                        row.humanSize()));
+            }
+            long total = merged.stream().mapToLong(RepoRow::bytes).sum();
+            out.append(String.format("Processed %d repos, total size %s%n", merged.size(),
+                    InputReader.formatHuman(total)));
+        }
+        System.out.print(out);
+
+        return 0;
+    }
+
+    public static void main(String[] args) {
+        ThreadEstimator estimator;
+        try {
+            estimator = parse(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(2);
+            return;
+        }
+        int exitCode = estimator.run();
+        if (exitCode != 0) System.exit(exitCode);
+    }
+}

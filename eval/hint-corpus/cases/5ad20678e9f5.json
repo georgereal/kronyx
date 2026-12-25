@@ -1,0 +1,81 @@
+{
+ "id": "5ad20678e9f5",
+ "run": "results/ide-matrix/csv-nemotron-r19/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 287,
+ "by": "model",
+ "command": "mvn -q compile test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[106,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[118,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[132,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[27,9] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.ExcelReaderTest  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[29,31] cannot find symbol\n  symbol:   class PrintStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[58,14] cannot find symbol\n  symbol:   class FileWriter\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[58,34] cannot find symbol\n  symbol:   class FileWriter\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[92,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[106,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[118,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[132,15] package org.junit does not exist\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[27,9] cannot find symbol\n[ERROR]   symbol:   class PrintStream\n[ERROR]   location: class com.threadestimator.ExcelReaderTest  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[29,31] cannot find symbol\n[ERROR]   symbol:   class PrintStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[58,14] cannot find symbol\n[ERROR]   symbol:   class FileWriter\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-7az4ix/src/test/java/com/threadestimator/ExcelReaderTest.java:[58,34] cannot find symbol\n[ERROR]   symbol:   class FileWriter\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 92,
+   "column": 15,
+   "message": "package org.junit does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 106,
+   "column": 15,
+   "message": "package org.junit does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 118,
+   "column": 15,
+   "message": "package org.junit does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 132,
+   "column": 15,
+   "message": "package org.junit does not exist",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 27,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 29,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 58,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileWriter"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 58,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileWriter"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "5857296709fd8dbe47288815770d16274078c9dc",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "79b3499a99e2f88469b75b9bffb827bb0d28d9d6",
+  "src/main/java/com/threadestimator/CSVReader.java": "e072e329f6afe809a6e35ee292bc98a6480fa8cd",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "829290fe1ef41de8c5f58a3da5d5a07d5e6dfe69"
+ }
+}

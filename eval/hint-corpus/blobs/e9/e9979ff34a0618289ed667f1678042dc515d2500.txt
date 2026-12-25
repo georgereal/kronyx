@@ -1,0 +1,100 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * CLI for ThreadEstimator: reads one or more repository report files
+ * (.csv or .xlsx) and prints one line per repository.
+ */
+public class ThreadEstimator {
+
+    private static final int EXIT_OK = 0;
+    private static final int EXIT_NO_ROWS = 2;
+    private static final int EXIT_USAGE = 1;
+
+    /** A parsed repository row with a display key and sortable size. */
+    private record RepoRow(String githubUrl, String repoName, long bytes, int sourceLine, String sourceFile) {
+        String displayName() {
+            return repoName;
+        }
+    }
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        if (exitCode != EXIT_OK) {
+            System.exit(exitCode);
+        }
+    }
+
+    /** Program entry; returns the process exit code so it can be tested directly. */
+    static int run(String[] args) {
+        List<String> inputPaths = new ArrayList<>();
+        List<String> sortKeys = new ArrayList<>();
+        String sortKey = null;
+        Integer top = null;
+        String format = null;
+
+        for (String arg : args) {
+            if (arg == null) continue;
+            if (arg.startsWith("--sort=")) {
+                sortKey = arg.substring("--sort=".length()).trim().toLowerCase(Locale.ROOT);
+                if (!sortKey.equals("size") && !sortKey.equals("name")) {
+                    System.err.println("Error: unknown --sort value '" + sortKey + "' (use 'size' or 'name')");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--top=")) {
+                try {
+                    top = Integer.parseInt(arg.substring("--top=".length()).trim());
+                    if (top < 0) throw new NumberFormatException();
+                } catch (NumberFormatException e) {
+                    System.err.println("Error: --top expects a non-negative integer, got '" + arg + "'");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--format=")) {
+                format = arg.substring("--format=".length()).trim().toLowerCase(Locale.ROOT);
+                if (!format.equals("csv") && !format.equals("human")) {
+                    System.err.println("Error: unknown --format value '" + format + "' (use 'csv' or 'human')");
+                    return EXIT_USAGE;
+                }
+            } else if (arg.startsWith("--")) {
+                System.err.println("Error: unknown option '" + arg + "'");
+                return EXIT_USAGE;
+            } else {
+                inputPaths.add(arg);
+            }
+        }
+
+        if (sortKey == null) sortKey = "size" == null ? "none" : "none";
+        if (sortKey == null) sortKey = "none";
+
+        if (inputPaths.isEmpty()) {
+            inputPaths.add(Config.DEFAULT_INPUT);
+        }
+
+        List<RepoRow> rows = new ArrayList<>();
+        int duplicateDrops = 0;
+        for (String path : inputPaths) {
+            String extension = extensionOf(path);
+            if (extension.equals("xlsx")) {
+                readExcel(path, rows, ...);
+            }
+        }
+        return EXIT_OK;
+    }
+
+    private static String extensionOf(String path) {
+        int slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        int dot = path.lastIndexOf('.');
+        if (dot < 0 || dot < slash) return "";
+        return path.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+}

@@ -1,0 +1,54 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        String filePath = (args != null && args.length > 0 && !args[0].isEmpty())
+                ? args[0]
+                : Config.DEFAULT_INPUT;
+
+        String inputError = CSVReader.supportedInputError(filePath);
+        if (inputError != null) {
+            System.err.println(inputError);
+            System.exit(1);
+        }
+
+        String readerClassName;
+        String inputDescription;
+        if (CSVReader.extension(filePath).equals(".csv")) {
+            readerClassName = "CSVReader";
+            inputDescription = "the CSV file";
+        } else {
+            readerClassName = "ExcelReader";
+            inputDescription = "the Excel file";
+        }
+
+        System.out.println("Hello World!");
+
+        try {
+            Runnable reader = switch (readerClassName) {
+                case "CSVReader" -> () -> {
+                    try {
+                        new CSVReader(filePath).read();
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                };
+                default -> () -> {
+                    try {
+                        new ExcelReader(filePath).read();
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                };
+            };
+            reader.run();
+        } catch (RuntimeException e) {
+            System.err.println("Error reading " + inputDescription + ": " + e.getMessage());
+            System.exit(1);
+        }
+    }
+}

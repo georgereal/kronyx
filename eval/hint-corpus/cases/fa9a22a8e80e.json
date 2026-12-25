@@ -1,0 +1,24 @@
+{
+ "id": "fa9a22a8e80e",
+ "run": "results/ide-matrix/csv-solar-v14-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 119,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG && mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG/src/main/java/com/threadestimator/CSVReader.java:[45,27] cannot find symbol\n  symbol:   method formatFileSize(double)\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG/src/main/java/com/threadestimator/CSVReader.java:[45,27] cannot find symbol\n[ERROR]   symbol:   method formatFileSize(double)\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 45,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method formatFileSize(double)",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "7d2ded8e05e33e4a39836823e1e2c9c428ebdd36",
+  "src/main/java/com/threadestimator/ExcelReader.java": "11ae0d6a744e6a9d16aaf6d2b569153cec212e22"
+ }
+}

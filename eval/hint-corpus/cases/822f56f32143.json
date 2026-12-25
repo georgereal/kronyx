@@ -1,0 +1,74 @@
+{
+ "id": "822f56f32143",
+ "run": "results/ide-matrix/adv-solar-v14-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 501,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[52,35] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[100,43] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[123,43] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[139,43] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[149,40] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[207,39] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/main/java/com/threadestimator/ThreadEstimator.java:[52,35] cannot find symbol\n[ERROR]   symbol:   class ArrayList\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /pr",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 52,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 100,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 123,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 139,
+   "column": 43,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 149,
+   "column": 40,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 207,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "d05a59cadd7ed43c08c15a783b8eee83111671d9",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "509b7294e03e0739933c40b61bbd7d99f25bfac8"
+ }
+}

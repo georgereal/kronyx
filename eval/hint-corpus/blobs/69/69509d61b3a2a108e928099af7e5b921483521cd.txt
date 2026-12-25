@@ -1,0 +1,12 @@
+package com.threadestimator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A repository row loaded from one input file.
+ *
+ * @param lineNumber the 1-based line number in the source file (header is line 1)
+ */
+public record RepoRow(String githuburl, String reponame, double filesizeBytes, int lineNumber) {
+}

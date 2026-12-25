@@ -1,0 +1,22 @@
+{
+ "id": "ef639ef96c16",
+ "run": "results/ide-matrix/csv-nemotron-r38/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 406,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb && mvn -q compile test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[118,6] reached end of file while parsing\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[118,6] reached end of file while parsing\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 118,
+   "column": 6,
+   "message": "reached end of file while parsing",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7100dd9bc8be4daeacc82b75552b99087596f4fc",
+  "src/main/java/com/threadestimator/CSVReader.java": "6b845523abb7efee974d0b9e7f9b810e59d6175a",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "8928f46aaec87066060f8e6c17a9365f93a2ba0f"
+ }
+}

@@ -1,0 +1,115 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads repository rows from a single CSV file. The header is expected to contain
+ * {@code githuburl}, {@code reponame} and {@code filesize} columns (matched
+ * case-insensitively, position-agnostic); unparseable sizes are reported on stderr.
+ */
+public class CsvReader extends BaseReader {
+
+    private final String filePath;
+    private final long skipStartLine;
+
+    /**
+     * @param filePath        the CSV file to read
+     * @param skipStartLine   1-based line number of the header row; defaults to 1
+     */
+    public CsvReader(String filePath, long skipStartLine) {
+        this.filePath = filePath;
+        this.skipStartLine = skipStartLine;
+    }
+
+    public CsvReader(String filePath) {
+        this(filePath, 1L);
+    }
+
+    /** Read every data row of the CSV; line numbers are 1-based and refer to the file. */
+    public List<Record> readRecords() throws IOException {
+        List<String> lines = Files.readAllLines(java.nio.file.Path.of(filePath), StandardCharsets.UTF_8);
+        List<Record> records = new ArrayList<>();
+        if (lines.isEmpty()) return records;
+
+        List<String> header = parseCsvLine(lines.get((int) Math.min(skipStartLine - 1, lines.size() - 1)));
+        int[] idx = resolveHeaders(header);
+        if (idx == null) {
+            System.err.println("Header columns not found in " + filePath
+                + ". Please check the CSV file (expected: githuburl, reponame, filesize).");
+            return records;
+        }
+        int githuburlIdx = idx[0], reponameIdx = idx[1], filesizeIdx = idx[2];
+
+        for (int i = skipStartLine; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) continue;
+            List<String> cells = parseCsvLine(line);
+            String url = cellAt(cells, githuburlIdx);
+            String name = cellAt(cells, reponameIdx);
+            String sizeText = cellAt(cells, filesizeIdx);
+            if (url.isBlank() || name.isBlank()) continue;
+            Double bytes = parseSize(sizeText);
+            if (bytes == null) {
+                System.err.printf("Skipping row with unparseable filesize in %s line %d: %s%n",
+                    filePath, i + 1, sizeText);
+                continue;
+            }
+            records.add(new Record(url, name, bytes));
+        }
+        return records;
+    }
+
+    /** Entry point kept for compatibility: prints one human-readable line per record. */
+    public List<Record> read() throws IOException {
+        List<Record> records = readRecords();
+        for (Record r : records) {
+            System.out.println(formatRecord(r, false));
+        }
+        return records;
+    }
+
+    static String formatRecord(Record r, boolean csv) {
+        return ExcelReader.formatRecord(r, csv);
+    }
+
+    private static String cellAt(List<String> cells, int index) {
+        return index < cells.size() ? cells.get(index) : "";
+    }
+
+    /** Minimal RFC-4180 line splitter supporting quoted fields and escaped quotes. */
+    static List<String> parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields;
+    }
+}

@@ -1,0 +1,185 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Iterator;
+
+/**
+ * Streaming Excel reader using POI XSSF event API to process large sheets
+ * without loading the entire workbook into memory.
+ * 
+ * Formula cells are read as cached/evaluated values.
+ */
+public class ExcelStreamingReader {
+    
+    private final String filePath;
+    
+    public ExcelStreamingReader(String filePath) {
+        this.filePath = filePath;
+    }
+    
+    /**
+     * Read the Excel file and process each data row with the provided handler.
+     * 
+     * @param handler the row handler that processes each row
+     * @throws IOException if the file cannot be read
+     * @throws SAXException if XML parsing fails
+     */
+    public void read(RowHandler handler) throws IOException, SAXException, ParserConfigurationException {
+        try (OPCPackage pkg = OPCPackage.open(filePath)) {
+            
+            XSSFReader reader = new XSSFReader(pkg);
+            SharedStringsTable sst = reader.getSharedStringsTable();
+            
+            SAXParserFactory parserFactory = SAXParserFactory.newInstance();
+            parserFactory.setNamespaceAware(true);
+            SAXParser saxParser = parserFactory.newSAXParser();
+            
+            XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+            while (sheets.hasNext()) {
+                try (InputStream sheetStream = sheets.next()) {
+                    SheetHandler sheetHandler = new SheetHandler(sst, handler);
+                    saxParser.parse(new InputSource(sheetStream), sheetHandler);
+                }
+            }
+        }
+    }
+    
+    /**
+     * Handler interface for processing individual rows.
+     */
+    public interface RowHandler {
+        /**
+         * Called for each row in the sheet.
+         * 
+         * @param rowNumber 1-based row number (0 is header)
+         * @param cells array of cell values in order
+         * @param headers map of lowercase header name to column index
+         * @return true to continue processing, false to stop
+         */
+        boolean handleRow(int rowNumber, String[] cells, java.util.Map<String, Integer> headers);
+    }
+    
+    /**
+     * SAX event handler for parsing sheet XML.
+     */
+    private static class SheetHandler extends DefaultHandler {
+        private final SharedStringsTable sst;
+        private final RowHandler rowHandler;
+        private String lastContents;
+        private int currentRow = 0;
+        private int currentCell = 0;
+        private String[] cells;
+        private java.util.Map<String, Integer> headers = null;
+        private boolean headerParsed = false;
+        
+        public SheetHandler(SharedStringsTable sst, RowHandler rowHandler) {
+            this.sst = sst;
+            this.rowHandler = rowHandler;
+        }
+        
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) throws SAXException {
+            if ("row".equals(qName)) {
+                currentRow++;
+                // Determine number of cells from attributes if available
+                int cellCount = 0;
+                try {
+                    cellCount = Integer.parseInt(attributes.getValue("r"));
+                } catch (NumberFormatException e) {
+                    cellCount = 1;
+                }
+                cells = new String[10]; // Start with reasonable size
+            } else if ("c".equals(qName)) {
+                String cellType = attributes.getValue("t");
+                String cellStyle = attributes.getValue("s");
+                currentCell = getCellIndex(attributes.getValue("r"));
+                
+                // Check if this is a formula cell (f element will follow)
+                // Store the type for later processing
+                if ("f".equals(cellType)) {
+                    // Formula with cached value - the value attribute contains the result
+                    lastContents = attributes.getValue("v");
+                } else {
+                    lastContents = "";
+                }
+            }
+        }
+        
+        @Override
+        public void endElement(String uri, String localName, String qName) throws SAXException {
+            if ("row".equals(qName)) {
+                if (currentRow == 1) {
+                    // This is the header row
+                    headers = parseHeaders();
+                    headerParsed = true;
+                } else if (headerParsed) {
+                    // Process data row
+                    boolean continueProcessing = rowHandler.handleRow(currentRow, cells, headers);
+                    if (!continueProcessing) {
+                        throw new SAXException("Stop parsing - handler requested");
+                    }
+                }
+                currentRow = 0;
+                currentCell = 0;
+                cells = null;
+            } else if ("c".equals(qName)) {
+                // Store the cell value
+                if (cells != null && currentCell >= 0 && currentCell < cells.length) {
+                    cells[currentCell] = lastContents;
+                }
+            } else if ("t".equals(qName) || "v".equals(qName)) {
+                // Value element content
+            }
+        }
+        
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            lastContents = new String(ch, start, length);
+        }
+        
+        private int getCellIndex(String cellReference) {
+            if (cellReference == null || cellReference.isEmpty()) {
+                return currentCell;
+            }
+            // Parse column from reference like "A1", "B2", etc.
+            StringBuilder colName = new StringBuilder();
+            int i = 0;
+            while (i < cellReference.length() && Character.isLetter(cellReference.charAt(i))) {
+                colName.append(cellReference.charAt(i++));
+            }
+            if (colName.length() == 0) {
+                return currentCell;
+            }
+            int index = 0;
+            for (int j = 0; j < colName.length(); j++) {
+                index = index * 26 + (colName.charAt(j) - 'A' + 1);
+            }
+            return index - 1;
+        }
+        
+        private java.util.Map<String, Integer> parseHeaders() {
+            java.util.Map<String, Integer> headerMap = new java.util.HashMap<>();
+            if (cells != null) {
+                for (int i = 0; i < cells.length; i++) {
+                    String val = cells[i];
+                    if (val != null && !val.isEmpty()) {
+                        headerMap.put(val.toLowerCase().trim(), i);
+                    }
+                }
+            }
+            return headerMap;
+        }
+    }
+}

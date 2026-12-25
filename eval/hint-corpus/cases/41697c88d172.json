@@ -1,0 +1,22 @@
+{
+ "id": "41697c88d172",
+ "run": "results/ide-matrix/csv-nemotron-r7/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 181,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 && mvn test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/test/java/com/threadestimator/CSVReaderTest.java:[127,24] unreported exception java.io.IOException; must be caught or declared to be thrown\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.616 s\n[INFO] Finished at: 2026-12-18T16:31:22+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/test/java/com/threadestimator/CSVReaderTest.java:[127,24] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 127,
+   "column": 24,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "16803394b3728e6aadffcb918a10c5b755b13be0",
+  "src/main/java/com/threadestimator/CSVReader.java": "d5bb219df71947827cf81ed9a38185f5da6d2495",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "b0821653c82e719520bd9b455744188f55cf17d7"
+ }
+}

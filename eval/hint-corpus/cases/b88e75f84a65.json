@@ -1,0 +1,43 @@
+{
+ "id": "b88e75f84a65",
+ "run": "results/ide-matrix/adv-solar-v20-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 53,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[29,64] cannot find symbol\n  symbol:   class Repo\n  location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[54,13] cannot find symbol\n  symbol:   class Repo\n  location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[54,29] cannot find symbol\n  symbol:   class Repo\n  location: class com.threadestimator.CsvReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[29,64] cannot find symbol\n[ERROR]   symbol:   class Repo\n[ERROR]   location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[54,13] cannot find symbol\n[ERROR]   symbol:   class Repo\n[ERROR]   location: class com.threadestimator.CsvReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/main/java/com/threadestimator/CsvReader.java:[54,29] cannot find symbol\n[ERROR]   symbol:   class Repo\n[ERROR]   location: class com.threadestimator.CsvReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 29,
+   "column": 64,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Repo",
+    "location": "class com.threadestimator.CsvReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 54,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Repo",
+    "location": "class com.threadestimator.CsvReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 54,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Repo",
+    "location": "class com.threadestimator.CsvReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "36a7fca1248422275a19f3cee3bde996b716c7f0"
+ }
+}

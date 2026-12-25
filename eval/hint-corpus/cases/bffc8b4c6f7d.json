@@ -1,0 +1,50 @@
+{
+ "id": "bffc8b4c6f7d",
+ "run": "results/ide-matrix/csv-solar-r4/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 162,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[133,42] cannot find symbol\n  symbol:   method get(java.lang.Integer)\n  location: variable fields of type java.lang.String[]  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[134,41] cannot find symbol\n  symbol:   method get(java.lang.Integer)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[137,41] cannot find symbol\n  symbol:   method size()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[137,67] cannot find symbol\n  symbol:   method get(java.lang.Integer)\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[133,42] cannot find symbol\n[ERROR]   symbol:   method get(java.lang.Integer)\n[ERROR]   location: variable fields of type java.lang.String[]  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[134,41] cannot find symbol\n[ERROR]   symbol:   method get(java.lang.Integer)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[137,41] cannot find symbol\n[ERROR]   symbol:   method size()\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CrA0xk/src/main/java/com/threadestimator/CSVReader.java:[137,67] cannot find symbol\n[ERROR]   symbol:   method get(java.lang.Integer)\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 133,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method get(java.lang.Integer)",
+    "location": "variable fields of type java.lang.String[]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 134,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method get(java.lang.Integer)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 137,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method size()"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 137,
+   "column": 67,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method get(java.lang.Integer)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "91d48dc15481bcf5bb7674a90f615988f50923ac"
+ }
+}

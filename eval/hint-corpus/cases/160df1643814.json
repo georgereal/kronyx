@@ -1,0 +1,35 @@
+{
+ "id": "160df1643814",
+ "run": "results/ide-matrix/csv-3model-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 258,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && mvn test > /tmp/t.log 2>&1; echo \"TEST_EXIT=$?\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC/src/test/java/com/threadestimator/CsvReaderTest.java:[173,25] cannot find symbol\n  symbol:   method captureStderr(()->{ Thre[...])); })\n  location: class com.threadestimator.CsvReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC/src/test/java/com/threadestimator/CsvReaderTest.java:[174,28] cannot find symbol\n  symbol:   method checkInputExtension(java.lang.String)\n  location: class com.threadestimator.ThreadEstimator\n[INFO] 2 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC/src/test/java/com/threadestimator/CsvReaderTest.java:[173,25] cannot find symbol\n[ERROR]   symbol:   method captureStderr(()->{ Thre[...])); })\n[ERROR]   location: class com.threadestimator.CsvReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC/src/test/java/com/threadestimator/CsvReaderTest.java:[174,28] cannot find symbol\n[ERROR]   symbol:   method checkInputExtension(java.lang.String)\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 173,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method captureStderr(()->{ Thre[...])); })",
+    "location": "class com.threadestimator.CsvReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 174,
+   "column": 28,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method checkInputExtension(java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "cf9f1b2c568b752f1ef9b229425115ece40832c7",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "b521568212d68cfeeeea516f9ee17c6ec64b621d",
+  "src/test/java/com/threadestimator/CsvReaderTest.java": "f50e3cc4cd1fc2e391a1736d3d3fed552f0b3f58"
+ }
+}

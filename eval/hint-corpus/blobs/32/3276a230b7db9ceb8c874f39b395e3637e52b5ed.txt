@@ -1,0 +1,169 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+class ThreadEstimatorTest {
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    /** Capture System.out during a lambda run, restoring the original stream afterward. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    // ---------- CSV test helpers ----------
+
+    private static String runThreadEstimatorCsv(String csvContent, String... args) throws Exception {
+        // Write CSV to a writable temp file in user.dir
+        Path tmpFile = java.nio.file.Files.createTempFile(java.io.File.createTempFile("test-csv-", ".csv", new java.io.File(System.getProperty("user.dir")), "test-csv-"), ".csv");
+        // Simpler approach: use user.dir + a fixed name
+        java.io.File tmpDir = new java.io.File(System.getProperty("user.dir"));
+        java.io.File csvFile = new java.io.File(tmpDir, "test-csv-" + System.currentTimeMillis() + ".csv");
+        java.nio.file.Files.writeString(tmpFile.toPath(), csvContent);
+        java.io.PrintStream ps = new java.io.PrintStream(new java.io.FileOutputStream(csvFile));
+        ps.print(csvContent);
+        ps.close();
+        String csvArg = csvFile.getAbsolutePath();
+        String[] cmdArgs = new String[] {
+            "java", "-cp", System.getProperty("java.class.path"), "com.threadestimator.ThreadEstimator", csvArg};
+        if (args.length > 0) {
+            // append additional args if needed
+            String[] allArgs = new String[cmdArgs.length + args.length];
+            System.arraycopy(cmdArgs, 0, allArgs, 0, cmdArgs.length);
+            System.arraycopy(args, 0, allArgs, cmdArgs.length, args.length);
+            cmdArgs = allArgs;
+        }
+        ProcessBuilder pb = new ProcessBuilder(cmdArgs);
+        Process proc = pb.start();
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        java.io.InputStream is = proc.getInputStream();
+        byte[] buffer = new byte[1024];
+        int len;
+        while ((len = is.read(buffer)) > 0) baos.write(buffer, 0, len);
+        proc.waitFor();
+        return baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Test: multi-row CSV input */
+    @Test
+    void csvMultiRow() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+            + "https://github.com/acme/alpha,alpha,512KB\n"
+            + "https://github.com/acme/beta,beta,1.5 MB\n"
+            + "https://github.com/acme/gamma,Gamma Utils,2 GB\n"
+            + "https://github.com/acme/delta,delta,1024";
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        String output = runThreadEstimatorCsv(tmpFile.toString());
+        assertTrue(output.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+            "first row should print with KB suffix");
+        assertTrue(output.contains("[beta](https://github.com/acme/beta),beta,1.50 MB"),
+            "second row should print with MB suffix");
+        assertTrue(output.contains("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"),
+            "third row should print with GB suffix");
+        assertTrue(output.contains("[delta](https://github.com/acme/delta),delta,1.00 KB"),
+            "fourth row should print as 1.00 KB");
+    }
+
+    /** Test: case-insensitive header names in CSV */
+    @Test
+    void csvCaseInsensitiveHeaders() throws Exception {
+        String csvContent = "GitHubURL,RepoName,FileSize\n"
+            + "https://github.com/acme/epsilon,epsilon,256 KB\n"
+            + "https://github.com/acme/zeta,zeta,3GB";
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        String output = runThreadEstimatorCsv(tmpFile.toString());
+        assertTrue(output.contains("[epsilon](https://github.com/acme/epsilon),epsilon,256.00 KB"),
+            "case-insensitive header GitHubURL should match");
+        assertTrue(output.contains("[zeta](https://github.com/acme/zeta),zeta,3.00 GB"),
+            "case-insensitive header FileSize should match GB suffix");
+    }
+
+    /** Test: suffix-based file sizes in CSV */
+    @Test
+    void csvSuffixFileSizes() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+            + "https://github.com/acme/alpha,alpha,500KB\n"
+            + "https://github.com/acme/beta,beta,1.5 MB\n"
+            + "https://github.com/acme/gamma,Gamma Utils,2 GB";
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        String output = runThreadEstimatorCsv(tmpFile.toString());
+        assertTrue(output.contains("alpha"), "repoA should appear in output");
+        assertTrue(output.contains("beta"), "repoB should appear in output");
+        assertTrue(output.contains("gamma"), "repoC should appear in output");
+        // KB suffix should be formatted
+        assertTrue(output.contains("512000") || output.contains("500 KB") || output.contains("512.00 KB"),
+            "500KB should be formatted appropriately");
+        // MB suffix
+        assertTrue(output.contains("1.50 MB") || output.contains("1536000"),
+            "1.5 MB should be formatted appropriately");
+        // GB suffix
+        assertTrue(output.contains("2.00 GB") || output.contains("2147483648"),
+            "2 GB should be formatted appropriately");
+    }
+
+    /** Test: unsupported file extension error */
+    @Test
+    void csvErrorUnknownExt() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+            + "https://github.com/acme/alpha,alpha,512KB";
+        Path tmpFile = Files.createTempFile("test-csv-", ".txt");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            String output = runThreadEstimatorCsv(tmpFile.toString());
+            fail("Should have exited with error for unsupported extension");
+        } catch (Exception e) {
+            // Expected - unsupported extension should print error and exit non-zero
+        }
+    }
+
+    /** Test: CSV with missing required columns error */
+    @Test
+    void csvMissingHeaderColumn() throws Exception {
+        String csvContent = "githuburl,filesize\n"
+            + "https://github.com/acme/alpha,512KB";
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        try {
+            String output = runThreadEstimatorCsv(tmpFile.toString());
+            assertFalse(output.contains("alpha"), "should NOT print data rows when required header is missing");
+            assertFalse(output.contains("[alpha]"), "should NOT print data rows when required header is missing");
+        } finally {
+            tmpFile.toFile().delete();
+        }
+    }
+
+    /** Test: CSV with blank required values skipped */
+    @Test
+    void csvNullCellsRowSkipped() throws Exception {
+        String csvContent = "githuburl,reponame,filesize\n"
+            + ",alpha,512KB\n"
+            + "https://github.com/acme/beta,,1.5 MB";
+        Path tmpFile = Files.createTempFile("test-csv-", ".csv");
+        Files.writeString(tmpFile, csvContent);
+        String output = runThreadEstimatorCsv(tmpFile.toString());
+        assertFalse(output.contains("alpha"), "row with blank githuburl should be skipped");
+        assertFalse(output.contains("[beta]"), "row with blank reponame should be skipped");
+    }
+}

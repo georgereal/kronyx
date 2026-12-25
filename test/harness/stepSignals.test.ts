@@ -57,6 +57,17 @@ describe("implementation step signal inference", () => {
 });
 
 describe("normalizeStepSignals", () => {
+	it("a step that opens with a behavior verb is code to write: its read signal becomes a write (nemotron v10-plan-r4)", () => {
+		const file = "src/main/java/com/threadestimator/ThreadEstimator.java";
+		const { steps } = normalizeStepSignals([
+			{ text: "Parse CLI args: file paths, --sort=size|name, --top=N, --format=csv", signal: { tool: "read_file", path: file } },
+			{ text: "Skip malformed rows with a message to stderr", signal: { tool: "read_file", path: file } },
+			{ text: "Read ThreadEstimator.java to see how args are parsed", signal: { tool: "read_file", path: file } },
+		]);
+		expect(steps.map((st) => st.signal?.tool)).toEqual(["write_file", "write_file", "read_file"]);
+		expect(steps[0]!.signal?.path).toBe(file);
+	});
+
 	// The exact inv2 shape from the solar streaming eval: implementation steps
 	// planned with read signals → reads auto-closed the board at zero writes.
 	const inv2 = [
@@ -126,5 +137,18 @@ describe("command trimming on supplied run_command signals", () => {
 			{ id: "s", text: "run `npm run build` then `npm test`" },
 		]);
 		expect(steps[0]!.signal).toEqual({ tool: "run_command", path: "npm test" });
+	});
+});
+
+describe("step signal follows the step's leading verb", () => {
+	it("an execution step that mentions a source file and a read-like word gets no read signal", () => {
+		// Regression: solar v9 t40/s3 "Run the real CLI end-to-end: java -cp … ThreadEstimator.java … read …" got read_file on
+		// ThreadEstimator.java, and a read from turn 2 closed it as if the CLI had been run.
+		const text = "Run the real CLI end-to-end against src/main/java/com/threadestimator/ThreadEstimator.java and read the output";
+		expect(inferStepSignal(text)?.tool).not.toBe("read_file");
+	});
+
+	it("a step that starts with a read verb still gets a read signal", () => {
+		expect(inferStepSignal("Read src/main/java/com/threadestimator/ThreadEstimator.java to map the pipeline")?.tool).toBe("read_file");
 	});
 });

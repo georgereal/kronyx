@@ -1,0 +1,252 @@
+/**
+ * The task's requirements as a locked list (vscode-free). The user's request is the
+ * spec; the board is the model's plan for meeting it. Measured v18-r3 (solar): the
+ * request said "xlsx uses the existing ExcelReader unchanged", the board's step said
+ * "Refactor ExcelReader ... onto a shared readRows()", and nothing ever compared the
+ * two — the plan contradicted the spec for 149 turns.
+ *
+ * This module parses the numbered/bulleted requirements (plus "Done means:") out of
+ * the request, the check commands each names, and the files each says must stay
+ * unchanged. The loop records them once per run (`requirements.set`), judges each
+ * from evidence (check results after the latest source edit, protected-file hashes)
+ * and reports transitions (`requirement.status`).
+ */
+import { createHash } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { isVerificationCommand, verificationExitCanBeMasked } from "./verification";
+import { checkKey, rankCheck } from "./progress";
+import { runsTests } from "./requirementCheck";
+
+export interface Requirement {
+	/** r1, r2 … in request order; `done` for the "Done means:" clause. */
+	id: string;
+	text: string;
+	/** Check commands the requirement names ("mvn -q compile", "mvn test"). */
+	checks: string[];
+	/** Names the requirement says must stay unchanged/intact (ExcelReader). */
+	protects: string[];
+}
+
+export interface ProtectedFile {
+	name: string;
+	path: string;
+	hash: string;
+	/** Hash of the text with line endings and trailing whitespace normalized: a file whose text is back to the
+	 *  original is unchanged even when an editor dropped its final newline (v9: r1 unmet on a missing "\n"). */
+	textHash?: string;
+}
+
+export type RequirementStatus = "open" | "met" | "unmet";
+
+const ITEM = /^\s*(?:\d+[.)]|[-*•])\s+(.*)$/;
+const DONE = /\bDone means:\s*([\s\S]*)$/i;
+
+/** Requirements from the request text: the numbered or bulleted items after "Requirements:" (or the
+ *  first such list), plus the "Done means:" clause. Empty when the request has no list. */
+export function extractRequirements(text: string): Requirement[] {
+	const done = DONE.exec(text);
+	const body = done ? text.slice(0, done.index) : text;
+	const start = /\bRequirements?:\s*/i.exec(body);
+	const listText = start ? body.slice(start.index + start[0].length) : body;
+	const items: string[] = [];
+	let current: string | undefined;
+	for (const raw of listText.split(/\n/)) {
+		const m = ITEM.exec(raw);
+		if (m) {
+			if (current !== undefined) items.push(current);
+			current = m[1]!.trim();
+		} else if (current !== undefined && raw.trim()) {
+			current += ` ${raw.trim()}`;
+		} else if (current !== undefined && !raw.trim()) {
+			items.push(current);
+			current = undefined;
+		}
+	}
+	if (current !== undefined) items.push(current);
+	const out: Requirement[] = items.filter(Boolean).map((t, i) => ({ id: `r${i + 1}`, text: t, checks: namedChecks(t), protects: protectedNames(t) }));
+	if (done && done[1]!.trim()) {
+		const t = done[1]!.trim().replace(/\s+/g, " ");
+		out.push({ id: "done", text: t, checks: namedChecks(t), protects: protectedNames(t) });
+	}
+	return out.length >= 2 || done ? out : [];
+}
+
+const PLAIN_CHECK = /(?:\.\/)?\b(?:mvnw?|gradlew?|npm|yarn|pnpm|bun|pytest|go|cargo|dotnet|make|tsc)\b(?:\s+(?:-[\w.=:-]+|run|clean|[\w:-]+))*?\s*\b(?:compile|test|build|verify|check|install|package|tsc|vet)\b|\bpytest\b|\btsc\b/g;
+
+/** Check commands named in a requirement or step text, backticked or plain, in order, deduplicated. */
+export function namedChecks(text: string): string[] {
+	const found: Array<{ at: number; cmd: string }> = [];
+	for (const m of text.matchAll(/`([^`]+)`/g)) if (isVerificationCommand(m[1]!.trim())) found.push({ at: m.index!, cmd: m[1]!.trim() });
+	const plain = text.replace(/`[^`]*`/g, (s) => " ".repeat(s.length));
+	for (const m of plain.matchAll(PLAIN_CHECK)) {
+		const cmd = m[0].trim();
+		if (isVerificationCommand(cmd)) found.push({ at: m.index!, cmd });
+	}
+	const seen = new Set<string>();
+	return found.sort((a, b) => a.at - b.at).map((f) => f.cmd).filter((c) => (seen.has(c) ? false : (seen.add(c), true)));
+}
+
+const KEEP_WORDS = /\b(?:unchanged|unmodified|untouched|intact|as[- ]is)\b|\b(?:do not|don't|must not|never)\s+(?:modify|change|edit|touch|alter|rewrite)\b/i;
+
+/** Code names (CamelCase types or file names) in the clauses that say something must stay as it is. */
+export function protectedNames(text: string): string[] {
+	const out = new Set<string>();
+	for (const clause of text.split(/[.;:,](?=\s)|\n/)) {
+		if (!KEEP_WORDS.test(clause)) continue;
+		for (const m of clause.matchAll(/\b([A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+)(?:\.\w+)?\b|\b([\w-]+\.(?:java|kt|ts|tsx|js|py|go|rs|cs))\b/g)) {
+			const name = (m[1] ?? m[2]!).replace(/\.\w+$/, "");
+			out.add(name);
+		}
+	}
+	return [...out];
+}
+
+const SKIP_DIRS = new Set(["node_modules", ".git", "target", "build", "dist", "out", ".kronyx", ".gradle", ".idea", ".vscode", "vendor", "__pycache__"]);
+const SOURCE = /\.(java|kt|scala|ts|tsx|js|jsx|mjs|cjs|py|go|rs|cs|cpp|cc|c|h|hpp|swift|rb|php)$/i;
+
+/** A path whose edit changes what a build or test checks. */
+export function isSourceEditPath(p: string): boolean {
+	return SOURCE.test(p);
+}
+
+/** Same hash as the workspace observer (`createFsWorkspaceObserver`), so baselines compare with observations. */
+export function fileHash(buf: Buffer | string): string {
+	return createHash("sha1").update(buf).digest("hex").slice(0, 16);
+}
+
+/** Hash of a file's text as a reader sees it: CRLF as LF, trailing whitespace on each line and at the end ignored. */
+export function textHash(buf: Buffer | string): string {
+	const text = (typeof buf === "string" ? buf : buf.toString("utf8")).replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\s+$/, "");
+	return createHash("sha1").update(text).digest("hex").slice(0, 16);
+}
+
+/** Workspace production files whose stem is a protected name (test files are never what "unchanged" names). */
+export function resolveProtected(root: string, names: readonly string[]): ProtectedFile[] {
+	if (!names.length || !root) return [];
+	const wanted = new Set(names);
+	const out: ProtectedFile[] = [];
+	let seen = 0;
+	const walk = (dir: string): void => {
+		if (seen > 4000) return;
+		let entries: fs.Dirent[];
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const e of entries) {
+			if (e.name.startsWith(".")) continue;
+			const p = path.join(dir, e.name);
+			if (e.isDirectory()) {
+				if (!SKIP_DIRS.has(e.name)) walk(p);
+				continue;
+			}
+			seen++;
+			if (!SOURCE.test(e.name)) continue;
+			const stem = e.name.replace(/\.\w+$/, "");
+			if (!wanted.has(stem) || /(Test|Tests|Spec)$/.test(stem)) continue;
+			const rel = path.relative(root, p).split(path.sep).join("/");
+			if (/(^|\/)(test|tests|__tests__|spec)\//i.test(rel)) continue;
+			try {
+				const buf = fs.readFileSync(p);
+				out.push({ name: stem, path: rel, hash: fileHash(buf), textHash: textHash(buf) });
+			} catch {
+				/* unreadable — not protectable */
+			}
+		}
+	};
+	walk(root);
+	return out;
+}
+
+const MODIFY = /\b(?:refactor|modif(?:y|ies|ying)|chang(?:e|es|ing)|updat(?:e|es|ing)|rewrit(?:e|es|ing)|edit(?:s|ing)?|replac(?:e|es|ing)|extend(?:s|ing)?|mov(?:e|es|ing)|renam(?:e|es|ing)|restructur(?:e|es|ing)|split(?:s|ting)?|merg(?:e|es|ing))\b/i;
+const NEGATED = /\b(?:without|not|never|don't|no)\s+(?:\w+\s+){0,2}(?:refactor|modif|chang|updat|rewrit|edit|replac|touch)/i;
+
+/** A step that plans to modify a protected file: it names the file's stem next to a modify verb and is not
+ *  phrased as keeping it ("keep ExcelReader unchanged", "without modifying ExcelReader"). */
+export function stepConflict(stepText: string, protectedFiles: readonly ProtectedFile[]): ProtectedFile | undefined {
+	for (const f of protectedFiles) {
+		if (!new RegExp(`\\b${f.name}\\b`).test(stepText)) continue;
+		if (KEEP_WORDS.test(stepText) || NEGATED.test(stepText)) continue;
+		if (MODIFY.test(stepText)) return f;
+	}
+	return undefined;
+}
+
+/** A file's text hash on disk now (null when missing, undefined when unreadable for another reason). */
+export function currentTextHash(root: string, rel: string): string | null | undefined {
+	if (!fs.existsSync(root)) return undefined;
+	const p = path.join(root, rel);
+	try {
+		return textHash(fs.readFileSync(p));
+	} catch {
+		return fs.existsSync(p) ? undefined : null;
+	}
+}
+
+/** A file's hash on disk now (null when missing), for hosts without a workspace observer. */
+export function currentFileHash(root: string, rel: string): string | null {
+	try {
+		return fileHash(fs.readFileSync(path.join(root, rel)));
+	} catch {
+		return null;
+	}
+}
+
+/** One finished check, as the loop reads it from the log. */
+export interface CheckRun {
+	seq: number;
+	command: string;
+	ok: boolean;
+	output: string;
+	/** The shell line can hide the check's exit (computed from the full command when absent). */
+	masked?: boolean;
+}
+
+/** The check proved a pass: it ran, its exit can be trusted or its output proves the pass. A masked
+ *  `mvn -q compile | tail` with no summary proves nothing (v18: it closed a "compile and test" step
+ *  before any code was written). */
+export function provesPass(run: CheckRun): boolean {
+	if (!run.ok) return false;
+	const rank = rankCheck(run.ok, run.output);
+	if (!rank) return false;
+	if (!(run.masked ?? verificationExitCanBeMasked(run.command, run.output))) return rank[0] >= 1;
+	return rank[0] === 3 || /BUILD SUCCESS/.test(run.output);
+}
+
+/** The run's result proves it failed: an unmasked non-zero exit, or output that shows the failure. */
+export function provesFail(run: CheckRun): boolean {
+	const rank = rankCheck(run.ok, run.output);
+	if (run.ok && !rank) return false;
+	if (rank && (rank[0] === 0 || rank[0] === 2)) return true;
+	return !run.ok && !(run.masked ?? verificationExitCanBeMasked(run.command, run.output));
+}
+
+/** Whether `run` covers the named check: a named test command needs a test run with the same (or no)
+ *  filter; a named compile is covered by any compile or test run. */
+export function runCovers(named: string, run: CheckRun): boolean {
+	if (!isVerificationCommand(run.command)) return false;
+	if (runsTests(named)) {
+		if (!runsTests(run.command)) return false;
+		const want = checkKey(named).split(":")[1];
+		const got = checkKey(run.command).split(":")[1];
+		return !got || got === want;
+	}
+	return true;
+}
+
+/** The latest covering run of each named check, judged against the latest source edit: met when every
+ *  named check has a proven pass after it, unmet when the latest covering run after it proved a failure. */
+export function checksStatus(named: readonly string[], runs: readonly CheckRun[], lastEditSeq: number): { status: RequirementStatus; missing: string[]; failing: string[] } {
+	const missing: string[] = [];
+	const failing: string[] = [];
+	for (const n of named) {
+		const after = runs.filter((r) => r.seq > lastEditSeq && runCovers(n, r));
+		const latest = after.at(-1);
+		if (latest && provesPass(latest)) continue;
+		if (latest && provesFail(latest)) failing.push(n);
+		else missing.push(n);
+	}
+	return { status: failing.length ? "unmet" : missing.length ? "open" : "met", missing, failing };
+}

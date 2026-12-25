@@ -1,0 +1,250 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the CSV input path: multi-row input, case-insensitive headers,
+ * suffix-based sizes, missing-value skipping, and unsupported extensions.
+ */
+class CsvReaderTest {
+
+    private PrintStream originalOut;
+
+    @AfterEach
+    void restoreOut() {
+        if (originalOut != null) System.setOut(originalOut);
+    }
+
+    private String captureStdout(Runnable runnable) {
+        originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos, true, StandardCharsets.UTF_8));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    private String runCsv(String content) throws Exception {
+        Path tmp = Files.createTempFile("csv-test-", ".csv");
+        tmp.toFile().deleteOnExit();
+        Files.writeString(tmp, content, StandardCharsets.UTF_8);
+        return captureStdout(() -> {
+            try {
+                new CsvReader(tmp.toString()).read();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    private String runMain(String... args) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos, true, StandardCharsets.UTF_8));
+        originalOut = System.out;
+        try {
+            ThreadEstimator.main(args);
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void multiRowInputPrintsOneLinePerRow() throws Exception {
+        String out = runCsv(
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/acme/alpha,alpha,512KB\n" +
+                "https://github.com/acme/beta,beta,1.5 MB\n" +
+                "https://github.com/acme/gamma,Gamma Utils,2 GB\n");
+                String[] lines = out.trim().split("\n");
+                assertEquals(3, lines.length, "expected one output line per row");
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,512.00 KB", lines[0]);
+        assertEquals("[beta](https://github.com/acme/beta),beta,1.50 MB", lines[1]);
+        assertEquals("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB", lines[2]);
+    }
+
+    @Test
+    void headersAreCaseInsensitive() throws Exception {
+        String out = runCsv(
+                "GitHubURL,RepoName,FileSize\n" +
+                "https://github.com/acme/epsilon,epsilon,256 KB\n");
+        assertEquals("[epsilon](https://github.com/acme/epsilon),epsilon,256.00 KB", out.trim());
+    }
+
+    @Test
+    void headerNamesAreMatchedByNameNotPosition() throws Exception {
+        String out = runCsv(
+                "Reponame,Filesize,GithubURL\n" +
+                "gamma,2 GB,https://github.com/acme/gamma\n");
+        assertEquals("[gamma](https://github.com/acme/gamma),gamma,2.00 GB", out.trim());
+    }
+
+    @Test
+    void suffixBasedSizesAreFormattedLikeExcel() throws Exception {
+        String out = runCsv(
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/a/b,b,1024\n" +           // plain bytes, 1 KB
+                "https://github.com/a/c,c,1536\n" +            // plain bytes, 1.50 KB
+                "https://github.com/a/d,d,0\n" +               // plain bytes, zero
+                "https://github.com/a/e,e,1024KB\n" +           // KB, no space
+                "https://github.com/a/f,f,1024kb\n" +           // KB, lowercase
+                "https://github.com/a/g,g,1.5MB\n" +            // MB
+                "https://github.com/a/h,h,0.5 GB\n" +           // GB
+                "https://github.com/a/i,i,1048576\n" +          // plain bytes, 1.00 MB
+                "https://github.com/a/j,j,1073741824\n" +       // plain bytes, 1.00 GB
+                "https://github.com/a/k,k,1TB\n" +              // unsupported suffix -> bytes 1
+                "https://github.com/a/l,l,not-a-size\n");       // unparseable -> 0 B
+        String[] lines = out.trim().split("\n");
+        assertEquals(11, lines.length);
+        assertEquals("[b](https://github.com/a/b),b,1.00 KB", lines[0]);
+        assertEquals("[c](https://github.com/a/c),c,1.50 KB", lines[1]);
+        assertEquals("[d](https://github.com/a/d),d,0 B", lines[2]);
+        assertEquals("[e](https://github.com/a/e),e,1.00 KB", lines[3]);
+        assertEquals("[f](https://github.com/a/f),f,1.00 KB", lines[4]);
+        assertEquals("[g](https://github.com/a/g),g,1.50 MB", lines[5]);
+        assertEquals("[h](https://github.com/a/h),h,0.50 GB", lines[6]);
+        assertEquals("[i](https://github.com/a/i),i,1.00 MB", lines[7]);
+        assertEquals("[j](https://github.com/a/j),j,1.00 GB", lines[8]);
+        assertEquals("[k](https://github.com/a/k),k,1 B", lines[9]);
+        assertEquals("[l](https://github.com/a/l),l,0 B", lines[10]);
+    }
+
+    @Test
+    void rowsMissingRequiredValuesAreSkipped() throws Exception {
+        String out = runCsv(
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/a/full,full,1KB\n" +
+                ",missingUrl,2KB\n" +
+                "https://github.com/a/noName,,3KB\n" +
+                "https://github.com/a/noSize,noSize,\n" +
+                "https://github.com/a/noSizeWs,noSizeWs,   \n" +
+                "https://github.com/a/allEmpty,,,\n");
+        assertEquals(1, lines.length);
+        assertEquals("[full](https://github.com/a/full),full,1.00 KB", lines[0]);
+    }
+
+    @Test
+    void quotedFieldsAreHandled() throws Exception {
+        // Quoted field containing a comma and an escaped quote, then the size column.
+        String out = runCsv(
+                "githuburl,reponame,filesize\n" +
+                "https://github.com/a/quote,\"q\"uote,1KB\n" +
+                "https://github.com/a/pair," + "a" + ",b,1KB\n");
+        String[] lines = out.trim().split("\n");
+        assertEquals(2, lines.length);
+        assertEquals("[" + System.lineSeparator() + "],https://github.com/a/quote," + System.lineSeparator() + "uote,1KB", lines[0]);
+    }
+
+    @Test
+    void missingHeadersPrintErrorAndNoRows() throws Exception {
+        Path tmp = Files.createTempFile("csv-test-", ".csv");
+        tmp.toFile().deleteOnExit();
+        Files.writeString(tmp, "url,name,size\nhttps://github.com/a/b,b,1KB\n", StandardCharsets.UTF_8);
+        originalOut = System.out;
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(new ByteArrayOutputStream()));
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        try {
+            new CsvReader(tmp.toString()).read();
+        } catch (Exception e) {
+            fail(e);
+        } finally {
+            System.setOut(originalOut);
+        }
+        assertTrue(err.toString(StandardCharsets.UTF_8).contains("Header columns not found"),
+                "expected a header error, got: " + err);
+    }
+
+    private record Result(String stdout, String stderr) {
+    }
+
+    /** Runs the CLI in a separate JVM so that its System.exit cannot kill the test JVM. */
+    private Result runInSubprocess(String[] args, int expectedExit) throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> command = new ArrayList<>(List.of(javaBin, "-cp", System.getProperty("java.class.path"),
+                "com.threadestimator.ThreadEstimator"));
+        command.addAll(List.of(args));
+        Process process = new ProcessBuilder(command).start();
+        String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+        assertEquals(expectedExit, exit, "unexpected exit code; stderr: " + stderr);
+        return new Result(stdout, stderr);
+    }
+
+    /** Runs main in a separate JVM so that its System.exit cannot kill the test JVM. */
+    private String runMainInSubprocess(Path input, String... extraArgs) throws Exception {
+        String javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+        List<String> command = new ArrayList<>(List.of(javaBin, "-cp", System.getProperty("java.class.path"),
+                "com.threadestimator.ThreadEstimator"));
+        command.add(input.toString());
+        command.addAll(List.of(extraArgs));
+        Process process = new ProcessBuilder(command)
+                .redirectErrorStream(false)
+                .start();
+        String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+        int exit = process.waitFor();
+        if (exit != 0) {
+            throw new AssertionError("Unexpected exit code " + exit + " stderr: " + stderr);
+        }
+        return stdout;
+    }
+
+    @Test
+    void unknownExtensionExitsNonZeroAndPrintsError() throws Exception {
+        Path tmp = Files.createTempFile("csv-test-", ".txt");
+        tmp.toFile().deleteOnExit();
+        Files.writeString(tmp, "githuburl,reponame,filesize\n", StandardCharsets.UTF_8);
+
+        Result result = runInSubprocess(new String[]{tmp.toString()}, 2);
+        assertTrue(result.stderr().contains("Unsupported input format"),
+                "expected an unsupported-format error, got: " + result.stderr());
+    }
+
+    @Test
+    void missingFilePrintsErrorAndExitsNonZero() throws Exception {
+        Result result = runInSubprocess(new String[]{"/nonexistent/file.csv"}, 2);
+        assertTrue(result.stderr().contains("Error reading the CSV file"),
+                "unexpected output: " + result.stderr());
+    }
+
+    @Test
+    void noArgumentUsesDefaultInput() throws Exception {
+        String out = runMain();
+        // Default input is the XLSX; we only assert it did not print an unsupported-format error.
+        assertFalse(out.contains("Unsupported input format"), "unexpected error on default input: " + out);
+    }
+
+    @Test
+    void xlsxArgumentStillReadsExcel() throws Exception {
+        // Reuses the project's default workbook: .xlsx must still work with the same reader.
+        String out = runMain(Config.DEFAULT_INPUT);
+        assertFalse(out.contains("Unsupported input format"), "xlsx path broken: " + out);
+        assertTrue(out.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                "expected Excel rows, got: " + out);
+    }
+
+    @Test
+    void headerOnlyCsvPrintsNothing() throws Exception {
+        String out = runCsv("githuburl,reponame,filesize\n");
+        assertEquals("", out.trim());
+    }
+}

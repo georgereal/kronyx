@@ -1,0 +1,312 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.lang.StringBuilder;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Unit tests for ExcelReader covering:
+ *   • Normal rows are returned with correct bytes
+ *   • Columns found regardless of order (position-agnostic lookup)
+ *   • Extra columns are silently ignored
+ *   • Missing required headers → no rows, clear message on stderr
+ *   • Malformed fileSize values skipped and reported (not printed as 0 B)
+ *   • Blank required cells skipped
+ *   • Case-insensitive headers
+ *   • Non-existent file throws IOException
+ */
+class ExcelReaderTest {
+
+    // ---------- helpers ----------
+
+    /** Build an XSSFWorkbook in-memory with given column headers (order matches array) and data rows. */
+    private static XSSFWorkbook buildWorkbook(String[] headers, String[][] rows) {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("Sheet1");
+        Row headerRow = sheet.createRow(0);
+        for (int c = 0; c < headers.length; c++) {
+            Cell cell = headerRow.createCell(c);
+            cell.setCellValue(headers[c]);
+        }
+        for (int r = 0; r < rows.length; r++) {
+            Row dataRow = sheet.createRow(r + 1);
+            for (int c = 0; c < headers.length && c < rows[r].length; c++) {
+                Cell cell = dataRow.createCell(c);
+                String val = rows[r][c];
+                if (val == null || val.isEmpty()) continue;
+                // Try numeric; fall back to string
+                try {
+                    cell.setCellValue(Double.parseDouble(val));
+                } catch (NumberFormatException e) {
+                    cell.setCellValue(val);
+                }
+            }
+        }
+        return wb;
+    }
+
+    /** Write a Workbook to a temporary file and return its path. Caller must delete it later. */
+    private static String writeToTemp(XSSFWorkbook wb) throws IOException {
+        File tmp = File.createTempFile("test-", ".xlsx");
+        tmp.deleteOnExit();
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            wb.write(fos);
+        }
+        return tmp.getAbsolutePath();
+    }
+
+    /** Run {@code runnable} while capturing stderr, returning the captured text. */
+    private static String captureStderr(Runnable runnable) {
+        java.io.PrintStream originalErr = System.err;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setErr(originalErr);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Helper: call reader.read() inside captureStderr, swallowing only IOExceptions. */
+    private static List<ExcelReader.ReportRow> readAll(ExcelReader reader, StringBuilder stderr) {
+        try {
+            return reader.read();
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** Parse helper: run reader.read() with stderr captured, returning the rows. */
+    private static List<ExcelReader.ReportRow> readAndCaptureStderr(ExcelReader reader, StringBuilder stderr) {
+        List<ExcelReader.ReportRow> rows = new ArrayList<>();
+        captureStderr(() -> {
+            try {
+                rows.addAll(reader.read());
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        return rows;
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testNormalRows_ParseBytes() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo1", "repo1", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(1, rowsOut.size());
+        assertEquals("repo1", rowsOut.get(0).reponame());
+        assertEquals(1024d, rowsOut.get(0).bytes());
+        assertEquals("https://github.com/org/repo1", rowsOut.get(0).githuburl());
+    }
+
+    @Test
+    void testColumnLookup_PositionAgnostic() throws Exception {
+        // Headers in a different order than typical
+        String[] headers = {"filesize", "githuburl", "reponame"};
+        String[][] rows = {
+            {"2048", "https://github.com/org/repo2", "repo2"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(1, rowsOut.size());
+        assertEquals("repo2", rowsOut.get(0).reponame());
+        assertEquals(2048d, rowsOut.get(0).bytes());
+    }
+
+    @Test
+    void testExtraColumns_Ignored() throws Exception {
+        // Add two extra columns that should be ignored
+        String[] headers = {"githuburl", "extra_col", "reponame", "another_extra", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo3", "ignore_me", "repo3", "also_ignore", "51200"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(1, rowsOut.size());
+        assertEquals("repo3", rowsOut.get(0).reponame());
+        assertEquals(51200d, rowsOut.get(0).bytes());
+    }
+
+    @Test
+    void testMissingHeaderColumn_NoDataRows() throws Exception {
+        // Only githuburl and filesize — missing reponame
+        String[] headers = {"githuburl", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo4", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertTrue(rowsOut.isEmpty(), "no data rows when a required header is missing");
+    }
+
+    @Test
+    void testMalformedFileSize_SkippedAndReported() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo5", "repo5", "not_a_number"}, // garbage value
+            {"https://github.com/org/repo6", "repo6", "1024"},          // good row after the bad one
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        StringBuilder stderr = new StringBuilder();
+        List<ExcelReader.ReportRow> rowsOut;
+        try {
+            rowsOut = readAll(reader, stderr);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+
+        assertEquals(1, rowsOut.size(), "only the good row should survive");
+        assertEquals("repo6", rowsOut.get(0).reponame());
+        assertTrue(stderr.toString().contains("repo5"), "stderr should name the bad row");
+        assertTrue(stderr.toString().contains("not_a_number"), "stderr should show the bad value");
+        assertFalse(stderr.toString().contains("0 B"), "malformed size must not be rendered as 0 B");
+    }
+
+    @Test
+    void testNullCells_RowSkipped() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo6", "", "1024"}, // reponame is empty/blank
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        // POI skips creating cells for empty/null values in buildWorkbook.
+        // Manually create the blank cell at column index 1 of the first data row (row index 1).
+        Sheet sheet = wb.getSheetAt(0);
+        Row dataRow = sheet.getRow(1); // row 0 = header, row 1 = first (and only) data row
+        dataRow.createCell(1).setBlank();
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertTrue(rowsOut.isEmpty(), "rows with any blank required cell should be skipped");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        // Headers in mixed case
+        String[] headers = {"GithubUrl", "REPONAME", "fileSize"};
+        String[][] rows = {
+            {"https://github.com/org/repo7", "repo7", "2097152"}, // 2 MB = 2097152 bytes
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(1, rowsOut.size());
+        assertEquals("repo7", rowsOut.get(0).reponame());
+        assertEquals(2097152d, rowsOut.get(0).bytes());
+    }
+
+    @Test
+    void testSuffixBasedFileSize_KBMBGB() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[] sizes = {"500KB", "1.5 MB", "2 GB"};
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("Sheet1");
+        Row headerRow = sheet.createRow(0);
+        for (int c = 0; c < headers.length; c++) {
+            headerRow.createCell(c).setCellValue(headers[c]);
+        }
+        for (int r = 0; r < sizes.length; r++) {
+            Row dataRow = sheet.createRow(r + 1);
+            dataRow.createCell(0).setCellValue("https://github.com/org/repo" + r);
+            dataRow.createCell(1).setCellValue("repo" + r);
+            dataRow.createCell(2).setCellValue(sizes[r]);
+        }
+
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(3, rowsOut.size());
+        assertEquals(500d * 1024, rowsOut.get(0).bytes());
+        assertEquals(1.5d * 1024 * 1024, rowsOut.get(1).bytes());
+        assertEquals(2d * 1024 * 1024 * 1024, rowsOut.get(2).bytes());
+    }
+
+    @Test
+    void testEmptyFile_NoRows() throws Exception {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        wb.createSheet("Sheet1"); // Empty sheet — no header row at all
+
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertTrue(rowsOut.isEmpty(), "empty workbook should produce no rows");
+    }
+
+    @Test
+    void testNonExistentFile_ThrowsIOException() {
+        ExcelReader reader = new ExcelReader("/nonexistent/path/file.xlsx");
+        assertThrows(IOException.class, () -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw e;
+            }
+        }, "reading a nonexistent file should throw IOException");
+    }
+
+    @Test
+    void testMultipleRows_AllReturned() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/a", "a", "100"},
+            {"https://github.com/org/b", "b", "200"},
+            {"https://github.com/org/c", "c", "300"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        List<ExcelReader.ReportRow> rowsOut = readAll(reader, new StringBuilder());
+
+        assertEquals(3, rowsOut.size());
+        assertEquals("a", rowsOut.get(0).reponame());
+        assertEquals("b", rowsOut.get(1).reponame());
+        assertEquals("c", rowsOut.get(2).reponame());
+    }
+}

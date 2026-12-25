@@ -1,0 +1,104 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * One row from a repository input file, with the size already parsed into bytes.
+ */
+public record Repo(String githubUrl, String reponame, long sizeBytes, String sourceFile, int lineNumber) {
+}
+
+/**
+ * Reads input files, merges their rows, removes duplicate URLs and sorts/filters them.
+ * Parsing and size conversion live here so both the CLI and tests share one implementation.
+ */
+final class RepoPipeline {
+
+    enum SortMode { INPUT, SIZE_DESC, NAME_ASC }
+
+    /** A row that could not be used because its filesize was not parseable. */
+    record SkippedRow(Repo repo, String badValue) {
+    }
+
+    /** Result of merging all inputs. */
+    record Merged(List<Repo> rows, int droppedDuplicates, List<SkippedRow> skipped) {
+    }
+
+    /** Parse a filesize cell/field into bytes; {@code -1} when it cannot be parsed. */
+    static long parseSize(String raw) {
+        long value = SizeFormat.parse(raw);
+        return value < 0 ? -1L : value;
+    }
+
+    /** Read every input path in order, skipping malformed rows and reporting them on stderr. */
+    static Merged read(List<Path> inputs) throws IOException {
+        List<Repo> rows = new ArrayList<>();
+        List<SkippedRow> skipped = new ArrayList<>();
+        for (Path path : inputs) {
+            for (CsvReader.CsvRow row : CsvReader.read(path)) {
+                String[] fields = row.fields();
+                String url = field(fields, 0);
+                String name = field(fields, 1);
+                String rawSize = field(fields, 2);
+                if (url.isEmpty() && name.isEmpty() && rawSize.isEmpty()) continue;
+                if (url.isEmpty() || name.isEmpty()) {
+                    skipped.add(new SkippedRow(new Repo(url, name, 0L, path.toString(), row.lineNumber()), rawSize));
+                    System.err.println("Skipping " + path + " line " + row.lineNumber()
+                            + ": missing githuburl or reponame (values '" + url + "', '" + name + "').");
+                    continue;
+                }
+                long bytes = parseSize(rawSize);
+                if (bytes < 0) {
+                    skipped.add(new SkippedRow(new Repo(url, name, 0L, path.toString(), row.lineNumber()), rawSize));
+                    System.err.println("Skipping " + path + " line " + row.lineNumber()
+                            + ": filesize '" + rawSize + "' is not a valid size.");
+                    continue;
+                }
+                rows.add(new Repo(url, name, bytes, path.toString(), row.lineNumber()));
+            }
+        }
+        return new Merged(rows, 0, skipped);
+    }
+
+    private static String field(String[] fields, int index) {
+        return index < fields.length && fields[index] != null ? fields[index].trim() : "";
+    }
+
+    /** Drop rows whose githuburl was already seen; keep the first occurrence in argument order. */
+    static List<Repo> dedupe(List<Repo> rows, StringBuilder report) {
+        List<Repo> kept = new ArrayList<>(rows.size());
+        Set<String> seen = new HashSet<>();
+        int dropped = 0;
+        for (Repo repo : rows) {
+            if (!seen.add(repo.githubUrl())) {
+                dropped++;
+                continue;
+            }
+            kept.add(repo);
+        }
+        if (dropped > 0) {
+            report.append("Dropped ").append(dropped).append(" duplicate githuburl")
+                    .append(dropped == 1 ? "" : "s").append(" (kept the first occurrence).\n");
+        }
+        return kept;
+    }
+
+    static List<Repo> sort(List<Repo> rows, SortMode mode) {
+        List<Repo> sorted = new ArrayList<>(rows);
+        switch (mode) {
+            case INPUT -> { /* keep argument order */ }
+            case SIZE_DESC -> sorted.sort((a, b) -> Long.compare(b.sizeBytes(), a.sizeBytes()));
+            case NAME_ASC -> sorted.sort((a, b) -> a.reponame().compareToIgnoreCase(b.reponame()));
+        }
+        return sorted;
+    }
+
+    static List<Repo> top(List<Repo> rows, int top) {
+        return top > 0 && rows.size() > top ? new ArrayList<>(rows.subList(0, top)) : rows;
+    }
+}

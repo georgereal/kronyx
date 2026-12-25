@@ -1,0 +1,105 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
+/** Reads a CSV file (or string content) and prints formatted repo rows. */
+public class CSVReader {
+
+    /** Create a CSVReader from inline CSV content (used by tests). */
+    public CSVReader(String csvContent) {
+        this.csvContent = csvContent;
+        this.fromFile = false;
+    }
+
+    /** Read the CSV content and print formatted output rows. */
+    public void read() throws IOException {
+        BufferedReader br = new BufferedReader(new StringReader(csvContent));
+        String line;
+        int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+        boolean headerParsed = false;
+
+        while ((line = br.readLine()) != null) {
+            if (line.trim().isEmpty()) continue;
+
+            String[] cells = line.split(",", -1);
+
+            if (!headerParsed) {
+                for (int i = 0; i < cells.length; i++) {
+                    String header = cells[i].trim().toLowerCase();
+                    if (header.equals("githuburl")) githuburlIdx = i;
+                    else if (header.equals("reponame")) reponameIdx = i;
+                    else if (header.equals("filesize")) filesizeIdx = i;
+                }
+                headerParsed = true;
+                continue;
+            }
+
+            if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0 ||
+                githuburlIdx >= cells.length || reponameIdx >= cells.length || filesizeIdx >= cells.length) {
+                continue;
+            }
+
+            String githuburl = cells[githuburlIdx].trim();
+            String reponame  = cells[reponameIdx].trim();
+            String filesizeStr = cells[filesizeIdx].trim();
+
+            if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+            double filesize = parseFileSize(filesizeStr);
+            String formattedSize = formatFilesize(filesize);
+
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+    }
+
+    /** Parse a file size cell: support bytes, KB/MB/GB-suffix values, or plain numbers. */
+    private double parseFileSize(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+
+        // Try plain numeric first
+        try {
+            double value = Double.parseDouble(text.trim());
+            if (value >= 0) return value;
+        } catch (NumberFormatException e) {
+            // not a plain number, try suffix-based
+        }
+
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase().trim();
+        double value;
+        try {
+            String numericPart = upper.replaceAll("[A-Za-z\\s]", "");
+            value = Double.parseDouble(numericPart.isEmpty() ? "0" : numericPart);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+
+        String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

@@ -1,0 +1,77 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        String filePath;
+        // Determine input path: CLI arg takes precedence over default
+        if (args.length > 0) {
+            filePath = args[0];
+        } else {
+            filePath = Config.DEFAULT_INPUT;
+        }
+
+        // Choose reader based on file extension
+        Object reader = createReader(filePath);
+        if (reader == null) {
+            System.err.println("Error: Unsupported file extension. Use .csv or .xlsx");
+            System.exit(1);
+            return;
+        }
+
+        try {
+            ((AutoCloseable) reader).close();
+            reader.getClass().getMethod("read").invoke(reader);
+        } catch (IOException e) {
+            System.err.println("Error reading the file: " + e.getMessage());
+            System.exit(1);
+        } catch (Exception e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /**
+     * Factory method to create the appropriate reader based on file extension.
+     * Returns null for unsupported extensions.
+     */
+    private static AutoCloseable createReader(String filePath) {
+        String ext = getFileExtension(filePath);
+        switch (ext) {
+            case "csv":
+                return new CSVReader(filePath);
+            case "xlsx":
+                return new ExcelReader(filePath);
+            default:
+                return null;
+        }
+    }
+
+    // When using the reader, we call read() and then close() separately
+    // since ExcelReader.read() is not AutoCloseable.close()
+    private static void useReader(AutoCloseable reader) {
+        // Marker method to indicate the reader should be closed after use
+    }
+
+    private static String getFileExtension(String filePath) {
+        if (filePath == null || filePath.isEmpty()) return "";
+        int lastDot = filePath.lastIndexOf('.');
+        if (lastDot <= 0 || lastDot == filePath.length() - 1) return "";
+        return filePath.substring(lastDot + 1).toLowerCase();
+    }
+}

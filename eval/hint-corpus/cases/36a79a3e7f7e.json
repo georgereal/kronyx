@@ -1,0 +1,155 @@
+{
+ "id": "36a79a3e7f7e",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 315,
+ "by": "model",
+ "command": "mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[200,23] cannot find symbol\n  symbol:   class SharedStringsTable  [× 5 occurrences in output]\n  location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[207,29] cannot find symbol\n  location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[242,23] cannot find symbol\n  location: class com.threadestimator.ExcelReader.SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[250,33] cannot find symbol\n  location: class com.threadestimator.ExcelReader.SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[149,13] cannot find symbol\n  location: class com.threadestimator.ExcelReader  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[155,17] cannot find symbol\n  symbol:   class SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[155,39] cannot find symbol\n  symbol:   class SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[174,17] cannot find symbol\n  symbol:   class XMLReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[174,36] cannot find symbol\n  symbol:   variable SAXHelper\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,25] cannot find symbol\n  symbol:   class XMLReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,45] cannot find symbol\n  symbol:   variable SAXHelper\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[199,20] com.threadestimator.ExcelReader.SheetHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[227,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[241,20] com.threadestimator.ExcelReader.SheetDataHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[272,39] non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[273,44] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[279,9] method does not override or implement a method from a supertype\n[INFO] 17 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.705 s\n[INFO] Finished at: 2026-12-17T11:29:22+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[200,23] cannot find symbol\n[ERROR]   symbol:   class SharedStringsTable  [× 5 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[207,29] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[242,23] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[250,33] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader.SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[149,13] cannot find symbol\n[ERROR]   location: class com.threadestimator.ExcelReader  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[155,17] cannot find symbol\n[ERROR]   symbol:   class SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[155,39] cannot find symbol\n[ERROR]   symbol:   class SheetIterator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[174,17] cannot find symbol\n[ERROR]   symbol:   class XMLReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[174,36] cannot find symbol\n[ERROR]   symbol:   variable SAXHelper\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,25] cannot find symbol\n[ERROR]   symbol:   class XMLReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[187,45] cannot find symbol\n[ERROR]   symbol:   variable SAXHelper\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[199,20] com.threadestimator.ExcelReader.SheetHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[227,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[241,20] com.threadestimator.ExcelReader.SheetDataHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[272,39] non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[273,44] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[279,9] method does not override or implement a method from a supertype\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 200,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStringsTable",
+    "location": "class com.threadestimator.ExcelReader.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 207,
+   "column": 29,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.SheetHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 242,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.SheetDataHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 250,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader.SheetDataHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 149,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 155,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetIterator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 155,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetIterator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 174,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XMLReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 174,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SAXHelper"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 187,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XMLReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 187,
+   "column": 45,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SAXHelper"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 199,
+   "column": 20,
+   "message": "com.threadestimator.ExcelReader.SheetHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 227,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 241,
+   "column": 20,
+   "message": "com.threadestimator.ExcelReader.SheetDataHandler is not abstract and does not override abstract method cell(java.lang.String,java.lang.String,org.apache.poi.xssf.usermodel.XSSFComment) in org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 272,
+   "column": 39,
+   "message": "non-static method parseFileSizeFromStr(java.lang.String) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 273,
+   "column": 44,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 279,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "020b7b9459df672b1d1446714d9653e4c8118727"
+ }
+}

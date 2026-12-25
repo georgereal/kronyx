@@ -40,7 +40,7 @@ describe("injected behavior", () => {
 		};
 		const log = new MemoryEventLog(() => 1);
 		const behavior: HarnessBehavior = { ...defaultBehavior(), planner: { plan: async () => planned } };
-		const loop = new HarnessLoop({ runId: "r1", log, model: model(["done"]), tools: tools(), behavior });
+		const loop = new HarnessLoop({ runId: "r1", log, model: model(["done", '{"steps":[{"task":"inv1","step":"s1","done":true,"reason":"done"}]}']), tools: tools(), behavior });
 		expect((await loop.run("go", undefined, undefined, { plan: true })).status).toBe("completed");
 		expect(loop.projection.ledger.order).toEqual(["inv1"]);
 		expect(loop.projection.ledger.tasks["inv1"]?.title).toBe("Custom task");

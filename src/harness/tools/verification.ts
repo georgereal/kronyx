@@ -12,7 +12,20 @@ import { VERIFICATION_RULES, type InherentVerificationRule } from "./verificatio
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const executableAlternation = [...VERIFICATION_RULES.executables].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
 const EXECUTABLE = new RegExp(`(^|[\\s;&|/(])((?:\\./)?(?:${executableAlternation}))(?=$|[\\s;&|/)])`, "gi");
-const GOAL = new RegExp(`\\b(?:${VERIFICATION_RULES.validatingGoals.map(escapeRegExp).join("|")})\\b`, "i");
+// A goal is a whole argument (`mvn test`, `gradle :app:test`, `surefire:test`) — never a word inside
+// another argument: `mvn dependency:build-classpath` is a classpath lookup, not a build (measured r-solar v22).
+const GOAL = new RegExp(`(?:^|[\\s:])(?:${VERIFICATION_RULES.validatingGoals.map(escapeRegExp).join("|")})(?=$|[\\s;&|)])`, "i");
+const goalRegex = (goals: readonly string[]): RegExp => new RegExp(`(?:^|[\\s:])(?:${goals.map(escapeRegExp).join("|")})(?=$|[\\s;&|)])`, "i");
+const EXECUTABLE_GOAL_CACHE = new Map<string, RegExp | undefined>();
+/** Goals that validate only for this executable (`VERIFICATION_RULES.executableGoals`). */
+const executableGoalRegex = (executable: string): RegExp | undefined => {
+	if (!EXECUTABLE_GOAL_CACHE.has(executable)) {
+		const goals = VERIFICATION_RULES.executableGoals[executable];
+		EXECUTABLE_GOAL_CACHE.set(executable, goals?.length ? goalRegex(goals) : undefined);
+	}
+	return EXECUTABLE_GOAL_CACHE.get(executable);
+};
+const goalMatches = (re: RegExp | undefined, tail: string): boolean => re !== undefined && re.test(tail);
 
 interface Invocation {
 	/** Index of the executable itself — not its shell delimiter. */
@@ -46,7 +59,7 @@ const verificationInvocation = (command: string): Invocation | undefined => {
 		const executable = token.replace(/^\.\//, "").toLowerCase();
 		const tail = command.slice(end);
 		const inherent = VERIFICATION_RULES.inherentlyValidating.some((rule) => inherentlyValidating(rule, executable, tail));
-		if (inherent || GOAL.test(tail)) return { start, end, executable, tail };
+		if (inherent || goalMatches(GOAL, tail) || goalMatches(executableGoalRegex(executable), tail)) return { start, end, executable, tail };
 	}
 	return undefined;
 };
@@ -60,9 +73,35 @@ export const NOT_RUN_MARK = "the command did not run: its cd target";
  *  nothing, hiding the build's own outcome. Shared so tool and harness agree. */
 export const FILTER_HID_OUTCOME_NOTE = "the grep in this pipeline matched nothing, so this exit status does NOT tell whether the build/test passed";
 
+/** Marker the shell tool writes when an `&&` chain stopped before its build/test segment. Solar adv-v1
+ *  T34: `sed -i … && mvn compile` failed in sed, mvn never ran, and the harness counted a failed
+ *  compile — verify-before-reconstruction then refused the real compile three times. */
+export const CHAIN_STOPPED_MARK = "the build/test did not run: an earlier command in the && chain failed";
+
 /** True when a verification's output says its own outcome is unknown. */
 export function verificationOutcomeHidden(output: string | undefined): boolean {
-	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK));
+	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK) || output.includes(CHAIN_STOPPED_MARK));
+}
+
+/** Lines a build tool or compiler prints once it has started. */
+const BUILD_RAN = /^\[(?:ERROR|INFO|WARNING)\]|^BUILD |^FAILURE|\.(?:java|kt|scala|groovy|ts|js|py|go|rs):\d+|^> Task |^Tests run:/m;
+
+/** The executable that failed before the build/test segment of a pure `&&` chain ran, or undefined.
+ *  Only claimed when that executable's own `<name>: ` error line is in the output and nothing in it
+ *  shows the build started. */
+export function chainStoppedBeforeVerification(command: string, output: string): string | undefined {
+	const inv = verificationInvocation(command);
+	if (!inv) return undefined;
+	// Quoted text (a sed script's `;`, a message's `&`) is not shell control flow.
+	const prefix = command.slice(0, inv.start).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''").trimEnd();
+	if (!prefix.endsWith("&&") || /;|\|\||\n|(?<!&)&(?!&)/.test(prefix)) return undefined;
+	if (BUILD_RAN.test(output)) return undefined;
+	const executables = prefix
+		.split("&&")
+		.map((segment) => segment.trim().split(/\s+/).find((word) => !/^\w+=/.test(word)) ?? "")
+		.map((word) => word.replace(/^.*\//, ""))
+		.filter((word) => word && word !== "cd");
+	return executables.find((exe) => new RegExp(`^(?:\\S*/)?${exe.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: `, "m").test(output));
 }
 
 export function isVerificationCommand(command: string): boolean {
@@ -74,6 +113,9 @@ const operatorRules = [...VERIFICATION_RULES.shellOperators].sort((a, b) => b.to
 /** True when shell control flow after the verification executable can hide its
  *  exit status. Quote-aware scanning starts after the executable itself, so
  *  delimiters and wrappers such as `./mvnw` cannot shift operator positions. */
+/** An echo that prints the status (`echo "LABEL: $?"`) as the segment right after a separator. */
+const EXIT_ECHO_AFTER = /^echo\s+(["']?)[^;&|\n]*?\$(\?|\{PIPESTATUS\[\d+\]\})/;
+
 export function verificationExitCanBeMasked(command: string, output?: string): boolean {
 	const invocation = verificationInvocation(command);
 	if (!invocation) return false;
@@ -105,6 +147,13 @@ export function verificationExitCanBeMasked(command: string, output?: string): b
 		const operator = operatorRules.find((rule) => command.startsWith(rule.token, i));
 		if (!operator) continue;
 		const followedByCommand = command.slice(i + operator.token.length).trim().length > 0;
+		// `; echo "MVN_EXIT=$?"` reports the status of the command before it: the exit is observable, so
+		// the separator does not hide it (measured csv-solar-v19: five passing runs written this way
+		// were never accepted as verdicts, so the acceptance check never ran).
+		// Not when the checked segment is a pipeline: `$?` then reports the last stage (tail), not the build.
+		const checked = command.slice(0, i).split(/&&|\|\||;|\n/).at(-1) ?? "";
+		const piped = /(^|[^|])\|([^|]|$)/.test(checked);
+		if (!piped && EXIT_ECHO_AFTER.test(command.slice(i + operator.token.length).trimStart())) { i += operator.token.length - 1; continue; }
 		if (operator.masksExit && (!operator.requiresFollowingCommand || followedByCommand)) return true;
 		i += operator.token.length - 1;
 	}

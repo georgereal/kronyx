@@ -1,0 +1,204 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Reads one or more input files (.csv or .xlsx), merges rows in argument order,
+ * drops duplicate githuburl values, optionally sorts/truncates and prints one
+ * line per repo, plus a summary line.
+ */
+public class ThreadEstimator {
+
+    private static final String USAGE = "Usage: ThreadEstimator [options] [input ...]"
+            + System.lineSeparator()
+            + "  input: .csv or .xlsx (default: " + Config.DEFAULT_INPUT + ")" + System.lineSeparator()
+            + "  --sort=size | --sort=name | --sort=none" + System.lineSeparator()
+            + "  --top=N" + System.lineSeparator()
+            + "  --format=csv | --format=default" + System.lineSeparator();
+
+    /** A repo row merged from any input, with its original size and line number. */
+    record Repo(String githuburl, String reponame, long bytes) {}
+
+    public static void main(String[] args) {
+        Options options;
+        try {
+            options = Options.parse(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.err.print(USAGE);
+            System.exit(2);
+            return;
+        }
+
+        List<Path> inputs = options.inputs;
+        if (inputs.isEmpty()) {
+            inputs = List.of(Path.of(Config.DEFAULT_INPUT));
+        }
+
+        List<Repo> repos = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        long duplicates = 0;
+        try {
+            for (Path input : inputs) {
+                for (Repo repo : readInput(input)) {
+                    if (seen.add(repo.githuburl())) {
+                        repos.add(repo);
+                    } else {
+                        duplicates++;
+                    }
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+
+        List<Repo> printed = render(repos, options);
+        if (printed.isEmpty()) {
+            System.exit(2);
+        }
+        if (duplicates > 0) {
+            System.err.println("Dropped " + duplicates + " duplicate githuburl" + (duplicates == 1 ? "" : "s") + ".");
+        }
+        if (!"csv".equals(options.format)) {
+            System.out.println("Processed " + printed.size() + " repos, total size "
+                    + CsvReader.formatSize(totalSize(printed)));
+        }
+    }
+
+    /** Reads every input in argument order, skipping rows with unparseable sizes. */
+    private static List<Repo> readInput(Path path) throws IOException {
+        String extension = extensionOf(path);
+        switch (extension) {
+            case "csv" -> { return CsvReader.readEntries(path).stream().map(e -> new Repo(e.githuburl(), e.reponame(), e.bytes())).toList(); }
+            case "xlsx" -> { return readExcel(path).stream().map(e -> new Repo(e.githuburl(), e.reponame(), e.bytes())).toList(); }
+            default -> throw new IOException("Unsupported file type '" + extension + "' for '" + path + "'. Only .csv and .xlsx are supported.");
+        }
+    }
+
+    private static List<Repo> readExcel(Path path) throws IOException {
+        ExcelReader reader = new ExcelReader(path.toString());
+        List<Repo> result = new ArrayList<>();
+        // ExcelReader prints directly to stdout; capture it and parse the emitted lines.
+        java.io.PrintStream original = System.out;
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(buffer, true));
+        try {
+            reader.read();
+        } catch (IOException e) {
+            System.setOut(original);
+            throw e;
+        } finally {
+            System.setOut(original);
+        }
+        for (String line : buffer.toString(java.nio.charset.StandardCharsets.UTF_8).split(System.lineSeparator())) {
+            Repo repo = parseDefaultLine(line);
+            if (repo != null) result.add(repo);
+        }
+        return result;
+    }
+
+    /** Parses "[name](url),name,size" lines emitted by ExcelReader. */
+    private static Repo parseDefaultLine(String line) {
+        int open = line.indexOf("]( ");
+        String url = line.substring(open + 2, close);
+        String rest = line.substring(close + 1).split(",", -1);
+        if (rest.length < 3) return null;
+        return new Repo(url, rest[0].trim(), CsvReader.parseSize(rest[2]));
+    }
+
+    /** Applies sorting, --top and the chosen output format. Returns the rows to print. */
+    private static List<Repo> render(List<Repo> repos, Options options) {
+        List<Repo> result = new ArrayList<>(repos);
+        switch (options.sort) {
+            case SIZE -> result.sort(Comparator.comparingLong(Repo::bytes).reversed());
+            case NAME -> result.sort(Comparator.comparing(Repo::reponame, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(Repo::githuburl));
+            case NONE -> { /* keep input order */ }
+        }
+        if (options.top > 0 && result.size() > options.top) {
+            result = new ArrayList<>(result.subList(0, options.top));
+        }
+        if ("csv".equals(options.format)) {
+            System.out.println("githuburl,reponame,filesize");
+            for (Repo repo : result) {
+                System.out.println(repo.githuburl() + "," + repo.reponame() + "," + repo.bytes());
+            }
+        } else {
+            for (Repo repo : result) {
+                System.out.printf("[%s](%s),%s,%s%n", repo.reponame(), repo.githuburl(), repo.reponame(),
+                        CsvReader.formatSize(repo.bytes()));
+            }
+        }
+        return result;
+    }
+
+    private static long totalSize(List<Repo> repos) {
+        return repos.stream().mapToLong(Repo::bytes).sum();
+    }
+
+    private static String extensionOf(Path path) {
+        String name = path.getFileName() == null ? path.toString() : path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot <= 0 || dot == name.length() - 1) return "";
+        return name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** Parsed command line: options plus positional inputs in order. */
+    static final class Options {
+        enum Sort { NONE, SIZE, NAME }
+
+        final List<Path> inputs = new ArrayList<>();
+        Sort sort = Sort.NONE;
+        int top = 0;
+        String format = "default";
+
+        static Options parse(String[] args) {
+            Options options = new Options();
+            for (String arg : args) {
+                if ("--help".equals(arg) || "-h".equals(arg)) {
+                    throw new IllegalArgumentException(USAGE.strip());
+                } else if (arg.startsWith("--sort=")) {
+                    options.sort = switch (arg.substring("--sort=".length()).toLowerCase(Locale.ROOT)) {
+                        case "size" -> Sort.SIZE;
+                        case "name" -> Sort.NAME;
+                        case "none" -> Sort.NONE;
+                        default -> throw new IllegalArgumentException("Unknown sort mode '" + arg.substring("--sort=".length()) + "' (use size, name or none).");
+                    };
+                } else if (arg.startsWith("--top=")) {
+                    try {
+                        options.top = Integer.parseInt(arg.substring("--top=".length()));
+                        if (options.top < 0) throw new NumberFormatException();
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("--top requires a non-negative integer, got '" + arg + "'.");
+                    }
+                } else if (arg.startsWith("--format=")) {
+                    options.format = arg.substring("--format=".length()).toLowerCase(Locale.ROOT);
+                    if (!"csv".equals(options.format) && !"default".equals(options.format)) {
+                        throw new IllegalArgumentException("Unknown format '" + options.format + "' (use csv or default).");
+                    }
+                } else if (arg.startsWith("-")) {
+                    throw new IllegalArgumentException("Unknown option '" + arg + "'.");
+                } else {
+                    options.inputs.add(Path.of(arg));
+                }
+            }
+            return options;
+        }
+    }
+}

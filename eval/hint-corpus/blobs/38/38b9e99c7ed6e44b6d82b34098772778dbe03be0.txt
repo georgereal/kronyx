@@ -1,0 +1,176 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The report pipeline: read all inputs in argument order, merge with first-wins dedupe on
+ * githuburl, drop rows whose filesize cannot be parsed, apply sorting and --top, and format
+ * the output. Both the CSV and XLSX paths feed the same pipeline, so behaviour is identical
+ * regardless of input format.
+ */
+public final class RepoReport {
+
+    /** Sort options. */
+    public enum SortOrder { INPUT, SIZE_DESC, NAME_ASC }
+
+    /** Output formats. */
+    public enum Format { HUMAN, CSV }
+
+    /** Column header names, reused by the readers. */
+    static final class Columns {
+        static final String GITHUB_URL = Config.COL_GITHUB_URL;
+        static final String REPO_NAME  = Config.COL_REPO_NAME;
+        static final String FILE_SIZE  = Config.COL_FILE_SIZE;
+    }
+
+    /** A row produced by one input, before dedupe. */
+    static final class RawRow {
+        final String githuburl;
+        final String reponame;
+        final double bytes;
+        final String sourceFile;
+        final int lineNumber;
+
+        RawRow(String githuburl, String reponame, double bytes, String sourceFile, int lineNumber) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.bytes = bytes;
+            this.sourceFile = sourceFile;
+            this.lineNumber = lineNumber;
+        }
+
+        static RawRow from(RepoEntry e) {
+            return new RawRow(e.getGithuburl(), e.getReponame(), e.getFilesizeBytes(), e.getSourceFile(), e.getLineNumber());
+        }
+    }
+
+    /** The rows actually printed for a run. */
+    public static final class OutputRow {
+        final String githuburl;
+        final String reponame;
+        final double bytes;
+
+        OutputRow(String githuburl, String reponame, double bytes) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.bytes = bytes;
+        }
+    }
+
+    /** A single input file's contribution: its parsed rows plus any malformed-row notices. */
+    public static final class InputResult {
+        public final String path;
+        public final List<RawRow> rows = new ArrayList<>();
+        public final List<String> malformed = new ArrayList<>();
+
+        public InputResult(String path) {
+            this.path = path;
+        }
+    }
+
+    private RepoReport() {
+    }
+
+    /** Read a single input by extension: .csv -> CsvReader, .xlsx -> ExcelReader, else error. */
+    public static InputResult readInput(String path) throws IOException {
+        String lower = path.toLowerCase(Locale.ROOT);
+        InputResult result = new InputResult(path);
+        if (lower.endsWith(".csv")) {
+            for (RepoEntry e : new CsvReader(path).read()) {
+                result.rows.add(RawRow.from(e));
+            }
+        } else if (lower.endsWith(".xlsx")) {
+            for (RepoEntry e : readExcel(path)) {
+                result.rows.add(RawRow.from(e));
+            }
+        } else {
+            throw new IOException("Unsupported input extension '" + path + "': expected .csv or .xlsx");
+        }
+        return result;
+    }
+
+    /** Read an XLSX, converting its printed rows into RawRows. Unchanged ExcelReader does the parsing. */
+    private static List<RepoEntry> readExcel(String path) throws IOException {
+        // ExcelReader prints directly; capture its stdout and parse back so we stay
+        // byte-for-byte compatible with the existing reader's output format.
+        java.io.PrintStream original = System.out;
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(buffer, true, java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            new ExcelReader(path).read();
+        } finally {
+            System.setOut(original);
+        }
+        List<RepoEntry> entries = new ArrayList<>();
+        String text = buffer.toString(java.nio.charset.StandardCharsets.UTF_8);
+        for (String line : text.split("\n")) {
+            if (line.isBlank()) continue;
+            String[] cols = line.split(",", -1);
+            if (cols.length < 2) continue;
+            String link = cols[0];
+            int open = link.indexOf('(');
+            int close = link.lastIndexOf(')');
+            if (open < 0 || close < 0 || close <= open) continue;
+            String reponame = link.substring(1, open);
+            String githuburl = link.substring(open + 1, close);
+            double bytes = Sizes.parse(cols[cols.length - 1].trim());
+            entries.add(new RepoEntry(githuburl, reponame, bytes, path, 0));
+        }
+        return entries;
+    }
+
+    /** Sort and truncate the merged, de-duplicated rows to the requested limit. */
+    public static List<OutputRow> select(List<RawRow> merged, SortOrder order, int top) {
+        List<RawRow> working = new ArrayList<>(merged);
+        switch (order) {
+            case SIZE_DESC:
+                working.sort((a, b) -> Double.compare(b.bytes, a.bytes));
+                break;
+            case NAME_ASC:
+                working.sort((a, b) -> {
+                    int c = a.reponame.toLowerCase(Locale.ROOT).compareTo(b.reponame.toLowerCase(Locale.ROOT));
+                    return c != 0 ? c : Integer.compare(a.githuburl.compareTo(b.githuburl), 0);
+                });
+                break;
+            case INPUT:
+            default:
+                // LinkedHashMap merge keeps first-seen order; nothing to do.
+                break;
+        }
+        if (top >= 0 && working.size() > top) {
+            return new ArrayList<>(working.subList(0, top)).stream().map(RawRow::toOutput).toList();
+        }
+        return working.stream().map(RawRow::toOutput).toList();
+    }
+
+    public static List<String> formatRows(List<OutputRow> rows, Format format) {
+        List<String> out = new ArrayList<>();
+        if (format == Format.CSV) {
+            out.add("githuburl,reponame,filesize");
+        }
+        for (OutputRow r : rows) {
+            if (format == Format.CSV) {
+                out.add(r.githuburl + "," + r.reponame + "," + plainBytes(r.bytes));
+            } else {
+                out.add(String.format("[%s](%s),%s,%s", r.reponame, r.githuburl, r.reponame, Sizes.format(r.bytes)));
+            }
+        }
+        return out;
+    }
+
+    /** Plain decimal byte count for CSV output. */
+    private static String plainBytes(double bytes) {
+        long b = Math.round(bytes);
+        return b >= 0 && b == (long) b ? Long.toString(b) : String.valueOf(bytes);
+    }
+
+    /** Default-format trailing summary of the printed rows. */
+    public static String summary(int printedCount, double totalBytes) {
+        return "Processed " + printedCount + " repos, total size " + Sizes.format(totalBytes);
+    }
+}

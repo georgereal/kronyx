@@ -66,7 +66,7 @@ function best(wanted: string, candidates: string[]): string | undefined {
 }
 
 /** The real path a guessed path most likely means, or undefined when nothing existing matches. */
-export function resolveExisting(wanted: string, files: readonly string[]): string | undefined {
+export function resolveExisting(wanted: string, files: readonly string[], opts: { fuzzy?: boolean } = {}): string | undefined {
 	const w = norm(wanted);
 	if (!w) return undefined;
 	if (files.includes(w)) return w;
@@ -74,6 +74,7 @@ export function resolveExisting(wanted: string, files: readonly string[]): strin
 	if (suffix.length) return best(w, suffix);
 	const sameName = files.filter((f) => base(f).toLowerCase() === base(w).toLowerCase());
 	if (sameName.length) return best(w, sameName);
+	if (opts.fuzzy === false) return undefined;
 	const e = ext(w);
 	const s = stem(w);
 	if (!e || s.length < 4) return undefined;
@@ -93,7 +94,9 @@ export function resolveStepPaths<S extends { text: string; signal?: { tool: stri
 	const first = steps.map((step) => {
 		const p = step.signal?.path;
 		if (!p || p.includes(" ")) return step;
-		const real = resolveExisting(p, files);
+		// A write step may name a new file: only the same file name resolves, never a near one (nemotron
+		// adv-v10-plan-r8: "Create …/ThreadEstimatorTest.java" became "Create …/ThreadEstimator.java", the main program).
+		const real = resolveExisting(p, files, { fuzzy: !WRITE_SHAPED.test(step.signal!.tool) });
 		if (!real || real === norm(p)) return step;
 		if (dir(norm(p)) !== dir(real)) dirMoves.set(dir(norm(p)), dir(real));
 		corrected++;
@@ -102,7 +105,7 @@ export function resolveStepPaths<S extends { text: string; signal?: { tool: stri
 	// New files (nothing existing matches) follow the directory their sibling paths moved to.
 	const out = first.map((step) => {
 		const p = step.signal?.path;
-		if (!p || resolveExisting(p, files)) return step;
+		if (!p || resolveExisting(p, files, { fuzzy: !WRITE_SHAPED.test(step.signal!.tool) })) return step;
 		const moved = dirMoves.get(dir(norm(p)));
 		if (moved === undefined) return step;
 		const real = moved ? `${moved}/${base(p)}` : base(p);
@@ -124,4 +127,5 @@ export function resolveStepPaths<S extends { text: string; signal?: { tool: stri
 	return { steps: final, corrected };
 }
 
+const WRITE_SHAPED = /^(?:write_file|edit_file|replace_lines|file_editor|apply_patch|append_file|insert_lines)$/;
 const READ_SHAPED = /^(?:read_file|read_files|open_file|search_files|list_files|explore_codebase)$/;

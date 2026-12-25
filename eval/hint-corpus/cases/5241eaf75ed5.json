@@ -1,0 +1,57 @@
+{
+ "id": "5241eaf75ed5",
+ "run": "results/ide-matrix/adv-solar-v10-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 318,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[38,9] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ReportTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[38,41] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ReportTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[39,9] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ReportTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[39,41] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ReportTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[38,9] cannot find symbol\n[ERROR]   symbol:   class ByteArrayOutputStream\n[ERROR]   location: class com.threadestimator.ReportTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[38,41] cannot find symbol\n[ERROR]   symbol:   class ByteArrayOutputStream\n[ERROR]   location: class com.threadestimator.ReportTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/test/java/com/threadestimator/ReportTest.java:[39,9] cannot find symbol\n[ERROR]   symbol:   class ByteArrayOutputStream\n[ERROR]   location: cla",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ReportTest.java",
+   "line": 38,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ReportTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ReportTest.java",
+   "line": 38,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ReportTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ReportTest.java",
+   "line": 39,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ReportTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ReportTest.java",
+   "line": 39,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ReportTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "43c52d3d79b068dadb3fbb035375c9e200ceb43a",
+  "src/main/java/com/threadestimator/SizeFormatter.java": "04e687bed6f2e121174ce2239823e421d42fca10",
+  "src/main/java/com/threadestimator/InputReader.java": "51969f3505df0c9cb350bd820c0da94d58be316b",
+  "src/main/java/com/threadestimator/Report.java": "0b43d4389603d4347d49df794b22a160035d4c8d",
+  "src/test/java/com/threadestimator/ReportTest.java": "e3c810e682f409faabe71775b642c3dd623b71ad"
+ }
+}

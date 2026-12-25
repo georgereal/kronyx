@@ -1,0 +1,24 @@
+{
+ "id": "a519e137bc1b",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 280,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[36,31] cannot find symbol\n  symbol:   class IOException\n  location: class com.threadestimator.StreamingExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/StreamingExcelReader.java:[36,31] cannot find symbol\n[ERROR]   symbol:   class IOException\n[ERROR]   location: class com.threadestimator.StreamingExcelReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 36,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class IOException",
+    "location": "class com.threadestimator.StreamingExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "9800f4a6378eae16fb38f7017e3a54de5ed64984",
+  "src/main/java/com/threadestimator/ExcelReader.java": "e4a548eafdb028d1475a0cc5345f86fb62bfef14"
+ }
+}

@@ -235,6 +235,10 @@ export class SessionController {
 	private evalRecapEnabled: boolean | undefined;
 	/** Per-run inputTokenCeiling override while an eval job is active. */
 	private evalInputTokenCeiling: number | undefined;
+	/** Per-run context-scope override while an eval job is active. */
+	private evalContextScope: "task" | undefined;
+	/** Per-run A/B experiment arm while an eval job is active. */
+	private evalArm: "minimal" | undefined;
 	/** Per-run provider wire capture override while an eval job is active. */
 	private evalWireCapture = false;
 	/** True when the last harness run paused (Continue resumes it from its log). */
@@ -765,7 +769,7 @@ export class SessionController {
 		}
 		this.surface.post(event);
 		// Delta events are transient streaming frames — final messages persist separately.
-		if (event.type !== "assistant-delta" && event.type !== "reasoning-delta" && event.type !== "usage") {
+		if (event.type !== "assistant-delta" && event.type !== "reasoning-delta" && event.type !== "assistant-clear" && event.type !== "model-call" && event.type !== "model-reply" && event.type !== "usage") {
 			this.deps.persistEvent(this.name, event, this.runId);
 		}
 		this.deps.output.appendLine(`[${this.name}] [${event.type}] ${summarize(event)}`);
@@ -1057,6 +1061,10 @@ export class SessionController {
 		compaction?: boolean;
 		/** Capture exact provider request/response bodies in the durable log. */
 		wireCapture?: boolean;
+		/** Context-scope override for this run ("task"). */
+		contextScope?: "task";
+		/** A/B experiment arm for this run. */
+		arm?: "minimal";
 	}): Promise<{ runId: string; status?: string; reason?: string; sessionLog?: string }> {
 		const prev = currentSelection();
 		const prevApproveAll = this.approveAll;
@@ -1080,6 +1088,8 @@ export class SessionController {
 		this.evalInputTokenCeiling = job.inputTokenCeiling;
 		this.evalRecapEnabled = job.compaction === false ? false : undefined;
 		this.evalWireCapture = job.wireCapture === true;
+		this.evalContextScope = job.contextScope;
+		this.evalArm = job.arm;
 		this.lastRunStatus = undefined;
 		this.lastRunReason = undefined;
 		try {
@@ -1089,6 +1099,8 @@ export class SessionController {
 			this.evalInputTokenCeiling = undefined;
 			this.evalRecapEnabled = undefined;
 			this.evalWireCapture = false;
+			this.evalContextScope = undefined;
+			this.evalArm = undefined;
 			this.approveAll = prevApproveAll;
 			if (pick && prev && (prev.modelId !== pick.modelId || prev.profile !== pick.profile)) {
 				await pickModel(prev.modelId, prev.profile).catch(() => undefined);
@@ -1272,6 +1284,10 @@ export class SessionController {
 			if ((toolName === "append_file" || toolName === "insert_lines") && typeof inp?.content === "string") {
 				return inp.content.split("\n").map((l) => `+${l}`).join("\n");
 			}
+			if (toolName === "replace_lines" && typeof inp?.new_text === "string") {
+				const range = inp as { start_line?: unknown; end_line?: unknown };
+				return [`@@ lines ${String(range.start_line)}-${String(range.end_line)} @@`, ...inp.new_text.split("\n").map((l) => `+${l}`)].join("\n");
+			}
 		} catch {
 			/* diff preview is best-effort */
 		}
@@ -1335,6 +1351,8 @@ export class SessionController {
 				...settings,
 				...(neSetting ? { negativeEvidence: neSetting } : {}),
 				...(this.evalWireCapture ? { wireCapture: true } : {}),
+				...(this.evalContextScope ? { contextScope: this.evalContextScope } : {}),
+				...(this.evalArm ? { arm: this.evalArm } : {}),
 			};
 			const buildProvenance = await ideBuildProvenance(this.deps.context);
 			assembly = await mark("assembleHarnessRun", () => assembleHarnessRun({
@@ -1453,6 +1471,7 @@ export class SessionController {
 					...(pauseBetweenTurnsMs() > 0 ? { pace: () => new Promise<void>((resolve) => setTimeout(resolve, pauseBetweenTurnsMs())) } : {}),
 					tools: toolPort,
 					verifier,
+					...(assembly.postEditCheck ? { postEditCheck: assembly.postEditCheck } : {}),
 					emit: (e) => this.onEvent(e),
 					signal: abort.signal,
 					system,
@@ -1476,6 +1495,9 @@ export class SessionController {
 					// philosophy as the answerQuestion nudge: a paused cell measures nothing,
 					// while the gates honestly score what a fallback/degraded run did.
 					onSteerAsk: (question) => (this.evalJobActive ? Promise.resolve(true) : this.confirmWrite(root, "steer_ask", { command: question })),
+					// User decision points (token budget, no progress, a stuck loop) use the same Continue card as the
+					// turn limit. An eval job declines: its ceiling is the measurement, and the run pauses on the question.
+					onContinue: (question) => (this.evalJobActive ? Promise.resolve(false) : this.confirmWrite(root, "continue_decision", { command: question }, undefined, { decision: true })),
 					// Unattended window: the loop answers its own question pauses
 					// (ask_user + question-ending turns) with a proceed-with-best-
 					// judgment nudge instead of pausing forever.
@@ -1573,11 +1595,15 @@ export class SessionController {
 		return configured || "plans";
 	}
 
-	private async confirmWrite(root: string, toolName: string, input: unknown, callId?: string): Promise<boolean> {
+	private async confirmWrite(root: string, toolName: string, input: unknown, callId?: string, opts?: { decision?: boolean }): Promise<boolean> {
 		// Plan mode never auto-approves: the mode exists for human review, and a
 		// silent write there is exactly the failure the mode prevents. Explicit
 		// "always" decisions the user made this session still stand.
-		const autoOk = this.deps.modeRef.current === "plan" ? this.approveAll || this.permittedTools.has(toolName) : autoApproveWrites() || this.approveAll || this.permittedTools.has(toolName);
+		// A user decision (spend more, keep going) is never covered by write auto-approval: only the user's own
+		// "always" for this card counts.
+		const autoOk = opts?.decision
+			? this.permittedTools.has(toolName)
+			: this.deps.modeRef.current === "plan" ? this.approveAll || this.permittedTools.has(toolName) : autoApproveWrites() || this.approveAll || this.permittedTools.has(toolName);
 		if (autoOk) return true;
 		let file =
 			(input as { path?: string })?.path ??

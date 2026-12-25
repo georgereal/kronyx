@@ -1,0 +1,37 @@
+{
+ "id": "aff9d03a42c7",
+ "run": "results/ide-matrix/adv-solar-v10-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 788,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[34,17] cannot find symbol\n  symbol:   class ExcelReaderRowReader\n  location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[34,50] cannot find symbol\n  symbol:   class ExcelReaderRowReader\n  location: class com.threadestimator.InputReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[34,17] cannot find symbol\n[ERROR]   symbol:   class ExcelReaderRowReader\n[ERROR]   location: class com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/InputReader.java:[34,50] cannot find symbol\n[ERROR]   symbol:   class ExcelReaderRowReader\n[ERROR]   location: class com.threadestimator.InputReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 34,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ExcelReaderRowReader",
+    "location": "class com.threadestimator.InputReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 34,
+   "column": 50,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ExcelReaderRowReader",
+    "location": "class com.threadestimator.InputReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "43c52d3d79b068dadb3fbb035375c9e200ceb43a",
+  "src/main/java/com/threadestimator/SizeFormatter.java": "04e687bed6f2e121174ce2239823e421d42fca10",
+  "src/main/java/com/threadestimator/InputReader.java": "31a25c84bb040d7b0c69757227ea04afa1460c0c",
+  "src/main/java/com/threadestimator/Report.java": "0b43d4389603d4347d49df794b22a160035d4c8d",
+  "src/test/java/com/threadestimator/ReportTest.java": "3cd432f1708fcb3b28446852823347602c75d6e6"
+ }
+}

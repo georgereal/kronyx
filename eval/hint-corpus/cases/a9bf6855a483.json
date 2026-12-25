@@ -1,0 +1,70 @@
+{
+ "id": "a9bf6855a483",
+ "run": "results/ide-matrix/csv-nemotron-r7/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 117,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[74,20] cannot find symbol\n  symbol:   class List  [× 5 occurrences in output]\n  location: class com.threadestimator.CSVReader  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[83,36] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[22,13] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[22,39] cannot find symbol\n  symbol:   class ArrayList\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[23,13] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[75,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[75,36] cannot find symbol\n  symbol:   class ArrayList\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[74,20] cannot find symbol\n[ERROR]   symbol:   class List  [× 5 occurrences in output]\n[ERROR]   location: class com.threadestimator.CSVReader  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[83,36] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[22,13] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[22,39] cannot find symbol\n[ERROR]   symbol:   class ArrayList\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[23,13] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[75,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EXR740/src/main/java/com/threadestimator/CSVReader.java:[75,36] cannot find symbol\n[ERROR]   symbol:   class ArrayList\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 74,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 83,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 22,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 22,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 23,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 75,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 75,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "16803394b3728e6aadffcb918a10c5b755b13be0",
+  "src/main/java/com/threadestimator/CSVReader.java": "340733871ac3ad2203df50553fee7c227b2bcf0f"
+ }
+}

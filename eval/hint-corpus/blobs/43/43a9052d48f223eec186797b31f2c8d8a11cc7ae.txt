@@ -1,0 +1,142 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads a .csv input with a tiny RFC-4180-ish parser.
+ *
+ * <p>Header names are matched case-insensitively; the columns are looked up by name so the
+ * column order in the file does not matter. Rows whose filesize cannot be parsed are reported
+ * on stderr with file, line and the offending value and skipped.</p>
+ */
+public class CsvReader extends TableReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    @Override
+    public String getPath() {
+        return filePath;
+    }
+
+    @Override
+    public List<RepoRow> read() throws IOException {
+        Path path = Path.of(filePath);
+        if (!Files.exists(path)) {
+            throw new IOException("Input file not found: " + filePath);
+        }
+
+        List<RepoRow> rows = new ArrayList<>();
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8);
+             BufferedReader buffered = new BufferedReader(reader)) {
+            String[] header = null;
+            int lineNumber = 0;
+            String line;
+            while ((line = buffered.readLine()) != null) {
+                lineNumber++;
+                if (line.isBlank()) continue;
+                String[] fields = parseLine(line);
+                if (header == null) {
+                    header = fields;
+                    continue;
+                }
+                rows.add(fromRow(header, fields, filePath, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    /**
+     * Parse one CSV line honouring quoted fields (doubled quotes are escapes).
+     * Returns null when the line is empty after trimming.
+     */
+    static String[] parseLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        boolean quoted = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+                quoted = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+                quoted = false;
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        // Trim unquoted whitespace; keep quoted content verbatim-ish (trim surrounding anyway)
+        String[] result = fields.toArray(new String[0]);
+        for (int i = 0; i < result.length; i++) {
+            if (!result[i].isEmpty() || !fields.get(i).isEmpty()) {
+                result[i] = result[i].trim();
+            }
+        }
+        return result;
+    }
+
+    private RepoRow fromRow(String[] header, String[] fields, String sourceFile, long lineNumber) {
+        if (hasAnyValue(fields)) {
+            int urlIdx = indexOf(header, Config.COL_GITHUB_URL);
+            int nameIdx = indexOf(header, Config.COL_REPO_NAME);
+            int sizeIdx = indexOf(header, Config.COL_FILE_SIZE);
+            if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+                throw new IllegalStateException("CSV header must contain githuburl, reponame and filesize");
+            }
+            String url = get(fields, urlIdx);
+            String name = get(fields, nameIdx);
+            if (url.isEmpty() || name.isEmpty()) {
+                throw new IllegalArgumentException("Row " + lineNumber + " has an empty url or name");
+            }
+            String raw = get(fields, sizeIdx);
+            long bytes = RepoRow.parseSize(raw, sourceFile, lineNumber);
+            return new RepoRow(url, name, bytes, raw, sourceFile, lineNumber);
+        }
+        throw new IllegalArgumentException("Row " + lineNumber + " is blank");
+    }
+
+    private static boolean hasAnyValue(String[] fields) {
+        for (String f : fields) {
+            if (f != null && !f.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static String get(String[] fields, int idx) {
+        return idx < fields.length ? fields[idx] : "";
+    }
+
+    private static int indexOf(String[] header, String name) {
+        if (header == null) return -1;
+        String target = name.toLowerCase();
+        for (int i = 0; i < header.length; i++) {
+            if (header[i] != null && header[i].trim().toLowerCase().equals(target)) return i;
+        }
+        return -1;
+    }
+}

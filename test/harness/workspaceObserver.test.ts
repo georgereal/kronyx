@@ -25,7 +25,7 @@ const readOut = (root: string, p: string) => {
 /** Script entries may carry `before`: a side effect run when that request arrives (an outside edit). */
 type Step = { calls?: ToolCall[]; text?: string; before?: () => void };
 
-function run(root: string, script: Step[], shell: (command: string) => void = () => {}) {
+function run(root: string, script: Step[], shell: (command: string) => void = () => {}, writeAs: (content: string) => string = (c) => c) {
 	const requests: ModelRequest[] = [];
 	const model: ModelPort = {
 		async complete(request): Promise<ModelResponse> {
@@ -37,13 +37,17 @@ function run(root: string, script: Step[], shell: (command: string) => void = ()
 		},
 	};
 	const tools: ToolPort = {
-		specs: () => ["read_file", "write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} })),
+		specs: () => ["read_file", "write_file", "append_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} })),
 		execute: async (name, input): Promise<ToolResult> => {
 			const o = input as { path?: string; content?: string; command?: string };
 			if (name === "read_file") return { ok: true, output: readOut(root, o.path!) };
 			if (name === "write_file") {
-				writeFileSync(path.join(root, o.path!), o.content!);
+				writeFileSync(path.join(root, o.path!), writeAs(o.content!));
 				return { ok: true, output: `Wrote ${o.path}` };
+			}
+			if (name === "append_file") {
+				writeFileSync(path.join(root, o.path!), readFileSync(path.join(root, o.path!), "utf8") + o.content!);
+				return { ok: true, output: `Appended to ${o.path}` };
 			}
 			shell(o.command ?? "");
 			return { ok: true, output: "exit 0\nok" };
@@ -115,6 +119,34 @@ describe("workspace observer in the loop", () => {
 		]);
 		await loop.run("edit");
 		expect(changes(await log.read())).toHaveLength(0);
+	});
+
+	it("a write that landed differently from its call is read back and logged, so the pin is the disk's text", async () => {
+		// nemotron adv-v10-plan-r16 seq 52: working-out comments were left out of a 311-line write (296 on disk), and
+		// the model's own call stood in as the file's copy.
+		const root = workspace({ "a.ts": "x;\n" });
+		const { loop, log } = run(root, [
+			{ calls: [call("r1", "read_file", { path: "a.ts" })] },
+			{ calls: [call("w1", "write_file", { path: "a.ts", content: "a;\n// Actually, hmm\nb;\n" })] },
+			{ text: "done" },
+		], () => {}, (c) => c.replace("// Actually, hmm\n", ""));
+		await loop.run("edit");
+		expect(changes(await log.read())).toMatchObject([{ callId: "w1", changes: [{ path: "a.ts", kind: "modified", content: "a;\nb;\n" }] }]);
+		const pinned = collectWorkingFiles(loop.projection, toolInputsByCallId(loop.projection), BUDGET);
+		expect(pinned.find((f) => f.path === "a.ts")?.lines).toEqual(["a;", "b;"]);
+	});
+
+	it("a file tool whose result has no whole copy logs the new text, so the pin refreshes instead of dropping", async () => {
+		const root = workspace({ "a.ts": "x;\n" });
+		const { loop, log } = run(root, [
+			{ calls: [call("r1", "read_file", { path: "a.ts" })] },
+			{ calls: [call("w1", "append_file", { path: "a.ts", content: "y;\n" })] },
+			{ text: "done" },
+		]);
+		await loop.run("append");
+		expect(changes(await log.read())).toMatchObject([{ callId: "w1", changes: [{ path: "a.ts", kind: "modified", content: "x;\ny;\n" }] }]);
+		const pinned = collectWorkingFiles(loop.projection, toolInputsByCallId(loop.projection), BUDGET);
+		expect(pinned.find((f) => f.path === "a.ts")?.lines).toEqual(["x;", "y;"]);
 	});
 
 	it("a shell command that creates a named file logs it as created", async () => {

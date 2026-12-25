@@ -1,0 +1,27 @@
+{
+ "id": "83b2bdf9d438",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 579,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k && mvn test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/test/java/com/threadestimator/ReportIntegrationTest.java:[74,35] run(com.threadestimator.Options) has private access in com.threadestimator.ThreadEstimator\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.673 s\n[INFO] Finished at: 2026-12-21T21:10:47+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/test/java/com/threadestimator/ReportIntegrationTest.java:[74,35] run(com.threadestimator.Options) has private access in com.threadestimator.ThreadEstimator\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ReportIntegrationTest.java",
+   "line": 74,
+   "column": 35,
+   "message": "run(com.threadestimator.Options) has private access in com.threadestimator.ThreadEstimator",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RowSource.java": "812c2da3b344a70b253ce2c44147494c64449985",
+  "src/main/java/com/threadestimator/CsvReader.java": "b494f2d46020acfdf78f416a62eccbcb7a0bba00",
+  "src/main/java/com/threadestimator/ExcelReader.java": "10ce2f1ab0b6294348ccb6670f9dcb7f814aa6ea",
+  "src/main/java/com/threadestimator/Report.java": "620a03ffdeb3738360fd4cdf590282761253bfbf",
+  "src/main/java/com/threadestimator/Options.java": "400a2d35e3a03df1590303c185ec06904d59e12d",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "3259a65ff6ecafb68288d4ecaa3f3117c45ddcb8",
+  "src/main/java/com/threadestimator/Config.java": "3cccac691d42f9207a20ce39bd5ab8f0be88efe8",
+  "src/test/java/com/threadestimator/ReportIntegrationTest.java": "0503712fc8e48588eec4cec56a351d81c669545c"
+ }
+}

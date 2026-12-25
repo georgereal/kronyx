@@ -1,0 +1,38 @@
+{
+ "id": "fa48e999b8db",
+ "run": "results/ide-matrix/csv-nemotron-r37/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 261,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[76,13] implicitly declared classes are a preview feature and are disabled by default.\n  (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[121,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[1,1] implicitly declared class should not have package declaration\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[76,13] implicitly declared classes are a preview feature and are disabled by default.\n[ERROR]   (use --enable-preview to enable implicitly declared classes)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[121,1] class, interface, enum, or record expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/CSVReader.java:[1,1] implicitly declared class should not have package declaration\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 76,
+   "column": 13,
+   "message": "implicitly declared classes are a preview feature and are disabled by default.",
+   "detail": {
+    "cause": "(use --enable-preview to enable implicitly declared classes)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 121,
+   "column": 1,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 1,
+   "column": 1,
+   "message": "implicitly declared class should not have package declaration",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f0b219997d8b212b22cbae37ae63c28f046b38a9",
+  "src/main/java/com/threadestimator/CSVReader.java": "80b7d9ba69ac7cbad9eef8354dcb36982e4368a8",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "9f929b6ca797cf41abec8011d2f443268604a1ca"
+ }
+}

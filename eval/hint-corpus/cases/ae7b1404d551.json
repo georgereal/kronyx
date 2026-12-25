@@ -1,0 +1,43 @@
+{
+ "id": "ae7b1404d551",
+ "run": "results/ide-matrix/csv-nemotron-r29/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 148,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[16,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[26,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[38,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[48,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[INFO] 4 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.670 s\n[INFO] Finished at: 2026-12-20T12:37:41+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[16,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[26,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[38,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-z2YTRy/src/test/java/com/threadestimator/CSVReaderTest.java:[48,42] incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 16,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 26,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 38,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 48,
+   "column": 42,
+   "message": "incompatible types: java.io.ByteArrayInputStream cannot be converted to java.lang.String",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "d3c2b8e2d30359b8f8e0313d187fea1e9363b46e",
+  "src/main/java/com/threadestimator/CSVReader.java": "6cdfe62c58e4baf5cd8f0cd5c3b40299bcb48912",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "14bff1556fa38af80b062866ce321b50296b49ce"
+ }
+}

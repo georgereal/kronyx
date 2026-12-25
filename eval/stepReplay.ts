@@ -33,7 +33,7 @@ import { HarnessLoop, type RunOutcome } from "../src/harness/core/loop";
 import { resolveBehaviorProfile } from "../src/harness/behaviors";
 import type { ResearchProvider } from "../src/harness/core/policies/research";
 import { DEFERRED_TOOLS } from "../src/tools/dispatchTools";
-import { createFileTools } from "../src/tools/fileTools";
+import { createFileTools, noteShownLines } from "../src/tools/fileTools";
 import { findSpecTestFiles } from "../src/harness/tools/specFiles";
 import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 
@@ -43,7 +43,7 @@ type Finished = { callId: string; name: string; ok: boolean; output: string };
 const REFUSED = /^(Refused by|Blocked:|Refused:)/;
 const PLANNER_SYSTEM = "You are the planner inside the Kronyx harness.";
 const NO_RECORDING = "[step-replay: no recorded execution for this call — the recording refused it or never made it, so its real output is unknown]";
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "replace_lines"]);
 /** Board tools, log_slice and ask_user are the harness's own — it offers them itself. */
 const HARNESS_OWNED = /^(task_\w+|log_slice|ask_user)$/;
 /** Notes from IDE-only ports whose answers the log does not record (symbol.probe keeps counts, not
@@ -96,6 +96,8 @@ export interface ReplayResult {
 		refusals: { original: Record<string, number>; replay: Record<string, number> };
 		notes: { original: Record<string, number>; replay: Record<string, number> };
 		newlyAllowed: string[];
+		/** Writes that succeeded in the recording and that today's tools refuse or fail (their real result is returned). */
+		newlyRefusedWrites: string[];
 		newlyRefused: string[];
 		tokens: { original: number; replay: number };
 	};
@@ -239,7 +241,8 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	const recordedRoot = /Workspace root: (\S+)/.exec(system)?.[1];
 	const firstRequest = events.find((x) => x.type === "model.request")?.seq ?? 0;
 	// Older logs do not record the planner's request; the plan.start note or a sketch created before the first turn proves planning ran.
-	const planned = events.some((e) => (e.type === "model.request" && (e as { purpose?: string }).purpose === "planning") || (e.type === "steer.note" && (e as { rule?: string }).rule === "plan.start") || (e.type === "task.created" && e.seq < (events.find((x) => x.type === "model.response")?.seq ?? 0)));
+	// A facts-first recording (run.facts) started through the same plan path, without a planner call.
+	const planned = events.some((e) => e.type === "run.facts" || (e.type === "model.request" && (e as { purpose?: string }).purpose === "planning") || (e.type === "steer.note" && (e as { rule?: string }).rule === "plan.start") || (e.type === "task.created" && e.seq < (events.find((x) => x.type === "model.response")?.seq ?? 0)));
 	const startNotes = events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "harness.step" && e.seq < firstRequest).map((e) => String((e as { text?: string }).text ?? ""));
 
 	// One workspace for the whole replay; each segment rebuilds it to the recorded state at its start.
@@ -253,6 +256,12 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	};
 	const fileTools = workspace ? new Map(createFileTools({ root: workspace } as never).map((t) => [t.name, t])) : new Map<string, never>();
 	const runWrite = async (name: string, input: unknown): Promise<{ ok: boolean; output: string }> => {
+		// replace_lines writes only lines the model was shown. Replay answers reads from the recording, so nothing
+		// registers them: the recorded call's own range stands in (r19 T15 never ran for real before this).
+		if (name === "replace_lines" && workspace) {
+			const i = input as { path?: string; start_line?: number; end_line?: number };
+			if (i.path && Number.isInteger(i.start_line) && Number.isInteger(i.end_line)) noteShownLines(workspace, i.path, i.start_line!, i.end_line!);
+		}
 		try {
 			return { ok: true, output: String(await (fileTools.get(name) as unknown as { execute: (i: unknown, c: unknown) => Promise<unknown> }).execute(input, {})) };
 		} catch (err) {
@@ -280,7 +289,12 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	const recordedTools = [...new Set(events.filter((e) => e.type === "model.request" && (e as { purpose?: string }).purpose !== "planning").flatMap((e) => ((e as { tools?: unknown[] }).tools ?? []).filter((t): t is string => typeof t === "string")))];
 	const offered = [...new Set([...recordedTools, ...(opts.offer ?? [])])].filter((t) => !HARNESS_OWNED.test(t));
 	const specs: ToolSpec[] = offered.map((name) => ({ name, description: `${name} (step-replay)`, inputSchema: { type: "object" } }));
-	const behaviorFor = () => ({ ...resolveBehaviorProfile({
+	// A recording made without the facts-first start began on a planner sketch; its moves answer that board, so the
+	// replay starts the same way (facts-first only when the recording itself started with run.facts).
+	const recordedFacts = events.some((e) => e.type === "run.facts");
+	const withRecordedStart = <B extends { control?: { planning: { factsFirst?: "on" | "off" } } }>(b: B): B =>
+		b.control ? { ...b, control: { ...b.control, planning: { ...b.control.planning, factsFirst: recordedFacts ? "on" : "off" } } } : b;
+	const behaviorFor = () => withRecordedStart({ ...resolveBehaviorProfile({
 		providerId: manifest?.providerId ?? "replay",
 		modelId: manifest?.modelId ?? "replay",
 		...(manifest?.contextWindow ? { contextWindow: manifest.contextWindow.tokens, contextWindowSource: manifest.contextWindow.source === "catalog" ? "catalog" : "settings" } : {}),
@@ -291,6 +305,7 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	const plan = plannerJson(events);
 	const recaps = events.filter((e) => e.type === "context.recap").map((e) => String((e as { text?: string }).text ?? ""));
 	const newlyAllowed: string[] = [];
+	const newlyRefusedWrites: string[] = [];
 	const rows: TurnRow[] = [];
 	const divergences: number[] = [];
 	let lastReplayEvents: SessionEvent[] = [];
@@ -379,7 +394,13 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 					// A recorded write that succeeded keeps its recorded result. A recorded write that FAILED
 					// is re-run for real: the failure is what a tool fix changes, and the recording cannot show it
 					// (measured 2026-12-18: r15's camelCase edits replayed the old "edits is missing" error).
-					if (executedInRecording(rec) && rec!.ok) return rawToolResult(rec!);
+					if (executedInRecording(rec) && rec!.ok) {
+						if (real.ok) return rawToolResult(rec!);
+						// Today's tool refuses what the recording applied (r18 T8: an old_text cut at a quote that doubled the
+						// line's tail): its result is what today's model would see, and the file stays as today's tool left it.
+						if (callId) newlyRefusedWrites.push(`${name} ${callId.slice(-8)}: ${real.output.split("\n")[0]!.slice(0, 200)}`);
+						return real;
+					}
 					if (callId && !(executedInRecording(rec) && rec!.ok)) newlyAllowed.push(`${name} ${callId.slice(-8)} (ran for real in the fixture copy: ${real.ok ? "ok" : "failed"})`);
 					return real;
 				}
@@ -493,6 +514,7 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 			refusals: { original: refusals("original"), replay: refusals("replay") },
 			notes: { original: notes("original"), replay: notes("replay") },
 			newlyAllowed,
+			newlyRefusedWrites,
 			newlyRefused,
 			tokens: { original: rows.reduce((a, r) => a + (r.tokens.original ?? 0), 0), replay: rows.reduce((a, r) => a + (r.tokens.replay ?? 0), 0) },
 		},
@@ -522,6 +544,7 @@ export function renderReplay(file: string, r: ReplayResult, allTurns = false): s
 	out.push("## Refusals that changed", "", ...(ref.length ? ["| refusal | recorded | replay |", "|---|---|---|", ...ref] : ["(none)"]), "");
 	const nt = delta(r.summary.notes.original, r.summary.notes.replay);
 	out.push("## Notes that changed", "", ...(nt.length ? ["| note | recorded | replay |", "|---|---|---|", ...nt] : ["(none)"]), "");
+	if (r.summary.newlyRefusedWrites?.length) out.push("## Writes the recording applied that today's tools refuse", "", ...r.summary.newlyRefusedWrites.map((x) => `- ${x}`), "");
 	if (r.summary.newlyAllowed.length) out.push("## Calls the recording refused that today's harness lets run", "", ...r.summary.newlyAllowed.map((x) => `- ${x}`), "");
 	if (r.summary.newlyRefused.length) out.push("## Calls today's harness refuses that the recording ran", "", ...r.summary.newlyRefused.slice(0, 40).map((x) => `- ${x}`), "");
 	out.push(`## ${allTurns ? "All compared turns" : "Turns that differ"}`, "", "| turn | calls (recorded → replay) | notes recorded | notes replay | status | ctx tokens |", "|---|---|---|---|---|---|");

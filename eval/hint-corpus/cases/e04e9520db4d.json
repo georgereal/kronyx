@@ -1,0 +1,82 @@
+{
+ "id": "e04e9520db4d",
+ "run": "results/ide-matrix/adv-solar-v17-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 433,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7 && mvn -q compile test 2>&1 | head -80; echo \"EXIT:${PIPESTATUS[0]}\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[28,16] variable sort is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[29,17] variable top is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[30,16] variable format is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[33,27] cannot find symbol\n  symbol:   variable args\n  location: class com.threadestimator.RepoProcessor\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[56,47] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[91,27] cannot find symbol\n  symbol:   variable Comparator\n  location: class com.threadestimator.RepoProcessor\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[154,62] cannot find symbol\n  symbol:   method fileInputStream(java.nio.file.Path)\n  location: class java.io.FileInputStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[218,91] incompatible types: possible lossy conversion from double to long\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[28,16] variable sort is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[29,17] variable top is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[30,16] variable format is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[33,27] cannot find symbol\n[ERROR]   symbol:   variable args\n[ERROR]   location: class com.threadestimator.RepoProcessor\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[56,47] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[91,27] cannot find symbol\n[ERROR]   symbol:   variable Comparator\n[ERROR]   location: class com.threadestimator.RepoProcessor\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[154,62] cannot find symbol\n[ERROR]   symbol:   method fileInputStream(java.nio.file.Path)\n[ERROR]   location: class java.io.FileInputStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[218,91] incompatible types: possible lossy conversion from double to long\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 28,
+   "column": 16,
+   "message": "variable sort is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 29,
+   "column": 17,
+   "message": "variable top is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 30,
+   "column": 16,
+   "message": "variable format is already defined in method run(java.util.List<java.nio.file.Path>,java.lang.String,java.lang.Integer,java.lang.String)",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 33,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable args",
+    "location": "class com.threadestimator.RepoProcessor"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 56,
+   "column": 47,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 91,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable Comparator",
+    "location": "class com.threadestimator.RepoProcessor"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 154,
+   "column": 62,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method fileInputStream(java.nio.file.Path)",
+    "location": "class java.io.FileInputStream"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 218,
+   "column": 91,
+   "message": "incompatible types: possible lossy conversion from double to long",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ea402fdcc9e46a0dc9e2353e22ae558c2c108977",
+  "src/main/java/com/threadestimator/RepoRow.java": "16a5644ab0f6521ec31cb97f683d878fd0e69c8b",
+  "src/main/java/com/threadestimator/CsvRepoReader.java": "15e6567740da88dab83839e891168c77b3538f7e",
+  "src/test/java/com/threadestimator/RepoProcessorTest.java": "f42e2db7c6200bcb9b6d4b3ace89eeae3e5663a8",
+  "src/main/java/com/threadestimator/RepoProcessor.java": "9d1e42e90c2fc426b95498488d47abd14044ff4a"
+ }
+}

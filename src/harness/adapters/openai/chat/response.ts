@@ -13,6 +13,7 @@ export function toModelResponse(turn: TurnOutcome, target?: { providerId: string
 		usage: { inputTokens: turn.usage.inputTokens, outputTokens: turn.usage.outputTokens, cachedTokens: turn.usage.cachedTokens },
 		...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
 		...(turn.responseId ? { responseId: turn.responseId } : {}),
+		...(turn.upstream ? { upstream: turn.upstream } : {}),
 		...(providerItems ? { providerItems } : {}),
 	};
 }

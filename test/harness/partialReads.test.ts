@@ -31,7 +31,7 @@ describe("partial reads keep the content the model still needs", () => {
 		expect(first?.kind === "tool" && first.output).toContain("line 1 ");
 	});
 
-	it("a later read that covers an earlier range collapses it", async () => {
+	it("a later read that covers an earlier range leaves it whole: the file has not changed", async () => {
 		const log = new MemoryEventLog(() => 1);
 		await log.append({ type: "user.input", text: "go", runId: "r" } as never);
 		await reads(log, [
@@ -41,7 +41,8 @@ describe("partial reads keep the content the model still needs", () => {
 		]);
 		const ctx = buildContext(stateFrom(await log.read()), tools);
 		const first = ctx.messages.find((m) => m.kind === "tool" && m.callId === "a");
-		expect(first?.kind === "tool" && first.output).not.toContain("line 10 ");
+		// Rewriting an earlier read into a pointer would change history the cached prefix already holds.
+		expect(first?.kind === "tool" && first.output).toContain("line 10 ");
 	});
 
 	it("a legacy contentless dedupe stub does not collapse the real read it points at", async () => {

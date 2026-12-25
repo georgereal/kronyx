@@ -1,0 +1,22 @@
+{
+ "id": "510005a432a1",
+ "run": "results/ide-matrix/csv-nemotron-r31/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 166,
+ "by": "model",
+ "command": "mvn -q test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-9FkaCy/src/test/java/com/threadestimator/ExcelReaderTest.java:[289,29] unclosed string literal\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-9FkaCy/src/test/java/com/threadestimator/ExcelReaderTest.java:[289,29] unclosed string literal\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 289,
+   "column": 29,
+   "message": "unclosed string literal",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "182af8b7a04a4f0b23d3634bcc5abecec231cb33",
+  "src/main/java/com/threadestimator/CsvReader.java": "ac8fa5436824108e18344201e465b415a26a623f",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "9690445cb9027b4883c592d45892260bbcbb3660"
+ }
+}

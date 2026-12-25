@@ -1,0 +1,130 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Entry point: merges one or more input files (.csv or .xlsx), dedupes by githuburl,
+ * sorts/filters them, and prints a report. Exit codes: 0 = at least one row printed,
+ * 2 = no rows printed, 1 = usage/IO error.
+ */
+public class ThreadEstimator {
+
+    private static final String DEFAULT_SORT = "input";
+    private static final String DEFAULT_FORMAT = "markdown";
+    private static final String USAGE =
+            "Usage: ThreadEstimator [--sort=size|name|input] [--top=N] [--format=csv|markdown] <input.csv|input.xlsx>...\n"
+            + "  With no input paths, Config.DEFAULT_INPUT is used.\n"
+            + "  Exit codes: 0 = rows printed, 2 = no rows printed, 1 = error.";
+
+    private enum SortMode { INPUT, SIZE_DESC, NAME_ASC }
+    private enum OutputFormat { MARKDOWN, CSV }
+
+    public static void main(String[] args) {
+        List<Path> inputs = new ArrayList<>();
+        SortMode sort = SortMode.INPUT;
+        OutputFormat format = OutputFormat.MARKDOWN;
+        Integer top = null;
+
+        try {
+            for (int i = 0; i < args.length; i++) {
+                String arg = args[i];
+                if (arg.equals("--help") || arg.equals("-h")) {
+                    System.out.println(USAGE);
+                    return;
+                } else if (arg.startsWith("--sort=")) {
+                    sort = parseSort(arg.substring("--sort=".length()));
+                } else if (arg.startsWith("--top=")) {
+                    top = parseTop(arg.substring("--top=".length()));
+                } else if (arg.startsWith("--format=")) {
+                    format = parseFormat(arg.substring("--format=".length()));
+                } else if (arg.startsWith("-")) {
+                    fail("Unknown option: " + arg + "\n" + USAGE);
+                    return;
+                } else {
+                    inputs.add(Path.of(arg));
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            fail(e.getMessage() + "\n" + USAGE);
+            return;
+        }
+
+        if (inputs.isEmpty()) {
+            inputs.add(Path.of(Config.DEFAULT_INPUT));
+        }
+
+        try {
+            Merged merged = RepoPipeline.read(inputs);
+            StringBuilder duplicateReport = new StringBuilder();
+            List<Repo> kept = RepoPipeline.dedupe(merged.rows(), duplicateReport);
+            if (duplicateReport.length() > 0) {
+                System.err.print(duplicateReport);
+            }
+            if (merged.skipped().size() > 0) {
+                System.err.println("Skipped " + merged.skipped().size()
+                        + (merged.skipped().size() == 1 ? " row" : " rows")
+                        + " with unparseable filesize values.");
+            }
+            List<Repo> selected = RepoPipeline.top(RepoPipeline.sort(kept, sort), top);
+            if (selected.isEmpty()) {
+                System.err.println("No rows to report.");
+                System.exit(2);
+                return;
+            }
+            for (Repo repo : selected) {
+                System.out.println(format == OutputFormat.CSV
+                        ? SizeFormat.renderCsv(repo.githubUrl(), repo.reponame(), repo.sizeBytes())
+                        : SizeFormat.renderMarkdown(repo.reponame(), repo.githubUrl(), repo.sizeBytes()));
+            }
+            if (format == OutputFormat.MARKDOWN) {
+                System.out.println("Processed " + selected.size() + " repos, total size "
+                        + SizeFormat.format(total(selected)));
+            }
+            System.exit(0);
+        } catch (IOException | RuntimeException e) {
+            fail("Error: " + e.getMessage());
+        }
+    }
+
+    private static long total(List<Repo> repos) {
+        long sum = 0;
+        for (Repo repo : repos) sum += repo.sizeBytes();
+        return sum;
+    }
+
+    private static SortMode parseSort(String value) {
+        return switch (value.toLowerCase()) {
+            case "size" -> SortMode.SIZE_DESC;
+            case "name" -> SortMode.NAME_ASC;
+            case "input", "none", "" -> SortMode.INPUT;
+            default -> throw new IllegalArgumentException("Unknown --sort value '" + value + "' (expected size, name or input).");
+        };
+    }
+
+    private static OutputFormat parseFormat(String value) {
+        return switch (value.toLowerCase()) {
+            case "csv" -> OutputFormat.CSV;
+            case "markdown", "default", "" -> OutputFormat.MARKDOWN;
+            default -> throw new IllegalArgumentException("Unknown --format value '" + value + "' (expected csv or markdown).");
+        };
+    }
+
+    private static int parseTop(String value) {
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < 0) throw new IllegalArgumentException();
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid --top value '" + value + "' (expected a non-negative integer).");
+        }
+    }
+
+    private static void fail(String message) {
+        System.err.println(message);
+        System.exit(1);
+    }
+}

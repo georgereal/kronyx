@@ -1,0 +1,41 @@
+{
+ "id": "72ffc2577310",
+ "run": "results/ide-matrix/csv-nemotron-r26/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 123,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[55,13] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[55,39] cannot find symbol\n  symbol:   class ArrayList\n  location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[30,26] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[55,13] cannot find symbol\n[ERROR]   symbol:   class List\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[55,39] cannot find symbol\n[ERROR]   symbol:   class ArrayList\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[30,26] incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 55,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 55,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ArrayList",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 30,
+   "column": 26,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to com.threadestimator.ExcelReader",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "4441c89dfb48cb5a911c57274970fae644d39607",
+  "src/main/java/com/threadestimator/CSVReader.java": "5b5207727ec489ed1b8e2062f348e5af19c7bf60"
+ }
+}

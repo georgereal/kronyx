@@ -1,0 +1,17 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read Excel file using the streaming XSSF event API. */
+    public void read() throws Exception {
+        ExcelReaderStreaming streamingReader = new ExcelReaderStreaming(filePath);
+        streamingReader.read();
+    }
+}

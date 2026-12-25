@@ -1,0 +1,20 @@
+{
+ "id": "3177360391d8",
+ "run": "results/ide-matrix/excel-nemotron-lightning-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 93,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr && mvn compile -q",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[87,67] incompatible types: org.apache.poi.xssf.streaming.SXSSFWorkbook cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[87,67] incompatible types: org.apache.poi.xssf.streaming.SXSSFWorkbook cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 87,
+   "column": 67,
+   "message": "incompatible types: org.apache.poi.xssf.streaming.SXSSFWorkbook cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "d5aefb44f28c88c3484e11f26901d7c6ce52cd74"
+ }
+}

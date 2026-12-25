@@ -1,0 +1,22 @@
+{
+ "id": "ae16edf5a93c",
+ "run": "results/ide-matrix/csv-nemotron-r2/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 181,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[1,12] ';' expected\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-CIFe8Y/src/main/java/com/threadestimator/CSVReader.java:[1,12] ';' expected\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 1,
+   "column": 12,
+   "message": "';' expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7c5fab17b7ac4f7ab48b1d964107a5345c0d382d",
+  "src/main/java/com/threadestimator/CSVReader.java": "1650ef30c6f13f5eb0b572f65318341439de34f4",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "d11e06d73a82b9042fd26c8e83e112a2556f3e93"
+ }
+}

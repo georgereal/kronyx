@@ -1,0 +1,50 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        String inputPath;
+        if (args.length > 0) {
+            inputPath = args[0];
+        } else {
+            inputPath = Config.DEFAULT_INPUT;
+        }
+
+        String ext = getFileExtension(inputPath).toLowerCase();
+        try {
+            if (ext.equals("csv")) {
+                CSVReader csvReader = new CSVReader(inputPath);
+                csvReader.read();
+            } else if (ext.equals("xlsx")) {
+                ExcelReader excelReader = new ExcelReader(inputPath);
+                excelReader.read();
+            } else {
+                System.err.println("Unsupported file format: " + ext + ". Supported formats: .csv, .xlsx");
+                System.exit(1);
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading file: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    private static String getFileExtension(String filename) {
+        int lastDotIndex = filename.lastIndexOf('.');
+        if (lastDotIndex == -1) {
+            return ""; // no extension
+        }
+        return filename.substring(lastDotIndex + 1);
+   }
+}

@@ -1,0 +1,30 @@
+{
+ "id": "7a894023d5e7",
+ "run": "results/ide-matrix/csv-solar-v15-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 351,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34 && mvn -q test > mvn_test.log 2>&1; echo \"MVN_EXIT=$?\" > mvn_exit.txt; cat mvn_exit.txt; echo \"--- log ---\"; cat mvn_test.log",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/test/java/com/threadestimator/CSVReaderTest.java:[238,36] method splitCsv in class com.threadestimator.CSVReader cannot be applied to given types;  [× 4 occurrences in output]\n  required: java.lang.String\n  found:    java.lang.String,java.lang.String\n  reason: actual and formal argument lists differ in length\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR]   required: java.lang.String\n[ERROR]   found:    java.lang.String,java.lang.String\n[ERROR]   reason: actual and formal argument lists differ in length",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 238,
+   "column": 36,
+   "message": "method splitCsv in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "java.lang.String,java.lang.String",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "fe232c6e4fbcea44f9a56ccf08c4bd01f473a86f",
+  "src/main/java/com/threadestimator/ExcelReader.java": "6564ceb687837f17aa6765f8b34257dc086a3c3a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "016c3e19f1dacace049e15ae4716a6e288bd8940",
+  "README.md": "ab7d08809f45fdc6c43bcd28306fb40ff92d6fab",
+  "mvn_test.log": "5782783726327507b4160da4f25718e3cf2cf761",
+  "mvn_exit.txt": "e79a9ac7a770922304b2c802871f46873661b65e",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "36276a9c1b6ab06c91909c7084146ad66ac29d70"
+ }
+}

@@ -1,0 +1,136 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+/**
+ * Reads a CSV file whose header row contains githuburl, reponame and filesize
+ * columns (matched by name, case-insensitively) and prints one line per row in
+ * the same format as {@link ExcelReader}.
+ */
+public class CSVReader {
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        Path path = Path.of(filePath);
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IOException("Error reading the CSV file '" + filePath + "': " + e.getMessage(), e);
+        }
+
+        int githuburlIdx = -1;
+        int reponameIdx = -1;
+        int filesizeIdx = -1;
+        boolean headerParsed = false;
+
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (!headerParsed) {
+                if (line.isBlank()) continue;
+                String[] header = parseCsvLine(line);
+                githuburlIdx = findColumn(header, Config.COL_GITHUB_URL);
+                reponameIdx = findColumn(header, Config.COL_REPO_NAME);
+                filesizeIdx = findColumn(header, Config.COL_FILE_SIZE);
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("CSV header must contain columns '" + Config.COL_GITHUB_URL + "', '"
+                            + Config.COL_REPO_NAME + "' and '" + Config.COL_FILE_SIZE + "'.");
+                    return;
+                }
+                headerParsed = true;
+                continue;
+            }
+
+            if (line.isBlank()) continue;
+
+            String[] cols = parseCsvLine(line);
+
+            String githuburl = col(cols, githuburlIdx).trim();
+            String reponame = col(cols, reponameIdx).trim();
+            if (githuburl.isEmpty() || reponame.isEmpty()) continue;
+
+            double filesize = parseFileSize(col(cols, filesizeIdx));
+            String formattedSize = SizeFormat.formatFilesize(filesize);
+
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+    }
+
+    private static int findColumn(String[] header, String name) {
+        for (int i = 0; i < header.length; i++) {
+            if (header[i].trim().toLowerCase().equals(name)) return i;
+        }
+        return -1;
+    }
+
+    private static String col(String[] cols, int idx) {
+        return idx >= 0 && idx < cols.length ? cols[idx] : "";
+    }
+
+    /**
+     * Splits one CSV line on commas, honouring double-quoted fields (with
+     * "" escaping) and surrounding whitespace. A fully quoted field containing
+     * commas is supported; quotes inside unquoted fields are kept as-is.
+     */
+    static String[] parseCsvLine(String line) {
+        String[] out = new String[0];
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        out = fields.toArray(new String[0]);
+        return out;
+    }
+
+    /** Parse a size cell: plain bytes or a KB/MB/GB-suffixed value (identical to ExcelReader). */
+    static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+}

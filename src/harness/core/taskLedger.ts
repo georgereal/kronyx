@@ -1,4 +1,3 @@
-import { repairInteriorQuotes, repairMissingClosers, salvageJson } from "../../agent/jsonSalvage";
 /**
  * Task ledger (vscode-free): what must be done, and the rules for changing it.
  * The model proposes changes through built-in tools; the harness decides.
@@ -19,17 +18,20 @@ import { isLikelyReconnaissanceCommand } from "../tools/shellReadOnly";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 import { VERIFICATION_RULES } from "../tools/verificationRules";
 import {
+	expectArray,
 	expectObject,
 	expectOneOf,
 	expectOptionalString,
 	expectString,
 	expectStringArray,
 	parseAcceptance,
+	parseCompletionCheck,
 	parseStep,
 	SchemaError,
 	STEP_STATUSES,
 	TASK_STATUSES,
 	type Acceptance,
+	type CompletionCheck,
 	type EventBody,
 	type Step,
 	type StepStatus,
@@ -57,7 +59,7 @@ export const emptyLedger = (relaxed = false): Ledger => ({ order: [], tasks: {},
  * contained, so a fabricated signal path would just stall the step.
  */
 /** Write-ish tools are interchangeable as step evidence — an edit is an edit. */
-export const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+export const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
 
 /** Read-shaped investigation tools are interchangeable as step evidence: the
  * planner picks a tool name, but the evidence is the investigating itself —
@@ -301,6 +303,17 @@ export const acceptanceCovered = (acceptance: string, commands: readonly string[
 export const tasksOfRun = (ledger: Ledger, runId: string): string[] => ledger.order.filter((id) => ledger.tasks[id]?.runId === runId);
 
 /** Tasks still owed work: blocked is terminal — it records work that cannot run, it doesn't keep a run open. With runId, only that run's tasks count. */
+/** The task the run is working on: the first in-progress task in board order, else the first pending one whose
+ *  dependencies are settled. Divergence and stale tasks never are. The harness runs this task's checks after each
+ *  edit and its next move names this task's requirement (adv-solar-v10-plan-r1: 15 checks of 9 tasks after every
+ *  build, about 55s each round, and the next move quoted r1 while the work was on t9). */
+export const activeTask = (ledger: Ledger, runId?: string): Task | undefined => {
+	const ids = (runId === undefined ? ledger.order : tasksOfRun(ledger, runId)).filter((id) => ledger.tasks[id] && ledger.tasks[id]!.origin !== "divergence" && ledger.tasks[id]!.status !== "stale");
+	const settled = (id: string) => ["done", "stale"].includes(ledger.tasks[id]?.status ?? "done");
+	const t = ids.find((id) => ledger.tasks[id]!.status === "in_progress") ?? ids.find((id) => ledger.tasks[id]!.status === "pending" && (ledger.tasks[id]!.dependsOn ?? []).every(settled));
+	return t ? ledger.tasks[t] : undefined;
+};
+
 export const openTasks = (ledger: Ledger, runId?: string): string[] =>
 	ledger.order.filter((id) => {
 		const t = ledger.tasks[id];
@@ -493,7 +506,10 @@ export function checkStepUpdate(ledger: Ledger, taskId: string, stepId: string, 
 		// SIGNALED steps never close bare: the signal is the evidence criterion —
 		// closing it without proof is the vacuous-green lie.
 		if (callIds.length === 0 && !ledger.verified.includes(taskId)) {
-			const closeoutBare = reason?.startsWith("closeout:") === true && !step.signal;
+			// A reconciled close is the model's own claim, accepted after the harness laid out its evidence in one
+			// round (see applyStatusReply). The reason is durable, so the record says it was a claim, not a proof.
+			const reconciled = reason?.startsWith("reconciled:") === true;
+			const closeoutBare = reconciled || (reason?.startsWith("closeout:") === true && !step.signal);
 			if (!closeoutBare) return invalid(`step ${stepId} needs the tool-call ids that prove it`);
 		}
 		const unknown = callIds.filter((c) => outcomes[c] === undefined);
@@ -678,6 +694,13 @@ export function acceptanceProblem(command: string): string | undefined {
 	if (skipFlag) {
 		return `acceptance command carries ${skipFlag}, which excludes the tests — it can pass while proving nothing about behavior. Run the test-executing command instead (e.g. mvn test); the acceptance check must exercise the changed behavior.`;
 	}
+	// A separator after the build (`mvn test; echo $?; tail`) makes the last command's exit status the check:
+	// the build can fail and the acceptance still pass (v6 solar: a red compile recorded as a passing verdict).
+	// The harness takes the exit status of the whole command, so anything after `;` or `||` replaces the build's status.
+	const trailing = stripped.split(/;|\|\|/).slice(1).some((part) => part.trim().length > 0);
+	if (trailing || verificationExitCanBeMasked(stripped)) {
+		return "acceptance command can mask failure — a `;`, `||`, `&` or trailing command after the build replaces its exit status, so a red build can pass. Make the acceptance command the build/test command alone: its exit code is the check.";
+	}
 	if (/\|\s*(grep|egrep|fgrep)\b/.test(stripped) && /\-q\b|quiet/.test(stripped)) {
 		return `acceptance pipes a quiet-mode build through grep — quiet suppresses the output being grepped, so this can fail even when the work is correct. Run the build/test command directly; its exit code is enough.`;
 	}
@@ -721,12 +744,29 @@ const SIGNAL_SCHEMA = {
 	required: ["tool"],
 };
 
+const CHECK_SCHEMA = {
+	type: "object",
+	description:
+		"One way the harness can see the work is done. run: the harness runs command and checks its output contains every expect string (and exit is zero, or nonzero when exit says so) — use it for behavior (\"java -cp target/classes Main bad.csv\" expect [\"bad.csv\", \"line 3\"]). test: a test named name exists in file and passes. build: a build/test command passes — it proves the build, not a behavior.",
+	properties: {
+		kind: { type: "string", enum: ["run", "test", "build"] },
+		command: { type: "string" },
+		expect: { type: "array", items: { type: "string" } },
+		exit: { type: "string", enum: ["zero", "nonzero"] },
+		file: { type: "string" },
+		name: { type: "string" },
+	},
+	required: ["kind"],
+};
+
 const TASK_ITEM_SCHEMA = {
 	type: "object",
 	properties: {
 		id: { type: "string" },
 		title: { type: "string" },
 		acceptance: ACCEPTANCE_SCHEMA,
+		covers: { type: "array", items: { type: "string" }, description: "The request's requirement ids this task delivers (r1, r2…, as listed under Requirements in Current state)." },
+		checks: { type: "array", items: CHECK_SCHEMA, description: "How the covered requirements are shown met. Every behavior requirement needs a run or test check; a build check alone does not show a behavior." },
 		dependsOn: { type: "array", items: { type: "string" } },
 		steps: { type: "array", items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, signal: SIGNAL_SCHEMA }, required: ["id", "text"] } },
 	},
@@ -810,6 +850,8 @@ export interface TaskCreateInput {
 	acceptance: Acceptance;
 	dependsOn: string[];
 	steps: Step[];
+	covers?: string[];
+	checks?: CompletionCheck[];
 }
 
 const SHELL_ALIASES = new Set(["command", "shell", "bash", "cmd", "sh", "terminal"]);
@@ -836,6 +878,8 @@ export function parseTaskCreateInput(value: unknown): TaskCreateInput {
 		title: expectString(o.title, "input.title"),
 		acceptance: parseAcceptance(o.acceptance, "input.acceptance"),
 		dependsOn: o.dependsOn === undefined ? [] : expectArray(o.dependsOn, "input.dependsOn").map((d, i) => expectString(d, `input.dependsOn[${i}]`)),
+		...(o.covers === undefined ? {} : { covers: (typeof o.covers === "string" ? [o.covers] : expectArray(o.covers, "input.covers")).map((c, i) => expectString(c, `input.covers[${i}]`).trim()) }),
+		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, "input.checks").map((c, i) => parseCompletionCheck(c, `input.checks[${i}]`)) }),
 		steps: steps.map((s, i) => {
 			const step = expectObject(s, `input.steps[${i}]`);
 			return parseStep(
@@ -881,33 +925,11 @@ export function parseTaskStepUpdateInput(value: unknown): { taskId: string; step
 	};
 }
 
-/** Models sometimes serialize an array field as a JSON string — unwrap it. */
-const expectArray = (value: unknown, path: string): unknown[] => {
-	let v = value;
-	if (typeof v === "string") {
-		try {
-			v = JSON.parse(v);
-		} catch {
-			// One missing brace in a long generated payload should not lose the whole plan; nor should a
-			// payload cut short of its last closer (measured 2026-12-16: qwen's two 2.1-2.3k-char task_replace
-			// strings both ended one "]" early, so the board stayed on the investigation sketch all run).
-			const repaired = repairMissingClosers(v as string) ?? (() => {
-				const s = salvageJson(v as string);
-				return Array.isArray(s) ? s : undefined;
-			})();
-			if (repaired === undefined) throw new SchemaError(`${path}: expected an array, got a string that is not JSON`);
-			v = repaired;
-		}
-	}
-	if (!Array.isArray(v)) throw new SchemaError(`${path}: expected an array`);
-	return v;
-};
 
 export function parseTaskReplaceInput(value: unknown): { tasks: TaskCreateInput[] } {
 	const o = expectObject(value, "input");
-	// The task list sent as a JSON string (nemotron r9): the same salvage the edit tool applies.
-	const rawTasks = typeof o.tasks === "string" ? (salvageJson(o.tasks) ?? salvageJson(repairInteriorQuotes(o.tasks)) ?? repairMissingClosers(o.tasks)) : o.tasks;
-	const tasks = expectArray(rawTasks, "input.tasks");
+	// A task list sent as JSON text is read by the shared coercion (contracts/parse.ts).
+	const tasks = expectArray(o.tasks, "input.tasks");
 	if (tasks.length === 0)
 		throw new SchemaError(
 			"input.tasks: expected a non-empty array of tasks — each task needs id (a fresh one like t5, not an existing board id), title, acceptance {kind: \"command\", command}, and steps [{id, text}].",

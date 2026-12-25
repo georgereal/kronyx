@@ -1,0 +1,24 @@
+{
+ "id": "ef13a967462e",
+ "run": "results/ide-matrix/ab-full-r2/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 120,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gST1AI/src/main/java/com/threadestimator/ThreadEstimator.java:[45,72] cannot find symbol\n  symbol:   method getExtension(java.lang.String)\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gST1AI/src/main/java/com/threadestimator/ThreadEstimator.java:[45,72] cannot find symbol\n[ERROR]   symbol:   method getExtension(java.lang.String)\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 45,
+   "column": 72,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getExtension(java.lang.String)",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "41d4bf1bac33e2828e10d6aa48db43981a7fc35e",
+  "src/main/java/com/threadestimator/CSVReader.java": "8a0acb1d816e47b7eaf03e3010c87203d94e68eb"
+ }
+}

@@ -1,0 +1,27 @@
+{
+ "id": "8e7a24eb77b0",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 477,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && ls -la && mvn -q compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/ThreadEstimator.java:[34,44] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n  required: java.lang.String\n  found:    no arguments\n  reason: actual and formal argument lists differ in length\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/ThreadEstimator.java:[34,44] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR]   required: java.lang.String\n[ERROR]   found:    no arguments\n[ERROR]   reason: actual and formal argument lists differ in length\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 34,
+   "column": 44,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "no arguments",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "2f51432bbcc84b8923f1bbadac1532c06d1e0187",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c55e6d2d229918f052fd503c6549792d28c2d51a",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "0977f217b530ef253b484fcbf845aa7b45193ef8"
+ }
+}

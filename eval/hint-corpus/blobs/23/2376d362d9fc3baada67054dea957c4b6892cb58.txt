@@ -1,0 +1,53 @@
+package com.threadestimator;
+
+/**
+ * Parsing and formatting for the filesize column.
+ */
+final class SizeParser {
+
+    private SizeParser() {
+    }
+
+    /**
+     * Parse a size string such as {@code 1024}, {@code 1.5 MB} or {@code 500KB}.
+     *
+     * @return the number of bytes, or -1 when the value cannot be parsed
+     */
+    static double parse(String text, String filePath, int lineNumber) {
+        if (text == null) return -1;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return -1;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(upper.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            System.err.println("Skipping row in " + filePath + " (line " + lineNumber + "): cannot parse file size '" + trimmed + "'");
+            return -1;
+        }
+        String unit = upper.replaceAll("[0-9.\\-+]", "").replaceAll("\\s", "");
+        switch (unit) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+
+    /** Format a byte count in human-readable B/KB/MB/GB/TB style. */
+    static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

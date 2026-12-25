@@ -1,0 +1,23 @@
+{
+ "id": "619072372880",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 117,
+ "by": "model",
+ "command": "mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[7,38] cannot find symbol\n  symbol:   class TextEval\n  location: package org.apache.poi.ss.formula.eval\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GT23HT/src/main/java/com/threadestimator/ExcelReader.java:[7,38] cannot find symbol\n[ERROR]   symbol:   class TextEval\n[ERROR]   location: package org.apache.poi.ss.formula.eval\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 7,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class TextEval",
+    "location": "package org.apache.poi.ss.formula.eval"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "979dacec9f9f6e6db21e2f95528b44b2c7cbbeea"
+ }
+}

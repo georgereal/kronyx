@@ -1,0 +1,29 @@
+{
+ "id": "83f374bb1492",
+ "run": "results/ide-matrix/force-qwen-or-r1/qwen_qwen3-coder-next/lean-force/session.jsonl",
+ "seq": 173,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H && mvn clean compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[97,51] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[108,43] Alternatives in a multi-catch statement cannot be related by subclassing\n  Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[INFO] 2 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.960 s\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[97,51] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[108,43] Alternatives in a multi-catch statement cannot be related by subclassing\n[ERROR]   Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 97,
+   "column": 51,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 108,
+   "column": 43,
+   "message": "Alternatives in a multi-catch statement cannot be related by subclassing",
+   "detail": {
+    "cause": "Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "09055dbfbdda45c13b990ee6d70d2ea8f7e01ecb"
+ }
+}

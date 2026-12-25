@@ -5,6 +5,7 @@ import type { ModelRequest, ToolSpec } from "../../../core/contracts";
 import type { OpenAIPortConfig } from "../types";
 import { compactThreshold } from "./conversation";
 import { toResponsesItems } from "./input";
+import { turnCap } from "../controls";
 
 export function conversationsRequestBody(config: OpenAIPortConfig, request: ModelRequest): Record<string, unknown> {
 	const target = { providerId: config.providerId, modelId: config.modelId };
@@ -15,7 +16,7 @@ export function conversationsRequestBody(config: OpenAIPortConfig, request: Mode
 		tools: request.tools as ToolSpec[],
 		store: config.store,
 		conversationId: request.conversation?.id,
-		maxOutputTokens: config.maxOutputTokens,
+		maxOutputTokens: turnCap(config, request),
 		compactThreshold: request.conversation ? compactThreshold(config) : undefined,
 		extras: config.extras?.(config.modelId),
 	});

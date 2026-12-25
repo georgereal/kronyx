@@ -1,0 +1,170 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        String filePath;
+
+        // Accept optional input path as first CLI argument
+        if (args.length > 0) {
+            filePath = args[0];
+        } else {
+            filePath = Config.DEFAULT_INPUT;
+        }
+
+        // Choose reading path based on file extension
+        String ext = getFileExtension(filePath);
+        switch (ext) {
+            case "csv":
+                // CSV path
+                try {
+                    readCSV(filePath);
+                } catch (IOException e) {
+                    System.err.println("Error reading the CSV file: " + e.getMessage());
+                }
+                break;
+            case "xlsx":
+                // XLSX path (unchanged)
+                try {
+                    ExcelReader excelReader = new ExcelReader(filePath);
+                    excelReader.read();
+                } catch (IOException e) {
+                    System.err.println("Error reading the Excel file: " + e.getMessage());
+                }
+                break;
+            default:
+                System.err.println(filePath + ": " + ext + " is not supported. Please use .csv or .xlsx.");
+                System.exit(1);
+                break;
+        }
+    }
+
+    private static String getFileExtension(String filePath) {
+        if (filePath == null || filePath.isEmpty()) {
+            return "";
+        }
+        int lastDot = filePath.lastIndexOf('.');
+        if (lastDot > 0 && lastDot < filePath.length() - 1) {
+            return filePath.substring(lastDot + 1).toLowerCase();
+        }
+        return "";
+    }
+
+    /** Read a CSV file and print formatted rows. Skips header and rows with missing required values. */
+    private static void readCSV(String filePath) throws IOException {
+        List<String[]> rows = new java.util.ArrayList<>();
+        java.util.List<String[]> header = null;
+        try (java.util.Scanner scanner = new java.util.Scanner(new java.io.File(filePath))) {
+            scanner.useDelimiter(",\n|\n");
+            if (scanner.hasNext()) {
+                // Skip header row
+                scanner.next();
+            }
+            while (scanner.hasNext()) {
+                String line = scanner.next().trim();
+                if (line.isBlank()) continue;
+                String[] cells = line.split(",", -1);
+                rows.add(cells);
+            }
+        }
+
+        // Required column names (case-insensitive)
+        String githuburlHeader = "githuburl";
+        String reponameHeader = "reponame";
+        String filesizeHeader = "filesize";
+
+        for (String[] cells : rows) {
+            // Find column indices by matching header names case-insensitively
+            // For CSV, we need to map based on position if we've seen headers
+            // Since we skip the first row as header, use its values
+            if (header == null) {
+                // First data row after header actually serves as our header mapping
+                // But we already skipped the real header, so treat first row's values as data
+                header = java.util.Arrays.asList(cells);
+                continue;
+            }
+
+            // Map column indices by matching header names from first data row
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            for (int i = 0; i < cells.length; i++) {
+                String cellLower = cells[i].toLowerCase();
+                if (cellLower.equals(githuburlHeader)) githuburlIdx = i;
+                if (cellLower.equals(reponameHeader)) reponameIdx = i;
+                if (cellLower.equals(filesizeHeader)) filesizeIdx = i;
+            }
+
+            // If header mapping not determined yet, skip this row (it was the header)
+            if (githuburlIdx == -1 && reponameIdx == -1 && filesizeIdx == -1) {
+                // Try treating first row as header again
+                header = java.util.Arrays.asList(cells);
+                continue;
+            }
+
+            // Skip rows missing required values
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) continue;
+            if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) continue;
+            if (githuburlIdx >= cells.length || reponameIdx >= cells.length || filesizeIdx >= cells.length) continue;
+
+            String githuburl = cells[githuburlIdx];
+            String reponame  = cells[reponameIdx];
+            String filesizeStr = cells[filesizeIdx];
+
+            if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+            // Parse file size (support KB/MB/GB suffix or plain bytes)
+            double filesize = parseFileSize(filesizeStr);
+
+            String formattedSize = formatFilesize(filesize);
+
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private static double parseFileSize(String text) {
+        if (text == null || text.trim().isEmpty()) return 0.0;
+        String t = text.trim();
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = t.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(t.replaceAll("[A-Za-z\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

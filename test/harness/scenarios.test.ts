@@ -92,6 +92,7 @@ describe("scenario: premature completion", () => {
 					}),
 				),
 				finish("all done"),
+				finish('{"steps":[{"task":"parser","step":"s2","done":true,"reason":"reviewed"}]}'),
 				acting(call("w", "noop", { x: 1 })),
 				finish("parser complete"),
 			],
@@ -107,7 +108,7 @@ describe("scenario: premature completion", () => {
 	});
 
 	it("pauses after repeated failed finishes instead of completing unfinished work", async () => {
-		const r = await run({ verifier: fail, limits: { maxRefusals: 2 }, steps: [acting(createTask("a", ["x"])), finish(), finish(), finish()] });
+		const r = await run({ verifier: fail, limits: { maxRefusals: 2 }, steps: [acting(createTask("a", ["x"])), finish(), finish('{"steps":[]}'), finish(), finish()] });
 		expect(r.outcome).toMatchObject({ status: "paused" });
 		expect(r.loop.projection.ledger.tasks.a?.status).not.toBe("blocked");
 	});
@@ -339,7 +340,7 @@ describe("scenario: user questions", () => {
 
 	it("still refuses a premature finish that is not a question", async () => {
 		const r = await run({
-			steps: [acting(createTask("a", ["x"])), finish("I am done."), acting(call("w", "noop", { x: 1 })), finish("done now")],
+			steps: [acting(createTask("a", ["x"])), finish("I am done."), finish('{"steps":[]}'), acting(call("w", "noop", { x: 1 })), finish("done now")],
 		});
 		const events = await r.log.read();
 		expect(events.some((e) => e.type === "stop.refused")).toBe(true);

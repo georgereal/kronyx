@@ -1,0 +1,101 @@
+{
+ "id": "c6732ff71615",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 357,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8 && mvn -q compile && mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[133,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n  required: java.lang.String\n  found:    no arguments\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[152,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n  required: java.lang.String\n  found:    no arguments\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[174,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n  required: java.lang.String\n  found:    no arguments\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[186,13] cannot find symbol\n  symbol:   variable path\n  location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[186,30] cannot find symbol\n  symbol:   variable path\n  location: class com.threadestimator.CSVReaderTest\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[57,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR]   required: java.lang.String  [× 7 occurrences in output]\n[ERROR]   found:    no arguments  [× 7 occurrences in output]\n[ERROR]   reason: actual and formal argument lists differ in length  [× 7 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[79,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[97,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[113,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[133,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[152,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[174,19] method read in class com.threadestimator.CSVReader cannot be applied to given types;\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[186,13] cannot find symbol\n[ERROR]   symbol:   variable path\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/test/java/com/threadestimator/CSVReaderTest.java:[186,30] cannot find symbol\n[ERROR]   symbol:   variable path\n[ERROR]   location: class com.threadestimator.CSVReaderTest\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 133,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "no arguments",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 152,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "no arguments",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 174,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "no arguments",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 186,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable path",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 186,
+   "column": 30,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable path",
+    "location": "class com.threadestimator.CSVReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 57,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String",
+    "found": "no arguments",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 79,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 97,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 113,
+   "column": 19,
+   "message": "method read in class com.threadestimator.CSVReader cannot be applied to given types;",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "de8d10993299db1da802e42e5d4b60853d8aad70",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "9bc41a2e1dddac910ae2113dcdbbcf46c8e21e8b",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "004202ef40d445074e10115dd8abb891e4ecfb56"
+ }
+}

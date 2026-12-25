@@ -1,0 +1,53 @@
+{
+ "id": "f89fed86d921",
+ "run": "results/ide-matrix/l1-se-qwen-or-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 171,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn compile 2>&1 | grep -A5 \"ERROR\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[6,27] cannot find symbol\n  symbol:   class SAXHelper\n  location: package org.apache.poi.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[52,41] cannot find symbol\n  symbol:   method getEntry(java.lang.String)\n  location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[67,36] cannot find symbol\n  symbol:   variable SAXHelper\n  location: class com.threadestimator.StreamingExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[163,31] cannot find symbol\n  symbol:   method getEntryAt(int)\n  location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[INFO] 4 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[6,27] cannot find symbol\n[ERROR]   symbol:   class SAXHelper\n[ERROR]   location: package org.apache.poi.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[52,41] cannot find symbol\n[ERROR]   symbol:   method getEntry(java.lang.String)\n[ERROR]   location: variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[67,36] cannot find symbol\n[ERROR]   symbol:   variable SAXHelper\n[ERROR]   location: class com.threadestimator.StreamingExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/main/java/com/threadestimator/StreamingExcelReader.java:[163,31] cannot find symbol\n[ERROR]   symbol:   method getEntryAt(int)\n[ERROR]   location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 6,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SAXHelper",
+    "location": "package org.apache.poi.util"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 52,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntry(java.lang.String)",
+    "location": "variable pkg of type org.apache.poi.openxml4j.opc.OPCPackage"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 67,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SAXHelper",
+    "location": "class com.threadestimator.StreamingExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/StreamingExcelReader.java",
+   "line": 163,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntryAt(int)",
+    "location": "variable sst of type org.apache.poi.xssf.model.SharedStringsTable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "f326cf66a1b9cd06c9f230446cbf2c8dfbe7d2e8"
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "id": "a1690df4d084",
+ "run": "results/ide-matrix/csv-solar-v18-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 691,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv && mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[52,9] cannot find symbol\n  symbol:   method assertEquals(java.util.List<java.lang.String>,java.util.List<java.lang.String>)  [× 5 occurrences in output]\n  location: class com.threadestimator.CSVReaderTest  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[64,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[78,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[98,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[108,9] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[52,9] cannot find symbol\n[ERROR]   symbol:   method assertEquals(java.util.List<java.lang.String>,java.util.List<java.lang.String>)  [× 5 occurrences in output]\n[ERROR]   location: class com.threadestimator.CSVReaderTest  [× 5 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[64,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[78,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[98,9] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[108,9] cannot find symbol\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 52,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method assertEquals(java.util.List<java.lang.String>,java.util.List<java.lang.String>)  [× 5 occurrences in output]",
+    "location": "class com.threadestimator.CSVReaderTest  [× 5 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 64,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 78,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 98,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 108,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "4e7248b7e93cf131a11b412c7391bc3980ee8db4",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "d00fe9c14876eeeb2152dc9ef122c9c6e4ef7f77"
+ }
+}

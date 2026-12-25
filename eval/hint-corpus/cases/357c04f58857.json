@@ -1,0 +1,22 @@
+{
+ "id": "357c04f58857",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 314,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml && mvn compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ThreadEstimator.java:[26,29] unreported exception java.lang.Exception; must be caught or declared to be thrown\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.707 s\n[INFO] Finished at: 2026-12-17T10:35:17+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GnQ3ml/src/main/java/com/threadestimator/ThreadEstimator.java:[26,29] unreported exception java.lang.Exception; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 26,
+   "column": 29,
+   "message": "unreported exception java.lang.Exception; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReaderStreaming.java": "e678553be448c96add7bf5ec1a3abaa67df61a9a",
+  "src/main/java/com/threadestimator/ExcelReader.java": "70e5b883042dd3da4f78e844bf8355ba474abf41",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "016c3e19f1dacace049e15ae4716a6e288bd8940"
+ }
+}

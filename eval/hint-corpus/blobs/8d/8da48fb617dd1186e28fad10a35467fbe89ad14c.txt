@@ -1,0 +1,62 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+/** Turns a raw filesize cell/text into bytes. Throws when the value cannot be parsed. */
+public final class FileSizeParser {
+
+    private FileSizeParser() {
+    }
+
+    /** Parse a size like {@code 1024}, {@code 1.5 MB}, {@code 500KB} into bytes. */
+    public static long parse(String text, String sourceFile, int lineNumber) throws IOException {
+        String trimmed = text == null ? "" : text.trim();
+        if (trimmed.isEmpty()) {
+            throw new IOException(sourceFile + ":" + lineNumber + ": missing filesize value");
+        }
+        int index = 0;
+        while (index < trimmed.length() && (Character.isDigit(trimmed.charAt(index)) || trimmed.charAt(index) == '.' || trimmed.charAt(index) == '-')) {
+            index++;
+        }
+        String number = trimmed.substring(0, index).trim();
+        String unit = trimmed.substring(index).trim().toUpperCase().replaceAll("\\s+", "");
+        if (number.isEmpty()) {
+            throw new IOException(sourceFile + ":" + lineNumber + ": cannot parse filesize '" + trimmed + "'");
+        }
+        double value;
+        try {
+            value = Double.parseDouble(number);
+        } catch (NumberFormatException e) {
+            throw new IOException(sourceFile + ":" + lineNumber + ": cannot parse filesize '" + trimmed + "'");
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new IOException(sourceFile + ":" + lineNumber + ": cannot parse filesize '" + trimmed + "'");
+        }
+        double multiplier;
+        switch (unit) {
+            case "KB":
+                multiplier = 1024;
+                break;
+            case "MB":
+                multiplier = 1024 * 1024;
+                break;
+            case "GB":
+                multiplier = 1024 * 1024 * 1024;
+                break;
+            case "TB":
+                multiplier = 1024.0 * 1024 * 1024 * 1024;
+                break;
+            case "":
+            case "B":
+                multiplier = 1;
+                break;
+            default:
+                throw new IOException(sourceFile + ":" + lineNumber + ": unknown size unit '" + unit + "' in '" + trimmed + "'");
+        }
+        long bytes = Math.round(value * multiplier);
+        if (bytes < 0) {
+            throw new IOException(sourceFile + ":" + lineNumber + ": negative filesize '" + trimmed + "'");
+        }
+        return bytes;
+    }
+}

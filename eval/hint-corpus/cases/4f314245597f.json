@@ -1,0 +1,50 @@
+{
+ "id": "4f314245597f",
+ "run": "results/ide-matrix/excel-solar-or-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 406,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ && mvn -q -o test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[91,13] cannot find symbol\n  symbol:   class Iterator\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[112,25] cannot find symbol\n  symbol:   method setXMLReader(org.xml.sax.XMLReader)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[160,33] cannot find symbol\n  symbol:   method convertCellReferenceToColumn(java.lang.String)\n  location: class org.apache.poi.ss.util.CellReference\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[91,13] cannot find symbol\n[ERROR]   symbol:   class Iterator\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[112,25] cannot find symbol\n[ERROR]   symbol:   method setXMLReader(org.xml.sax.XMLReader)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[160,33] cannot find symbol\n[ERROR]   symbol:   method convertCellReferenceToColumn(java.lang.String)\n[ERROR]   location: class org.apache.poi.ss.util.CellReference\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 91,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Iterator",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 109,
+   "column": 41,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 112,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method setXMLReader(org.xml.sax.XMLReader)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 160,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method convertCellReferenceToColumn(java.lang.String)",
+    "location": "class org.apache.poi.ss.util.CellReference"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "81074cd16b31cb92f4f5bef76c885214cd5d21d0"
+ }
+}

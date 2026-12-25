@@ -1,0 +1,97 @@
+{
+ "id": "16e5054873cc",
+ "run": "results/ide-matrix/excel-solar-or-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 263,
+ "by": "model",
+ "command": "mvn -q -o compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[107,25] cannot find symbol\n  symbol:   method parse(java.io.PushbackInputStream,com.threadestimator.ExcelReader.RowHandler)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[154,20] cannot find symbol\n  symbol:   variable SpreadsheetUtil\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[187,20] cannot find symbol\n  symbol:   variable SpreadsheetUtil\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[13,27] cannot find symbol\n[ERROR]   symbol:   class SpreadsheetUtil\n[ERROR]   location: package org.apache.poi.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[102,65] cannot find symbol\n[ERROR]   symbol:   class StylesTable\n[ERROR]   location: package org.apache.poi.xssf.eventusermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[182,28] method cellReferenceToColumn(java.lang.String) is already defined in class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[48,16] variable value is already defined in method parseFileSize(java.lang.String)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[85,47] cannot find symbol\n[ERROR]   symbol:   class StylesTable\n[ERROR]   location: package org.apache.poi.xssf.eventusermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[89,68] for-each not applicable to expression type\n[ERROR]   required: array or java.lang.Iterable\n[ERROR]   found:    java.util.Iterator<java.io.InputStream>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[107,25] cannot find symbol\n[ERROR]   symbol:   method parse(java.io.PushbackInputStream,com.threadestimator.ExcelReader.RowHandler)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[154,20] cannot find symbol\n[ERROR]   symbol:   variable SpreadsheetUtil\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[187,20] cannot find symbol\n[ERROR]   symbol:   variable SpreadsheetUtil\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 107,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method parse(java.io.PushbackInputStream,com.threadestimator.ExcelReader.RowHandler)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 154,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SpreadsheetUtil",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 187,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SpreadsheetUtil",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 13,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SpreadsheetUtil",
+    "location": "package org.apache.poi.util"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 102,
+   "column": 65,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable",
+    "location": "package org.apache.poi.xssf.eventusermodel"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 182,
+   "column": 28,
+   "message": "method cellReferenceToColumn(java.lang.String) is already defined in class com.threadestimator.ExcelReader.RowHandler",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 48,
+   "column": 16,
+   "message": "variable value is already defined in method parseFileSize(java.lang.String)",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 85,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable",
+    "location": "package org.apache.poi.xssf.eventusermodel"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 89,
+   "column": 68,
+   "message": "for-each not applicable to expression type",
+   "detail": {
+    "required": "array or java.lang.Iterable",
+    "found": "java.util.Iterator<java.io.InputStream>"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "1c9687a649d6b4563429180fa445f68327fb0ca6"
+ }
+}

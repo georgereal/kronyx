@@ -1,0 +1,125 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.Locale;
+
+/**
+ * Reads a CSV input file with a header row containing {@code githuburl}, {@code reponame}
+ * and {@code filesize} columns (matched by header name, case-insensitively) and prints one
+ * {@code [reponame](githuburl),reponame,size} line per valid row.
+ */
+public class CSVReader {
+
+    private static final char DEFAULT_DELIMITER = ',';
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a file size from a plain cell string, mirroring ExcelReader.parseFileSize. */
+    public static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String suffix = trimmed.toUpperCase(Locale.ROOT).replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+
+    /** Format a size in bytes, mirroring ExcelReader.formatFilesize. */
+    public static String formatFileSize(double bytes) {
+        return ExcelReader.formatFileSize(bytes);
+    }
+
+    public void read() throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return;
+
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            String[] header = parseLine(headerLine, DEFAULT_DELIMITER);
+            for (int i = 0; i < header.length; i++) {
+                String col = header[i] == null ? "" : header[i].trim().toLowerCase(Locale.ROOT);
+                if (col.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (col.equals(Config.COL_REPO_NAME))  reponameIdx = i;
+                if (col.equals(Config.COL_FILE_SIZE))  filesizeIdx = i;
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] columns = parseLine(line, DEFAULT_DELIMITER);
+                if (columns == null || columns.length == 0) continue;
+
+                String githuburl = column(columns, githuburlIdx).trim();
+                String reponame  = column(columns, reponameIdx).trim();
+                String filesizeText = column(columns, filesizeIdx).trim();
+
+                if (githuburl.isEmpty() || reponame.isEmpty() || filesizeText.isEmpty()) continue;
+
+                double filesize = parseFileSize(filesizeText);
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formatFileSize(filesize));
+            }
+        }
+    }
+
+    /** Return the trimmed value of {@code columns[idx]}, or empty string when out of range. */
+    private static String column(String[] columns, int idx) {
+        if (idx < 0 || idx >= columns.length) return "";
+        String value = columns[idx];
+        return value == null ? "" : value;
+    }
+
+    /**
+     * Split a CSV line on {@code delimiter}, honouring double-quoted fields (quoted fields may
+     * contain the delimiter or escaped quotes) and returning {@code null} for a blank line.
+     */
+    private static String[] parseLine(String line, char delimiter) {
+        if (line.isEmpty()) return new String[0];
+
+        StringBuilder current = new StringBuilder();
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == delimiter) {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+}

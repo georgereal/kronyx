@@ -1,0 +1,84 @@
+# ThreadEstimator
+
+Extract GitHub repository metadata from a structured spreadsheet (XLSX or CSV) for thread/parallel processing estimation.
+
+## Purpose
+
+Reads an XLSX or CSV file containing tech-debt or repository tracking data and outputs one CSV line per row with:
+- A clickable GitHub URL link (`[text](url)`)
+- Repository name
+- Formatted file size (human-readable B/KB/MB/GB)
+
+Designed as a starter tool — estimation logic can be added on top of the clean data pipeline already in place.
+
+## Prerequisites
+
+- **Java 23** (or later)
+- **Apache Maven** 3.8+
+
+## Usage
+
+```bash
+# Build
+mvn clean package
+
+# Run with default input path
+java -jar target/ThreadEstimator-1.0-SNAPSHOT.jar
+
+# Run with default input path (src/main/resources/tech_debt.xlsx)
+java -jar target/ThreadEstimator-1.0-SNAPSHOT.jar
+
+# Or specify an input file explicitly: .xlsx / .xls or .csv
+java -cp target/classes com.threadestimator.ThreadEstimator path/to/your/file.xlsx
+java -cp target/classes com.threadestimator.ThreadEstimator path/to/your/repos.csv
+```
+
+The first argument is optional. When it is omitted the program uses `Config.DEFAULT_INPUT`
+(`src/main/resources/tech_debt.xlsx`). The format is chosen by the file extension:
+`.csv` uses `CSVReader`, `.xlsx`/`.xls` uses `ExcelReader` (unchanged), and any other
+extension prints an error and exits with a non-zero status.
+
+## CSV Input
+
+CSV files use the same three header columns as the Excel sheet, matched case-insensitively:
+`githuburl`, `reponame`, `filesize`. Extra columns are ignored, and rows missing any of
+the three required values are skipped. `filesize` accepts plain byte values and suffixed
+values such as `500KB`, `1.5 MB`, or `2GB`, exactly like the Excel path. Comma-separated
+fields may be quoted, with `""` escaping a literal quote.
+
+## Spreadsheet Requirements
+
+The input XLSX must have a header row with at least these columns:
+| githuburl | reponame | filesize |
+|-----------|----------|----------|
+
+Example values:
+
+| githuburl                           | reponame         | filesize |
+|-------------------------------------|------------------|----------|
+| https://github.com/org/project      | my-repo          | 1048576  |
+| https://github.com/org/other        | another-repo     | 2097152  |
+
+## Output Format
+
+One CSV line per row:
+
+```markdown
+[reponame](githuburl),reponame,formatted_size
+```
+
+Example output:
+
+```markdown
+[my-repo](https://github.com/org/project),my-repo,1 MB
+[another-repo](https://github.com/org/other),another-repo,2 MB
+```
+
+## TODO / Future Enhancements
+
+- [ ] Implement actual thread estimation algorithm (not yet coded)
+- [ ] Support multi-sheet workbooks (currently reads only the first sheet)
+- [ ] Export results to CSV or second spreadsheet instead of stdout
+- [ ] Add CI pipeline (GitHub Actions) with automated build + test
+- [ ] Add integration tests against real-world spreadsheets
+- [ ] Optional: thin web frontend for non-Java users

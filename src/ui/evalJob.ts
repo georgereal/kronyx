@@ -59,6 +59,10 @@ export interface EvalJob {
 	compaction?: boolean;
 	/** Capture exact provider request/response bodies in session.jsonl for wire inspection. */
 	wireCapture?: boolean;
+	/** Context-scope override for this job's run ("task"); the published rule set is untouched. */
+	contextScope?: "task";
+	/** A/B experiment arm (see harness/core/arms.ts). */
+	arm?: "minimal";
 	/** Free-form label echoed into eval-done.json (scenario id, matrix cell, …). */
 	scenarioId?: string;
 	/** Close the window when the run finishes. Default true — the window exists only for the job. */
@@ -210,6 +214,8 @@ export async function maybeRunEvalJob(openSession: () => Promise<SessionControll
 			inputTokenCeiling: job.inputTokenCeiling,
 			...(job.compaction === false ? { compaction: false } : {}),
 			...(job.wireCapture ? { wireCapture: true } : {}),
+			...(job.contextScope ? { contextScope: job.contextScope } : {}),
+			...(job.arm ? { arm: job.arm } : {}),
 		});
 		clearInterval(watchdog);
 		// Copy the durable session log out of the workspace and build the same

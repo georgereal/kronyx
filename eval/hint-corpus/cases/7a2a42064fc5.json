@@ -1,0 +1,58 @@
+{
+ "id": "7a2a42064fc5",
+ "run": "results/ide-matrix/adv-nemotron-v5-r3/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 231,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF && mvn -q compile 2>&1 | head -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[181,46] parseFileSize(org.apache.poi.ss.usermodel.Cell) has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[184,51] formatFilesize(double) has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[229,17] cannot find symbol\n  symbol:   variable args\n  location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[232,34] cannot find symbol\n  symbol:   variable args\n  location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[301,13] cannot find symbol\n  symbol:   variable args\n  location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[181,46] parseFileSize(org.apache.poi.ss.usermodel.Cell) has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[184,51] formatFilesize(double) has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[229,17] cannot find symbol\n[ERROR]   symbol:   variable args\n[ERROR]   location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[232,34] cannot find symbol\n[ERROR]   symbol:   variable args\n[ERROR]   location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ABDiSF/src/main/java/com/threadestimator/ThreadEstimator.java:[301,13] cannot find symbol\n[ERROR]   symbol:   variable args\n[ERROR]   location: variable opts of type com.threadestimator.ThreadEstimator.Options\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 181,
+   "column": 46,
+   "message": "parseFileSize(org.apache.poi.ss.usermodel.Cell) has private access in com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 184,
+   "column": 51,
+   "message": "formatFilesize(double) has private access in com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 229,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable args",
+    "location": "variable opts of type com.threadestimator.ThreadEstimator.Options"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 232,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable args",
+    "location": "variable opts of type com.threadestimator.ThreadEstimator.Options"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 301,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable args",
+    "location": "variable opts of type com.threadestimator.ThreadEstimator.Options"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "2f310bc3b4c7862033b8310004270ee30df22eeb",
+  "src/main/java/com/threadestimator/ExcelReader.java": "d20599f4d08c1b5619920fb53338924c368acd1b"
+ }
+}

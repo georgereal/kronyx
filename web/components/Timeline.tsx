@@ -633,6 +633,23 @@ function CheckRow({ e }: { e: RunEvent }) {
 	);
 }
 
+/** Something the harness did on its own (built after an edit, read the errors, ran a check): an action card like a tool call. */
+function HarnessStepRow({ e }: { e: RunEvent }) {
+	const ev = e.event;
+	const verdict = typeof ev.ok === "boolean" ? ev.ok : undefined;
+	return (
+		<ActionCard
+			icon={<span className="mono" style={{ color: "var(--accent)" }}>harness</span>}
+			title={<span className="mono muted">{String(ev.title ?? "")}</span>}
+			status={verdict === undefined ? null : <span className={`act-pill ${verdict ? "ok" : "err"}`}>{verdict ? "Passed" : "Failed"}</span>}
+			done
+			failed={verdict === false}
+		>
+			{ev.detail ? <pre className="act-out">{String(ev.detail)}</pre> : null}
+		</ActionCard>
+	);
+}
+
 function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, count }: { user: User; sessionId: string; e: RunEvent; events: RunEvent[]; runs: RunDoc[]; githubUrl?: string; onShowFailures?: (runId: string) => void; count?: number }) {
 	const ev = e.event;
 	const kind = KIND[ev.type] ?? ev.type;
@@ -775,6 +792,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 	}
 
 	if (ev.type === "check") return <CheckRow e={e} />;
+	if (ev.type === "harness-step") return <HarnessStepRow e={e} />;
 	if (ev.type === "tool-finished") {
 		// Orphan finish (no matching tool-started in the window) — one muted line.
 		const ok = ev.ok !== false;

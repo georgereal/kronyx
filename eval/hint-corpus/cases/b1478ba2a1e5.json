@@ -1,0 +1,45 @@
+{
+ "id": "b1478ba2a1e5",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 304,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[71,18] cannot find symbol\n  symbol:   class RepoRow\n  location: class com.threadestimator.ReportToolRunner\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[78,22] cannot find symbol\n  symbol:   class BadRow\n  location: class com.threadestimator.ReportToolRunner\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[95,22] cannot find symbol\n  symbol:   class RepoRow\n  location: class com.threadestimator.ReportToolRunner\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[71,18] cannot find symbol\n[ERROR]   symbol:   class RepoRow\n[ERROR]   location: class com.threadestimator.ReportToolRunner\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[78,22] cannot find symbol\n[ERROR]   symbol:   class BadRow\n[ERROR]   location: class com.threadestimator.ReportToolRunner\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[95,22] cannot find symbol\n[ERROR]   symbol:   class RepoRow\n[ERROR]   location: class com.threadestimator.ReportToolRunner\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 71,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RepoRow",
+    "location": "class com.threadestimator.ReportToolRunner"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 78,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class BadRow",
+    "location": "class com.threadestimator.ReportToolRunner"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 95,
+   "column": 22,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RepoRow",
+    "location": "class com.threadestimator.ReportToolRunner"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "0e81ade4720225a539f0d1fd5f2ce3d7c516d6f8",
+  "src/test/java/com/threadestimator/ReportToolTest.java": "1cb1d44e85ac14594f1d07d1dc75a0b9d163a734",
+  "src/main/java/com/threadestimator/ReportToolRunner.java": "de5ed7dc26c8254200696b0275d71723cd6a2a3d"
+ }
+}

@@ -1,0 +1,57 @@
+package com.threadestimator;
+
+/**
+ * Shared size parsing and formatting helpers used by both the CSV and Excel input paths.
+ */
+public final class FileSizes {
+
+    /** Sentinel size reported for a value that cannot be parsed. */
+    public static final double INVALID = -1;
+
+    private FileSizes() {
+        // Utility class only.
+    }
+
+    /** Parse a size string such as {@code "512KB"}, {@code "1.5 MB"}, {@code "1024"} into bytes. */
+    public static double parseBytes(String text) {
+        if (text == null) return INVALID;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return INVALID;
+
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            // Strip any letters and surrounding whitespace to get the numeric part.
+            String numeric = upper.replaceAll("[A-Z]", "");
+            value = Double.parseDouble(numeric);
+        } catch (NumberFormatException e) {
+            return INVALID;
+        }
+        if (!Double.isFinite(value)) return INVALID;
+
+        String suffix = upper.replaceAll("[0-9.]", "").replaceAll("\\s", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a size in bytes to a human-readable string (B, KB, MB, GB, TB). */
+    public static String formatBytes(double bytes) {
+        if (!Double.isFinite(bytes) || bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

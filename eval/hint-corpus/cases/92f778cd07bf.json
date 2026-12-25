@@ -1,0 +1,101 @@
+{
+ "id": "92f778cd07bf",
+ "run": "results/ide-matrix/csv-nemotron-r30/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 244,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM && mvn test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,13] cannot find symbol\n  symbol:   class BufferedReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,41] cannot find symbol\n  symbol:   class BufferedReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,60] cannot find symbol\n  symbol:   class InputStreamReader\n[INFO] 11 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.613 s\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[295,18] cannot find symbol\n[ERROR]   symbol:   class FileWriter  [× 8 occurrences in output]\n[ERROR]   location: class com.threadestimator.ExcelReaderTest  [× 11 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[295,38] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[323,18] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[323,38] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[348,18] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[348,38] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[379,18] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[379,38] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,13] cannot find symbol\n[ERROR]   symbol:   class BufferedReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,41] cannot find symbol\n[ERROR]   symbol:   class BufferedReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-nqHNyM/src/test/java/com/threadestimator/ExcelReaderTest.java:[386,60] cannot find symbol\n[ERROR]   symbol:   class InputStreamReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 386,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class BufferedReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 386,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class BufferedReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 386,
+   "column": 60,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class InputStreamReader"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 295,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileWriter",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 295,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 323,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 323,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 348,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 348,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 379,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 379,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "631fb8cd046e4e11aa8ddda13d7edd9b9c067a76",
+  "src/main/java/com/threadestimator/CSVReader.java": "751140f08e43c1bbd18957cdf9d974c94b909608",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "063e71eabf3b26a814746f070036b0b319950a92"
+ }
+}

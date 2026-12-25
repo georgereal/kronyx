@@ -24,7 +24,7 @@ import { declarationNames } from "./callerBroken";
 import { fullFileBlocks } from "../../context/adapters/harnessProjection";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 
-const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|apply_patch)$/;
+const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|apply_patch)$/;
 const IMPL_SOURCE = /\.(java|js|jsx|ts|tsx|kt|py|go|rs|c|cc|cpp|h|cs)$/i;
 const READ_OR_VIEW = (name: string, input: { command?: unknown }): boolean =>
 	/^(read_file|read_files|open_file)$/.test(name) || (name === "file_editor" && String(input.command ?? "") === "view");
@@ -92,7 +92,9 @@ export function rewriteCheckpointRules(opts: RewriteCheckpointOptions): Register
 		if (lines) knownLines.set(normalizePath(path), lines);
 	};
 	/** Shared severity switch: the same guidance, deny or note depending on the profile. */
-	const decision = (text: string): HookDecision => (opts.enforce ? { kind: "deny", reason: text } : { kind: "note", text });
+	// Enforced, the write is refused and the reason asks for a deliberate reissue. As a note the write has already
+	// run, so the note says what happened and what to do next — never "reissue" a write that succeeded (r13 T3).
+	const decision = (text: string, done: string): HookDecision => (opts.enforce ? { kind: "deny", reason: text } : { kind: "note", text: done });
 
 	const state: RegisteredRule = {
 		point: "afterTool",
@@ -181,6 +183,7 @@ export function rewriteCheckpointRules(opts: RewriteCheckpointOptions): Register
 					checkpointArmedFor.add(path);
 					return decision(
 						`${path} currently compiles/passes — this write_file replaces that verified working state wholesale from memory. Measured failure mode: one hallucinated symbol in the rewrite destroys the passing implementation and the repair never converges. Make the change as edit_file/file_editor str_replace against exact current lines instead. If a full rewrite is genuinely required, reissue this write_file deliberately — then compile immediately before anything else.`,
+						`This write_file replaced the whole of ${path}, which compiled before it. Make later changes as edits to the exact lines (edit_file or replace_lines), not another whole-file write.`,
 					);
 				}
 				if (rewriteCheckpointed.has(path)) return { kind: "allow" };
@@ -188,6 +191,7 @@ export function rewriteCheckpointRules(opts: RewriteCheckpointOptions): Register
 				rewriteCheckpointed.add(path);
 				return decision(
 					`write_file replaces the entire existing ${path}. Whole-file rewrites from memory are a measured failure mode: one omitted line or hallucinated symbol destroys working code. Prefer edit_file/file_editor str_replace against exact read lines. If a full rewrite is truly necessary, reissue this write_file deliberately — then run the project's compile/test command immediately before any further reconstruction.`,
+					`This write_file replaced the whole of ${path}. Make later changes as edits to the exact lines (edit_file or replace_lines), not another whole-file write.`,
 				);
 			},
 		},
@@ -217,6 +221,7 @@ export function rewriteCheckpointRules(opts: RewriteCheckpointOptions): Register
 					if (dropped.length)
 						return decision(
 							`This write_file to ${path} drops public declaration(s) callers depend on: ${dropped.slice(0, 5).join(", ")} — the current file declares them and nothing removed the callers. A rewrite that loses API is deletion, not an increment. Restore the declarations (edit_file against the pinned current content) or the callers that need them will break.`,
+							`This write_file to ${path} dropped public declaration(s) callers depend on: ${dropped.slice(0, 5).join(", ")}. Restore them with an edit (edit_file or replace_lines), or the callers that need them break.`,
 						);
 					return { kind: "allow" };
 				}
@@ -226,6 +231,7 @@ export function rewriteCheckpointRules(opts: RewriteCheckpointOptions): Register
 				if (newLines * 2 >= known) return { kind: "allow" };
 				return decision(
 					`This write_file overwrites ${path} with ${newLines} lines, down from ${known} — that deletes the implementation rather than incrementing it. Small increments means editing forward: use edit_file/file_editor str_replace against exact lines to change the parts that must change. If restructuring genuinely requires removing most of the file, delete it in reviewable targeted edits, not one blind overwrite.`,
+					`This write_file cut ${path} from ${known} lines to ${newLines}. If that removed working code, put it back with an edit (edit_file or replace_lines); change files by editing the parts that must change.`,
 				);
 			},
 		},

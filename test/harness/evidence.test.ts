@@ -111,6 +111,7 @@ describe("evidence policy", () => {
 			acting(call("c4", "read_file", { path: "a" })),
 			acting(call("c5", TASK_TOOL_NAMES.stepUpdate, { taskId: "t2", stepId: "s1", status: "done" })),
 			finish(),
+			finish('{"steps":[{"task":"t1","step":"s1","done":true,"reason":"read"},{"task":"t2","step":"s1","done":true,"reason":"read"}]}'),
 		]);
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools: fakeTools().tools, verifier: pass });

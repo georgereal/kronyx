@@ -1,0 +1,172 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+public class ThreadEstimator {
+
+    private static final String SORT_SIZE = "size";
+    private static final String SORT_NAME = "name";
+    private static final String FORMAT_CSV = "csv";
+
+    /** Options parsed from the CLI. */
+    private record Options(List<String> inputs, String sort, int top, String format) {
+    }
+
+    public static void main(String[] args) {
+        int exitCode = run(args);
+        System.exit(exitCode);
+    }
+
+    /** Program entry; returns the process exit code so tests can invoke it directly. */
+    static int run(String[] args) {
+        Options options;
+        try {
+            options = parseArgs(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.err.println("Usage: java com.threadestimator.ThreadEstimator [--sort=size|name] [--top=N] "
+                    + "[--format=csv] [input.csv|input.xlsx ...]");
+            return 2;
+        }
+
+        List<String> inputs = new ArrayList<>(options.inputs());
+        if (inputs.isEmpty()) {
+            inputs.add(Config.DEFAULT_INPUT);
+        }
+
+        for (String input : inputs) {
+            if (!CsvReader.isSupported(input)) {
+                System.err.println("Error: unsupported input file '" + input + "'. Only .csv and .xlsx files are supported.");
+                return 2;
+            }
+        }
+
+        List<RepoRow> rows;
+        try {
+            rows = loadAndDedupe(inputs);
+        } catch (IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            return 2;
+        }
+
+        List<RepoRow> selected = applySortingAndTop(rows, options.sort(), options.top());
+        if (selected.isEmpty()) {
+            System.err.println("No valid repository rows found.");
+            return 2;
+        }
+
+        printReport(selected, options.format());
+        System.out.printf("Processed %d repos, total size %s%n", selected.size(), Sizes.formatHuman(totalSize(selected)));
+        return 0;
+    }
+
+    private static Options parseArgs(String[] args) {
+        List<String> inputs = new ArrayList<>();
+        String sort = "input";
+        int top = 0;
+        String format = "default";
+
+        for (String arg : args) {
+            if (arg.startsWith("--sort=")) {
+                sort = arg.substring("--sort=".length());
+                if (!SORT_SIZE.equals(sort) && !SORT_NAME.equals(sort)) {
+                    throw new IllegalArgumentException("invalid --sort value '" + sort + "' (expected size or name)");
+                }
+            } else if (arg.startsWith("--format=")) {
+                format = arg.substring("--format=".length());
+                if (!FORMAT_CSV.equals(format)) {
+                    throw new IllegalArgumentException("invalid --format value '" + format + "' (expected csv)");
+                }
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    top = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("invalid --top value '" + value + "'");
+                }
+                if (top <= 0) {
+                    throw new IllegalArgumentException("--top must be a positive number");
+                }
+            } else if (arg.startsWith("-")) {
+                throw new IllegalArgumentException("unknown option '" + arg + "'");
+            } else {
+                inputs.add(arg);
+            }
+        }
+        return new Options(inputs, sort, top, format);
+    }
+
+    private static List<RepoRow> loadAndDedupe(List<String> inputs) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        Map<String, RepoRow> urlFirst = new LinkedHashMap<>();
+        int dropped = 0;
+
+        for (String input : inputs) {
+            for (RepoRow row : readRows(input)) {
+                if (!seen.add(row.githuburl())) {
+                    dropped++;
+                    continue;
+                }
+                urlFirst.put(row.githuburl(), row);
+                rows.add(row);
+            }
+        }
+
+        if (dropped > 0) {
+            System.err.println("Dropped " + dropped + " duplicate githuburl row(s) (kept the first occurrence).");
+        }
+        return rows;
+    }
+
+    private static List<RepoRow> readRows(String input) throws IOException {
+        if (input.toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
+            return new ExcelReader(input).read();
+        }
+        return new CsvReader(input).read();
+    }
+
+    private static List<RepoRow> applySortingAndTop(List<RepoRow> rows, String sort, int top) {
+        List<RepoRow> result = new ArrayList<>(rows);
+        if (SORT_SIZE.equals(sort)) {
+            result.sort(Comparator.comparingDouble(RepoRow::filesizeBytes).reversed());
+        } else if (SORT_NAME.equals(sort)) {
+            result.sort(Comparator.comparing(RepoRow::reponame, String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(RepoRow::githuburl));
+        }
+        if (top > 0 && top < result.size()) {
+            result = new ArrayList<>(result.subList(0, top));
+        }
+        return result;
+    }
+
+    private static double totalSize(List<RepoRow> rows) {
+        double total = 0;
+        for (RepoRow row : rows) {
+            total += row.filesizeBytes();
+        }
+        return total;
+    }
+
+    private static void printReport(List<RepoRow> rows, String format) {
+        if (FORMAT_CSV.equals(format)) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RepoRow row : rows) {
+                System.out.printf("%s,%s,%s%n", row.githuburl(), row.reponame(), Sizes.formatPlain(row.filesizeBytes()));
+            }
+        } else {
+            for (RepoRow row : rows) {
+                System.out.printf("[%s](%s),%s,%s%n", row.reponame(), row.githuburl(), row.reponame(),
+                        Sizes.formatHuman(row.filesizeBytes()));
+            }
+        }
+    }
+}

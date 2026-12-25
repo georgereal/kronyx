@@ -1,0 +1,27 @@
+{
+ "id": "eabe05ccff36",
+ "run": "results/ide-matrix/adv-solar-v6-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 116,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[135,20] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n  required: no arguments\n  found:    java.util.List<com.threadestimator.RepoRow>\n  reason: actual and formal argument lists differ in length\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[135,20] method read in class com.threadestimator.ExcelReader cannot be applied to given types;\n[ERROR]   required: no arguments\n[ERROR]   found:    java.util.List<com.threadestimator.RepoRow>\n[ERROR]   reason: actual and formal argument lists differ in length\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 135,
+   "column": 20,
+   "message": "method read in class com.threadestimator.ExcelReader cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "java.util.List<com.threadestimator.RepoRow>",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "69509d61b3a2a108e928099af7e5b921483521cd",
+  "src/main/java/com/threadestimator/CsvReader.java": "8918468020b106ca770271a528e4b4e6b666b610",
+  "src/main/java/com/threadestimator/Sizes.java": "fcbbb34b662f00a1a4b4f45e9d50a0ae8b7abc8a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "3c15e8727d23ad33049cf185302f8406e0999c16"
+ }
+}

@@ -1,0 +1,22 @@
+{
+ "id": "182faaf315c5",
+ "run": "results/ide-matrix/l1-se-qwen-or-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 407,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1 && mvn test -Dtest=FormulaExcelReaderTest#testNumericFormulaResult 2>&1 | grep -E \"(expected|actual|repo)\" | head -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/test/java/com/threadestimator/FormulaExcelReaderTest.java:[184,49] ')' or ',' expected\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-1UoSa1/src/test/java/com/threadestimator/FormulaExcelReaderTest.java:[184,49] ')' or ',' expected",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/FormulaExcelReaderTest.java",
+   "line": 184,
+   "column": 49,
+   "message": "')' or ',' expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "08b05ab4d71eac7b4ebf988ca822caadc6ea11fa",
+  "src/main/java/com/threadestimator/ExcelReader.java": "3e858f1aa3e6d2e3374264dbb149d9cceec07f1d",
+  "src/test/java/com/threadestimator/FormulaExcelReaderTest.java": "29f1a432e2d8bef3850748c2145c39d055b3d9bc"
+ }
+}

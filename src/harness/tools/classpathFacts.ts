@@ -23,6 +23,8 @@ export interface ClasspathIndex {
 	/** simple name → fqcns that carry it. */
 	bySimple: Map<string, string[]>;
 	classpath: string;
+	/** Every jar was listed: only then can "no dependency has class X" be said. */
+	complete?: boolean;
 }
 
 const MAVEN_TIMEOUT_MS = 120_000;
@@ -108,9 +110,13 @@ async function buildIndex(root: string): Promise<ClasspathIndex | undefined> {
 	const classes = new Map<string, string>();
 	const binaryNames = new Map<string, string>();
 	const started = Date.now();
+	let complete = true;
 	for (const jar of classpath.split(path.delimiter)) {
 		if (!jar.endsWith(".jar") || !existsSync(jar)) continue;
-		if (Date.now() - started > UNZIP_TIMEOUT_MS) break;
+		if (Date.now() - started > UNZIP_TIMEOUT_MS) {
+			complete = false;
+			break;
+		}
 		try {
 			const listing = await exec("unzip", ["-Z1", jar], { timeout: UNZIP_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
 			for (const binary of classEntriesToFqcns(listing)) {
@@ -121,6 +127,7 @@ async function buildIndex(root: string): Promise<ClasspathIndex | undefined> {
 			}
 		} catch {
 			/* unreadable jar — skip */
+			complete = false;
 		}
 	}
 	const bySimple = new Map<string, string[]>();
@@ -130,7 +137,7 @@ async function buildIndex(root: string): Promise<ClasspathIndex | undefined> {
 		if (list) list.push(fq);
 		else bySimple.set(simple, [fq]);
 	}
-	return { classes, binaryNames, bySimple, classpath };
+	return { classes, binaryNames, bySimple, classpath, complete };
 }
 
 /** The member a javap signature line declares: method/constructor name before "(", else the field name.

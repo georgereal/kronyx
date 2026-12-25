@@ -1,0 +1,160 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.xml.sax.Attributes;
+import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.BufferedReader;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming XLSX reader that processes rows without loading the entire workbook into memory.
+ * Formula cells return cached/evaluated values.
+ */
+public class ExcelStreamingReader {
+
+    private final String filePath;
+
+    public ExcelStreamingReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /**
+     * Read the Excel file and process each data row with the provided handler.
+     */
+    public void read(RowHandler handler) throws Exception {
+        try (OPCPackage pkg = OPCPackage.open(filePath)) {
+            XSSFReader reader = new XSSFReader(pkg);
+            SharedStrings sst = reader.getSharedStringsTable();
+
+            SAXParserFactory parserFactory = SAXParserFactory.newInstance();
+            parserFactory.setNamespaceAware(true);
+            SAXParser saxParser = parserFactory.newSAXParser();
+
+            XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+            while (sheets.hasNext()) {
+                try (InputStream sheetStream = sheets.next()) {
+                    SheetHandler sheetHandler = new SheetHandler(sst, handler);
+                    saxParser.parse(new InputSource(sheetStream), sheetHandler);
+                }
+            }
+        }
+    }
+
+    /**
+     * Handler for processing each row during streaming.
+     */
+    public interface RowHandler {
+        void handleRow(List<String> rowCells);
+    }
+
+    private static class SheetHandler extends DefaultHandler {
+        private final SharedStrings sst;
+        private final RowHandler rowHandler;
+        private final StringBuilder cellData;
+        private final List<String> currentRow;
+        private boolean isCellElement;
+        private boolean isValueElement;
+        private String cellType;
+        private int rowIndex;
+        private int currentCellIndex;
+
+        public SheetHandler(SharedStrings sst, RowHandler rowHandler) {
+            this.sst = sst;
+            this.rowHandler = rowHandler;
+            this.cellData = new StringBuilder();
+            this.currentRow = new ArrayList<>();
+            this.isCellElement = false;
+            this.isValueElement = false;
+            this.cellType = null;
+            this.rowIndex = 0;
+            this.currentCellIndex = 0;
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) {
+            if ("c".equals(qName)) {
+                isCellElement = true;
+                cellType = attributes.getValue("t");
+                currentCellIndex = parseColumnIndex(attributes.getValue("r"));
+            } else if ("v".equals(qName) || "inlineStr".equals(qName)) {
+                isValueElement = true;
+                cellData.setLength(0);
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if ("c".equals(qName)) {
+                isCellElement = false;
+            } else if ("v".equals(qName) || "inlineStr".equals(qName)) {
+                isValueElement = false;
+                String cellValue = getCellValue();
+                // Fill any empty cells between current and expected position
+                while (currentRow.size() < currentCellIndex) {
+                    currentRow.add("");
+                }
+                currentRow.add(cellValue);
+            } else if ("row".equals(qName)) {
+                // Process the completed row
+                rowHandler.handleRow(new ArrayList<>(currentRow));
+                currentRow.clear();
+                rowIndex++;
+                currentCellIndex = 0;
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            if (isValueElement) {
+                cellData.append(ch, start, length);
+            }
+        }
+
+        private int parseColumnIndex(String cellRef) {
+            if (cellRef == null) return 0;
+            // Extract column part (letters) from cell reference like "A1", "AA1"
+            int i = 0;
+            while (i < cellRef.length() && Character.isLetter(cellRef.charAt(i))) {
+                i++;
+            }
+            // Convert column letters to 0-based index
+            int index = 0;
+            for (int j = 0; j < i; j++) {
+                index = index * 26 + (cellRef.charAt(j) - 'A' + 1);
+            }
+            return index - 1; // Convert to 0-based
+        }
+
+        private String getCellValue() {
+            String rawValue = cellData.toString().trim();
+            if (rawValue.isEmpty()) return "";
+
+            // If cell type indicates string (inlineStr or s for shared string)
+            if ("s".equals(cellType)) {
+                // Shared string index - get from SharedStrings table
+                try {
+                    int index = Integer.parseInt(rawValue);
+                    return sst.getItemAt(index).getString();
+                } catch (Exception e) {
+                    return rawValue;
+                }
+            } else if ("inlineStr".equals(cellType)) {
+                return rawValue;
+            } else {
+                // Numeric or other type - return as-is (formula results are already evaluated)
+                return rawValue;
+            }
+        }
+    }
+}

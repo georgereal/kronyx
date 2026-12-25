@@ -1,0 +1,82 @@
+{
+ "id": "82ec08d455cc",
+ "run": "results/ide-matrix/adv-nemotron-v6-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 314,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[102,34] non-static method environment() cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[104,11] method environment in class java.lang.ProcessBuilder cannot be applied to given types;\n  required: no arguments\n  found:    java.util.Map<java.lang.String,java.lang.String>\n  reason: actual and formal argument lists differ in length\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[109,9] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.ExcelReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[109,31] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.ExcelReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[110,9] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.ExcelReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[110,31] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.ExcelReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/test/java/com/threadestimator/ExcelReaderTest.java:[335,14] cannot find symbol\n  symbol:   class FileWriter\n  location: class com.threadestimator.ExcelReaderTest\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/tes",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 102,
+   "column": 34,
+   "message": "non-static method environment() cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 104,
+   "column": 11,
+   "message": "method environment in class java.lang.ProcessBuilder cannot be applied to given types;",
+   "detail": {
+    "required": "no arguments",
+    "found": "java.util.Map<java.lang.String,java.lang.String>",
+    "reason": "actual and formal argument lists differ in length"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 109,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 109,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 110,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 110,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 335,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileWriter",
+    "location": "class com.threadestimator.ExcelReaderTest"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ca82e406b90cf936817496aa83c8a17b14f9aabc",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "5200a33da7a9d87f4ba5fc61281ca34556f522c0"
+ }
+}

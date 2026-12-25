@@ -1,0 +1,23 @@
+{
+ "id": "47e0c870838a",
+ "run": "results/ide-matrix/adv-solar-v6-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 269,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -30",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[104,5] illegal start of expression\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ErC1Op/src/main/java/com/threadestimator/ThreadEstimator.java:[104,5] illegal start of expression\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 104,
+   "column": 5,
+   "message": "illegal start of expression",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "69509d61b3a2a108e928099af7e5b921483521cd",
+  "src/main/java/com/threadestimator/CsvReader.java": "b9a4dac9830f3cddbab0813fc572c3e6781b8868",
+  "src/main/java/com/threadestimator/Sizes.java": "fcbbb34b662f00a1a4b4f45e9d50a0ae8b7abc8a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8696de455dc6ebeb9556a4f2fbf2c23122cd2636"
+ }
+}

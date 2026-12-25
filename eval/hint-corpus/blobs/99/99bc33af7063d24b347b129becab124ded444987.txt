@@ -1,0 +1,147 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Reads every input path in order, applies CLI options, and prints the report.
+ */
+public class Report {
+
+    enum SortMode {
+        NONE, SIZE, NAME
+    }
+
+    record Cli(String[] paths, SortMode sort, int top, boolean csvFormat) {
+    }
+
+    public static void main(String[] args) {
+        Cli cli;
+        try {
+            cli = parseArgs(args);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+            return;
+        }
+
+        List<CsvReader.Row> rows;
+        try {
+            rows = new InputReader().readAll(cli.paths);
+        } catch (IllegalArgumentException e) {
+            System.err.println(e.getMessage());
+            System.exit(2);
+            return;
+        } catch (IOException e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            System.exit(2);
+            return;
+        }
+
+        long droppedDuplicates = dedupe(rows);
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate githuburl entries.");
+        }
+
+        List<CsvReader.Row> sorted = new ArrayList<>(rows);
+        switch (cli.sort) {
+            case SIZE -> sorted.sort((a, b) -> Double.compare(b.filesize, a.filesize));
+            case NAME -> sorted.sort((a, b) -> a.reponame.compareToIgnoreCase(b.reponame)
+                    ? a.reponame.compareTo(b.reponame) : Integer.compare(0, 0));
+            case NONE -> { }
+        }
+        if (cli.top > 0 && sorted.size() > cli.top) {
+            sorted = new ArrayList<>(sorted.subList(0, cli.top));
+        }
+
+        List<CsvReader.Row> printed = sorted;
+        if (printed.isEmpty()) {
+            System.exit(2);
+            return;
+        }
+
+        printRows(printed, cli.csvFormat);
+        System.out.println("Processed " + printed.size() + " repos, total size "
+                + (cli.csvFormat ? formatBytesTotal(printed) : formatTotal(printed)));
+    }
+
+    private static List<CsvReader.Row> dedupe(List<CsvReader.Row> rows) {
+        Map<String, CsvReader.Row> seen = new LinkedHashMap<>();
+        List<CsvReader.Row> kept = new ArrayList<>();
+        for (CsvReader.Row row : rows) {
+            if (seen.putIfAbsent(row.githuburl(), row) != null) continue;
+            kept.add(row);
+        }
+        return kept;
+    }
+
+    private static void printRows(List<CsvReader.Row> rows, boolean csvFormat) {
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+        }
+        for (CsvReader.Row row : rows) {
+            if (csvFormat) {
+                System.out.printf("%s,%s,%d%n", row.githuburl(), row.reponame(), (long) row.filesize());
+            } else {
+                System.out.printf("[%s](%s),%s,%s%n", row.reponame(), row.githuburl(),
+                        row.reponame(), row.formatFilesize());
+            }
+        }
+    }
+
+    private static String formatTotal(List<CsvReader.Row> rows) {
+        double total = 0;
+        for (CsvReader.Row row : rows) total += row.filesize();
+        return SizeFormatter.formatFilesize(total);
+    }
+
+    private static String formatBytesTotal(List<CsvReader.Row> rows) {
+        long total = 0;
+        for (CsvReader.Row row : rows) total += Math.round(row.filesize());
+        return Long.toString(total);
+    }
+
+    static Cli parseArgs(String[] args) {
+        List<String> paths = new ArrayList<>();
+        SortMode sort = SortMode.NONE;
+        int top = 0;
+        boolean csvFormat = false;
+        for (String arg : args) {
+            if (arg.equals("--sort=size")) {
+                sort = SortMode.SIZE;
+            } else if (arg.equals("--sort=name")) {
+                sort = SortMode.NAME;
+            } else if (arg.startsWith("--sort=")) {
+                throw new IllegalArgumentException("Unknown sort option: " + arg + " (use --sort=size or --sort=name)");
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    top = Integer.parseInt(value);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Invalid --top value: " + value);
+                }
+                if (top < 0) throw new IllegalArgumentException("--top must not be negative");
+            } else if (arg.equals("--format=csv")) {
+                csvFormat = true;
+            } else if (arg.equals("--format=human") || arg.equals("--format=default")) {
+                csvFormat = false;
+            } else if (arg.startsWith("--format=")) {
+                throw new IllegalArgumentException("Unknown format option: " + arg + " (use --format=csv)");
+            } else if (arg.startsWith("-")) {
+                throw new IllegalArgumentException("Unknown option: " + arg);
+            } else {
+                paths.add(arg);
+            }
+        }
+        if (paths.isEmpty()) paths.add(Config.DEFAULT_INPUT);
+        return new Cli(paths.toArray(new String[0]), sort, top, csvFormat);
+    }
+
+    private static String humanTotalForSizeOnly() {
+        return "";
+    }
+}

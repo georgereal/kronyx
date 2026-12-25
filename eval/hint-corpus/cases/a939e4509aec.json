@@ -1,0 +1,32 @@
+{
+ "id": "a939e4509aec",
+ "run": "results/ide-matrix/adv-solar-v21-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 134,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/ExcelReader.java:[29,5] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/ThreadEstimator.java:[26,24] cannot find symbol\n  symbol:   method read()\n  location: variable excelReader of type com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/ExcelReader.java:[29,5] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/ThreadEstimator.java:[26,24] cannot find symbol\n[ERROR]   symbol:   method read()\n[ERROR]   location: variable excelReader of type com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 29,
+   "column": 5,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 26,
+   "column": 24,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method read()",
+    "location": "variable excelReader of type com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/BaseReader.java": "3a1958e925a5beed54fad04ad255093edf7bd5c1",
+  "src/main/java/com/threadestimator/ExcelReader.java": "3a00de7bc65d575e230137e95f9a48a3c5251bcc",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "016c3e19f1dacace049e15ae4716a6e288bd8940"
+ }
+}

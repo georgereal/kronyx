@@ -1,0 +1,24 @@
+{
+ "id": "c3bc29321480",
+ "run": "results/ide-matrix/csv-nemotron-r37/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 132,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/ThreadEstimator.java:[33,23] cannot find symbol\n  symbol:   method read()\n  location: variable reader of type java.lang.Object\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-SV301j/src/main/java/com/threadestimator/ThreadEstimator.java:[33,23] cannot find symbol\n[ERROR]   symbol:   method read()\n[ERROR]   location: variable reader of type java.lang.Object\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 33,
+   "column": 23,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method read()",
+    "location": "variable reader of type java.lang.Object"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6b2d851c3a66becf0247b48190a9e3dc2d37d785",
+  "src/main/java/com/threadestimator/CSVReader.java": "39ccc3eac8feec49360fd454195438362c3ef0cb"
+ }
+}

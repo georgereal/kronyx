@@ -1,0 +1,69 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads repository rows from a CSV file whose header contains githuburl, reponame and filesize.
+ */
+public class CsvReader {
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read all rows, skipping header and blank rows. Unparseable file sizes are skipped with a stderr message.
+     *
+     * @return rows in file order; the file's line number is preserved in each row
+     */
+    public List<RepoRow> read() throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) return rows;
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            String[] header = parseHeader(headerLine);
+            for (int i = 0; i < header.length; i++) {
+                switch (header[i].trim().toLowerCase()) {
+                    case Config.COL_GITHUB_URL -> githuburlIdx = i;
+                    case Config.COL_REPO_NAME -> reponameIdx = i;
+                    case Config.COL_FILE_SIZE -> filesizeIdx = i;
+                }
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                throw new IOException("Missing required columns (githuburl, reponame, filesize) in " + filePath);
+            }
+
+            String line;
+            int lineNumber = 1; // header
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.isBlank()) continue;
+                String[] cols = line.split(",", -1);
+                if (cols.length <= Math.max(githuburlIdx, Math.max(reponameIdx, filesizeIdx))) continue;
+                String githuburl = cols[githuburlIdx].trim();
+                String reponame = cols[reponameIdx].trim();
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                String rawSize = cols[filesizeIdx].trim();
+                Double parsed = Sizes.parse(rawSize);
+                if (parsed == null) {
+                    System.err.printf("%s:%d: cannot parse file size '%s'; row skipped%n", filePath, lineNumber, rawSize);
+                    continue;
+                }
+                rows.add(new RepoRow(githuburl, reponame, parsed, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    /** Read all rows, appending them to {@code rows} in file order, skipping header and blank rows.
+     *  Unparseable file sizes are skipped with a stderr message naming the file and line number. */
+    public void read(List<RepoRow> rows) throws IOException {
+        rows.addAll(read());
+    }
+
+}

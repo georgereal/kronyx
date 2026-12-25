@@ -1,0 +1,47 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+
+import java.io.IOException;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+
+        System.out.println("Hello World!");
+
+        // Optional first CLI argument: input path; default is the configured xlsx
+        String filePath = (args.length > 0) ? args[0] : Config.DEFAULT_INPUT;
+
+        String lower = filePath.toLowerCase();
+        if (lower.endsWith(".csv")) {
+            try {
+                CSVReader csvReader = new CSVReader(filePath);
+                csvReader.read();
+            } catch (IOException e) {
+                System.err.println("Error reading the CSV file: " + e.getMessage());
+            }
+            return;
+        }
+        if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+            try {
+                ExcelReader excelReader = new ExcelReader(filePath);
+                excelReader.read(); // Assuming the ExcelReader class has a read method
+            } catch (IOException e) {
+                System.err.println("Error reading the Excel file: " + e.getMessage());
+            }
+            return;
+        }
+
+        System.err.println("Unsupported input format: '" + filePath + "'. Supported formats: .csv, .xlsx");
+        System.exit(1);
+    }
+}

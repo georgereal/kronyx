@@ -1,0 +1,43 @@
+{
+ "id": "7b128490ad06",
+ "run": "results/ide-matrix/csv-nemotron-r22/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 103,
+ "by": "model",
+ "command": "mvn -q test -Dtest=CsvReaderTest 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[50,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[70,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[90,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[114,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[50,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[70,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[90,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-wKT9Nv/src/test/java/com/threadestimator/CsvReaderTest.java:[114,43] incompatible thrown types java.io.IOException in functional expression\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 50,
+   "column": 43,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 70,
+   "column": 43,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 90,
+   "column": 43,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CsvReaderTest.java",
+   "line": 114,
+   "column": 43,
+   "message": "incompatible thrown types java.io.IOException in functional expression",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "32684c7a5042caf00dd0a0d2bb6008d412aacb82",
+  "src/main/java/com/threadestimator/CsvReader.java": "f9aeff2bfa9fbf012f4013e5c57117ceafcafb3c",
+  "src/test/java/com/threadestimator/CsvReaderTest.java": "eb1bdb668b3e599a405a98b0ebde8d0ba8b23f67"
+ }
+}

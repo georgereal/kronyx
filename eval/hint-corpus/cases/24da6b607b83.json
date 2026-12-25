@@ -1,0 +1,29 @@
+{
+ "id": "24da6b607b83",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r8/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 260,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14 && mvn compile 2>&1 | grep -A3 \"ERROR\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[73,33] org.apache.poi.xssf.model.SharedStrings is abstract; cannot be instantiated\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[74,34] no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)\n    constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable\n      (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart)\n    constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable\n--\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[73,33] org.apache.poi.xssf.model.SharedStrings is abstract; cannot be instantiated\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ltIM14/src/main/java/com/threadestimator/ExcelReader.java:[74,34] no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)\n[ERROR]     constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable\n[ERROR]       (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart)\n[ERROR]     constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable\n[ERROR]       (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to java.io.InputStream)\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 73,
+   "column": 33,
+   "message": "org.apache.poi.xssf.model.SharedStrings is abstract; cannot be instantiated",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 74,
+   "column": 34,
+   "message": "no suitable constructor found for StylesTable(org.apache.poi.openxml4j.opc.OPCPackage)",
+   "detail": {
+    "cause": "constructor org.apache.poi.xssf.model.StylesTable.StylesTable(org.apache.poi.openxml4j.opc.PackagePart) is not applicable (argument mismatch; org.apache.poi.openxml4j.opc.OPCPackage cannot be converted to org.apache.poi.openxml4j.opc.PackagePart) constructor org.apache.poi.xssf.model.StylesTable.StylesTable(java.io.InputStream) is not applicable"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "aacd372e5406e561f079478ce14c3c18764ae4bd"
+ }
+}

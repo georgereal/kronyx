@@ -1,0 +1,156 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Reads the CSV variant of the repos table: githuburl, reponame, filesize.
+ * Column positions come from the header row and are matched case-insensitively.
+ */
+public class CSVReader {
+
+    private static final int MAX_LINE_LENGTH = 1024 * 1024;
+
+    public static final class Row {
+        public final String githuburl;
+        public final String reponame;
+        public final double filesize;
+
+        Row(String githuburl, String reponame, double filesize) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesize = filesize;
+        }
+    }
+
+    /** Parse a size value: plain bytes or KB/MB/G[TB] suffixes, e.g. "512KB", "1.5 MB", "2GB". */
+    public static double parseFileSize(String text) {
+        if (text == null) return 0.0;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return 0.0;
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        double value;
+        try {
+            value = Double.parseDouble(trimmed.replaceAll("[A-Za-z]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String suffix = upper.replaceAll("[^A-Z]", "").replaceAll("\\s", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "TB": return value * 1024 * 1024 * 1024 * 1024;
+            default:   return value; // plain bytes
+        }
+    }
+
+    /** Format a size in bytes the same way the Excel path does. */
+    public static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Parse one CSV line into fields, honouring quotes and escaped quotes. */
+    static String[] parseLine(String line) {
+        java.util.List<String> fields = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString().trim());
+        return fields.toArray(new String[0]);
+    }
+
+    /** Read the file and return its rows, skipping rows with missing url/name or an unparsable size. */
+    public static java.util.List<Row> read(Path path) throws IOException {
+        Map<String, Integer> columns = new HashMap<>();
+        java.util.List<Row> rows = new java.util.ArrayList<>();
+        boolean headerSeen = false;
+
+        try (BufferedReader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                String[] fields = parseLine(line);
+
+                if (!headerSeen) {
+                    headerSeen = true;
+                    for (int i = 0; i < fields.length; i++) {
+                        columns.put(fields[i].toLowerCase(Locale.ROOT), i);
+                    }
+                    if (!columns.containsKey(Config.COL_GITHUB_URL)
+                            || !columns.containsKey(Config.COL_REPO_NAME)
+                            || !columns.containsKey(Config.COL_FILE_SIZE)) {
+                        throw new IOException("CSV header must contain 'githuburl', 'reponame' and 'filesize' (case-insensitive)");
+                    }
+                    continue;
+                }
+
+                Integer urlIdx = columns.get(Config.COL_GITHUB_URL);
+                Integer nameIdx = columns.get(Config.COL_REPO_NAME);
+                Integer sizeIdx = columns.get(Config.COL_FILE_SIZE);
+                if (urlIdx == null || nameIdx == null || sizeIdx == null) continue;
+
+                if (fields.length <= Math.max(urlIdx, Math.max(nameIdx, sizeIdx))) continue;
+
+                String githuburl = fields.get(urlIdx);
+                String reponame = fields.get(nameIdx);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                String sizeText = fields.size() > sizeIdx ? fields.get(sizeIdx) : "";
+                if (sizeText.isBlank()) continue;
+
+                double filesize = parseFileSize(sizeText);
+                if (filesize <= 0) continue;
+
+                rows.add(new Row(githuburl, reponame, filesize));
+            }
+        }
+        return rows;
+    }
+
+    /** Read the file and print one "[reponame](url),reponame,size" line per row. */
+    public static void readAndPrint(String filePath) throws IOException {
+        for (Row row : read(Path.of(filePath))) {
+            System.out.printf("[%s](%s),%s,%s\n",
+                    row.reponame, row.githuburl, row.reponame, formatFilesize(row.filesize));
+        }
+    }
+}

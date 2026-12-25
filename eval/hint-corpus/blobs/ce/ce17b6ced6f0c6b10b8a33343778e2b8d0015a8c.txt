@@ -1,0 +1,254 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * End-to-end tests for the report tool: merging, dedupe, malformed rows, sorting,
+ * --top, --format=csv and the summary line.
+ */
+class ThreadEstimatorReportTest {
+
+    private final Path tmpDir = Files.createTempDirectory("thread-estimator-test");
+
+    @AfterEach
+    void cleanup() throws Exception {
+        for (Path file : List.of(tmpDir.resolve("a.csv"), tmpDir.resolve("b.csv"))) {
+            Files.deleteIfExists(file);
+        }
+        Files.deleteIfExists(tmpDir.resolve("out.txt"));
+        Files.deleteIfExists(tmpDir.resolve("err.txt"));
+    }
+
+    // ---------- helpers ----------
+
+    private String writeCsv(String name, String content) throws Exception {
+        Path file = tmpDir.resolve(name);
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file.toString();
+    }
+
+    /** Run the report tool, returning stdout / stderr / exit code. */
+    private Result run(String... args) throws Exception {
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream outBuf = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBuf = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outBuf, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(errBuf, true, StandardCharsets.UTF_8));
+        int exit;
+        try {
+            exit = ThreadEstimator.run(args);
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+        return new Result(outBuf.toString(StandardCharsets.UTF_8), errBuf.toString(StandardCharsets.UTF_8), exit);
+    }
+
+    private record Result(String stdout, String stderr, int exitCode) {
+        String lines() {
+            return stdout.strip();
+        }
+    }
+
+    private List<String> stdoutLines(Result r) {
+        return r.lines().isEmpty() ? List.of() : List.of(r.lines().split(System.lineSeparator()));
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void duplicatesAreDroppedKeepingFirst() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/dup,first,1KB\n"
+                + "https://github.com/o/only,only,2KB\n");
+        String b = writeCsv("b.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/dup,second,3KB\n"
+                + "https://github.com/o/extra,extra,4KB\n");
+
+        Result r = run(a, b);
+
+        assertEquals(0, r.exitCode(), "should exit 0 when rows were printed");
+        List<String> lines = stdoutLines(r);
+        assertEquals(4, lines.size(), "one line per printed repo + summary, got " + lines);
+        assertTrue(lines.get(0).contains("[first]("), "first occurrence of duplicate should win, got " + lines.get(0));
+        assertTrue(lines.get(1).contains("[only]("), "missing duplicate repo should print, got " + lines);
+        assertTrue(lines.get(2).contains("[extra]("), "new repo should print, got " + lines);
+        assertEquals(1, r.stderr().lines().filter(l -> l.contains("1 duplicate")).count(),
+                "stderr should report one dropped duplicate, got: " + r.stderr());
+        assertTrue(lines.get(3).startsWith("Processed 4 repos"),
+                "summary should count printed rows (3 rows + ... got " + lines.get(3) + ")");
+    }
+
+    @Test
+    void malformedRowIsSkippedAndReported() throws Exception {
+        String good = writeCsv("good.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/good,good,1024\n");
+        String bad = writeCsv("bad.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/bad,bad,not-a-size\n"
+                + "https://github.com/o/after,after,2KB\n");
+
+        Result r = run(good, bad);
+
+        assertEquals(0, r.exitCode(), "should exit 0 when at least one row printed");
+        assertTrue(r.stdout().contains("[good]("), "valid rows should still print, got: " + r.stdout());
+        assertTrue(r.stdout().contains("[after]("), "rows after the bad one should print, got: " + r.stdout());
+        assertFalse(r.stdout().contains("[bad]("), "malformed row should be skipped, got: " + r.stdout());
+        assertTrue(r.stderr().contains("bad.csv"), "stderr should name the file, got: " + r.stderr());
+        assertTrue(r.stderr().contains("3"), "stderr should name the line number, got: " + r.stderr());
+        assertTrue(r.stderr().contains("not-a-size"), "stderr should name the bad value, got: " + r.stderr());
+        assertTrue(r.stdout().contains("Processed 2 repos"), "summary counts printed rows, got: " + r.stdout());
+    }
+
+    @Test
+    void allRowsInvalidExitsTwo() throws Exception {
+        String bad = writeCsv("bad.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/bad,bad,not-a-size\n");
+
+        Result r = run(bad);
+
+        assertEquals(2, r.exitCode(), "should exit 2 when nothing was printed");
+        assertFalse(r.stdout().contains("Processed"), "no summary line when nothing printed");
+    }
+
+    @Test
+    void sortBySizeDescending() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/small,small,1KB\n"
+                + "https://github.com/o/huge,huge,5MB\n");
+
+        Result r = run("--sort=size", a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertTrue(lines.get(0).contains("[huge]("), "largest should come first, got: " + lines.get(0));
+        assertTrue(lines.get(1).contains("[small]("), "smallest should come last, got: " + lines.get(1));
+    }
+
+    @Test
+    void sortByNameCaseInsensitive() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/zulu,zulu,100\n"
+                + "https://github.com/o/Alpha,alpha,100\n");
+
+        Result r = run("--sort=name", a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertTrue(lines.get(0).contains("[Alpha]("), "case-insensitive alphabetical order expected, got: " + lines.get(0));
+        assertTrue(lines.get(1).contains("[zulu]("), "case-insensitive alphabetical order expected, got: " + lines.get(1));
+    }
+
+    @Test
+    void topKeepsFirstNAfterSorting() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/one,one,10\n"
+                + "https://github.com/o/two,two,30\n"
+                + "https://github.com/o/three,three,20\n");
+
+        Result r = run("--sort=size", "--top=2", a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertEquals(3, lines.size(), "2 rows + summary, got: " + lines);
+        assertTrue(lines.get(0).contains("[two]("), "top1 after sorting, got: " + lines.get(0));
+        assertTrue(lines.get(1).contains("[three]("), "top2 after sorting, got: " + lines.get(1));
+        assertFalse(r.stdout().contains("[one]("), "truncated row should not print, got: " + r.stdout());
+        assertTrue(r.stdout().contains("Processed 2 repos"), "summary should count kept rows, got: " + r.stdout());
+    }
+
+    @Test
+    void formatCsvPrintsHeaderAndPlainBytes() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/x,x,1.5 MB\n");
+
+        Result r = run("--format=csv", a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertEquals(2, lines.size(), "header + one row + summary (summary is default-only)... got: " + lines.size());
+        assertEquals("githuburl,reponame,filesize", lines.get(0));
+        assertEquals("https://github.com/o/x,x,1572864", lines.get(1));
+        assertFalse(r.stdout().contains("Processed"), "summary line is default-format only, got: " + r.stdout());
+    }
+
+    @Test
+    void defaultFormatKeepsHumanReadableAndSummary() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/x,x,1.5 MB\n");
+
+        Result r = run(a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertEquals(2, lines.size(), "one row + summary, got: " + lines);
+        assertTrue(lines.get(0).startsWith("[x]("), "default markdown format expected, got: " + lines.get(0));
+        assertTrue(lines.get(0).contains("1.50 MB"), "human-readable size expected, got: " + lines.get(0));
+        assertEquals("Processed 1 repos, total size 1.50 MB", lines.get(1));
+    }
+
+    @Test
+    void defaultOrderKeepsInputOrder() throws Exception {
+        String a = writeCsv("a.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/o/zulu,zulu,1\n"
+                + "https://github.com/o/alpha,alpha,2\n");
+
+        Result r = run(a);
+
+        assertEquals(0, r.exitCode(), "should exit 0");
+        List<String> lines = stdoutLines(r);
+        assertTrue(lines.get(0).contains("[zulu]("), "default order expected, got: " + lines.get(0));
+        assertTrue(lines.get(1).contains("[alpha]("), "default order expected, got: " + lines.get(1));
+    }
+
+    @Test
+    void badExtensionIsRejectedWithNonZeroExit() throws Exception {
+        String txt = writeCsv("bad.txt", "githuburl,reponame,filesize\n");
+
+        Result r = run(txt);
+
+        assertNotEquals(0, r.exitCode(), "unsupported extension should exit non-zero");
+        assertTrue(r.stderr().contains("bad.txt"), "stderr should name the offending file, got: " + r.stderr());
+        assertEquals("", r.stdout(), "nothing should be printed on stderr-only failure");
+    }
+
+    @Test
+    void xlsxInputStillWorksWithNewCli() throws Exception {
+        // Build a small workbook in the same column layout the ExcelReader expects.
+        org.apache.poi.xssf.usermodel.XSSFWorkbook wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+        org.apache.poi.ss.usermodel.Sheet sheet = wb.createSheet("Sheet1");
+        org.apache.poi.ss.usermodel.Row header = sheet.createRow(0);
+        header.createCell(0).setCellValue("githuburl");
+        header.createCell(1).setCellValue("reponame");
+        header.createCell(2).setCellValue("filesize");
+        org.apache.poi.ss.usermodel.Row row = sheet.createRow(1);
+        row.createCell(0).setCellValue("https://github.com/o/xl");
+        row.createCell(1).setCellValue("xlrepo");
+        row.createCell(2).setCellValue("2048");
+
+        File xlsx = tmpDir.resolve("book.xlsx").toFile();
+        try (FileOutputStream out = new FileOutputStream(xlsx)) {
+            wb.write(out);
+        }
+
+        Result r = run(xlsx.getAbsolutePath());
+
+        assertEquals(0, r.exitCode(), "should exit 0 for xlsx input, stderr: " + r.stderr());
+        assertTrue(r.stdout().contains("[xlrepo]("), "xlsx row should print, got: " + r.stdout());
+        assertTrue(r.stdout().contains("2.00 KB"), "expected 2048 bytes formatted, got: " + r.stdout());
+        assertTrue(r.stdout().contains("Processed 1 repos"), "expected summary, got: " + r.stdout());
+    }
+}

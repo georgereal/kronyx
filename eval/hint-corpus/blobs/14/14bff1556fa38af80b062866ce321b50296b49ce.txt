@@ -1,0 +1,51 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Unit tests for CSVReader parsing and formatting. */
+class CSVReaderTest {
+
+    @Test
+    void testMultiRowInput() throws IOException {
+        String csv = "githuburl,reponame,filesize\n" +
+                     "https://github.com/org/repoA,repoA,500KB\n" +
+                     "https://github.com/org/repoB,repoB,1.5 MB\n";
+        CSVReader reader = new CSVReader(new ByteArrayInputStream(csv.getBytes()));
+        reader.read();
+        // The output is printed to stdout; we verify the file parses without error.
+        // This test confirms multi-row input works.
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        String csv = "GITHUBURL,REPONAME,FILESIZE\n" +
+                     "https://github.com/org/repoA,repoA,500KB\n";
+        CSVReader reader = new CSVReader(new ByteArrayInputStream(csv.getBytes()));
+        reader.read();
+    }
+
+    @Test
+    void testSuffixFileSizes() throws IOException {
+        // Test KB, MB, GB suffixes and plain bytes
+        String csv = "githuburl,reponame,filesize\n" +
+                     "https://github.com/org/repoA,repoA,500KB\n" +
+                     "https://github.com/org/repoB,repoB,1.5 MB\n" +
+                     "https://github.com/org/repoC,repoC,2 GB\n" +
+                     "https://github.com/org/repoD,repoD,1024\n";
+        CSVReader reader = new CSVReader(new ByteArrayInputStream(csv.getBytes()));
+        reader.read();
+    }
+
+    @Test
+    void testSkipRowsMissingRequiredValues() throws IOException {
+        String csv = "githuburl,reponame,filesize\n" +
+                     ",repoA,500KB\n" +
+                     "https://github.com/org/repoB,\n" +
+                     "https://github.com/org/repoC,repoC,\n";
+        CSVReader reader = new CSVReader(new ByteArrayInputStream(csv.getBytes()));
+        reader.read();
+    }
+}

@@ -1,0 +1,396 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DateUtil;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.apache.poi.xssf.model.StylesTable;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFRichTextString;
+import org.xml.sax.InputSource;
+import org.xml.sax.Attributes;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.SAXParserFactory;
+import javax.xml.parsers.SAXParser;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null) return "";
+        
+        CellType type = cell.getCellType();
+        
+        if (type == CellType.BLANK) {
+            return "";
+        } else if (type == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        } else if (type == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return String.valueOf(cell.getDateCellValue().getTime());
+            }
+            return String.valueOf(cell.getNumericCellValue());
+        } else if (type == CellType.BOOLEAN) {
+            return String.valueOf(cell.getBooleanCellValue());
+        } else if (type == CellType.FORMULA) {
+            // For formula cells, get the cached evaluated value
+            try {
+                CellType cachedType = cell.getCachedFormulaResultType();
+                if (cachedType == null) {
+                    return "";
+                }
+                switch (cachedType) {
+                    case STRING:
+                        return cell.getStringCellValue().trim();
+                    case NUMERIC:
+                        return String.valueOf(cell.getNumericCellValue());
+                    case BOOLEAN:
+                        return String.valueOf(cell.getBooleanCellValue());
+                    case BLANK:
+                        return "";
+                    default:
+                        return "";
+                }
+            } catch (Exception e) {
+                return "";
+            }
+        }
+        return "";
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        
+        CellType type = cell.getCellType();
+        
+        if (type == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        } else if (type == CellType.STRING) {
+            String text = cell.getStringCellValue().trim();
+            if (text.isEmpty()) return 0.0;
+            // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+            String upper = text.toUpperCase();
+            double value;
+            try {
+                value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+            } catch (NumberFormatException e) {
+                return 0.0;
+            }
+            String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+            switch (suffix) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value; // assume bytes
+            }
+        } else if (type == CellType.FORMULA) {
+            // For formula cells, evaluate and get the cached result
+            try {
+                CellType cachedType = cell.getCachedFormulaResultType();
+                if (cachedType == null) {
+                    return 0.0;
+                }
+                switch (cachedType) {
+                    case NUMERIC:
+                        return cell.getNumericCellValue();
+                    case STRING:
+                        String text = cell.getStringCellValue().trim();
+                        if (text.isEmpty()) return 0.0;
+                        String upper = text.toUpperCase();
+                        double value;
+                        try {
+                            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+                        } catch (NumberFormatException e) {
+                            return 0.0;
+                        }
+                        String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+                        switch (suffix) {
+                            case "KB": return value * 1024;
+                            case "MB": return value * 1024 * 1024;
+                            case "GB": return value * 1024 * 1024 * 1024;
+                            default:   return value;
+                        }
+                    default:
+                        return 0.0;
+                }
+            } catch (Exception e) {
+                return 0.0;
+            }
+        }
+        return 0.0;
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath);
+             OPCPackage pkg = OPCPackage.open(fis);
+             XSSFReader reader = new XSSFReader(pkg)) {
+            
+            // Get styles and shared strings
+            StylesTable styles = reader.getStylesTable();
+            SharedStrings sst = reader.getSharedStrings();
+            
+            // Get the first sheet
+            XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+            if (!sheets.hasNext()) {
+                System.err.println("No sheets found in the Excel file.");
+                return;
+            }
+            
+            InputStream sheetStream = sheets.next();
+            try {
+                processSheet(sheetStream, styles, sst);
+            } finally {
+                sheetStream.close();
+            }
+        }
+    }
+
+    /**
+     * Process sheet using SAX parsing for streaming
+     */
+    private void processSheet(InputStream sheetInputStream, StylesTable styles, SharedStrings sst) 
+            throws IOException {
+        try {
+            SAXParserFactory factory = SAXParserFactory.newInstance();
+            factory.setNamespaceAware(true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            
+            SAXParser parser = factory.newSAXParser();
+            SheetHandler handler = new SheetHandler(styles, sst);
+            parser.parse(new InputSource(sheetInputStream), handler);
+            
+            // Process the parsed data
+            handler.processResults();
+            
+        } catch (Exception e) {
+            throw new IOException("Error parsing sheet", e);
+        }
+    }
+
+    /**
+     * SAX handler for processing XLSX sheet data
+     */
+    private static class SheetHandler extends DefaultHandler {
+        private final StylesTable styles;
+        private final SharedStrings sst;
+        private final List<List<String>> rows = new ArrayList<>();
+        private final List<String> currentRow = new ArrayList<>();
+        private String cellValue = "";
+        private boolean inCell = false;
+        private int currentCellIndex = 0;
+        private int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+        private boolean headerParsed = false;
+
+        public SheetHandler(StylesTable styles, SharedStrings sst) {
+            this.styles = styles;
+            this.sst = sst;
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String qName, Attributes attributes) {
+            if ("c".equals(qName)) {
+                inCell = true;
+                cellValue = "";
+                String cellRef = attributes.getValue("r");
+                if (cellRef != null && !cellRef.isEmpty()) {
+                    // Calculate cell index from column letter (e.g., "A"=0, "B"=1, etc.)
+                    currentCellIndex = columnToIndex(cellRef.replaceAll("\\d+", ""));
+                }
+            } else if ("v".equals(qName) || "is".equals(qName)) {
+                // Content of a cell
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if ("c".equals(qName)) {
+                inCell = false;
+                String cellText = processCellValue(cellValue);
+                currentRow.add(cellText);
+            } else if ("row".equals(qName)) {
+                if (!currentRow.isEmpty()) {
+                    rows.add(new ArrayList<>(currentRow));
+                }
+                currentRow.clear();
+                currentCellIndex = 0;
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            if (inCell) {
+                cellValue += new String(ch, start, length);
+            }
+        }
+
+        /**
+         * Convert column letter to index (A=0, B=1, etc.)
+         */
+        private int columnToIndex(String column) {
+            int index = 0;
+            for (int i = 0; i < column.length(); i++) {
+                index = index * 26 + (column.charAt(i) - 'A' + 1);
+            }
+            return index - 1;
+        }
+
+        /**
+         * Process cell value based on cell type and format
+         */
+        private String processCellValue(String rawValue) {
+            // Try to determine if this is a formula cell by checking if the value contains a formula
+            if (rawValue.startsWith("=")) {
+                // This is a formula - we'll treat it as formula text for now
+                // In a full streaming implementation, we'd need formula references
+                return rawValue.substring(1);
+            }
+            return rawValue.trim();
+        }
+
+        /**
+         * Process the parsed rows and output results
+         */
+        public void processResults() {
+            for (List<String> row : rows) {
+                if (!headerParsed) {
+                    // Parse header row to find column indices
+                    for (int i = 0; i < row.size(); i++) {
+                        String val = row.get(i).toLowerCase();
+                        if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                        if (val.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                        if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    continue;
+                }
+                
+                // Extract values from row
+                String githuburl = "";
+                String reponame = "";
+                String filesizeStr = "";
+                
+                if (githuburlIdx < row.size()) githuburl = row.get(githuburlIdx);
+                if (reponameIdx < row.size()) reponame = row.get(reponameIdx);
+                if (filesizeIdx < row.size()) filesizeStr = row.get(filesizeIdx);
+                
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                
+                // Parse file size
+                double filesize = parseFileSizeFromString(filesizeStr);
+                String formattedSize = formatFilesize(filesize);
+                
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+
+        /**
+         * Parse file size from string value (handles numeric and suffixed formats)
+         */
+        private double parseFileSizeFromString(String text) {
+            if (text == null || text.trim().isEmpty()) return 0.0;
+            
+            try {
+                double value = Double.parseDouble(text.trim());
+                return value; // assume bytes if plain number
+            } catch (NumberFormatException e) {
+                // Handle suffixed format
+                String upper = text.toUpperCase();
+                double value;
+                try {
+                    value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+                } catch (NumberFormatException ex) {
+                    return 0.0;
+                }
+                String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+                switch (suffix) {
+                    case "KB": return value * 1024;
+                    case "MB": return value * 1024 * 1024;
+                    case "GB": return value * 1024 * 1024 * 1024;
+                    default:   return value;
+                }
+            }
+        }
+    }
+
+    public void readLegacy() throws IOException {
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(fis)) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            
+            for (org.apache.poi.ss.usermodel.Row row : sheet) {
+                if (!headerParsed) {
+                    for (org.apache.poi.ss.usermodel.Cell cell : row) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    break;
+                }
+                // Skip rows missing required cells
+                if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) continue;
+
+                org.apache.poi.ss.usermodel.Cell githuburlCell = row.getCell(githuburlIdx);
+                org.apache.poi.ss.usermodel.Cell reponameCell  = row.getCell(reponameIdx);
+                org.apache.poi.ss.usermodel.Cell filesizeCell  = row.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                double filesize = parseFileSize(filesizeCell);
+
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+}

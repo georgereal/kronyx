@@ -16,7 +16,7 @@ const LOOKS_LIKE_COMMAND = /^\s*(?:cd\s+\S+\s*&&\s*)?(?:\.\/)?(?:mvn|mvnw|gradle
 const PROSE_IN_COMMAND = /\s\+\s|\b(?:on|the|prints?|expected|rows?|with|that|to|is|should|must|and)\b(?![=-])/i;
 /** Unknown tool names a planner writes for an edit: create_file, str_replace, replace_in_file, write_text… */
 const WRITE_LIKE_NAME = /^(?:create|write|edit|str_replace|replace|update|append|insert|patch|modify|overwrite|save)(?:_?(?:file|files|text|in_file|content|lines))?$/i;
-const WRITE_TOOLS_NO_PATH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch"]);
+const WRITE_TOOLS_NO_PATH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
 
 /** Step-text verb shapes — shared by board partitioning (loop.ts) and signal
  *  normalization below so they can never disagree about what "work" means. */
@@ -32,7 +32,8 @@ const MAX_COMMAND_CHARS = 200;
 const SOURCE_EXT = /\.(java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md)$/i;
 const SOURCE_EXT_PATTERN = "java|ts|tsx|js|jsx|py|go|rs|c|cc|cpp|h|hpp|cs|rb|php|kt|swift|xml|json|ya?ml|toml|md";
 
-const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|until|both|all|once|that|to|in|for|full)$/i;
+// Prose verbs and fillers that follow a command mention ("how `mvn test` is run", "`mvn test` passes"): the command ends there.
+const COMMAND_TRAILING_PROSE = /^(?:and|then|with|without|succeeds?|passes?|fails?|exits?|is|are|was|were|be|been|run|runs|gets?|works?|confirm(?:ing)?|report(?:ing)?|ensure|ensuring|verify|verification|before|after|while|should|must|so|until|both|all|once|that|to|in|for|full)$/i;
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -103,6 +104,9 @@ function testTargetFile(text: string, planContext: string): string | undefined {
 	return files.size === 1 ? [...files][0] : undefined;
 }
 
+const READ_LEAD_VERBS = new Set(["read", "inspect", "examine", "review", "trace", "open", "study", "understand", "map", "check", "survey", "investigate", "audit", "explore", "locate", "find", "identify", "pin"]);
+const WRITE_LEAD_VERBS = new Set(["implement", "replace", "edit", "modify", "update", "change", "rewrite", "fix", "create", "add", "write", "generate", "scaffold", "introduce", "extend", "refactor", "route", "wire"]);
+
 export function inferStepSignal(text: string, planContext = text): { tool: string; path?: string } | undefined {
 	const command = inferCommandSignal(text);
 	if (command) return command;
@@ -110,8 +114,12 @@ export function inferStepSignal(text: string, planContext = text): { tool: strin
 	// source files over data/resource literals — in "replace the literal X in
 	// Foo.java" the xlsx is data but Foo.java is the edit target.
 	const mentions = fileMentions(text);
-	const readish = /\b(inspect|examine|review|trace|open|pin|study|understand|map|check)\b/i.test(text) || /(?<![\w.])read\b(?!\s*\()/i.test(text);
-	const writeish = /\b(implement|replace|edit|modify|update|change|rewrite|fix|create|add|write|generate|scaffold|introduce|extend|refactor|route|wire)\b/i.test(text);
+	// The step's own verb decides what it is: a step that starts "Run the CLI…" is an execution, not a read, even
+	// when its text mentions a file or a word like "check". Only a leading verb makes a file signal; anything else
+	// is signal-free and is settled by the model's own answer, not by an unrelated read of the file it names.
+	const lead = (text.trim().match(/^[`*_"'(\s]*([A-Za-z]+)/)?.[1] ?? "").toLowerCase();
+	const readish = READ_LEAD_VERBS.has(lead);
+	const writeish = WRITE_LEAD_VERBS.has(lead);
 	const pick = mentions.find((m) => SOURCE_EXT.test(m) && !/\.(xlsx?|csv|pdf|png|jpe?g|gif|zip|jar)$/i.test(m)) ?? classTargetFile(text, planContext) ?? (writeish ? testTargetFile(text, planContext) : undefined);
 	if (!pick) return undefined;
 	// The path as written (basename is fine — ownsMatch handles loose matching).
@@ -152,7 +160,12 @@ const CONSTRAINT_IMPERATIVE = /^\s*(?:then\s+|and\s+|also\s+)?(?:preserve|preser
  *  they only appear in passive/perfect constructions, never as the step's own
  *  imperative. */
 const CONSTRAINT_GERUND = /\b(?:preserving|maintaining|keeping)\b/i;
-const normalizeImplementationStep = (text: string): boolean => IMPLEMENTATION_ACTION.test(text) || CONSTRAINT_IMPERATIVE.test(text) || CONSTRAINT_GERUND.test(text);
+/** A step that opens with a verb naming program behavior is code to write, even without "implement": "Parse CLI
+ *  args: …", "Handle --top=N", "Skip malformed rows". Only at the start of the step, where it is the instruction —
+ *  "read X to see how args are parsed" stays a read. Measured nemotron adv-v10-plan-r4: "Parse CLI args" carried a
+ *  read_file signal on ThreadEstimator.java and closed on the turn-1 read, before a line of code was written. */
+const BEHAVIOR_IMPERATIVE = /^\s*(?:\d+[.)]\s*)?(?:parse|handle|support|skip|sort|dedupe|deduplicate|filter|format|print|output|emit|compute|calculate|convert|reject|return|throw|enforce)\b/i;
+const normalizeImplementationStep = (text: string): boolean => IMPLEMENTATION_ACTION.test(text) || BEHAVIOR_IMPERATIVE.test(text) || CONSTRAINT_IMPERATIVE.test(text) || CONSTRAINT_GERUND.test(text);
 
 /** signal.path survives only when it names an actual file (an extension), not
  *  a glob, a class name, or a directory the model invented. */

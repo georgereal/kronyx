@@ -1,0 +1,20 @@
+{
+ "id": "e62f0d29791d",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r5/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 84,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-DkJcxu/src/main/java/com/threadestimator/ThreadEstimator.java:[120,28] variable rows might not have been initialized\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-DkJcxu/src/main/java/com/threadestimator/ThreadEstimator.java:[120,28] variable rows might not have been initialized\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 120,
+   "column": 28,
+   "message": "variable rows might not have been initialized",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "2d3892b02e90364629e9743ddce1e994cae10233"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "id": "ad9b21929dfa",
+ "run": "results/ide-matrix/adv-qwen-v1-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 145,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28nTWZ && mvn -q compile test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28nTWZ/src/main/java/com/threadestimator/ThreadEstimator.java:[61,50] Alternatives in a multi-catch statement cannot be related by subclassing\n  Alternative java.lang.NumberFormatException is a subclass of alternative java.lang.IllegalArgumentException\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-28nTWZ/src/main/java/com/threadestimator/ThreadEstimator.java:[61,50] Alternatives in a multi-catch statement cannot be related by subclassing\n[ERROR]   Alternative java.lang.NumberFormatException is a subclass of alternative java.lang.IllegalArgumentException\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 61,
+   "column": 50,
+   "message": "Alternatives in a multi-catch statement cannot be related by subclassing",
+   "detail": {
+    "cause": "Alternative java.lang.NumberFormatException is a subclass of alternative java.lang.IllegalArgumentException"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ReportRow.java": "4032dd41f665cabbb5cefb84095880977508a19c",
+  "src/main/java/com/threadestimator/CSVReader.java": "a30166f39c69f8876a97350837013cf4fb3af7c5",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8dadbd5768bf331cf23f6b930d2ee380c5718ced",
+  "src/main/java/com/threadestimator/ExcelReader.java": "96451f4b3e0ff7ec99adfe4bae40051cfb79dbf7"
+ }
+}

@@ -1,0 +1,142 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.*;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.xml.sax.InputSource;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.StringReader;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        if (cell.getCellType() == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return cell.getDateCellValue().toString();
+            }
+            return String.valueOf(cell.getNumericCellValue());
+        }
+        if (cell.getCellType() == CellType.FORMULA) {
+            try {
+                return cell.getStringCellValue().trim();
+            } catch (Exception e) {
+                return String.valueOf(cell.getNumericCellValue());
+            }
+        }
+        return String.valueOf(cell.getCellType());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        if (cell.getCellType() == CellType.FORMULA) {
+            // Evaluate formula to get cached value
+            try {
+                org.apache.poi.xssf.usermodel.XSSFWorkbook xwb = (org.apache.poi.xssf.usermodel.XSSFWorkbook) cell.getSheet().getWorkbook();
+                CellValue cellValue = new org.apache.poi.xssf.usermodel.XSSFFormulaEvaluator(xwb).evaluate(cell);
+                if (cellValue.getCellType() == CellType.NUMERIC) {
+                    return cellValue.getNumberValue();
+                }
+                if (cellValue.getCellType() == CellType.STRING) {
+                    String text = cellValue.getStringValue().trim();
+                    if (text.isEmpty()) return 0.0;
+                    String upper = text.toUpperCase();
+                    double value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+                    String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+                    switch (suffix) {
+                        case "KB": return value * 1024;
+                        case "MB": return value * 1024 * 1024;
+                        case "GB": return value * 1024 * 1024 * 1024;
+                        default:   return value;
+                    }
+                }
+            } catch (Exception e) {
+                // Fallback to string value
+            }
+        }
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(new FileInputStream(filePath))) {
+            XSSFReader reader = new XSSFReader(pkg);
+            // Read shared strings table first for string cell values
+            ReadOnlySharedStringsTable sharedStrings = new ReadOnlySharedStringsTable(pkg);
+            XSSFSheetXMLHandler.SheetContentsHandler sheetHandler = new XSSFSheetXMLHandler.SheetContentsHandler() {
+                private boolean headerParsed = false;
+                private int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+                private XSSFFormulaEvaluator formulaEvaluator = null;
+                
+                @Override
+                public void startRow(int rowIndex) {
+                }
+                
+                @Override
+                public void endRow(int rowIndex) {
+                }
+                
+                @Override
+                public void cell(String cellRef, String cellType, String cellValue, XSSFCell(cellRef, cellType, cellValue) {
+                }
+                
+                @Override
+                public void headerFooter(String text, boolean isHeader, String tagName) {
+                }
+            };
+            
+            XMLReader parser = XMLReaderFactory.createXMLReader();
+            parser.setContentHandler(new XSSFSheetXMLHandler(sharedStrings, null, sheetHandler, false));
+            
+            for (Iterator<InputStream> sheets = reader.getSheetsData(); sheets.hasNext(); ) {
+                InputStream sheetStream = sheets.next();
+                parser.parse(new InputSource(sheetStream));
+                sheetStream.close();
+            }
+        }
+    }
+}

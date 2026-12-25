@@ -1,0 +1,32 @@
+{
+ "id": "9a3a3cfb480e",
+ "run": "results/ide-matrix/csv-solar-v5b-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 179,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PNYjNk && mvn -q compile; echo \"COMPILE EXIT: $?\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PNYjNk/src/main/java/com/threadestimator/ThreadEstimator.java:[31,31] incompatible types: bad type in switch expression\n    com.threadestimator.CSVReader cannot be converted to java.io.Reader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PNYjNk/src/main/java/com/threadestimator/ThreadEstimator.java:[32,32] incompatible types: bad type in switch expression\n    com.threadestimator.ExcelReader cannot be converted to java.io.Reader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PNYjNk/src/main/java/com/threadestimator/ThreadEstimator.java:[31,31] incompatible types: bad type in switch expression\n[ERROR]     com.threadestimator.CSVReader cannot be converted to java.io.Reader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PNYjNk/src/main/java/com/threadestimator/ThreadEstimator.java:[32,32] incompatible types: bad type in switch expression\n[ERROR]     com.threadestimator.ExcelReader cannot be converted to java.io.Reader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 31,
+   "column": 31,
+   "message": "incompatible types: bad type in switch expression",
+   "detail": {
+    "cause": "com.threadestimator.CSVReader cannot be converted to java.io.Reader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 32,
+   "column": 32,
+   "message": "incompatible types: bad type in switch expression",
+   "detail": {
+    "cause": "com.threadestimator.ExcelReader cannot be converted to java.io.Reader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "f12a2bf5f910237a55ef9dc3907cd5d16340ecc8",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ae370e8e4a3a29a0b10e259abcd041ecd0ef7ffb"
+ }
+}

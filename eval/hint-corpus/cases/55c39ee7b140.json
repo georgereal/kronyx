@@ -1,0 +1,86 @@
+{
+ "id": "55c39ee7b140",
+ "run": "results/ide-matrix/l1-se-qwen-or-r6/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 288,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[71,14] cannot find symbol\n  symbol:   class OPCPackage\n  location: class com.threadestimator.ExcelReader  [× 8 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[71,31] cannot find symbol\n  symbol:   variable OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[75,18] cannot find symbol\n  symbol:   class RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[76,18] cannot find symbol\n  symbol:   class XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[76,42] cannot find symbol\n  symbol:   class XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[77,17] cannot find symbol\n  symbol:   class SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[77,48] cannot find symbol\n  symbol:   class SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[79,46] cannot find symbol\n  symbol:   class InputSource\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[71,14] cannot find symbol\n[ERROR]   symbol:   class OPCPackage\n[ERROR]   location: class com.threadestimator.ExcelReader  [× 8 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[71,31] cannot find symbol\n[ERROR]   symbol:   variable OPCPackage\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[75,18] cannot find symbol\n[ERROR]   symbol:   class RowData\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[76,18] cannot find symbol\n[ERROR]   symbol:   class XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[76,42] cannot find symbol\n[ERROR]   symbol:   class XSSFReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[77,17] cannot find symbol\n[ERROR]   symbol:   class SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[77,48] cannot find symbol\n[ERROR]   symbol:   class SheetDataHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-5OuXK9/src/main/java/com/threadestimator/ExcelReader.java:[79,46] cannot find symbol\n[ERROR]   symbol:   class InputSource\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 71,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class OPCPackage",
+    "location": "class com.threadestimator.ExcelReader  [× 8 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 71,
+   "column": 31,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable OPCPackage"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 75,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RowData"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 76,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 76,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 77,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetDataHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 77,
+   "column": 48,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SheetDataHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 79,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class InputSource"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "6bddc872fe6bf3f28c51a8e5a3c445bad1b73b37"
+ }
+}

@@ -1,0 +1,34 @@
+{
+ "id": "d39f12af18fb",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 100,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[203,50] double cannot be dereferenced\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[221,25] incompatible types: com.threadestimator.RepoReader.RepoRow cannot be converted to com.threadestimator.RepoReader.RawRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[224,32] incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[203,50] double cannot be dereferenced\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[221,25] incompatible types: com.threadestimator.RepoReader.RepoRow cannot be converted to com.threadestimator.RepoReader.RawRow\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/RepoReader.java:[224,32] incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [H",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 203,
+   "column": 50,
+   "message": "double cannot be dereferenced",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 221,
+   "column": 25,
+   "message": "incompatible types: com.threadestimator.RepoReader.RepoRow cannot be converted to com.threadestimator.RepoReader.RawRow",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoReader.java",
+   "line": 224,
+   "column": 32,
+   "message": "incompatible types: java.util.List<com.threadestimator.RepoReader.RawRow> cannot be converted to java.util.List<com.threadestimator.RepoReader.RepoRow>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "51d10e3c0afba35ef2f8e3e039372a91abe0fa3c"
+ }
+}

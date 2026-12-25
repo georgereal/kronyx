@@ -16,6 +16,11 @@ export interface Gate {
 }
 
 /** Model-outcome measurement — reported, folded into profiles, not a regression. */
+/** Input growth (last request / first request) above which a run's context is not bounded. One number for the
+ *  scenario gate and the post-run check: two thresholds for one measurement disagreed (5.22x failed the gate at
+ *  4x and passed post-run at 6x). */
+export const INPUT_GROWTH_CEILING = 4;
+
 export const modelGate = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "model" });
 /** Harness invariant — the hard contract. */
 export const harnessGate = (name: string, pass: boolean, detail?: string): Gate => ({ name, pass, detail, kind: "harness" });
@@ -45,7 +50,7 @@ export function sharedGates(a: Analysis): Gate[] {
 		h("wire inputs captured", a.contextShape.modelRequestEvents > 0, fmt(a.contextShape.modelRequestEvents)),
 		h("every tool result enveloped", a.envelopes.withEnvelope === a.envelopes.finished, `${a.envelopes.withEnvelope}/${a.envelopes.finished}`),
 		h("no oversized tool outputs", a.envelopes.oversizedOutputs === 0, fmt(a.envelopes.oversizedOutputs)),
-		h("input growth bounded", a.inputGrowthRatio < 4, `${a.inputGrowthRatio}x`),
+		h("input growth bounded", a.inputGrowthRatio < INPUT_GROWTH_CEILING, `${a.inputGrowthRatio}x (ceiling ${INPUT_GROWTH_CEILING}x)`),
 		// Conditional invariants — they assert the harness responded correctly
 		// to whatever the model did, so they hold in successful AND failed runs.
 		h("finish refused while work open", a.finishRefusalCorrect, a.finishRefusalCorrect ? undefined : "model finished with open work, no refusal"),

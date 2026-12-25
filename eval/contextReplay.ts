@@ -14,8 +14,8 @@
  */
 import { readFileSync } from "node:fs";
 import type { SessionEvent } from "../src/harness/core/contracts";
-import { collapseOldWrites, project, type Message } from "../src/harness/core/projections";
-import { buildHarnessContextProjection, countMessagesTokens } from "../src/context/adapters/harnessProjection";
+import { groupToolResults, project, type Message } from "../src/harness/core/projections";
+import { buildHarnessContextProjection, countMessagesTokens, type WorkingFilesBudget } from "../src/context/adapters/harnessProjection";
 import { inputBudgetForWindow } from "../src/context/budget/allocate";
 
 export interface TurnComposition {
@@ -83,17 +83,17 @@ export function composition(turn: number, messages: readonly Message[]): TurnCom
 	return c;
 }
 
-export function replay(events: readonly SessionEvent[], opts: { runId?: string; workingFiles?: boolean | "written"; window?: number; find?: readonly string[]; taskScope?: boolean; dump?: number } = {}): TurnComposition[] {
+export function replay(events: readonly SessionEvent[], opts: { runId?: string; workingFiles?: boolean | "written"; wf?: WorkingFilesBudget; window?: number; find?: readonly string[]; taskScope?: boolean; dump?: number } = {}): TurnComposition[] {
 	const runId = opts.runId ?? (events.find((e) => e.type === "run.status") as { runId?: string } | undefined)?.runId;
 	const budget = inputBudgetForWindow(opts.window ?? 256_000);
-	const wf = opts.workingFiles === "written" ? { maxFiles: 3, maxChars: 30_000, maxFileChars: 20_000, scope: "written" as const } : opts.workingFiles ? { maxFiles: 4, maxChars: 40_000, maxFileChars: 25_000 } : undefined;
+	const wf = opts.wf ?? (opts.workingFiles === "written" ? { maxFiles: 3, maxChars: 30_000, maxFileChars: 20_000, scope: "written" as const } : opts.workingFiles ? { maxFiles: 4, maxChars: 40_000, maxFileChars: 25_000 } : undefined);
 	const requests = events.filter((e) => e.type === "model.request" && (e as { runId?: string }).runId === runId);
 	let prev: readonly Message[] | undefined;
 	return requests.map((r, i) => {
 		const state = project(events.filter((e) => e.seq < r.seq));
 		const ctx = buildHarnessContextProjection(state, [], "", runId, budget, wf, opts.taskScope ? { mode: "task" } : undefined);
 		// The adapters elide old write arguments on the wire (groupToolResults) — measure what is sent.
-		const sent = collapseOldWrites(ctx.messages);
+		const sent = groupToolResults(ctx.messages);
 		const row = composition(i + 1, sent);
 		if (prev) {
 			let j = 0;
@@ -130,7 +130,12 @@ function main(): void {
 	const arg = (k: string) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 	const events = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l) as SessionEvent);
 	const find = arg("find")?.split(",").filter(Boolean);
-	const rows = replay(events, { runId: arg("run"), find, workingFiles: process.argv.includes("--pin-written") ? "written" : process.argv.includes("--working-files"), taskScope: process.argv.includes("--task-scope"), dump: arg("dump") ? Number(arg("dump")) : undefined });
+	// Live working-files caps: --wf-files=24 --wf-chars=200000 --wf-file-chars=60000 [--wf-scope=written|all] [--wf-front]
+	const wfFiles = arg("wf-files");
+	const wf: WorkingFilesBudget | undefined = wfFiles
+		? { maxFiles: Number(wfFiles), maxChars: Number(arg("wf-chars") ?? 200_000), maxFileChars: Number(arg("wf-file-chars") ?? 60_000), scope: arg("wf-scope") === "written" ? "written" : "all", placement: process.argv.includes("--wf-front") ? "front" : "tail" }
+		: undefined;
+	const rows = replay(events, { runId: arg("run"), find, wf, workingFiles: process.argv.includes("--pin-written") ? "written" : process.argv.includes("--working-files"), taskScope: process.argv.includes("--task-scope"), dump: arg("dump") ? Number(arg("dump")) : undefined });
 	const every = Number(arg("every") ?? 5);
 	const k = (n: number) => `${(n / 1000).toFixed(1)}k`;
 	console.log("| turn | tokens | notes (n) | narration | call args | tool results | state |\n|---|---|---|---|---|---|---|");

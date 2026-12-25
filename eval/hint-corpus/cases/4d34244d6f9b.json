@@ -1,0 +1,44 @@
+{
+ "id": "4d34244d6f9b",
+ "run": "results/ide-matrix/l1-se-qwen-or-r3/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 274,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA && mvn compile 2>&1 | grep -A15 \"ERROR\" | head -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[195,27] method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[469,17] method read() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[277,13] cannot find symbol\n  symbol:   class SharedStringsTable\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[434,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[INFO] 4 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.780 s\n[INFO] Finished at: 2026-12-16T22:59:40+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[195,27] method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[469,17] method read() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[277,13] cannot find symbol\n[ERROR]   symbol:   class SharedStringsTable\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xK4itA/src/main/java/com/threadestimator/ExcelReader.java:[434,40] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 195,
+   "column": 27,
+   "message": "method formatFilesizeStatic(double) is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 469,
+   "column": 17,
+   "message": "method read() is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 277,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStringsTable",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 434,
+   "column": 40,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "d00f9cafc81c7abf0bf5ce010210d1969282fda6"
+ }
+}

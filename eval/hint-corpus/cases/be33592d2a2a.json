@@ -1,0 +1,22 @@
+{
+ "id": "be33592d2a2a",
+ "run": "results/ide-matrix/l1-ctx-qwen-or-r2/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 230,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8xZjty && mvn compile 2>&1 | tail -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8xZjty/src/main/java/com/threadestimator/ExcelReader.java:[69,35] no suitable constructor found for SXSSFWorkbook(java.io.FileInputStream)\n[ERROR]     constructor org.apache.poi.xssf.streaming.SXSSFWorkbook.SXSSFWorkbook(org.apache.poi.xssf.usermodel.XSSFWorkbook) is not applicable\n[ERROR]       (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook)\n[ERROR]     constructor org.apache.poi.xssf.streaming.SXSSFWorkbook.SXSSFWorkbook(int) is not applicable\n[ERROR]       (argument mismatch; java.io.FileInputStream cannot be converted to int)\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 69,
+   "column": 35,
+   "message": "no suitable constructor found for SXSSFWorkbook(java.io.FileInputStream)",
+   "detail": {
+    "cause": "constructor org.apache.poi.xssf.streaming.SXSSFWorkbook.SXSSFWorkbook(org.apache.poi.xssf.usermodel.XSSFWorkbook) is not applicable (argument mismatch; java.io.FileInputStream cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook) constructor org.apache.poi.xssf.streaming.SXSSFWorkbook.SXSSFWorkbook(int) is not applicable (argument mismatch; java.io.FileInputStream cannot be converted to int)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "1f916359ab46eb1c97c11b7e8a020abda92b20d5"
+ }
+}

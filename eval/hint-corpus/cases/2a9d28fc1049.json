@@ -1,0 +1,40 @@
+{
+ "id": "2a9d28fc1049",
+ "run": "results/ide-matrix/adv-nemotron-v6-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 155,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[91,14] cannot find symbol\n  symbol:   class RowData\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[156,43] non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[179,41] cannot find symbol\n  symbol:   class RowData\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[91,14] cannot find symbol\n[ERROR]   symbol:   class RowData\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[156,43] non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-E97lKc/src/main/java/com/threadestimator/ThreadEstimator.java:[179,41] cannot find symbol\n[ERROR]   symbol:   class RowData\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 91,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RowData",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 156,
+   "column": 43,
+   "message": "non-static method parseCSVRow(java.lang.String[]) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 179,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class RowData",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8d7ec29633bffe0c21a376e9bb739b0ada7fd113"
+ }
+}

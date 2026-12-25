@@ -1,0 +1,21 @@
+{
+ "id": "aa5f18cbf5ae",
+ "run": "results/ide-matrix/csv-nemotron-r26/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 198,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[39,1] class, interface, enum, or record expected\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/ThreadEstimator.java:[39,1] class, interface, enum, or record expected\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 39,
+   "column": 1,
+   "message": "class, interface, enum, or record expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7d1117538fc3be6964292277fe0a9419e1c4e6f2",
+  "src/main/java/com/threadestimator/CSVReader.java": "73eeb0d58b083cee3d7ba099080fe24161d6ed7b"
+ }
+}

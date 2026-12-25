@@ -1,0 +1,163 @@
+package com.threadestimator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import java.io.IOException;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the CSV input path.
+ */
+class CSVReaderTest {
+
+    // ---------- helpers ----------
+
+    /** Write CSV content to a temp file and return its path. Caller must delete it later. */
+    private static String writeTempCsv(String content) throws IOException {
+        java.io.File tmp = java.io.File.createTempFile("csvtest-", ".csv");
+        tmp.deleteOnExit();
+        java.nio.file.Files.writeString(tmp.toPath(), content, StandardCharsets.UTF_8);
+        return tmp.getAbsolutePath();
+    }
+
+    /** Capture System.out during a lambda run, restoring the original stream afterward. */
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out); // ensure restored even if test failed
+    }
+
+    /** Run {@code runnable} while capturing stdout, returning the captured text. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut); // always restore
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    /** Helper: call reader.read() inside captureStdout without checked-exception problems. */
+    private static String readAndCapture(CSVReader reader) {
+        return captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (java.io.IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testMultiRow_AllRowsPrintedInOrder() throws IOException {
+        String csv = String.join("\n",
+                "githuburl,reponame,filesize",
+                "https://github.com/org/alpha,alpha,512KB",
+                "https://github.com/org/beta,beta,1.5 MB",
+                "https://github.com/org/gamma,Gamma Utils,2 GB",
+                "https://github.com/org/delta,delta,1024",
+                "") ;
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        assertEquals("""
+                [alpha](https://github.com/org/alpha),alpha,512.00 KB
+                [beta](https://github.com/org/beta),beta,1.50 MB
+                [Gamma Utils](https://github.com/org/gamma),Gamma Utils,2.00 GB
+                [delta](https://github.com/org/delta),delta,1024 B
+                """.stripTrailing() + "\n", output);
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        String csv = "GitHubURL,RepoName,FileSize\n"
+                + "https://github.com/org/repo7,repo7,2097152\n"
+                + "https://github.com/org/repo8,R8,2 GB\n";
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        assertTrue(output.contains("[repo7]("), "case-insensitive header matching should work");
+        assertTrue(output.contains("2.00 MB"), "2097152 bytes = 2.00 MB");
+        assertTrue(output.contains("[R8]("), "second row should still print with mixed-case headers");
+        assertTrue(output.contains("2.00 GB"), "2 GB should format as 2.00 GB");
+    }
+
+    @Test
+    void testSuffixBasedSizes() throws IOException {
+        String csv = "githuburl,reponame,filesize\n"
+                + "https://github.com/org/a,a,500KB\n"
+                + "https://github.com/org/b,b,1.5 MB\n"
+                + "https://github.com/org/c,c,2 GB\n"
+                + "https://github.com/org/d,d,512\n"
+                + "https://github.com/org/e,e,1048576\n";
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        // Non-byte units always use %.2f; plain byte values use %.0f with " B".
+        assertTrue(output.contains("[a](") && output.contains("500.00 KB"), "500KB = 500.00 KB");
+        assertTrue(output.contains("[b](") && output.contains("1.50 MB"), "1.5 MB = 1.50 MB");
+        assertTrue(output.contains("[c](") && output.contains("2.00 GB"), "2 GB = 2.00 GB");
+        assertTrue(output.contains("[d](") && output.contains("512 B"), "plain 512 stays bytes");
+        assertTrue(output.contains("[e](") && output.contains("1.00 MB"), "1048576 bytes = 1.00 MB");
+    }
+
+    @Test
+    void testMissingValues_SkipsRows() throws IOException {
+        String csv = "githuburl,reponame,filesize\n"
+                + "https://github.com/org/skipme,,1024\n"           // missing reponame
+                + ",missingurl,1024\n"                               // missing githuburl
+                + "https://github.com/org/ok,ok,1024\n";             // valid row
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        assertFalse(output.contains("skipme"), "row with missing reponame should be skipped");
+        assertFalse(output.contains("missingurl"), "row with missing githuburl should be skipped");
+        assertTrue(output.contains("[ok]("), "valid row should still print");
+        assertTrue(output.contains("1.00 KB"), "valid row should have its formatted size");
+    }
+
+    @Test
+    void testMissingHeaderColumn_NoDataRows() throws IOException {
+        String csv = "githuburl,filesize\n"
+                + "https://github.com/org/repo4,1024\n";
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        assertFalse(output.contains("repo4"), "should NOT print rows when a required header is missing");
+    }
+
+    @Test
+    void testQuotedFieldsWithCommas() throws IOException {
+        String csv = "githuburl,reponame,filesize\n"
+                + "https://github.com/org/repo,\"Utils, with comma\",1 KB\n";
+
+        String output = readAndCapture(new CSVReader(writeTempCsv(csv)));
+
+        assertTrue(output.contains("[Utils, with comma](https://github.com/org/repo)"),
+                "quoted repo name containing a comma should be unquoted and preserved");
+        assertTrue(output.contains("1.00 KB"), "row should be processed correctly");
+    }
+
+    @Test
+    void testEmptyFile_NoRowsPrinted() throws IOException {
+        String output = readAndCapture(new CSVReader(writeTempCsv("")));
+
+        assertEquals("", output.trim(), "empty CSV should produce no output");
+    }
+
+    @Test
+    void testNonExistentFile_ThrowsIOException() {
+        assertThrows(IOException.class,
+                () -> new CSVReader("/nonexistent/path/file.csv").read(),
+                "reading a nonexistent CSV should throw IOException");
+    }
+}

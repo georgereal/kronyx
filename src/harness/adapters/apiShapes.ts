@@ -20,6 +20,9 @@ export interface ShapeConstraints {
 	stateless?: boolean;
 	/** Provider-specific request-body extras for this shape (reasoning opt-ins etc.), keyed off the model id. */
 	extras?: (modelId: string) => Record<string, unknown>;
+	/** Models whose tool schemas go out in strict form on this shape: the provider constrains generation to the
+	 *  schema, so a call's arguments always parse and carry the declared fields. */
+	strictTools?: (modelId: string) => boolean;
 }
 
 export type ShapeTable = Partial<Record<ApiShape, ShapeConstraints>>;
@@ -72,6 +75,15 @@ const vercelResponsesExtras = (modelId: string): Record<string, unknown> => {
 	return REASONING_CAPABLE.test(modelId) ? { reasoning: { effort: "medium" } } : {};
 };
 
+/** OpenRouter routes these to endpoints that list structured outputs (nemotron-3.5-lightning: Fireworks, DeepInfra,
+ *  CoreWeave, Darkbloom). Opt-in per model family: a provider without schema-constrained decoding may refuse the
+ *  request, so a family is added only after a run against it. */
+/*  Off for every family since 2026-12-24. The nemotron edit calls on record show a string ending at a bare `"` only under
+ *  constrained decoding: with the `call_` upstream, 0 of 251 calls were cut without strict, and 3 of 10 were cut with it
+ *  (adv-v10-plan-r18). The family test stays so a measured family can be re-enabled here. */
+const STRICT_FAMILIES = undefined as RegExp | undefined;
+const openrouterStrictTools = (modelId: string): boolean => !!STRICT_FAMILIES && STRICT_FAMILIES.test(modelId) && !/:free\b/i.test(modelId);
+
 const CHAT_AND_CLINE: ShapeTable = { chat: { extras: qwenChatExtras }, cline: {} };
 
 /**
@@ -93,7 +105,7 @@ export function providerShapes(providerId: string, baseUrl = ""): ShapeTable {
 		case "vercel-ai-gateway":
 			return { cline: {}, chat: { extras: qwenChatExtras }, responses: { extras: vercelResponsesExtras } };
 		case "openrouter":
-			return { cline: {}, chat: { extras: qwenChatExtras }, responses: { stateless: true, extras: openrouterResponsesExtras } };
+			return { cline: {}, chat: { extras: qwenChatExtras, strictTools: openrouterStrictTools }, responses: { stateless: true, extras: openrouterResponsesExtras, strictTools: openrouterStrictTools } };
 		case "anthropic":
 			return { cline: {} };
 		case "azure":

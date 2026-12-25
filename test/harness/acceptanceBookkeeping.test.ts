@@ -112,6 +112,26 @@ describe("harness-run acceptance (bookkeeping is facts)", () => {
 		expect(events.some((e) => e.type === "task.updated" && (e as { reason?: string }).reason === "harness: acceptance check passed")).toBe(false);
 	});
 
+	it("a passing check closes an open verification step, but not a step whose file was never written", async () => {
+		const withVerify = [...steps, { id: "sv", text: "Ensure the tests pass", signal: { tool: "run_command" } }, { id: "s3", text: "Add formula handling to `FormulaCells.java`", signal: { tool: "write_file", path: "src/main/java/com/x/FormulaCells.java" } }];
+		const { events } = await run(
+			[
+				acting(plan(withVerify)),
+				acting(call("w", "write_file", { path: "src/main/java/com/x/ExcelReader.java", content: "class ExcelReader {}" })),
+				acting(call("c", "run_command", { command: "mvn compile" })),
+				finish(),
+			],
+			() => ({ ok: true, detail: "exit 0" }),
+		);
+		// Mid-run: the passing check closes the verification step at once and leaves the file step alone.
+		// (The stop-time close is a separate, later rule, so compare positions against the check's note.)
+		const checkAt = events.findIndex((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "acceptance.harness-check");
+		const doneAt = (id: string) => events.findIndex((e) => e.type === "step.updated" && (e as { stepId?: string; to?: string }).stepId === id && (e as { to?: string }).to === "done");
+		expect(doneAt("sv")).toBeGreaterThan(-1);
+		expect(doneAt("sv")).toBeLessThan(checkAt);
+		expect(doneAt("s3") === -1 || doneAt("s3") > checkAt).toBe(true);
+	});
+
 	it("a failing check is reported with its output and leaves the task open", async () => {
 		const { events } = await run(
 			[
@@ -152,7 +172,11 @@ describe("harness-run acceptance (bookkeeping is facts)", () => {
 			[acting(strongerPlan), acting(call("w", "write_file", { path: "src/main/java/com/x/ExcelReader.java", content: "x" })), acting(call("c", "run_command", { command: "mvn compile" })), finish()],
 			() => ({ ok: true, detail: "exit 0" }),
 		);
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "acceptance.harness-check")).toBe(false);
+		// The unrelated `mvn compile` must not trigger the check; the stop does (eager acceptance).
+		const noteAt = events.findIndex((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "acceptance.harness-check");
+		const unrelatedAt = events.findIndex((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "c");
+		expect(unrelatedAt).toBeGreaterThanOrEqual(0);
+		expect(noteAt).toBeGreaterThan(unrelatedAt);
 	});
 
 	it("a compound acceptance is proven by separate segment runs (csv-solar-r3)", async () => {

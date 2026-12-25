@@ -57,7 +57,7 @@ describe("edit_file conformance", () => {
 	it("matches old_text whose first line lacks its indentation", async () => {
 		const out = await run({
 			path: "src/ExcelReader.java",
-			edits: [{ old_text: "private double parseFileSize(String text) {\n        String clean", new_text: "private double parseFileSize(String text) {\n        String clean" }],
+			edits: [{ old_text: "private double parseFileSize(String text) {\n        String clean", new_text: "private double parseFileSize(String text) {\n        // parse\n        String clean" }],
 		});
 		expect(out).toMatch(/applied 1 of 1/);
 	});
@@ -90,8 +90,8 @@ describe("edit_file conformance", () => {
 	// does not have to compare two blocks by eye.
 	it("a non-matching edit names the first line where old_text departs from the file", async () => {
 		const message = await run({ path: "src/ExcelReader.java", edits: [{ old_text: "public class ExcelReader {\n  private static final String X = \"[^\\\\\\\"]\";", new_text: "x" }] }).then(() => "no error", (e: unknown) => (e instanceof Error ? e.message : String(e)));
-		expect(message).toMatch(/old_text line 2 is /);
-		expect(message).toMatch(/but line \d+ of the file is /);
+		expect(message).toMatch(/old_text line 1 matches line \d+ of the file, then old_text line 2 differs from line \d+ of the file/);
+		expect(message).toMatch(/\(column \d+\): your old_text has /);
 		expect(read()).toBe(JAVA);
 	});
 
@@ -110,12 +110,15 @@ describe("edit_file conformance", () => {
 
 describe("edit_file reports a broken literal it just wrote", () => {
 	// r31 T12: the successful edit wrote a Java string with no closing quote; the echo did not say so.
-	it("names the line that no longer parses in the success result", async () => {
-		const out = await run({
+	// Refused since the r18 review: a cut-off new_text that leaves a balanced file with an open string is not written
+	// (nemotron adv-v10-plan-r18 T5 deleted half a line that way); the refusal names the edit and the fix.
+	it("refuses an edit that leaves a string literal open, naming the edit", async () => {
+		const out = await Promise.resolve(run({
 			path: "src/ExcelReader.java",
 			edits: [{ old_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", "");', new_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", "");\n        String csv = "githuburl,reponame,filesize\\n' }],
-		});
-		expect(out).toMatch(/applied 1 of 1/);
-		expect(out).toMatch(/src\/ExcelReader\.java:\d+ has an unclosed string literal/);
+		})).then(() => "applied", (e: Error) => e.message);
+		expect(out).toMatch(/string literal left open/);
+		expect(out).toMatch(/Edit 1's new_text ends/);
+		expect(out).toMatch(/replace_lines/);
 	});
 });

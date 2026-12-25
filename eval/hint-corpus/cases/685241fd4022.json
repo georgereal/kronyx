@@ -1,0 +1,22 @@
+{
+ "id": "685241fd4022",
+ "run": "results/ide-matrix/adv-solar-v21-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 310,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/CsvReader.java:[51,37] incompatible types: possible lossy conversion from long to int\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZggBH6/src/main/java/com/threadestimator/CsvReader.java:[51,37] incompatible types: possible lossy conversion from long to int\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CsvReader.java",
+   "line": 51,
+   "column": 37,
+   "message": "incompatible types: possible lossy conversion from long to int",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/BaseReader.java": "3a1958e925a5beed54fad04ad255093edf7bd5c1",
+  "src/main/java/com/threadestimator/ExcelReader.java": "0a0c3d5a46d5e65cbb339cede4c5a1920f1c1208",
+  "src/main/java/com/threadestimator/CsvReader.java": "5a1158e049ef73ada18410fb8cf3fae0c10e7506"
+ }
+}

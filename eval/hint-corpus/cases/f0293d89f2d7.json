@@ -1,0 +1,122 @@
+{
+ "id": "f0293d89f2d7",
+ "run": "results/ide-matrix/l1-ctx-qwen-or-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 195,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP && mvn compile -q 2>&1 | head -50",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[25,34] cannot find symbol\n  symbol:   class Cell  [× 6 occurrences in output]\n  location: class com.threadestimator.ExcelStreamingReader  [× 12 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[34,34] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[26,51] cannot find symbol\n  symbol:   variable CellType  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[27,35] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[36,35] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[80,29] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[82,17] cannot find symbol\n  symbol:   class SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[85,59] incompatible types: int cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[92,26] cannot find symbol\n  symbol:   class Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[94,34] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[95,59] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[111,25] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[112,25] cannot find symbol\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[113,25] cannot find symbol\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[25,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelStreamingReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[34,34] cannot find symbol\n[ERROR]   symbol:   class Cell\n[ERROR]   location: class com.threadestimator.ExcelStreamingReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-bpajCP/src/main/java/com/threadestimator/ExcelStreamingReader.java:[26,51] cannot find symbol\n[ERROR]   symbol:   variable CellType\n[ERROR]   location: class com.threadestimator.ExcelStreamingReader",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 25,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Cell",
+    "location": "class com.threadestimator.ExcelStreamingReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 34,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 26,
+   "column": 51,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable CellType"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 27,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 36,
+   "column": 35,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 80,
+   "column": 29,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 82,
+   "column": 17,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SharedStringsTable"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 85,
+   "column": 59,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 92,
+   "column": 26,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Row"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 94,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 95,
+   "column": 59,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 111,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 112,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelStreamingReader.java",
+   "line": 113,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelStreamingReader.java": "19a9f33bf8790ecd1ead12e8fc71c87f0d8501cd"
+ }
+}

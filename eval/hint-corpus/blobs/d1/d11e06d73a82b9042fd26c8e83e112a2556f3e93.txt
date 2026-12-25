@@ -1,0 +1,143 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+
+class CSVReaderTest {
+
+    @AfterEach
+    void restoreOut() {
+        System.setOut(System.out);
+    }
+
+    /** Capture System.out during a lambda run, restoring the original stream afterward. */
+    private static String captureStdout(Runnable runnable) {
+        java.io.PrintStream originalOut = System.out;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(baos));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void testMultiRowInput() {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/org/repo1,repo1,1024\n"
+                   + "https://github.com/org/repo2,repo2,2048\n";
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(baos));
+
+        try {
+            CSVReader reader = new CSVReader(csv);
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String output = baos.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("[repo1]("), "first row should print");
+        assertTrue(output.contains("[repo2]("), "second row should print");
+        assertTrue(output.contains("repo1"), "repo1 should appear in output");
+        assertTrue(output.contains("repo2"), "repo2 should appear in output");
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() {
+        String csv = "GithubUrl,REPONAME,fileSize\n"
+                   + "https://github.com/org/repo1,repo1,1024\n";
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(baos));
+
+        try {
+            CSVReader reader = new CSVReader(csv);
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String output = baos.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("[repo1]("), "case-insensitive header matching should work");
+        assertTrue(output.contains("repo1"), "repo1 should appear in output");
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/org/repoA,repoA,500KB\n"
+                   + "https://github.com/org/repoB,repoB,1.5 MB\n"
+                   + "https://github.com/org/repoC,repoC,2 GB\n";
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(baos));
+
+        try {
+            CSVReader reader = new CSVReader(csv);
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String output = baos.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("repoA"), "repoA should appear in output");
+        assertTrue(output.contains("repoB"), "repoB should appear in output");
+        assertTrue(output.contains("repoC"), "repoC should appear in output");
+        // Check that KB/MB/GB suffixes are parsed (exact format depends on formatFilesize)
+        assertTrue(output.contains("KB") || output.contains("KB "), "500KB should be formatted with KB suffix");
+    }
+
+    @Test
+    void testMissingRequiredColumnsError() {
+        String csv = "name,other\n"
+                   + "value,more\n";
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(baos));
+
+        try {
+            CSVReader reader = new CSVReader(csv);
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String output = baos.toString(StandardCharsets.UTF_8);
+        // Missing required columns should result in no output (or error message)
+        assertTrue(output.isEmpty() || output.contains("Required columns not found"),
+            "missing required columns should cause error or no output");
+    }
+
+    @Test
+    void testBlankReponameIsSkipped() {
+        String csv = "githuburl,reponame,filesize\n"
+                   + "https://github.com/org/,,1024\n";
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        System.setOut(new PrintStream(baos));
+
+        try {
+            CSVReader reader = new CSVReader(csv);
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String output = baos.toString(StandardCharsets.UTF_8);
+        assertFalse(output.contains("repo"), "row with blank reponame should be skipped");
+    }
+}

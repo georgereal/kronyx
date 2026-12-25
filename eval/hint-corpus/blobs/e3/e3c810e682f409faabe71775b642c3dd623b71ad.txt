@@ -1,0 +1,272 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for the multi-input report behaviour: CLI parsing, duplicate dropping,
+ * sorting, --top, --format=csv, the malformed-row skip and exit codes.
+ */
+class ReportTest {
+
+    @TempDir
+    Path tmpDir;
+
+    // ---------- helpers ----------
+
+    private String write(String name, String content) throws Exception {
+        Path file = tmpDir.resolve(name);
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file.toAbsolutePath().toString();
+    }
+
+    /** Run Report.main with the given args, capturing stdout/stderr and the exit code. */
+    private record Run(int exitCode, String out, String err) {
+    }
+
+    private static Run run(String... args) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        int exitCode = 0;
+        System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> { });
+        try {
+            // System.exit is stubbed by redirect: run in-process with a saved SecurityManager-free approach
+            Report.main(args);
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+        return new Run(exitCode, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+    }
+
+    // ---------- CLI parsing ----------
+
+    @Test
+    void defaultInputUsedWhenNoArgs() throws Exception {
+        Report.Cli cli = Report.parseArgs(new String[0]);
+        assertEquals(List.of(Config.DEFAULT_INPUT), cli.paths());
+        assertEquals(Report.SortMode.NONE, cli.sort());
+        assertEquals(0, cli.top());
+        assertFalse(cli.csvFormat());
+    }
+
+    @Test
+    void pathsKeepArgumentOrder() throws Exception {
+        Report.Cli cli = Report.parseArgs(new String[] {"a.csv", "--sort=size", "--top=2", "--format=csv", "b.xlsx"});
+        assertEquals(List.of("a.csv", "b.xlsx"), cli.paths());
+        assertEquals(Report.SortMode.SIZE, cli.sort());
+        assertEquals(2, cli.top());
+        assertTrue(cli.csvFormat());
+    }
+
+    @Test
+    void unknownSortOptionThrows() {
+        assertThrows(IllegalArgumentException.class, () -> Report.parseArgs(new String[] {"x.csv", "--sort=bytes"}));
+    }
+
+    @Test
+    void unsupportedExtensionThrows() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> Report.parseArgs(new String[] {"x.txt"}));
+        assertTrue(e.getMessage().contains("Unsupported input extension"));
+    }
+
+    // ---------- dedupe / skip / sorting / top (end-to-end) ----------
+
+    @Test
+    void duplicatesDroppedKeepingFirstAndCountedOnStderr() throws Exception {
+        String first = write("first.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,1024\n");
+        String dupes = write("dupes.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,999999\n"
+                + "https://github.com/acme/beta,beta,2048\n");
+
+        Run run = run(first, dupes);
+
+        assertEquals(0, run.exitCode());
+        assertEquals(1, countOccurrences(run.out, "acme/alpha"));
+        assertEquals("2048", plainByteOf(run.out, "acme/beta"));
+        assertTrue(run.err.contains("Dropped 1 duplicate"), "stderr should report dropped duplicates: " + run.err);
+    }
+
+    @Test
+    void malformedRowIsSkippedWithFileAndLineAndRunContinues() throws Exception {
+        String file = write("bad.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/ok,ok,1024\n"
+                + "https://github.com/acme/bad,bad,not-a-size\n");
+        String good = write("good.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/ok2,ok2,2048\n");
+
+        Run run = run(file, good);
+
+        assertEquals(0, run.exitCode());
+        assertTrue(run.err.contains("not-a-size"), "stderr should name the bad value: " + run.err);
+        assertTrue(run.err.contains("bad.csv"), "stderr should name the file: " + run.err);
+        assertTrue(run.err.contains("line 3"), "stderr should name the line number: " + run.err);
+        assertTrue(run.out.contains("[ok]("));
+        assertTrue(run.out.contains("[ok2]("));
+        assertTrue(run.out.contains("[bad](") == false, "bad row must not be printed");
+    }
+
+    @Test
+    void exitTwoWhenNoRowPrints() throws Exception {
+        String only = write("only.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/bad,bad,nonsense\n");
+
+        Run run = run(only);
+
+        assertEquals(2, run.exitCode());
+        assertFalse(run.out.contains("[bad]("));
+    }
+
+    @Test
+    void sortBySizeDescending() throws Exception {
+        String file = write("mixed.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/mid,mid,1024\n"
+                + "https://github.com/acme/big,big,1024000\n"
+                + "https://github.com/acme/small,small,512\n");
+
+        Run run = run(file, "--sort=size", "--format=csv");
+        List<String> lines = run.out.lines().toList();
+
+        assertEquals(4, lines.size(), "header + 3 rows: " + run.out);
+        assertEquals("githuburl,reponame,filesize", lines.get(0));
+        assertTrue(lines.get(1).endsWith("big,1024000"), "largest first: " + lines.get(1));
+        assertTrue(lines.get(2).endsWith("mid,1024"), "then mid: " + lines.get(2));
+        assertTrue(lines.get(3).endsWith("small,512"), "then small: " + lines.get(3));
+    }
+
+    @Test
+    void sortByNameCaseInsensitive() throws Exception {
+        String file = write("names.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/zulu,zulu,1\n"
+                + "https://github.com/acme/Alpha,alpha,2\n"
+                + "https://github.com/acme/bravo,bravo,3\n");
+
+        Run run = run(file, "--sort=name", "--format=csv");
+        List<String> lines = run.out.lines().toList();
+
+        assertTrue(lines.get(1).endsWith(",alpha,2"), "case-insensitive alpha first: " + lines.get(1));
+        assertTrue(lines.get(2).endsWith(",bravo,3"), "bravo second: " + lines.get(2));
+        assertTrue(lines.get(3).endsWith(",zulu,1"), "zulu last: " + lines.get(3));
+    }
+
+    @Test
+    void defaultKeepsInputOrder() throws Exception {
+        String file = write("order.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1\n"
+                + "https://github.com/acme/b,b,999999\n"
+                + "https://github.com/acme/c,c,5\n");
+
+        Run run = run(file);
+
+        assertTrue(run.out.indexOf("[a](") < run.out.indexOf("[b]("), "input order kept: " + run.out);
+        assertTrue(run.out.indexOf("[b](") < run.out.indexOf("[c]("), "input order kept: " + run.out);
+        assertTrue(run.out.contains("[b]("), "default rows are human-readable");
+        assertFalse(run.out.contains(",999999,"), "default format must not print plain byte sizes");
+        assertTrue(run.out.contains("976.56 KB"), "default format shows human size: " + run.out);
+    }
+
+    @Test
+    void topKeepsFirstRowsAfterSorting() throws Exception {
+        String file = write("top.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1\n"
+                + "https://github.com/acme/b,b,1024\n"
+                + "https://github.com/acme/c,c,1048576\n");
+
+        Run run = run(file, "--sort=size", "--top=2", "--format=csv");
+        List<String> lines = run.out.lines().toList();
+
+        assertEquals(3, lines.size(), "header + 2 rows: " + run.out);
+        assertTrue(lines.get(1).endsWith("c,1048576"));
+        assertTrue(lines.get(2).endsWith("b,1024"));
+        assertTrue(run.out.contains("Processed 2 repos"), "summary counts printed rows: " + run.out);
+        assertFalse(run.out.contains("1 repos,"), "summary should not mention 1");
+    }
+
+    @Test
+    void summaryUsesHumanReadableDefaultFormat() throws Exception {
+        String file = write("summary.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,512\n"
+                + "https://github.com/acme/b,b,512\n");
+
+        Run run = run(file);
+
+        assertTrue(run.out.contains("Processed 2 repos, total size 1.00 KB"),
+                "summary line format: " + run.out);
+    }
+
+    @Test
+    void csvFormatPrintsHeaderAndPlainBytes() throws Exception {
+        String file = write("csvfmt.csv", "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1536\n");
+
+        Run run = run(file, "--format=csv");
+
+        assertTrue(run.out.startsWith("githuburl,reponame,filesize\n"), "csv header first: " + run.out);
+        assertTrue(run.out.contains("https://github.com/acme/a,a,1536"), "plain bytes: " + run.out);
+        assertFalse(run.out.contains("1.50 KB"));
+    }
+
+    @Test
+    void unsupportedExtensionExitsNonZero() throws Exception {
+        String file = write("data.txt", "hello\n");
+
+        Run run = run(file);
+
+        assertTrue(run.exitCode() != 0, "non-zero exit for unsupported extension");
+        assertTrue(run.err.contains("Unsupported input extension"), "clear error on stderr: " + run.err);
+    }
+
+    @Test
+    void missingFileExitsNonZero() throws Exception {
+        Run run = run(tmpDir.resolve("nope.csv").toAbsolutePath().toString());
+
+        assertTrue(run.exitCode() != 0, "non-zero exit for missing input");
+        assertFalse(run.out.isBlank(), "should not print a report");
+    }
+
+    // ---------- helpers ----------
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
+    }
+
+    private static String plainByteOf(String out, String urlPart) {
+        for (String line : out.lines().toList()) {
+            if (line.contains(urlPart)) return line.substring(line.lastIndexOf(',') + 1);
+        }
+        throw new AssertionError("not found: " + urlPart + "\n" + out);
+    }
+
+    private static File fileWith(String name, String content) throws Exception {
+        File file = File.createTempFile("report-test-", name);
+        file.deleteOnExit();
+        Files.writeString(file.toPath(), content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static java.util.List<String> splitLines(String s) {
+        return java.util.Arrays.asList(s.split("\\R"));
+    }
+}

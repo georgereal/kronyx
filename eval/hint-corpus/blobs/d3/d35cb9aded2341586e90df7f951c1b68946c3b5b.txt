@@ -1,0 +1,47 @@
+package com.threadestimator;
+
+/**
+ * Shared file-size handling (parse + human-readable formatting) so the CSV and
+ * Excel paths interpret sizes identically.
+ */
+final class FileSize {
+
+    private FileSize() {
+    }
+
+    /** Parse a file size: plain bytes (numeric or bare number), or KB/MB/GB-suffixed strings. */
+    static double parse(String text) {
+        if (text == null) return 0.0;
+        String value = text.trim();
+        if (value.isEmpty()) return 0.0;
+        double number;
+        try {
+            number = Double.parseDouble(value.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        String unit = value.toUpperCase().replaceAll("[0-9.]", "").replaceAll("\\s", "");
+        switch (unit) {
+            case "KB": return number * 1024;
+            case "MB": return number * 1024 * 1024;
+            case "GB": return number * 1024 * 1024 * 1024;
+            default:   return number; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB, TB). */
+    static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

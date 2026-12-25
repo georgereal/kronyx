@@ -1,0 +1,38 @@
+package com.threadestimator;
+
+import java.util.Objects;
+
+/**
+ * A single repository row parsed from an input file.
+ *
+ * <p>{@code filesizeText} is the raw value from the input; {@link #sizeInBytes()} is parsed
+ * from it and is {@link OptionalDouble}-less: callers must check {@link #hasValidSize()}
+ * before using it.
+ */
+public final class Repo {
+
+    private final String url;
+    private final String name;
+    private final String filesizeText;
+    private final double sizeInBytes;
+
+    /** Build a repo from a raw filesize text; {@code sizeInBytes} is {@code -1} when unparseable. */
+    public Repo(String url, String name, String filesizeText) {
+        this.url = Objects.requireNonNull(url, "url");
+        this.name = Objects.requireNonNull(name, "name");
+        this.filesizeText = filesizeText == null ? "" : filesizeText.trim();
+        double parsed = FileSizes.parseBytes(this.filesizeText);
+        this.sizeInBytes = parsed < 0 ? -1 : parsed;
+    }
+
+    public String getUrl()            { return url; }
+    public String getName()           { return name; }
+    public String getFilesizeText()   { return filesizeText; }
+    public boolean hasValidSize()     { return sizeInBytes >= 0; }
+    public double getSizeInBytes()    { return sizeInBytes; }
+
+    @Override
+    public String toString() {
+        return "Repo{url='" + url + "', name='" + name + "', filesize='" + filesizeText + "'}";
+    }
+}

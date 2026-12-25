@@ -1,0 +1,30 @@
+{
+ "id": "9618a2f6076e",
+ "run": "results/ide-matrix/l1-force-qwen-or-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 196,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe/src/main/java/com/threadestimator/ExcelReader.java:[9,33] cannot find symbol\n  symbol:   class FormulaEvaluator\n  location: package org.apache.poi.ss.formula\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe/src/main/java/com/threadestimator/ExcelReader.java:[73,61] incompatible types: java.io.FileInputStream cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe/src/main/java/com/threadestimator/ExcelReader.java:[9,33] cannot find symbol\n[ERROR]   symbol:   class FormulaEvaluator\n[ERROR]   location: package org.apache.poi.ss.formula\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-agLbUe/src/main/java/com/threadestimator/ExcelReader.java:[73,61] incompatible types: java.io.FileInputStream cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 9,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FormulaEvaluator",
+    "location": "package org.apache.poi.ss.formula"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 73,
+   "column": 61,
+   "message": "incompatible types: java.io.FileInputStream cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "3cb454c18839833867939ec1bee8fb457218ee42"
+ }
+}

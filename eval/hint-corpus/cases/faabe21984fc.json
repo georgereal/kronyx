@@ -1,0 +1,34 @@
+{
+ "id": "faabe21984fc",
+ "run": "results/ide-matrix/csv-solar-v18-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 163,
+ "by": "model",
+ "command": "mvn -q test 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[116,18] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.CSVReaderTest.ByteArrayCapture\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[116,40] cannot find symbol\n  symbol:   class PrintStream\n  location: class com.threadestimator.CSVReaderTest.ByteArrayCapture\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[116,18] cannot find symbol\n[ERROR]   symbol:   class PrintStream\n[ERROR]   location: class com.threadestimator.CSVReaderTest.ByteArrayCapture\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PBabnv/src/test/java/com/threadestimator/CSVReaderTest.java:[116,40] cannot find symbol\n[ERROR]   symbol:   class PrintStream\n[ERROR]   location: class com.threadestimator.CSVReaderTest.ByteArrayCapture\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 116,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.CSVReaderTest.ByteArrayCapture"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 116,
+   "column": 40,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class PrintStream",
+    "location": "class com.threadestimator.CSVReaderTest.ByteArrayCapture"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "7a0e51e92f66d19451db0511fd2a485e54678c1c",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "978278c56c798dfd2fe792c45a3c4918ae08c16e"
+ }
+}

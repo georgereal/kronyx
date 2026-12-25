@@ -1,0 +1,363 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+
+import java.io.*;
+import java.util.*;
+import java.util.stream.Stream;
+
+public class ThreadEstimator {
+
+    /** A parsed row from an input file. */
+    public static class RowResult {
+        public final String githuburl;
+        public final String reponame;
+        public final double filesizeBytes;   // raw bytes (always non-negative)
+        public final String sourceFile;
+        public final int lineNumber;         // 1-based line in the source file (1 = header)
+
+        public RowResult(String githuburl, String reponame, double filesizeBytes,
+                         String sourceFile, int lineNumber) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesizeBytes = filesizeBytes;
+            this.sourceFile = sourceFile;
+            this.lineNumber = lineNumber;
+        }
+    }
+
+    /** Parse a filesize string and return bytes. Returns -1.0 if unparseable. */
+    private static double parseFileSizeString(String text, String sourceFile, int lineNumber) {
+        if (text == null || text.trim().isEmpty()) return -1.0;
+        String upper = text.trim().toUpperCase();
+        // Normalise: strip surrounding whitespace, extract value + suffix
+        // Accept forms: "512", "512KB", "1.5 MB", "2 GB", "1024 bytes"
+        String numericPart = upper.replaceAll("[^0-9.]", "");
+        if (numericPart.isEmpty()) return -1.0;
+        double value;
+        try {
+            value = Double.parseDouble(numericPart);
+        } catch (NumberFormatException e) {
+            return -1.0;
+        }
+        // Determine suffix multiplier
+        String suffix = upper.replaceAll("[0-9.]", "").trim().replaceAll("\\s", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            case "":   return value;   // plain number assumed to be bytes
+            default:   return -1.0;    // unknown suffix
+        }
+    }
+
+    /** Format bytes to human-readable (B/KB/MB/GB), same logic as ExcelReader.formatFilesize. */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Read a CSV file and return RowResult entries. Line 1 is the header. */
+    private static List<RowResult> readCsvFile(String filePath) throws IOException {
+        List<RowResult> rows = new ArrayList<>();
+        List<String> lines = Files.readAllLines(new File(filePath).toPath(), java.nio.charset.StandardCharsets.UTF_8);
+        if (lines.isEmpty()) return rows;
+
+        // Parse header
+        String[] headerParts = lines.get(0).split(",");
+        Map<String, Integer> colIndex = new LinkedHashMap<>();
+        for (int i = 0; i < headerParts.length; i++) {
+            colIndex.put(headerParts[i].trim().toLowerCase(), i);
+        }
+
+        int githuburlIdx = colIndex.getOrDefault("githuburl", -1);
+        int reponameIdx  = colIndex.getOrDefault("reponame", -1);
+        int filesizeIdx  = colIndex.getOrDefault("filesize", -1);
+
+        // If required columns missing, return empty ( caller can decide )
+        if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) {
+            return rows;  // caller will print error
+        }
+
+        // Parse data rows
+        for (int lineIdx = 1; lineIdx < lines.size(); lineIdx++) {
+            String line = lines.get(lineIdx).trim();
+            if (line.isEmpty()) continue;
+            String[] cells = line.split(",", -1);
+            // Guard against too-short rows
+            if (cells.length < headerParts.length) {
+                // pad with empty strings
+                String[] padded = new String[headerParts.length];
+                System.arraycopy(cells, 0, padded, 0, cells.length);
+                cells = padded;
+            }
+
+            String githuburl = cells[githuburlIdx].trim();
+            String reponame  = cells[reponameIdx].trim();
+            String filesizeText = cells[filesizeIdx].trim();
+
+            if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+            double filesize = parseFileSizeString(filesizeText, filePath, lineIdx + 1);
+            if (filesize < 0) {
+                System.err.println(filePath + ":" + (lineIdx + 1) + ":" + filesizeText);
+                continue;   // skip malformed row, already reported to stderr
+            }
+
+            rows.add(new RowResult(githuburl, reponame, filesize, filePath, lineIdx + 1));
+        }
+        return rows;
+    }
+
+    /** Read an XLSX file using the existing ExcelReader, converting its output to RowResult.
+     *  ExcelReader.read() prints output directly; we capture it and also track parse status.
+     *  Since ExcelReader already handles header detection and filesize parsing, we reuse it
+     *  but post-process to collect RowResults with line numbers.
+     */
+    private static List<RowResult> readXlsxFile(String filePath) throws IOException {
+        // We need to get the rows data from ExcelReader.
+        // Since ExcelReader.print()s to stdout, we capture stdout and parse the output.
+        // But we also need to know which rows had unparseable filesizes.
+        // Alternative: use POI directly like ExcelReader does, but also track parse status.
+        // For simplicity, we capture stdout and also track via a custom ExcelReader subclass.
+        // Actually, let's use a simpler approach: invoke ExcelReader.read() with stdout captured,
+        // then re-parse the input file POI-wise to determine parse-status per row.
+        // But that's duplication. Let's just use a custom approach with POI.
+
+        List<RowResult> results = new ArrayList<>();
+
+        try (FileInputStream fis = new FileInputStream(filePath);
+             Workbook workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(fis)) {
+            org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            int dataRowIndex = 0;  // 0-based index among data rows (header is separate)
+
+            for (Row row : sheet) {
+                if (!headerParsed) {
+                    for (Cell cell : row) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+                if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                    System.err.println("Header columns not found. Please check the Excel file.");
+                    break;
+                }
+
+                // Skip rows missing required cells
+                if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) continue;
+
+                Cell githuburlCell = row.getCell(githuburlIdx);
+                Cell reponameCell  = row.getCell(reponameIdx);
+                Cell filesizeCell  = row.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                double filesize = parseFileSize(filesizeCell);
+
+                // Determine line number: row index in the sheet + 1 (since row 0 is header)
+                // We need to map POI row index to 1-based line number.
+                // POI rows include the header row at index 0.
+                // After headerParsed=true, we're on data rows.
+                // Let's track the absolute row index.
+                int absoluteRowIndex = dataRowIndex + 1; // row 0 = header → line 1, data row 1 → line 2, etc.
+                // Actually, let me track it differently. The first data row after header is line 2 in the file.
+                // But for consistency, I'll just use the row's position.
+                dataRowIndex++;
+
+                if (filesize < 0) {
+                    // Filesize unparseable - report to stderr and skip
+                    String badValue = getCellString(filesizeCell);
+                    System.err.println(filePath + ":" + absoluteRowIndex + ":" + badValue);
+                    continue;
+                }
+
+                results.add(new RowResult(githuburl, reponame, filesize, filePath, absoluteRowIndex));
+            }
+        }
+        return results;
+    }
+
+    /** Get cell string value (helper duplicated from ExcelReader for independence). */
+    private static String getCellString(Cell cell) {
+        if (cell == null) return "";
+        if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /** Main entry point. */
+    public static void main(String[] args) {
+        List<String> inputFiles = new ArrayList<>();
+        String sortBy = null;   // "size", "name", or null
+        Integer top = null;
+        boolean csvFormat = false;
+
+        // Parse CLI arguments
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.startsWith("--")) {
+                if (arg.equals("--sort") && i + 1 < args.length) {
+                    sortBy = args[++i];
+                    if (!sortBy.equals("size") && !sortBy.equals("name")) {
+                        System.err.println("Error: --sort takes 'size' or 'name', got: " + sortBy);
+                        System.exit(2);
+                    }
+                } else if (arg.equals("--top") && i + 1 < args.length) {
+                    top = Integer.parseInt(args[++i]);
+                    if (top < 0) {
+                        System.err.println("Error: --top must be non-negative");
+                        System.exit(2);
+                    }
+                } else if (arg.equals("--format") && i + 1 < args.length) {
+                    String fmt = args[++i];
+                    if (fmt.equals("csv")) {
+                        csvFormat = true;
+                    } else {
+                        System.err.println("Error: --format takes 'csv', got: " + fmt);
+                        System.exit(2);
+                    }
+                } else {
+                    System.err.println("Error: unknown argument: " + arg);
+                    System.exit(2);
+                }
+            } else {
+                inputFiles.add(arg);
+            }
+        }
+
+        // If no arguments supplied, use default input
+        if (inputFiles.isEmpty()) {
+            inputFiles.add(Config.DEFAULT_INPUT);
+        }
+
+        // Validate extensions
+        for (String file : inputFiles) {
+            String ext = getExtension(file);
+            if (!ext.equals(".csv") && !ext.equals(".xlsx")) {
+                System.err.println("Error: unsupported file extension: " + ext);
+                System.exit(2);
+            }
+        }
+
+        // Parse all files, collecting rows in argument order
+        List<RowResult> allRows = new ArrayList<>();
+        int droppedDuplicates = 0;
+        Set<String> seenGithuburls = new HashSet<>();
+
+        for (String filePath : inputFiles) {
+            List<RowResult> fileRows;
+            try {
+                String ext = getExtension(filePath);
+                if (ext.equals(".csv")) {
+                    fileRows = readCsvFile(filePath);
+                } else {
+                    fileRows = readXlsxFile(filePath);
+                }
+            } catch (IOException e) {
+                System.err.println("Error reading file: " + filePath + ": " + e.getMessage());
+                continue;
+            }
+
+            for (RowResult row : fileRows) {
+                if (seenGithuburls.contains(row.githuburl)) {
+                    droppedDuplicates++;
+                    continue;
+                }
+                seenGithuburls.add(row.githuburl);
+                allRows.add(row);
+            }
+        }
+
+        // Report duplicates on stderr
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate repo(s)");
+        }
+
+        // Sort if requested
+        if (sortBy != null) {
+            if (sortBy.equals("size")) {
+                allRows.sort((a, b) -> Double.compare(b.filesizeBytes, a.filesizeBytes));
+            } else if (sortBy.equals("name")) {
+                allRows.sort((a, b) -> a.reponame.compareToIgnoreCase(b.reponame));
+            }
+        }
+
+        // Apply --topN
+        if (top != null && top < allRows.size()) {
+            allRows = allRows.subList(0, top);
+        }
+
+        // Output rows
+        int rowsPrinted = 0;
+        long totalSize = 0;
+
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RowResult row : allRows) {
+                String sizeStr = formatFilesize(row.filesizeBytes);
+                System.out.println(row.githuburl + "," + row.reponame + "," + sizeStr);
+                rowsPrinted++;
+                totalSize += (long) row.filesizeBytes;
+            }
+        } else {
+            for (RowResult row : allRows) {
+                String formattedSize = formatFilesize(row.filesizeBytes);
+                System.out.printf("[%s](%s),%s,%s\n", row.reponame, row.githuburl, row.reponame, formattedSize);
+                rowsPrinted++;
+                totalSize += (long) row.filesizeBytes;
+            }
+        }
+
+        // Summary line (default format only)
+        if (rowsPrinted > 0 && !csvFormat) {
+            String humanSize = formatFilesize(totalSize);
+            System.out.printf("Processed %d repos, total size %s\n", rowsPrinted, humanSize);
+        }
+
+        // Exit code: 0 if at least one row printed, 2 if none did
+        if (rowsPrinted == 0) {
+            System.exit(2);
+        }
+    }
+
+    /** Get file extension (lowercased, including the dot). */
+    private static String getExtension(String filePath) {
+        if (filePath == null || filePath.isEmpty()) return "";
+        int dot = filePath.lastIndexOf('.');
+        if (dot <= 0 || dot == filePath.length() - 1) return "";
+        return filePath.substring(dot).toLowerCase();
+    }
+
+    /** Main method dispatch for older Java versions – not needed for release 23. */
+}

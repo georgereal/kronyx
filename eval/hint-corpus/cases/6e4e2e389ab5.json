@@ -1,0 +1,22 @@
+{
+ "id": "6e4e2e389ab5",
+ "run": "results/ide-matrix/adv-solar-v14-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 694,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/test/java/com/threadestimator/ThreadEstimatorReportTest.java:[24,58] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Z04COR/src/test/java/com/threadestimator/ThreadEstimatorReportTest.java:[24,58] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorReportTest.java",
+   "line": 24,
+   "column": 58,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "d05a59cadd7ed43c08c15a783b8eee83111671d9",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "a1be7b983ab8b4277edbd3bf33462047580457dc",
+  "src/test/java/com/threadestimator/ThreadEstimatorReportTest.java": "ce17b6ced6f0c6b10b8a33343778e2b8d0015a8c"
+ }
+}

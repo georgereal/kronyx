@@ -28,7 +28,7 @@ export function classpathFactsRule(workspaceRoot: string): HookRule<SteerContext
 		id: "classpath.facts",
 		point: "afterTool",
 		order: 55,
-		decide: async ({ call, ok, output, firstUserInput }) => {
+		decide: async ({ call, ok, output, firstUserInput, unappliedDeclaration }) => {
 			const wantsFromTask = !primed;
 			primed = true;
 			const fromRead = ok && READ_TOOLS.has(call.name) && output ? importedFqcns(output) : [];
@@ -42,6 +42,9 @@ export function classpathFactsRule(workspaceRoot: string): HookRule<SteerContext
 			// Exact fqcns from imports, plus task-named simple names that resolve to exactly one class.
 			const targets = new Set<string>([...fromErrors.fqcns, ...fromRead].filter((fq) => index.classes.has(fq)));
 			for (const name of fromErrors.simple) {
+				// The run's own type that only lives in an edit that failed: a library class of that name is the wrong
+				// answer (adv-v9: POI's Row offered for the model's own Row record).
+				if (unappliedDeclaration?.(name)) continue;
 				const hits = index.bySimple.get(name);
 				if (hits?.length === 1) targets.add(hits[0]!);
 			}

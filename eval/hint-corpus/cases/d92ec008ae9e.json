@@ -1,0 +1,88 @@
+{
+ "id": "d92ec008ae9e",
+ "run": "results/ide-matrix/adv-nemotron-v1-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 202,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl && mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[162,34] cannot find symbol\n  symbol:   variable length\n  location: variable lines of type java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[190,14] cannot find symbol\n  symbol:   class FileInputStream\n  location: class com.threadestimator.ThreadEstimator  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[190,40] cannot find symbol\n  symbol:   class FileInputStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[191,14] cannot find symbol\n  symbol:   class Workbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[192,13] cannot find symbol\n  symbol:   class Sheet\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[341,18] cannot find symbol\n  symbol:   variable isEmpty\n  location: variable paths of type java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[342,21] incompatible types: java.lang.String[] cannot be converted to java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[411,61] invalid method reference\n  cannot find symbol\n    symbol:   method filesizeBytes()\n    location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[162,34] cannot find symbol\n[ERROR]   symbol:   variable length\n[ERROR]   location: variable lines of type java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[190,14] cannot find symbol\n[ERROR]   symbol:   class FileInputStream\n[ERROR]   location: class com.threadestimator.ThreadEstimator  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[190,40] cannot find symbol\n[ERROR]   symbol:   class FileInputStream\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[191,14] cannot find symbol\n[ERROR]   symbol:   class Workbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[192,13] cannot find symbol\n[ERROR]   symbol:   class Sheet\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[341,18] cannot find symbol\n[ERROR]   symbol:   variable isEmpty\n[ERROR]   location: variable paths of type java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[342,21] incompatible types: java.lang.String[] cannot be converted to java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xznsZl/src/main/java/com/threadestimator/ThreadEstimator.java:[411,61] invalid method reference\n[ERROR]   cannot find symbol\n[ERROR]     symbol:   method filesizeBytes()\n[ERROR]     location: class com.threadestimator.ThreadEstimator.RowData\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 162,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable length",
+    "location": "variable lines of type java.util.List<java.lang.String>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 190,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileInputStream",
+    "location": "class com.threadestimator.ThreadEstimator  [× 4 occurrences in output]"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 190,
+   "column": 40,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileInputStream"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 191,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Workbook"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 192,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class Sheet"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 341,
+   "column": 18,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable isEmpty",
+    "location": "variable paths of type java.util.List<java.lang.String>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 342,
+   "column": 21,
+   "message": "incompatible types: java.lang.String[] cannot be converted to java.util.List<java.lang.String>",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 411,
+   "column": 61,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method filesizeBytes()",
+    "location": "class com.threadestimator.ThreadEstimator.RowData"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7485b199cddc3f40be7836ed6ff2581f2a3d474d"
+ }
+}

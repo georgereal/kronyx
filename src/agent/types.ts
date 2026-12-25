@@ -28,6 +28,11 @@ export interface ProviderSettings {
 	maxParallelTools?: number;
 	/** Eval observability: capture exact provider request/response bodies in the durable log. */
 	wireCapture?: boolean;
+	/** Eval override of the behavior profile's context scope ("task": one task per request). Applied while
+	 *  the profile resolves, so the context policy is built with it; never published to the rule set. */
+	contextScope?: "task";
+	/** A/B experiment arm ("minimal"): the rules named in harness/core/arms.ts are off for this run. */
+	arm?: "minimal";
 	/** Canonical autonomy override (PLAN-025). Explicit run/job/provider-profile
 	 *  values use this field; absent = measured/model-class/global resolution. */
 	autonomy?: AutonomyTier;
@@ -66,10 +71,22 @@ export type RunViewEvent =
 	| { type: "tool-finished"; id: string; name?: string; ok: boolean; output: string; durationMs: number; iteration?: number; refused?: boolean }
 	| { type: "file-changed"; path: string; kind: FileChangeKind; added?: number; removed?: number; diff?: string }
 	| { type: "assistant-delta"; text: string }
+	/** A turn's streamed deltas produced no user-visible text (e.g. text-channel
+	 *  tool-call syntax recovered into real calls) — drop any open streaming bubble. */
+	| { type: "assistant-clear" }
+	/** One model call, as sent: the system prompt, the messages and the offered tools. Transient (not persisted):
+	 *  rebuilt on replay from the model.request event. The chat row's info button shows it. */
+	| { type: "model-call"; turn: number; purpose?: string; system?: string; messages: unknown[]; tools?: string[] }
+	/** The reply to a model-call: its text, the calls it made and its usage. Transient, paired by turn. */
+	| { type: "model-reply"; turn: number; text: string; toolCalls: string[]; usage?: { inputTokens: number; outputTokens: number; cachedTokens: number }; response?: unknown }
 	| { type: "reasoning-delta"; text: string }
 	| { type: "tool-output-delta"; text: string }
 	| { type: "info"; text: string; key?: string; meta?: Record<string, unknown> }
 	| { type: "check"; command: string; ok: boolean; durationMs: number; output: string }
+	/** Something the harness did on its own, shown beside the model's tool calls: read the project, built after an
+	 *  edit, read the compile errors, ran the request's example or a task's check, judged a requirement, researched.
+	 *  `ok` absent = no verdict; `detail` is the expandable body. */
+	| { type: "harness-step"; kind: string; title: string; ok?: boolean; detail?: string; durationMs?: number }
 	| { type: "plan-ready"; path: string }
 	| { type: "task-board"; tasks: Array<{ id: string; title: string; status: string; steps: Array<{ id: string; text: string; status: string }> }> }
 	// Lightweight ledger names (always emitted, debug-independent) so the view can

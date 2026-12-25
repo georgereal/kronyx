@@ -1,0 +1,182 @@
+package com.threadestimator;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Turns merged rows into the final report: dedupes by githuburl, applies sorting and
+ * --top, and formats output. Keeps the CLI thin and testable.
+ */
+public final class Report {
+
+    private Report() {
+    }
+
+    /** @return {@link Format#CSV} when the value is {@code csv}, {@link Format#HUMAN} otherwise. */
+    public static Format parseFormat(String value) {
+        if (value == null || value.isEmpty()) {
+            return Format.HUMAN;
+        }
+        if ("csv".equalsIgnoreCase(value)) {
+            return Format.CSV;
+        }
+        if ("human".equalsIgnoreCase(value)) {
+            return Format.HUMAN;
+        }
+        throw new IllegalArgumentException("unsupported --format '" + value + "' (expected csv or human)");
+    }
+
+    /** @return {@link Sort#SIZE} for {@code size}, {@link Sort#NAME} for {@code name}, else order preserved. */
+    public static Sort parseSort(String value) {
+        if (value == null || value.isEmpty()) {
+            return Sort.INPUT_ORDER;
+        }
+        if ("size".equalsIgnoreCase(value)) {
+            return Sort.SIZE;
+        }
+        if ("name".equalsIgnoreCase(value)) {
+            return Sort.NAME;
+        }
+        throw new IllegalArgumentException("unsupported --sort '" + value + "' (expected size or name)");
+    }
+
+    /** Merge all inputs in argument order, dropping repeated githuburls (first occurrence wins). */
+    public static List<ServerSpecRow> merge(List<List<ServerSpecRow>> perInput) {
+        Map<String, ServerSpecRow> unique = new LinkedHashMap<>();
+        for (List<ServerSpecRow> rows : perInput) {
+            for (ServerSpecRow row : rows) {
+                unique.putIfAbsent(row.githuburl(), row);
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    /** Apply sorting and --top in that order; order-preserving when nothing is configured. */
+    public static List<ServerSpecRow> apply(List<ServerSpecRow> rows, Sort sort, Integer top) {
+        List<ServerSpecRow> sorted = new ArrayList<>(rows);
+        switch (sort) {
+            case SIZE:
+                sorted.sort(Comparator.comparingLong(ServerSpecRow::filesize).reversed());
+                break;
+            case NAME:
+                sorted.sort(Comparator.comparing(ServerSpecRow::reponame, String.CASE_INSENSITIVE_ORDER));
+                break;
+            case INPUT_ORDER:
+                break;
+        }
+        if (top != null && top > 0 && sorted.size() > top) {
+            sorted = new ArrayList<>(sorted.subList(0, top));
+        }
+        return sorted;
+    }
+
+    public static List<String> render(List<ServerSpecRow> rows, Format format) {
+        List<String> lines = new ArrayList<>();
+        if (format == Format.CSV) {
+            lines.add("githuburl,reponame,filesize");
+            for (ServerSpecRow row : rows) {
+                lines.add(row.githuburl() + "," + row.reponame() + "," + row.filesize());
+            }
+        } else {
+            for (ServerSpecRow row : rows) {
+                lines.add(String.format("[%s](%s),%s,%s",
+                        row.reponame(), row.githuburl(), row.reponame(), HumanSize.format(row.filesize())));
+            }
+        }
+        return lines;
+    }
+
+    public static String summary(List<ServerSpecRow> rows, Format format) {
+        long total = 0;
+        for (ServerSpecRow row : rows) {
+            total += row.filesize();
+        }
+        return String.format("Processed %d repos, total size %s", rows.size(), HumanSize.format(total));
+    }
+
+    /** Human-readable byte sizes, using the same B/KB/MB/GB formatting as the existing reader. */
+    static final class HumanSize {
+        private static final String[] UNITS = {"B", "KB", "MB", "GB", "TB"};
+
+        static String format(long bytes) {
+            if (bytes < 0) {
+                bytes = 0;
+            }
+            double size = bytes;
+            int unit = 0;
+            while (size >= 1024 && unit < UNITS.length - 1) {
+                size /= 1024;
+                unit++;
+            }
+            if (unit == 0) {
+                return String.format("%.0f %s", size, UNITS[unit]);
+            }
+            return String.format("%.2f %s", size, UNITS[unit]);
+        }
+    }
+
+    public enum Format { HUMAN, CSV }
+
+    public enum Sort { INPUT_ORDER, SIZE, NAME }
+
+    private static final Pattern SIZE_SUFFIX = Pattern.compile("^\\s*(-?[0-9]+(?:\\.[0-9]+)?)\\s*([KMGTP]?B?)\\s*$");
+
+    /** Convert a raw cell/text value to bytes; {@link IllegalArgumentException} when unparseable. */
+    public static long parseFileSize(String raw) {
+        if (raw == null) {
+            throw new IllegalArgumentException("empty filesize");
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("empty filesize");
+        }
+        Matcher matcher = SIZE_SUFFIX.matcher(trimmed);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("cannot parse filesize '" + trimmed + "'");
+        }
+        double value;
+        try {
+            value = Double.parseDouble(matcher.group(1));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("cannot parse filesize '" + trimmed + "'", e);
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new IllegalArgumentException("cannot parse filesize '" + trimmed + "'");
+        }
+        String unit = matcher.group(2).toUpperCase();
+        double multiplier;
+        switch (unit) {
+            case "":
+            case "B":
+                multiplier = 1;
+                break;
+            case "KB":
+                multiplier = 1024;
+                break;
+            case "MB":
+                multiplier = 1024 * 1024;
+                break;
+            case "GB":
+                multiplier = 1024 * 1024 * 1024;
+                break;
+            case "TB":
+                multiplier = 1024.0 * 1024 * 1024 * 1024;
+                break;
+            case "PB":
+                multiplier = 1024.0 * 1024 * 1024 * 1024 * 1024;
+                break;
+            default:
+                throw new IllegalArgumentException("cannot parse filesize '" + trimmed + "'");
+        }
+        long bytes = Math.round(value * multiplier);
+        if (bytes < 0) {
+            throw new IllegalArgumentException("negative filesize '" + trimmed + "'");
+        }
+        return bytes;
+    }
+}

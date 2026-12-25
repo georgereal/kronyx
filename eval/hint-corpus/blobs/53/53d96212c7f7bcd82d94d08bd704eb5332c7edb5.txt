@@ -1,0 +1,87 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * JUnit tests for CSVReader: multi-row input, case-insensitive headers, and suffix-based file sizes.
+ */
+class CSVReaderTest {
+
+    private static final String TEST_CSV_DIR = "target/test-classes/csv_test";
+
+    @Test
+    void testMultiRowCsvInput() throws IOException {
+        // Arrange: create a temporary CSV with multiple rows
+        new File(TEST_CSV_DIR).mkdirs();
+        String csvPath = TEST_CSV_DIR + "/multi_row.csv";
+        try (FileWriter writer = new FileWriter(csvPath)) {
+            writer.write("githuburl,reponame,filesize\n");
+            writer.write("https://github.com/octocat/Hello-World,Hello-World,1024\n");
+            writer.write("https://github.com/github/docs,github-docs,2048 KB\n");
+        }
+
+        // Act: capture output
+        ByteArrayOutputStream outContent = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outContent));
+        ThreadEstimator.main(new String[]{csvPath});
+
+        // Assert: verify output format
+        String output = outContent.toString().trim();
+        assertTrue(output.contains("[Hello-World](https://github.com/octocat/Hello-World),Hello-World,1024 B"),
+                "Expected first row output not found: " + output);
+        assertTrue(output.contains("[github-docs](https://github.com/github/github-docs),github-docs,2 MB"),
+                "Expected second row output not found: " + output);
+    }
+
+    @Test
+    void testCaseInsensitiveHeaders() throws IOException {
+        // Arrange: CSV with mixed-case headers
+        new File(TEST_CSV_DIR).mkdirs();
+        String csvPath = TEST_CSV_DIR + "/case_insensitive.csv";
+        try (FileWriter writer = new FileWriter(csvPath)) {
+            writer.write("GitHubURL,RepoName,FileSize\n");
+            writer.write("https://github.com/test/test,test-repo,500\n");
+        }
+
+        // Act: capture output
+        ByteArrayOutputStream outContent = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outContent));
+        ThreadEstimator.main(new String[]{csvPath});
+
+        // Assert: verify output with case-insensitive header matching
+        String output = outContent.toString().trim();
+        assertTrue(output.contains("[test-repo](https://github.com/test/test),test-repo,500 B"),
+                "Expected output not found with case-insensitive headers: " + output);
+    }
+
+    @Test
+    void testSuffixBasedFileSizes() throws IOException {
+        // Arrange: CSV with KB, MB, GB suffixes
+        new File(TEST_CSV_DIR).mkdirs();
+        String csvPath = TEST_CSV_DIR + "/suffix_sizes.csv";
+        try (FileWriter writer = new FileWriter(csvPath)) {
+            writer.write("githuburl,reponame,filesize\n");
+            writer.write("https://github.com/test/a,test-a,1 KB\n");
+            writer.write("https://github.com/test/b,test-b,1 MB\n");
+            writer.write("https://github.com/test/c,test-c,1 GB\n");
+        }
+
+        // Act: capture output
+        ByteArrayOutputStream outContent = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(outContent));
+        ThreadEstimator.main(new String[]{csvPath});
+
+        // Assert: verify formatted sizes
+        String output = outContent.toString().trim();
+        assertTrue(output.contains("[test-a](https://github.com/test/a),test-a,1 KB"),
+                "Expected 1 KB suffix not found: " + output);
+        assertTrue(output.contains("[test-b](https://github.com/test/b),test-b,1.00 MB"),
+                "Expected 1 MB suffix not found: " + output);
+        assertTrue(output.contains("[test-c](https://github.com/test/c),test-c,1.00 GB"),
+                "Expected 1 GB suffix not found: " + output);
+    }
+}

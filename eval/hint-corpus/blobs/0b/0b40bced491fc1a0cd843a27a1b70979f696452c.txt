@@ -1,0 +1,286 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
+
+public class ExcelReaderTest {
+
+    private XSSFWorkbook buildWorkbook(String[] headers, String[][] rows) {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("Sheet1");
+        Row headerRow = sheet.createRow(0);
+        for (int i = 0; i < headers.length; i++) {
+            headerRow.createCell(i).setCellValue(headers[i]);
+        }
+        for (int r = 0; r < rows.length; r++) {
+            Row row = sheet.createRow(r + 1);
+            for (int c = 0; c < rows[r].length; c++) {
+                row.createCell(c).setCellValue(rows[r][c]);
+            }
+        }
+        return wb;
+    }
+
+    private String writeToTemp(XSSFWorkbook wb) throws IOException {
+        File temp = File.createTempFile("test-", ".xlsx");
+        temp.deleteOnExit();
+        try (FileOutputStream fos = new FileOutputStream(temp)) {
+            wb.write(fos);
+        }
+        return temp.getAbsolutePath();
+    }
+
+    private String readAndCapture(ExcelReader reader) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(baos));
+            reader.read();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString();
+    }
+
+    @Test
+    void testNormalOutput_CSVFormat() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testColumnLookup_PositionAgnostic() throws Exception {
+        // Headers in non-standard order: filesize, githuburl, reponame
+        String[] headers = {"filesize", "githuburl", "reponame"};
+        String[][] rows = {
+            {"1024", "https://github.com/owner/repo", "repo"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testExtraColumns_Ignored() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize", "extra", "another"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "1024", "ignored1", "ignored2"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testMissingHeaderColumn_PrintsError_NoDataRow() throws Exception {
+        String[] headers = {"githuburl", "reponame"}; // missing filesize
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        PrintStream originalErr = System.err;
+        try {
+            System.setErr(new PrintStream(baos));
+            reader.read();
+        } finally {
+            System.setErr(originalErr);
+        }
+        assertTrue(baos.toString().contains("Header columns not found"));
+    }
+
+    @Test
+    void testEmptyFile_Ignores() throws Exception {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        wb.createSheet("Sheet1");
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("", output);
+    }
+
+    @Test
+    void testSuffixBasedFileSize_KBMBGB() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo1", "repo1", "1024"},
+            {"https://github.com/owner/repo2", "repo2", "2 KB"},
+            {"https://github.com/owner/repo3", "repo3", "1 MB"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        List<String> lines = output.lines().filter(s -> !s.isEmpty()).toList();
+        assertEquals(3, lines.size());
+        assertTrue(lines.get(0).contains("1.00 KB"));
+        assertTrue(lines.get(1).contains("2.00 KB"));
+        assertTrue(lines.get(2).contains("1.00 MB"));
+    }
+
+    @Test
+    void testFileSizeBytes_DecimalHandling() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "1500"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertTrue(output.contains("1.46 KB"), "1500 bytes should be 1.46 KB");
+    }
+
+    @Test
+    void testHeaderCaseInsensitive() throws Exception {
+        String[] headers = {"GITHUBURL", "RepoName", "FileSize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testWhitespaceTrimmed() throws Exception {
+        String[] headers = {" githuburl ", " reponame ", " filesize "};
+        String[][] rows = {
+            {"  https://github.com/owner/repo  ", "  repo  ", "  1024  "},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testInvalidFileSize_DefaultsToZero() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "invalid"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,0 B\n", output);
+    }
+
+    @Test
+    void testBlankRowsIgnored() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/owner/repo", "repo", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        Sheet sheet = wb.getSheetAt(0);
+        // Add a blank row after header
+        sheet.createRow(1);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        String output = readAndCapture(reader);
+        assertEquals("[repo](https://github.com/owner/repo),repo,1.00 KB\n", output);
+    }
+
+    @Test
+    void testNonExistentFile_ThrowsIOException() throws Exception {
+        ExcelReader reader = new ExcelReader("/nonexistent/path/file.xlsx");
+        assertThrows(IOException.class, reader::read, 
+            "reading a nonexistent file should throw IOException");
+    }
+
+    @Test
+    void testMultipleRows_AllPrinted() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo1", "repo1", "1024"},
+            {"https://github.com/org/repo2", "repo2", "2048"},
+            {"https://github.com/org/repo3", "repo3", "4096"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        String output = readAndCapture(reader);
+
+        assertTrue(output.contains("[repo1]("), "first row should print");
+        assertTrue(output.contains("[repo2]("), "second row should print");
+        assertTrue(output.contains("[repo3]("), "third row should print");
+        long lineCount = output.lines().filter(s -> !s.isEmpty()).count();
+        assertEquals(3, lineCount, "should have exactly 3 output lines");
+    }
+
+    @Test
+    void testNumericFormulaResult() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo1", "repo1", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        Sheet sheet = wb.getSheetAt(0);
+        
+        // Simulate a formula cell by writing a numeric formula result directly
+        // In real Excel files, formula results are stored in the cell cache
+        Row row = sheet.getRow(1);
+        Cell cell = row.createCell(2);
+        cell.setCellType(CellType.NUMERIC);
+        cell.setCellValue(3072.0); // This would be the cached result of a formula like =1024*3
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        String output = readAndCapture(reader);
+
+        assertTrue(output.contains("3.00 KB"), "should handle numeric formula result correctly");
+    }
+
+    @Test
+    void testStringFormulaResult() throws Exception {
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        String[][] rows = {
+            {"https://github.com/org/repo1", "repo1", "1024"},
+        };
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        Sheet sheet = wb.getSheetAt(0);
+        
+        // Simulate a string formula cell
+        Row row = sheet.getRow(1);
+        Cell cell = row.createCell(2);
+        cell.setCellType(CellType.STRING);
+        cell.setCellValue("2.00 KB"); // This would be the cached result of a formula like =CONCAT("2.","00 KB")
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+
+        String output = readAndCapture(reader);
+
+        assertTrue(output.contains("2.00 KB"), "should handle string formula result correctly");
+    }
+}

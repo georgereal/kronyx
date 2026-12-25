@@ -1,0 +1,78 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.List;
+
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        int exitCode;
+        try {
+            Options options = Options.parse(args);
+            if (options.inputs.contains("--help")) {
+                Options.usage();
+                return;
+            }
+            exitCode = run(options);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            Options.usage();
+            exitCode = 2;
+        } catch (IOException e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            exitCode = 2;
+        }
+        if (exitCode != 0) {
+            System.exit(exitCode);
+        }
+    }
+
+    /**
+     * Runs the full pipeline for {@code options} and returns the process exit code, without
+     * calling {@link System#exit}. {@link #main(String[])} delegates here and terminates with
+     * the returned code. Public for tests so the in-process pipeline can be exercised.
+     */
+    public static int run(Options options) {
+        try {
+            return runImpl(options);
+        } catch (IllegalArgumentException e) {
+            System.err.println("Error: " + e.getMessage());
+            Options.usage();
+            return 2;
+        } catch (IOException e) {
+            System.err.println("Error reading input: " + e.getMessage());
+            return 2;
+        }
+    }
+
+    private static int runImpl(Options options) throws IOException {
+        List<RowSource.Row> rows = RowSource.read(options.inputs);
+        Report report = Report.from(rows)
+                .sorted(Report.SortOrder.valueOf(options.sort.name()));
+        if (options.top > 0) {
+            report = report.top(options.top);
+        }
+
+        long totalSize = report.totalSize();
+        if (report.count() == 0) {
+            System.err.println("No rows to print.");
+            return 2;
+        }
+
+        if (options.format == Options.Format.CSV) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RowSource.Row row : report.rows()) {
+                System.out.println(row.getGithuburl() + "," + row.getReponame() + ","
+                        + row.getFileSizeBytes());
+            }
+        } else {
+            for (RowSource.Row row : report.rows()) {
+                System.out.println("[" + row.getReponame() + "](" + row.getGithuburl() + "),"
+                        + row.getReponame() + "," + Config.formatBytes(row.getFileSizeBytes()));
+            }
+            System.out.println("Processed " + report.count() + " repos, total size "
+                    + Config.formatBytes(totalSize));
+        }
+        return 0;
+    }
+}

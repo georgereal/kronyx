@@ -1,0 +1,198 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Command-line entry point for the repository size report tool.
+ *
+ * <p>Reads one or more CSV or XLSX inputs in order, merges the rows, de-duplicates by
+ * githuburl (first occurrence wins), optionally sorts and limits the result, then prints
+ * either the original markdown rows or a plain CSV table followed by a summary line.
+ */
+public class ThreadEstimator {
+
+    /** Command-line exit status when at least one row was printed. */
+    private static final int EXIT_OK = 0;
+    /** Command-line exit status when the run printed nothing at all. */
+    private static final int EXIT_NO_ROWS = 2;
+    /** Command-line exit status for usage errors (unknown option, bad --top value, unreadable file). */
+    private static final int EXIT_USAGE = 1;
+
+    private enum SortOrder { NONE, SIZE, NAME }
+    private enum OutputFormat { DEFAULT, CSV }
+
+    private static final String USAGE =
+            "Usage: ThreadEstimator [--sort=size|name] [--top=N] [--format=csv] <input.csv|xlsx>...";
+    private static final String SORT_HINT =
+            "  --sort=size   sort by file size, descending (default: input order)\n" +
+            "  --sort=name   sort by repository name, case-insensitive (default: input order)\n" +
+            "  --top=N       keep only the first N rows after sorting\n" +
+            "  --format=csv  print 'githuburl,reponame,filesize' with plain byte sizes\n" +
+            "  Without arguments, uses Config.DEFAULT_INPUT.";
+
+    public static void main(String[] args) {
+        try {
+            int exit = run(args);
+            System.exit(exit);
+        } catch (IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(EXIT_USAGE);
+        }
+    }
+
+    /** Program entry point returning the process exit code; testable directly. */
+    static int run(String[] args) throws IOException {
+        List<String> inputs = new ArrayList<>();
+        SortOrder sort = SortOrder.NONE;
+        int top = -1;
+        OutputFormat format = OutputFormat.DEFAULT;
+
+        for (String arg : args) {
+            if (arg.equals("--sort=size")) {
+                sort = SortOrder.SIZE;
+            } else if (arg.equals("--sort=name")) {
+                sort = SortOrder.NAME;
+            } else if (arg.startsWith("--sort=")) {
+                fail("Unknown sort order '" + arg.substring("--sort=".length())
+                        + "'. Expected 'size' or 'name'.\n" + USAGE);
+            } else if (arg.startsWith("--top=")) {
+                String value = arg.substring("--top=".length());
+                try {
+                    top = Integer.parseInt(value);
+                    if (top < 0) throw new NumberFormatException();
+                } catch (NumberFormatException e) {
+                    fail("--top expects a non-negative integer, got '" + value + "'.\n" + USAGE);
+                }
+            } else if (arg.equals("--format=csv")) {
+                format = OutputFormat.CSV;
+            } else if (arg.equals("--format=default")) {
+                format = OutputFormat.DEFAULT;
+            } else if (arg.startsWith("--format=")) {
+                fail("Unknown format '" + arg.substring("--format=".length())
+                        + "'. Expected 'csv' or 'default'.\n" + USAGE);
+            } else if (arg.equals("--help") || arg.equals("-h")) {
+                System.out.println(USAGE + "\n" + USAGE_HINT());
+                return EXIT_OK;
+            } else if (arg.startsWith("-")) {
+                fail("Unknown option '" + arg + "'.\n" + USAGE);
+            } else {
+                inputs.add(arg);
+            }
+        }
+
+        if (inputs.isEmpty()) {
+            inputs.add(Config.DEFAULT_INPUT);
+        }
+
+        List<RepoRow> merged = merge(inputs);
+        long droppedDuplicates = droppedDuplicates(inputs);
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate row(s) by githuburl.");
+        }
+
+        // Rows with unparseable sizes were already reported by the readers; they are excluded from merged.
+        List<RepoRow> selected = new ArrayList<>(merged);
+        if (sort == SortOrder.SIZE) {
+            selected.sort((a, b) -> Long.compare(b.filesize(), a.filesize()));
+        } else if (sort == SortOrder.NAME) {
+            selected.sort((a, b) -> a.reponame().compareToIgnoreCase(b.reponame()));
+        }
+        if (top >= 0 && selected.size() > top) {
+            selected = new ArrayList<>(selected.subList(0, top));
+        }
+
+        printReport(selected, format);
+
+        if (selected.isEmpty()) {
+            System.err.println("No rows to report.");
+            return EXIT_NO_ROWS;
+        }
+        return EXIT_OK;
+    }
+
+    private static void fail(String message) {
+        System.err.println("Error: " + message);
+        System.exit(EXIT_USAGE);
+        throw new IllegalStateException(message); // unreachable; keeps the compiler happy
+    }
+
+    private static String USAGE_HINT() {
+        return USAGE + "\n" + USAGE.substring(USAGE.indexOf('\n') + 1);
+    }
+
+    /** Deduplicate in argument order, keeping the first occurrence of each githuburl. */
+    static List<RepoRow> merge(List<String> inputs) throws IOException {
+        List<RepoRow> merged = new ArrayList<>();
+        Map<String, RepoRow> seen = new LinkedHashMap<>();
+        for (String input : inputs) {
+            RowSource reader = openReader(input);
+            for (RepoRow row : reader.read(bad -> { })) {
+                if (seen.putIfAbsent(row.githuburl(), row) == null) {
+                    merged.add(row);
+                }
+            }
+        }
+        return merged;
+    }
+
+    /** Count rows dropped as duplicates across the merged inputs. */
+    static long droppedDuplicates(List<String> inputs) throws IOException {
+        long dropped = 0;
+        Map<String, Boolean> seen = new LinkedHashMap<>();
+        for (String input : inputs) {
+            RowSource reader = openReader(input);
+            for (RepoRow row : reader.read(bad -> { })) {
+                if (seen.putIfAbsent(row.githuburl(), Boolean.TRUE) != null) {
+                    dropped++;
+                }
+            }
+        }
+        return dropped;
+    }
+
+    private static RowSource openReader(String input) throws IOException {
+        String extension = extensionOf(input);
+        return switch (extension) {
+            case "csv" -> new CSVReader(input);
+            case "xlsx" -> new ExcelReader(input);
+            default -> throw new IOException(
+                    "Unsupported input extension '."
+                            + (extension.isEmpty() ? "" : extension)
+                            + "' for '" + input + "'. Supported: .csv, .xlsx.");
+        };
+    }
+
+    private static String extensionOf(String path) {
+        String name = Path.of(path).getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private static void printReport(List<RepoRow> rows, OutputFormat format) {
+        if (format == OutputFormat.CSV) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RepoRow row : rows) {
+                System.out.println(row.githuburl() + "," + row.reponame() + "," + row.filesize());
+            }
+        } else {
+            for (RepoRow row : rows) {
+                System.out.println("[" + row.reponame() + "](" + row.githuburl() + "),"
+                        + row.reponame() + "," + ExcelReader.formatFilesize(row.filesize()));
+            }
+            System.out.println("Processed " + rows.size() + " repos, total size "
+                    + ExcelReader.formatFilesize(totalBytes(rows)));
+        }
+    }
+
+    private static long totalBytes(List<RepoRow> rows) {
+        long total = 0;
+        for (RepoRow row : rows) total += row.filesize();
+        return total;
+    }
+}

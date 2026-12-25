@@ -1,0 +1,29 @@
+{
+ "id": "424ce93b3b22",
+ "run": "results/ide-matrix/csv-nemotron-r26/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 307,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[22,12] constructor CSVReader(java.lang.String) is already defined in class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[66,20] incompatible types: java.io.StringReader cannot be converted to java.io.BufferedReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[22,12] constructor CSVReader(java.lang.String) is already defined in class com.threadestimator.CSVReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[66,20] incompatible types: java.io.StringReader cannot be converted to java.io.BufferedReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 22,
+   "column": 12,
+   "message": "constructor CSVReader(java.lang.String) is already defined in class com.threadestimator.CSVReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 66,
+   "column": 20,
+   "message": "incompatible types: java.io.StringReader cannot be converted to java.io.BufferedReader",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f6b0866da1fde8bb83be493c108493c15cf2bf8d",
+  "src/main/java/com/threadestimator/CSVReader.java": "aa2b7c9e6a97e07a5edd3e71713cccfde8fc02dd",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "73819c61bc2f9dea725467a26e4e5c63036425bf"
+ }
+}

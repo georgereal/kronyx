@@ -1,0 +1,7 @@
+package com.threadestimator;
+
+import java.util.List;
+
+/** One repository row as read from a CSV or Excel input, with its source location. */
+public record ServerSpecRow(String githuburl, String reponame, long filesize, int lineNumber, String sourceFile) {
+}

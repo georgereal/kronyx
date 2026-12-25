@@ -4,12 +4,22 @@
  * persistence, replay and resume across every provider.
  */
 
-import { expectBoolean, expectInteger, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
+import { expectArray, expectBoolean, expectInteger, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
 import { parseStep, parseTask, STEP_STATUSES, TASK_STATUSES } from "./tasks";
 import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
+
+/** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
+export interface ExampleSite {
+	path: string;
+	line: number;
+	from: number;
+	lines: string[];
+	note?: string;
+	cause?: { method: string; callLine: number; condition: string; from: number; lines: string[]; expected?: string };
+}
 
 export interface ToolCall {
 	callId: string;
@@ -59,11 +69,14 @@ export type EventBody =
 	 *  the prompt stays primary; history is awareness with drill-down tools.
 	 *  Text is the whole payload: one line per run plus how to pull details. */
 	| { type: "run.history"; text: string }
-	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; responseId?: string; providerItems?: ProviderItems }
+	/** Project facts the harness read before the model's first turn (PLAN-026 phase 4). `text` is the whole block;
+	 *  `files` names each core file's block inside it, which the projection swaps for a pointer once the file changes. */
+	| { type: "run.facts"; text: string; files?: Array<{ path: string; block: string }>; checkExample?: string }
+	| { type: "model.response"; turn: number; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; responseId?: string; upstream?: string; providerItems?: ProviderItems }
 	/** Observability-only exact provider-boundary exchange — never projected, never model-facing. */
 	| { type: "model.wire"; turn: number; purpose?: string; wire: WireCapture; text: string; toolCalls: ToolCall[]; usage?: Usage; reasoning?: string; responseId?: string }
 	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
-	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[]; tools?: string[]; hiddenTools?: string[]; stripped?: boolean; implementationStartLocked?: boolean }
+	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[]; tools?: string[]; hiddenTools?: string[]; stripped?: boolean; implementationStartLocked?: boolean; controls?: { toolChoice?: string; reasoningEffort?: string; why?: string } }
 	| { type: "tool.requested"; callId: string; name: string; input: unknown }
 	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string; refused?: boolean }
 	| { type: "task.created"; task: Task; usage?: Usage }
@@ -77,7 +90,8 @@ export type EventBody =
 	| { type: "stop.refused"; openTaskIds: string[] }
 	| { type: "budget.warning"; kind: "input_tokens"; used: number; limit: number }
 	| { type: "steer.note"; rule: string; text: string; latencyMs?: number }
-	| { type: "user.question"; questions: Array<{ question: string; options?: string[] }> }
+	/** `about: "continue"` marks a harness decision point (budget, turn limit, no progress) — not a question about the work. */
+	| { type: "user.question"; questions: Array<{ question: string; options?: string[] }>; about?: "continue" }
 	| { type: "context.recap"; covers: number; text: string; usage?: Usage; scope?: "interaction_history" | "task_closeout" }
 	| { type: "context.manifest"; manifest: ContextManifest }
 	| { type: "context.compaction"; record: CompactionRecord }
@@ -100,7 +114,35 @@ export type EventBody =
 	 *  mutating call that ran since the last observation; absent = no call of the run explains the
 	 *  change (editor, another process). `content` carries a changed tracked file's new text when it
 	 *  is small enough to re-pin without a read. */
-	| { type: "workspace.changed"; callId?: string; changes: WorkspaceChange[] }
+	| { type: "workspace.changed"; callId?: string; by?: "harness"; changes: WorkspaceChange[] }
+	/** A check's outcome as progress: its key (family + test filter), its rank ([stage, score], higher is
+	 *  better), whether it beat every earlier run of that key in this run, and the session's input tokens
+	 *  at that point — so the tokens spent since the last improvement are derivable from the log alone. */
+	| { type: "progress.checked"; callId: string; key: string; rank: [number, number]; improved: boolean; inputTokens: number }
+	/** The request's requirements, locked once per run: each item, the check commands it names, and the files
+	 *  it says stay unchanged with their hash at run start. The board is the model's plan; this is the spec. */
+	/** `keyed`: requirements are judged by the checks of the tasks that cover them (PLAN-026), so the model is
+	 *  shown every requirement's id and status from the start. */
+	| { type: "requirements.set"; requirements: RequirementRecord[]; keyed?: boolean }
+	/** A requirement's status changed, judged from evidence (check results after the latest source edit,
+	 *  protected-file hashes). `reason` says what decided it, in user language. */
+	| { type: "requirement.status"; id: string; status: "open" | "met" | "unmet"; reason: string }
+	/** The harness ran a task's `run` completion check (PLAN-026): `ok` is whether its output and exit met the
+	 *  check's expectation, `detail` the output it judged. `check` is the check's index in the task's checks. */
+	| { type: "check.result"; taskId: string; check: number; command: string; ok: boolean; detail: string }
+	/** The request's own example run by the harness after a passing build that followed a source edit: the program's
+	 *  output as a fact, never a verdict (nemotron adv-v10-plan-r5: sizes printed 0 and --top=3 picked the wrong rows,
+	 *  and nothing showed the model the program's output). */
+	| { type: "example.result"; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite }
+	/** What a failed build's compile errors mean, read from the source (tools/compileHints.ts). `forSeq` is the failing
+	 *  build: the model's tool.finished or the harness's harness.check. */
+	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
+	/** What a shell command's segments are for: one role per segment (verify, write, scratch, run, read, search, echo, other),
+	 *  with the workspace files and outside paths each writes. Recorded for every shell call so runs can be analysed by purpose. */
+	| { type: "shell.plan"; callId: string; command: string; roles: Array<{ text: string; role: string; writes: string[]; scratch: string[] }> }
+	/** A check the harness ran on its own after edits (observability only, never projected to the model): the post-edit
+	 *  build per tool batch. `skipped` says why it did not run; `purged` counts IDE stub class files removed first. */
+	| { type: "harness.check"; check: string; files: string[]; command?: string; ok?: boolean; skipped?: string; purged?: number; durationMs?: number; output?: string }
 	| { type: "run.status"; status: RunStatus; reason?: string }
 	/** A server-side conversation was created for this session. Bound to one provider and model. */
 	| { type: "conversation.bound"; conversationId: string; provider: string; model: string }
@@ -123,6 +165,14 @@ export interface EventMeta {
 	seq: number;
 	at: number;
 	runId: string;
+}
+
+/** One requirement of the request, as `requirements.set` records it. */
+export interface RequirementRecord {
+	id: string;
+	text: string;
+	checks: string[];
+	protects: Array<{ name: string; path: string; hash: string; textHash?: string }>;
 }
 
 export interface WorkspaceChange {
@@ -162,6 +212,7 @@ function parseUsage(value: unknown, path: string): Usage {
 const EVENT_TYPES: readonly EventType[] = [
 	"run.system",
 	"run.history",
+	"run.facts",
 	"user.input",
 	"model.request",
 	"model.response",
@@ -194,6 +245,14 @@ const EVENT_TYPES: readonly EventType[] = [
 	"research.requested",
 	"research.facts",
 	"workspace.changed",
+	"progress.checked",
+	"requirements.set",
+	"requirement.status",
+	"check.result",
+	"example.result",
+	"compile.hints",
+	"shell.plan",
+	"harness.check",
 	"run.status",
 	"conversation.bound",
 	"conversation.sent",
@@ -412,6 +471,14 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }) };
 		case "run.history":
 			return { type, text: expectString(o.text, "event.text") };
+		case "run.facts": {
+			const files = o.files === undefined ? undefined : expectArray(o.files, "event.files").map((f, i) => {
+				const r = expectObject(f, `event.files[${i}]`);
+				return { path: expectString(r.path, `event.files[${i}].path`), block: expectString(r.block, `event.files[${i}].block`) };
+			});
+			const checkExample = o.checkExample === undefined ? undefined : expectString(o.checkExample, "event.checkExample");
+			return { type, text: expectString(o.text, "event.text"), ...(files ? { files } : {}), ...(checkExample ? { checkExample } : {}) };
+		}
 		case "user.input": {
 			const images = o.images === undefined ? undefined : parseImages(o.images);
 			const prompt = o.prompt === undefined ? undefined : expectString(o.prompt, "event.prompt", { allowEmpty: true });
@@ -430,6 +497,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(usage ? { usage } : {}),
 				...(reasoning ? { reasoning } : {}),
 				...(o.responseId === undefined ? {} : { responseId: expectString(o.responseId, "event.responseId") }),
+				...(o.upstream === undefined ? {} : { upstream: expectString(o.upstream, "event.upstream") }),
 				...(providerItems ? { providerItems } : {}),
 			};
 		}
@@ -462,6 +530,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(o.hiddenTools === undefined ? {} : { hiddenTools: o.hiddenTools as string[] }),
 				...(o.stripped === undefined ? {} : { stripped: o.stripped as boolean }),
 				...(o.implementationStartLocked === undefined ? {} : { implementationStartLocked: o.implementationStartLocked as boolean }),
+				...(o.controls && typeof o.controls === "object" ? { controls: o.controls as { toolChoice?: string; reasoningEffort?: string; why?: string } } : {}),
 			};
 		}
 		case "tool.requested":
@@ -534,7 +603,8 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				};
 			});
 			if (!questions.length) throw new SchemaError("event.questions: expected at least one question");
-			return { type, questions };
+			if (o.about !== undefined && o.about !== "continue") throw new SchemaError("event.about: expected continue");
+			return { type, questions, ...(o.about === "continue" ? { about: "continue" as const } : {}) };
 		}
 		case "context.recap": {
 			const usage = o.usage === undefined ? undefined : parseUsage(o.usage, "event.usage");
@@ -586,10 +656,120 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0),
 				signature: expectString(o.signature, "event.signature", { allowEmpty: true }),
 			};
+		case "harness.check":
+			return {
+				type,
+				check: expectString(o.check, "event.check"),
+				files: (Array.isArray(o.files) ? (o.files as unknown[]) : []).map((f, i) => expectString(f, `event.files[${i}]`)),
+				...(o.command !== undefined ? { command: expectString(o.command, "event.command", { allowEmpty: true }) } : {}),
+				...(o.ok !== undefined ? { ok: expectBoolean(o.ok, "event.ok") } : {}),
+				...(o.skipped !== undefined ? { skipped: expectString(o.skipped, "event.skipped") } : {}),
+				...(o.purged !== undefined ? { purged: expectInteger(o.purged, "event.purged", 0) } : {}),
+				...(o.durationMs !== undefined ? { durationMs: expectInteger(o.durationMs, "event.durationMs", 0) } : {}),
+				...(o.output !== undefined ? { output: expectString(o.output, "event.output", { allowEmpty: true }) } : {}),
+			};
+		case "shell.plan":
+			return {
+				type,
+				callId: expectString(o.callId, "event.callId"),
+				command: expectString(o.command, "event.command", { allowEmpty: true }),
+				roles: (Array.isArray(o.roles) ? (o.roles as unknown[]) : []).map((raw, i) => {
+					const r = expectObject(raw, `event.roles[${i}]`);
+					const list = (v: unknown, name: string): string[] => (Array.isArray(v) ? v : []).map((x, k) => expectString(x, `event.roles[${i}].${name}[${k}]`, { allowEmpty: true }));
+					return {
+						text: expectString(r.text, `event.roles[${i}].text`, { allowEmpty: true }),
+						role: expectString(r.role, `event.roles[${i}].role`),
+						writes: list(r.writes, "writes"),
+						scratch: list(r.scratch, "scratch"),
+					};
+				}),
+			};
+		case "progress.checked": {
+			const rank = expectArray(o.rank, "event.rank").map((n: unknown, i: number) => {
+				if (typeof n !== "number" || !Number.isFinite(n)) throw new SchemaError(`event.rank[${i}]: expected a number`);
+				return n;
+			});
+			if (rank.length !== 2) throw new SchemaError("event.rank: expected two numbers");
+			return {
+				type,
+				callId: expectString(o.callId, "event.callId"),
+				key: expectString(o.key, "event.key"),
+				rank: [rank[0]!, rank[1]!],
+				improved: expectBoolean(o.improved, "event.improved"),
+				inputTokens: expectInteger(o.inputTokens, "event.inputTokens"),
+			};
+		}
+		case "requirements.set":
+			return {
+				type,
+				requirements: expectArray(o.requirements, "event.requirements").map((v: unknown, i: number) => {
+					const r = expectObject(v, `event.requirements[${i}]`);
+					const strings = (x: unknown, k: string): string[] => expectArray(x, `event.requirements[${i}].${k}`).map((s: unknown, j: number) => expectString(s, `event.requirements[${i}].${k}[${j}]`));
+					return {
+						id: expectString(r.id, `event.requirements[${i}].id`),
+						text: expectString(r.text, `event.requirements[${i}].text`, { allowEmpty: true }),
+						checks: strings(r.checks, "checks"),
+						protects: expectArray(r.protects, `event.requirements[${i}].protects`).map((f: unknown, j: number) => {
+							const pf = expectObject(f, `event.requirements[${i}].protects[${j}]`);
+							return { name: expectString(pf.name, "name"), path: expectString(pf.path, "path"), hash: expectString(pf.hash, "hash"), ...(typeof pf.textHash === "string" ? { textHash: pf.textHash } : {}) };
+						}),
+					};
+				}),
+				...(o.keyed === true ? { keyed: true } : {}),
+			};
+		case "requirement.status": {
+			const status = expectString(o.status, "event.status");
+			if (status !== "open" && status !== "met" && status !== "unmet") throw new SchemaError("event.status: expected open, met or unmet");
+			return { type, id: expectString(o.id, "event.id"), status, reason: expectString(o.reason, "event.reason", { allowEmpty: true }) };
+		}
+		case "compile.hints":
+			return {
+				type,
+				forSeq: expectInteger(o.forSeq, "event.forSeq", 0),
+				hints: (Array.isArray(o.hints) ? (o.hints as unknown[]) : []).map((h, i) => {
+					const x = (h ?? {}) as Record<string, unknown>;
+					return { path: expectString(x.path, `event.hints[${i}].path`), line: expectInteger(x.line, `event.hints[${i}].line`, 0), error: expectString(x.error, `event.hints[${i}].error`, { allowEmpty: true }), fix: expectString(x.fix, `event.hints[${i}].fix`), ...(typeof x.source === "string" ? { source: x.source } : {}), ...(Array.isArray(x.also) && x.also.every((n) => Number.isInteger(n)) ? { also: x.also as number[] } : {}) };
+				}),
+				...(Array.isArray(o.excerpts)
+					? {
+							excerpts: (o.excerpts as unknown[]).map((x, i) => {
+								const r = (x ?? {}) as Record<string, unknown>;
+								return { path: expectString(r.path, `event.excerpts[${i}].path`), from: expectInteger(r.from, `event.excerpts[${i}].from`, 1), lines: (Array.isArray(r.lines) ? r.lines : []).map((l) => String(l)) };
+							}),
+						}
+					: {}),
+			};
+		case "example.result":
+			return {
+				type,
+				command: expectString(o.command, "event.command"),
+				...(typeof o.exitCode === "number" ? { exitCode: o.exitCode } : {}),
+				ok: o.ok === true,
+				output: expectString(o.output, "event.output", { allowEmpty: true }),
+				...(() => {
+					const site = o.site && typeof o.site === "object" ? (o.site as Record<string, unknown>) : undefined;
+					if (!site || typeof site.path !== "string" || typeof site.line !== "number" || typeof site.from !== "number" || !Array.isArray(site.lines)) return {};
+					const c = site.cause && typeof site.cause === "object" ? (site.cause as Record<string, unknown>) : undefined;
+					const cause = c && typeof c.method === "string" && typeof c.callLine === "number" && typeof c.condition === "string" && typeof c.from === "number" && Array.isArray(c.lines)
+						? { method: c.method, callLine: c.callLine, condition: c.condition, from: c.from, lines: c.lines.filter((l): l is string => typeof l === "string"), ...(typeof c.expected === "string" ? { expected: c.expected } : {}) }
+						: undefined;
+					return { site: { path: site.path, line: site.line, from: site.from, lines: site.lines.filter((l): l is string => typeof l === "string"), ...(typeof site.note === "string" ? { note: site.note } : {}), ...(cause ? { cause } : {}) } };
+				})(),
+			};
+		case "check.result":
+			return {
+				type,
+				taskId: expectString(o.taskId, "event.taskId"),
+				check: expectInteger(o.check, "event.check"),
+				command: expectString(o.command, "event.command"),
+				ok: o.ok === true,
+				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
+			};
 		case "workspace.changed":
 			return {
 				type,
 				...(o.callId === undefined ? {} : { callId: expectString(o.callId, "event.callId") }),
+				...(o.by === undefined ? {} : { by: expectOneOf(o.by, ["harness"] as const, "event.by") }),
 				changes: (Array.isArray(o.changes) ? (o.changes as unknown[]) : []).map((raw, i) => {
 					const c = expectObject(raw, `event.changes[${i}]`);
 					return {

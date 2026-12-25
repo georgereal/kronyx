@@ -163,3 +163,75 @@ export function repairInteriorQuotes(raw: string): string {
 	}
 	return out;
 }
+
+const CLOSER: Record<string, string> = { "{": "}", "[": "]" };
+
+/**
+ * Repairs bracket structure that a model closed in the wrong order (measured 2026-12-21: qwen's task_replace
+ * payload ended `}]}]` where the nesting needed `}}]}]`, so no closer-appending repair could recover it).
+ * A closer that matches an open container closes everything opened after it first; a closer that matches
+ * nothing open is dropped; anything still open at the end is closed. String contents are never touched.
+ */
+export function repairBrackets(raw: string): unknown | undefined {
+	const stack: string[] = [];
+	let out = "";
+	let inString = false;
+	let escaped = false;
+	for (const ch of raw) {
+		if (inString) {
+			out += ch;
+			if (escaped) escaped = false;
+			else if (ch === "\\") escaped = true;
+			else if (ch === '"') inString = false;
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+			out += ch;
+		} else if (ch === "{" || ch === "[") {
+			stack.push(ch);
+			out += ch;
+		} else if (ch === "}" || ch === "]") {
+			const opener = ch === "}" ? "{" : "[";
+			const at = stack.lastIndexOf(opener);
+			if (at < 0) continue; // a closer with nothing open to close
+			while (stack.length - 1 > at) out += CLOSER[stack.pop()!]!;
+			stack.pop();
+			out += ch;
+		} else {
+			out += ch;
+		}
+	}
+	while (stack.length > 0) out += CLOSER[stack.pop()!]!;
+	try {
+		return JSON.parse(out);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Turns a string argument into the structure the schema asks for, trying each repair in turn. Returns
+ * undefined when no repair yields the right kind, so the caller can report what was received.
+ */
+export function coerceJsonText(raw: string, kind: "array" | "object"): unknown | undefined {
+	const ok = (v: unknown) => (kind === "array" ? Array.isArray(v) : typeof v === "object" && v !== null && !Array.isArray(v));
+	const attempts: (() => unknown)[] = [
+		() => JSON.parse(raw),
+		() => salvageJson(raw),
+		() => salvageJson(repairInteriorQuotes(raw)),
+		() => repairMissingClosers(raw),
+		() => repairBrackets(raw),
+		() => repairBrackets(repairInteriorQuotes(raw)),
+	];
+	for (const attempt of attempts) {
+		try {
+			const v = attempt();
+			if (ok(v)) return v;
+		} catch {
+			// next repair
+		}
+	}
+	return undefined;
+}
+

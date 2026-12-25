@@ -1,0 +1,24 @@
+{
+ "id": "d1b8b3911a1f",
+ "run": "results/ide-matrix/l1-se-qwen-or-2m-r9/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 404,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7 && mvn compile -q 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ThreadEstimator.java:[30,58] Alternatives in a multi-catch statement cannot be related by subclassing\n  Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-IDcbC7/src/main/java/com/threadestimator/ThreadEstimator.java:[30,58] Alternatives in a multi-catch statement cannot be related by subclassing\n[ERROR]   Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 30,
+   "column": 58,
+   "message": "Alternatives in a multi-catch statement cannot be related by subclassing",
+   "detail": {
+    "cause": "Alternative org.apache.poi.openxml4j.exceptions.InvalidFormatException is a subclass of alternative org.apache.poi.openxml4j.exceptions.OpenXML4JException"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "6cc77c8bdc666f9cb683611ae8bcf59773c599d5",
+  "src/main/java/com/threadestimator/ExcelReader.java": "e4a548eafdb028d1475a0cc5345f86fb62bfef14",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "fb68e6daad33de8880e3a5293572e16cfd51d987"
+ }
+}

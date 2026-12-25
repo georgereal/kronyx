@@ -1,0 +1,24 @@
+{
+ "id": "90e6e5ed1aab",
+ "run": "results/ide-matrix/csv-solar-v15-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 395,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34 && mvn -q test > /tmp/mvn_final.log 2>&1; echo \"MVN_EXIT=$?\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/test/java/com/threadestimator/CSVReaderTest.java:[312,24] unreported exception java.lang.InterruptedException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZYQf34/src/test/java/com/threadestimator/CSVReaderTest.java:[312,24] unreported exception java.lang.InterruptedException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 312,
+   "column": 24,
+   "message": "unreported exception java.lang.InterruptedException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "fe232c6e4fbcea44f9a56ccf08c4bd01f473a86f",
+  "src/main/java/com/threadestimator/ExcelReader.java": "6564ceb687837f17aa6765f8b34257dc086a3c3a",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "e0de20220ebb98e3f853321a18d9e3c54e62cc9a",
+  "README.md": "ab7d08809f45fdc6c43bcd28306fb40ff92d6fab",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "db2eebc3bb3e797c319b8a80260d1c68bf4e3eca"
+ }
+}

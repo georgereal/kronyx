@@ -31,12 +31,11 @@ describe("elideOldCallInputs", () => {
 		expect(elideOldCallInputs(m)).toEqual(m);
 	});
 
-	it("groupToolResults collapses older write calls to a line of text (no call left to imitate), keeps recent ones, and leaves server-side deltas alone", () => {
+	it("groupToolResults keeps older write calls as real calls (no harness text in the model's reply), and leaves server-side deltas alone", () => {
 		const stateless = groupToolResults(msgs);
 		const a = stateless.filter((m) => m.kind === "assistant") as Extract<Message, { kind: "assistant" }>[];
-		expect(a[0]!.toolCalls).toHaveLength(0);
-		expect(a[0]!.text).toContain("[earlier: write_file a.java — 1 lines, ok]");
-		expect(a[0]!.providerItems).toBeUndefined();
+		expect(a[0]!.toolCalls).toHaveLength(1);
+		expect(a[0]!.text).toBe("");
 		expect((a[3]!.toolCalls[0]!.input as { content: string }).content).toBe(big);
 		// Pairing: every remaining tool result answers a remaining call.
 		const calls = new Set(a.flatMap((m) => m.toolCalls.map((c) => c.callId)));
@@ -45,7 +44,7 @@ describe("elideOldCallInputs", () => {
 		expect((delta[0]!.toolCalls[0]!.input as { content: string }).content).toBe(big);
 	});
 
-	it("both wire formats stay paired after collapsing (responses items, chat messages)", async () => {
+	it("both wire formats stay paired (responses items, chat messages)", async () => {
 		const { toResponsesItems } = await import("../../src/harness/adapters/openai/items");
 		const items = toResponsesItems(msgs, { providerId: "p", modelId: "m" });
 		const callIds = new Set(items.filter((i) => i.type === "function_call").map((i) => i.call_id));

@@ -1,0 +1,22 @@
+{
+ "id": "91b70bb1b88f",
+ "run": "results/ide-matrix/adv-solar-v16-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 348,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[78,32] com.threadestimator.RepoReader.BadRow has private access in com.threadestimator.RepoReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-PADpbm/src/main/java/com/threadestimator/ReportToolRunner.java:[78,32] com.threadestimator.RepoReader.BadRow has private access in com.threadestimator.RepoReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ReportToolRunner.java",
+   "line": 78,
+   "column": 32,
+   "message": "com.threadestimator.RepoReader.BadRow has private access in com.threadestimator.RepoReader",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoReader.java": "0e81ade4720225a539f0d1fd5f2ce3d7c516d6f8",
+  "src/test/java/com/threadestimator/ReportToolTest.java": "1cb1d44e85ac14594f1d07d1dc75a0b9d163a734",
+  "src/main/java/com/threadestimator/ReportToolRunner.java": "6ff5d346838aeebac21c427fad7774c967181e9f"
+ }
+}

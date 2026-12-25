@@ -1,0 +1,132 @@
+package com.threadestimator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class CSVReaderTest {
+
+    private static final String SAMPLE_CSV = String.join("\n",
+            "githuburl,reponame,filesize",
+            "https://github.com/acme/alpha,alpha,512KB",
+            "https://github.com/acme/beta,beta,1.5 MB",
+            "https://github.com/acme/gamma,Gamma Utils,2 GB",
+            "https://github.com/acme/delta,delta,1024");
+
+    private static String captureStdout(Runnable runnable) {
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream original = System.out;
+        try (java.io.PrintStream capture = new java.io.PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+            System.setOut(capture);
+            runnable.run();
+        } finally {
+            System.setOut(original);
+        }
+        return buffer.toString(StandardCharsets.UTF_8);
+    }
+
+    private static Path writeTemp(String content) throws IOException {
+        Path file = Files.createTempFile("csv-reader", ".csv");
+        Files.writeString(file, content, StandardCharsets.UTF_8);
+        return file;
+    }
+
+    private static String readAndCapture(CSVReader reader) {
+        return captureStdout(() -> {
+            try {
+                reader.read();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    @org.junit.jupiter.api.Test
+    void readsAllRowsInOrderWithStandardOutputFormat() {
+        Path file = writeTemp(SAMPLE_CSV);
+        try {
+            String output = readAndCapture(new CSVReader(file.toString()));
+            assertEquals(String.join("\n",
+                    "[alpha](https://github.com/acme/alpha),alpha,512 B",
+                    "[beta](https://github.com/acme/beta),beta,1.50 MB",
+                    "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB",
+                    "[delta](https://github.com/acme/delta),delta,1024 B"), output);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void headersAreMatchedCaseInsensitivelyAndInAnyOrder() {
+        String csv = String.join("\n",
+                "RepoName,FILE_SIZE,githubUrl",
+                "A Repo,1 KB,https://example.com/a",
+                "B Repo,2 KB,https://example.com/b");
+        Path file = writeTemp(csv);
+        try {
+            String output = readAndCapture(new CSVReader(file.toString()));
+            assertEquals(String.join("\n",
+                    "[A Repo](https://example.com/a),A Repo,1.00 KB",
+                    "[B Repo](https://example.com/b),B Repo,2.00 KB"), output);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void suffixesYieldExpectedSizes() {
+        String csv = String.join("\n",
+                "githuburl,reponame,filesize",
+                "https://x.test/b1,one,1024",
+                "https://x.test/b2,two,1.5 MB",
+                "https://x.test/b3,three,3 GB");
+        Path file = writeTemp(csv);
+        try {
+            String output = readAndCapture(new CSVReader(file.toString()));
+            assertEquals(String.join("\n",
+                    "[one](https://x.test/b1),one,1.00 KB",
+                    "[two](https://x.test/b2),two,1.50 MB",
+                    "[three](https://x.test/b3),three,3.00 GB"), output);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void skipsRowsMissingRequiredValues() {
+        String csv = String.join("\n",
+                "githuburl,reponame,filesize",
+                "https://x.test/good,good,1024",
+                ",missingRepo,1024",
+                "https://x.test/noSize,,2048",
+                "https://x.test/badSize,badSize,not a size",
+                "https://x.test/trailing,last,4096");
+        Path file = writeTemp(csv);
+        try {
+            String output = readAndCapture(new CSVReader(file.toString()));
+            assertEquals(String.join("\n",
+                    "[good](https://x.test/good),good,1.00 KB",
+                    "[last](https://x.test/trailing),last,4.00 KB"), output);
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void parseLineHandlesQuotedFieldsWithCommas() {
+        String csv = String.join("\n",
+                "githuburl,reponame,filesize",
+                "https://x.test/q,\"Repo, with comma\",2 KB");
+        Path file = writeTemp(csv);
+        try {
+            String output = readAndCapture(new CSVReader(file.toString()));
+            assertEquals("[Repo, with comma](https://x.test/q),Repo, with comma,2.00 KB", output.trim());
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+}

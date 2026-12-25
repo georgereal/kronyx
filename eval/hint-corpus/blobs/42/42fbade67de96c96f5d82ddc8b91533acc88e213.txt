@@ -1,0 +1,45 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+
+/** Reads the repo index from a CSV file with githuburl, reponame, filesize columns (matched by header name). */
+public class CSVReader {
+
+    public CSVReader(String filePath) throws IOException {
+        this.filePath = filePath;
+        read(filePath);
+    }
+
+    public void read(String filePath) throws IOException {
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            if ((line = reader.readLine()) == null) return;
+            String[] headers = line.split(",", -1);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            for (int i = 0; i < headers.length; i++) {
+                switch (headers[i].trim().toLowerCase()) {
+                    case Config.COL_GITHUB_URL: githuburlIdx = i; break;
+                    case Config.COL_REPO_NAME: reponameIdx = i; break;
+                    case Config.COL_FILE_SIZE: filesizeIdx = i; break;
+                    default: break;
+                }
+            }
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the CSV file.");
+                return;
+            }
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                String[] fields = line.split(",", -1);
+                String githuburl = fields.length > githuburlIdx ? fields[githuburlIdx].trim() : "";
+                String reponame  = fields.length > reponameIdx  ? fields[reponameIdx].trim() : "";
+                String filesize  = fields.length > filesizeIdx  ? fields[filesizeIdx].trim() : "";
+                if (githuburl.isEmpty() || reponame.isEmpty() || filesize.isEmpty()) continue;
+                String formattedSize = FileSize.format(FileSize.parse(filesize));
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+}

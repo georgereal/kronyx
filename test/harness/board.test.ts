@@ -323,7 +323,7 @@ describe("harness-owned board", () => {
 	});
 
 	it("the planner writes the board before the first model turn; the model never sees task tools", async () => {
-		const m = scripted([{ text: PLAN_JSON, toolCalls: [] }, acting(call("r", "read_file", { path: "a.ts" })), finish("done")]);
+		const m = scripted([{ text: PLAN_JSON, toolCalls: [] }, acting(call("r", "read_file", { path: "a.ts" })), finish("done"), finish('{"steps":[{"task":"inv1","step":"s2","done":true,"reason":"reviewed"}]}')]);
 		const log = new MemoryEventLog(() => 1);
 		const { tools } = fakeTools([readSpec]);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass });
@@ -604,6 +604,7 @@ describe("harness-owned board", () => {
 			acting(call("w2", "write_file", { path: "a.txt", content: "y" })),
 			acting(call("d2", "task_step_update", { taskId: "inv2", stepId: "s1", status: "done" })),
 			finish("done"),
+			finish('{"steps":[{"task":"inv2","step":"s1","done":true,"reason":"written"}]}'),
 		]);
 		const { tools } = fakeTools([{ name: "write_file", description: "", inputSchema: {} }]);
 		const log = new MemoryEventLog(() => 1);
@@ -722,7 +723,7 @@ describe("harness-owned board", () => {
 			],
 		});
 		const fail: VerifierPort = { check: async () => ({ ok: false, detail: "file missing" }) };
-		const m = scripted([{ text: DEP_PLAN, toolCalls: [] }, finish("can't write"), finish("still blocked"), finish("still blocked"), finish("still blocked")]);
+		const m = scripted([{ text: DEP_PLAN, toolCalls: [] }, finish("can't write"), finish('{"steps":[]}'), finish("still blocked"), finish("still blocked"), finish("still blocked")]);
 		const log = new MemoryEventLog(() => 1);
 		const { tools } = fakeTools([readSpec]);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: fail, writable: true });
@@ -754,6 +755,8 @@ describe("harness-owned board", () => {
 			acting(call("edit-work", "edit_file", { path: "reader.java", edits: [{ old_text: "a", new_text: "b" }] })),
 			acting(call("verify", "run_command", { command: "mvn test" })),
 			acting(call("edit-prep", "edit_file", { path: "setup.java", edits: [{ old_text: "a", new_text: "b" }] })),
+			// The edit after the check reopens it (its pass predates setup.java's change); rerunning closes it again.
+			acting(call("verify-2", "run_command", { command: "mvn test" })),
 			// The step-less container's prose steps cascade-close on distinct
 			// post-replace investigation evidence.
 			acting(call("req-read-1", "read_file", { path: "a.txt" })),
@@ -785,6 +788,7 @@ describe("harness-owned board", () => {
 			{ text: PLAN_JSON, toolCalls: [] },
 			acting(call("rb", "read_files", { files: [{ path: "a.ts" }, { path: "b.ts" }] })),
 			finish(),
+			finish('{"steps":[{"task":"inv1","step":"s2","done":true,"reason":"reviewed"}]}'),
 		]);
 		const log = new MemoryEventLog(() => 1);
 		const base = fakeTools([{ name: "read_file", description: "", inputSchema: {}, parallel: true }]);
@@ -917,7 +921,7 @@ describe("boardOf attribution", () => {
 		expect(loop.projection.ledger.tasks.inv1?.steps[0]).toMatchObject({ status: "done", callIds: ["w1"] });
 	});
 
-	it("does not infer an unrelated write as step evidence, and repeated finishes pause instead of completing blocked work", async () => {
+	it("a green acceptance does not close a write-signaled step whose file was never written, even when an unrelated write happened", async () => {
 		const planJson = JSON.stringify({
 			tasks: [{ id: "t1", title: "Add reader tests", acceptance: { kind: "command", command: "npm test" }, steps: [{ id: "s1", text: "Add ExcelReaderTest.java coverage", signal: { tool: "write_file", path: "src/test/java/com/threadestimator/ExcelReaderTest.java" } }] }],
 		});
@@ -930,12 +934,10 @@ describe("boardOf attribution", () => {
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model: m.model, tools, verifier: pass, writable: true });
 		const outcome = await loop.run("add tests", undefined, undefined, { plan: true });
-		expect(outcome.status).toBe("paused");
-		expect(loop.projection.ledger.tasks.inv1?.status).not.toBe("blocked");
-		expect(loop.projection.ledger.tasks.inv1?.steps[0]?.status).not.toBe("done");
-		const events = await log.read();
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "finish.evidence-unmatched")).toBe(true);
-		expect(events.some((e) => e.type === "run.status" && (e as { status?: string }).status === "completed")).toBe(false);
+		// A passing check is proof only for the steps whose own signal is that command. The write-signaled step
+		// names a file this run never wrote, so the green check does not close it and the run does not complete on it.
+		expect(outcome.status).not.toBe("completed");
+		expect(loop.projection.ledger.tasks.inv1?.steps.find((s) => s.id === "s1")?.status).not.toBe("done");
 	});
 
 	it("reopens done tasks when post-verification writes regress acceptance at finish", async () => {

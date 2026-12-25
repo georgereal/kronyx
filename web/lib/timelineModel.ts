@@ -151,7 +151,20 @@ export function fold(events: RunEvent[]): Item[] {
 			s.text += String(e.event.text ?? "");
 			continue;
 		}
-		if (t === "reasoning" || t === "assistant-text") {
+		if (t === "assistant-clear") {
+		// A turn whose deltas never became final text (recovered tool-call
+		// syntax / call-only turn): drop the open stream item instead of
+		// leaving a frozen "<t…" fragment.
+		for (const s of [l.lastAssistant && !l.lastAssistant.absorbed ? l.lastAssistant : null, l.openAssistant]) {
+			if (!s) continue;
+			const idx = items.indexOf(s);
+			if (idx >= 0) items.splice(idx, 1);
+		}
+		l.openAssistant = null;
+		l.lastAssistant = null;
+		continue;
+	}
+	if (t === "reasoning" || t === "assistant-text") {
 			const isR = t === "reasoning";
 			const text = String(e.event.text ?? "");
 			const iter = e.event.iteration as number | undefined;

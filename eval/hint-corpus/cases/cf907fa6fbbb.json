@@ -1,0 +1,26 @@
+{
+ "id": "cf907fa6fbbb",
+ "run": "results/ide-matrix/csv-solar-v14-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 309,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG && mvn test > /tmp/mvntest4.log 2>&1; echo \"MVN_EXIT=$?\"; grep -E \"Tests run:|BUILD\" /tmp/mvntest4.log | head",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG/src/main/java/com/threadestimator/CSVReader.java:[108,21] cannot find symbol\n  symbol:   variable filesize\n  location: class com.threadestimator.CSVReader\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t7nQuG/src/main/java/com/threadestimator/CSVReader.java:[108,21] cannot find symbol\n[ERROR]   symbol:   variable filesize\n[ERROR]   location: class com.threadestimator.CSVReader\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 108,
+   "column": 21,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable filesize",
+    "location": "class com.threadestimator.CSVReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "746c04a3c0fd40879a9c4b557f28475cb00c6d6c",
+  "src/main/java/com/threadestimator/ExcelReader.java": "11ae0d6a744e6a9d16aaf6d2b569153cec212e22",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6d75455d6f7bc55c3bf20c53c162ed22093115bd",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "1781fd8682686e171146c1e70e0e88c009c4a68a"
+ }
+}

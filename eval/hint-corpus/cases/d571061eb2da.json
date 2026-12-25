@@ -1,0 +1,70 @@
+{
+ "id": "d571061eb2da",
+ "run": "results/ide-matrix/excel-solar-or-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 354,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ && mvn -q -o compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[13,27] cannot find symbol\n  symbol:   class SpreadsheetUtil\n  location: package org.apache.poi.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[88,68] for-each not applicable to expression type\n  required: array or java.lang.Iterable\n  found:    java.util.Iterator<java.io.InputStream>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[104,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[107,25] cannot find symbol\n  symbol:   method setXMLReader(org.xml.sax.XMLReader)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,56] cannot find symbol\n  symbol:   class ParserConfigurationException\n  location: package org.xml.sax\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[155,20] cannot find symbol\n  symbol:   variable SpreadsheetUtil\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[13,27] cannot find symbol\n[ERROR]   symbol:   class SpreadsheetUtil\n[ERROR]   location: package org.apache.poi.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[88,68] for-each not applicable to expression type\n[ERROR]   required: array or java.lang.Iterable\n[ERROR]   found:    java.util.Iterator<java.io.InputStream>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[104,41] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[107,25] cannot find symbol\n[ERROR]   symbol:   method setXMLReader(org.xml.sax.XMLReader)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[109,56] cannot find symbol\n[ERROR]   symbol:   class ParserConfigurationException\n[ERROR]   location: package org.xml.sax\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[155,20] cannot find symbol\n[ERROR]   symbol:   variable SpreadsheetUtil\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 13,
+   "column": 27,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SpreadsheetUtil",
+    "location": "package org.apache.poi.util"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 88,
+   "column": 68,
+   "message": "for-each not applicable to expression type",
+   "detail": {
+    "required": "array or java.lang.Iterable",
+    "found": "java.util.Iterator<java.io.InputStream>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 104,
+   "column": 41,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.Styles",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 107,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method setXMLReader(org.xml.sax.XMLReader)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 109,
+   "column": 56,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ParserConfigurationException",
+    "location": "package org.xml.sax"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 155,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SpreadsheetUtil",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "6a59a450dadb97f5f026d4321714fbe036334fb5"
+ }
+}

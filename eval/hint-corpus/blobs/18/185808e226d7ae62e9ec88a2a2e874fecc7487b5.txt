@@ -1,0 +1,187 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Minimal RFC 4180-ish CSV reader: handles quoted fields (including embedded commas,
+ * doubled quotes and newlines), CRLF/LF line endings, and a UTF-8 BOM.
+ */
+public final class CsvReader {
+
+    /** One parsed CSV row together with its 1-based line number in the source file. */
+    public record CsvRow(int lineNumber, String[] fields) {
+    }
+
+    private CsvReader() {
+    }
+
+    /** Parse {@code file} into rows (the caller decides what the first row means). */
+    public static List<CsvRow> read(Path file) throws IOException {
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            char[] buffer = new char[8192];
+            int read;
+            while ((read = reader.read(buffer)) != -1) {
+                text.append(buffer, 0, read);
+            }
+        }
+        return parse(text.toString());
+    }
+
+    /** Parse CSV text into rows, keeping the 1-based line number of the start of each record. */
+    public static List<CsvRow> parse(String text) {
+        List<CsvRow> rows = new ArrayList<>();
+        List<String> record = new ArrayList<>();
+        StringBuilder field = new StringBuilder();
+        boolean inQuotes = false;
+        boolean fieldClosed = false;
+        int line = 1;
+        int startLine = 1;
+        int i = 0;
+        int length = text.length();
+
+        if (text.startsWith("\uFEFF")) {
+            i = 1;
+        }
+
+        while (i < length) {
+            char c = text.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < length && text.charAt(i + 1) == '"') {
+                        field.append('"');
+                        i += 2;
+                        continue;
+                    }
+                    inQuotes = false;
+                    fieldClosed = true;
+                    i++;
+                    continue;
+                }
+                if (c == '\n') line++;
+                field.append(c);
+                i++;
+                continue;
+            }
+
+            switch (c) {
+                case '"' -> {
+                    inQuotes = true;
+                    field.setLength(0);
+                    fieldClosed = false;
+                    i++;
+                }
+                case ',' -> {
+                    record.add(field.toString());
+                    field.setLength(0);
+                    fieldClosed = false;
+                    i++;
+                }
+                case '\r' -> {
+                    i++;
+                    if (i < length && text.charAt(i) == '\n') i++;
+                    finishRecord(record, field, fieldClosed);
+                    rows.add(new CsvRow(startLine, record.toArray(String[]::new)));
+                    record = new ArrayList<>();
+                    line++;
+                    startLine = line;
+                }
+                case '\n' -> {
+                    i++;
+                    finishRecord(record, field, fieldClosed);
+                    rows.add(new CsvRow(startLine, record.toArray(String[]::new)));
+                    record = new ArrayList<>();
+                    line++;
+                    startLine = line;
+                }
+                default -> {
+                    field.append(c);
+                    i++;
+                }
+            }
+        }
+
+        // Flush the trailing record (files normally end with a newline, which already flushed).
+        if (inQuotes || field.length() > 0 || !record.isEmpty() || fieldClosed) {
+            finishRecord(record, field, fieldClosed);
+            rows.add(new CsvRow(startLine, record.toArray(String[]::new)));
+        }
+        return rows;
+    }
+
+    private static void finishRecord(List<String> record, StringBuilder field, boolean fieldClosed) {
+        if (fieldClosed || field.length() > 0 || !record.isEmpty()) {
+            record.add(field.toString());
+        }
+        field.setLength(0);
+        // A trailing empty field is preserved only when it is the last field of the record.
+        if (!record.isEmpty() && record.get(record.size() - 1).isEmpty() && fieldClosed) {
+            // nothing: fieldClosed already implies we add the closed field
+        }
+    }
+
+    /** Parse a byte count with optional KB/MB/GB/TB suffix (case-insensitive, spaces tolerated). */
+    public static long parseFileSize(String raw) {
+        return SizeFormat.parse(raw);
+    }
+
+    /** Format a byte count with B/KB/MB/GB/TB units (largest unit, 2 decimals except bytes). */
+    public static String formatFileSize(long bytes) {
+        return SizeFormat.format(bytes);
+    }
+
+    /** Plain byte count with no unit suffix, used by {@code --format=csv}. */
+    public static String formatBytes(long bytes) {
+        return SizeFormat.formatBytes(bytes);
+    }
+
+    /** Render a row for the default markdown output. */
+    public static String renderMarkdown(String reponame, String githuburl, long bytes) {
+        return SizeFormat.renderMarkdown(reponame, githuburl, bytes);
+    }
+
+    /** Index of the first occurrence of {@code header} in the header row, or {@code -1}. */
+    public static int columnIndex(String[] header, String name) {
+        for (int i = 0; i < header.length; i++) {
+            if (header[i] != null && header[i].trim().equalsIgnoreCase(name)) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Keep the first occurrence of each {@code githuburl} value; return the kept rows and the
+     * number of dropped duplicates.
+     */
+    public static List<CsvRow> dedupeByFirstUrl(List<CsvRow> rows) {
+        List<CsvRow> kept = new ArrayList<>(rows.size());
+        Set<String> seen = new HashSet<>();
+        int dropped = 0;
+        for (CsvRow row : rows) {
+            String[] fields = row.fields();
+            String url = fields.length > 0 ? fields[0] : null;
+            if (url == null) {
+                kept.add(row);
+                continue;
+            }
+            if (!seen.add(url)) {
+                dropped++;
+                continue;
+            }
+            kept.add(row);
+        }
+        if (dropped > 0) {
+            System.err.println("Dropped " + dropped + " duplicate "
+                    + (dropped == 1 ? "entry" : "entries") + " by githuburl (kept the first occurrence).");
+        }
+        return kept;
+    }
+}

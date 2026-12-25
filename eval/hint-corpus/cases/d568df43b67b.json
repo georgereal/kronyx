@@ -1,0 +1,49 @@
+{
+ "id": "d568df43b67b",
+ "run": "results/ide-matrix/adv-solar-v8-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 404,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[27,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[49,64] cannot find symbol\n  symbol:   method formatBytes(long)\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[52,34] cannot find symbol\n  symbol:   method formatBytes(long)\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[27,9] cannot find symbol\n[ERROR]   symbol:   class List\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[49,64] cannot find symbol\n[ERROR]   symbol:   method formatBytes(long)\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-kOHZ0k/src/main/java/com/threadestimator/ThreadEstimator.java:[52,34] cannot find symbol\n[ERROR]   symbol:   method formatBytes(long)\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 27,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 49,
+   "column": 64,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method formatBytes(long)",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 52,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method formatBytes(long)",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RowSource.java": "812c2da3b344a70b253ce2c44147494c64449985",
+  "src/main/java/com/threadestimator/CsvReader.java": "b494f2d46020acfdf78f416a62eccbcb7a0bba00",
+  "src/main/java/com/threadestimator/ExcelReader.java": "10ce2f1ab0b6294348ccb6670f9dcb7f814aa6ea",
+  "src/main/java/com/threadestimator/Report.java": "620a03ffdeb3738360fd4cdf590282761253bfbf",
+  "src/main/java/com/threadestimator/Options.java": "400a2d35e3a03df1590303c185ec06904d59e12d",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8f7214974977ad15507f9aee41d027cbb981c60c",
+  "src/main/java/com/threadestimator/Config.java": "3cccac691d42f9207a20ce39bd5ab8f0be88efe8"
+ }
+}

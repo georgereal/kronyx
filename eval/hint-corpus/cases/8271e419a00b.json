@@ -1,0 +1,23 @@
+{
+ "id": "8271e419a00b",
+ "run": "results/ide-matrix/lean-r2-qwen/alibaba_qwen3-coder-next/lean/session.jsonl",
+ "seq": 151,
+ "by": "model",
+ "command": "mvn compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Rs47K7/src/main/java/com/threadestimator/ExcelReader.java:[39,46] cannot find symbol\n  symbol:   method getCellFormulaEvaluator()\n  location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Rs47K7/src/main/java/com/threadestimator/ExcelReader.java:[39,46] cannot find symbol\n[ERROR]   symbol:   method getCellFormulaEvaluator()\n[ERROR]   location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 39,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getCellFormulaEvaluator()",
+    "location": "variable cell of type org.apache.poi.ss.usermodel.Cell"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "958b38b58512fe103ab32883291ba784f572fae7"
+ }
+}

@@ -11,7 +11,7 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { initialState, reduce, type Message } from "../../src/harness/core/projections";
 import { plausibleSignalHits, signalHits } from "../../src/harness/core/taskLedger";
 import { normalizeStepSignals } from "../../src/harness/planning/stepSignals";
-import { buildHarnessContextProjection, currentStateNote, firstExposure, intentLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
+import { buildHarnessContextProjection, currentStateNote, firstExposure, FULL_TURNS, intentLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
 import { inputBudgetForWindow } from "../../src/context/budget/allocate";
 import { failureDigest, renderFailureDigest } from "../../src/context/ingest/failureDigest";
 import { withProjectedText } from "../../src/harness/adapters/openai/items";
@@ -66,6 +66,7 @@ describe("failureDigest", () => {
 		const d = failureDigest(SUREFIRE);
 		expect(d.totals).toBe("Tests run: 11, Failures: 7, Errors: 0, Skipped: 0");
 		expect(d.lines).toEqual([
+			"2 tests: expected: <true> but was: <false> — testCaseInsensitiveHeaders, testNormalOutput_CSVFormat",
 			"ExcelReaderTest.testCaseInsensitiveHeaders:224 case-insensitive header matching should work ==> expected: <true> but was: <false>",
 			"ExcelReaderTest.testNormalOutput_CSVFormat:113 should contain markdown link for repo name ==> expected: <true> but was: <false>",
 		]);
@@ -142,20 +143,28 @@ describe("tool output: whole on first exposure, reduced after, always expandable
 describe("assistant narration is not retained", () => {
 	const monologue = `I can see the implementation now. ${"Looking at the code again, the issue might be in endRow or in cell. ".repeat(400)}`; // ~29k
 
-	it("older calling turns keep a one-line intent, the newest a short head; text-only answers stay", () => {
+	it("at least the last FULL_TURNS model turns stay whole; older turns compact FULL_TURNS at a time", () => {
 		seq = 0;
-		const ms = project([
+		const turns = (n: number, from: number) => {
+			for (let i = from; i < from + n; i++) events.push(...turn(`t${i}`, "read_file", { path: `F${i}.java` }, "x", true, monologue));
+		};
+		const events: SessionEvent[] = [
 			ev({ type: "user.input", text: "go" }),
 			ev({ type: "model.response", text: "Here is the summary you asked for: the reader parses rows lazily.", toolCalls: [] }),
 			ev({ type: "user.input", text: "now fix it" }),
-			...turn("a", "read_file", { path: "A.java" }, "x", true, monologue),
-			...turn("b", "read_file", { path: "B.java" }, "y", true, monologue),
-		]);
-		const assistants = ms.filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
+		];
+		turns(FULL_TURNS - 1 + FULL_TURNS - 1, 0);
+		// 1 + 18 = 19 model turns: fewer than FULL_TURNS beyond the window, so none compacts yet.
+		let assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
+		expect(assistants.filter((a) => a.text === monologue)).toHaveLength(18);
+		// The 20th turn completes a step: the oldest FULL_TURNS compact at once, the rest stay whole.
+		turns(1, 100);
+		assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
 		expect(assistants[0]!.text).toBe("Here is the summary you asked for: the reader parses rows lazily.");
-		expect(assistants[1]!.text).toBe("I can see the implementation now.");
-		expect(assistants[2]!.text.length).toBeLessThan(420);
-		expect(assistants[2]!.text).toMatch(/log_slice from \d+ to \d+/);
+		for (const a of assistants.slice(1, FULL_TURNS)) expect(a.text).toBe("I can see the implementation now.");
+		const whole = assistants.slice(FULL_TURNS);
+		expect(whole).toHaveLength(FULL_TURNS);
+		for (const a of whole) expect(a.text).toBe(monologue);
 	});
 
 	it("intentLine skips code fences and caps at 120 chars", () => {
@@ -184,11 +193,12 @@ describe("Current state block", () => {
 		return currentStateNote(st, toolInputsByCallId(st));
 	};
 
-	it("is the last message, lists the failure set, and says when it predates later edits", () => {
+	it("is the last state message (only the next move follows it), lists the failure set, and says when it predates later edits", () => {
 		seq = 0;
 		const failed = [ev({ type: "user.input", text: "go" }), ...turn("v1", "run_command", { command: "mvn test" }, SUREFIRE, false)];
 		const ms = project(failed);
-		const last = ms.at(-1) as Extract<Message, { kind: "system" }>;
+		expect((ms.at(-1) as Extract<Message, { kind: "system" }>).text).toMatch(/^Next: `mvn test` failed/);
+		const last = ms.at(-2) as Extract<Message, { kind: "system" }>;
 		expect(last.text).toMatch(/^Current state/);
 		expect(last.text).toContain("`mvn test` (seq");
 		expect(last.text).toContain("FAILED — after your latest change");
@@ -203,6 +213,22 @@ describe("Current state block", () => {
 		seq = 0;
 		const compile = [ev({ type: "user.input", text: "go" }), ...turn("c1", "run_command", { command: "mvn compile" }, COMPILE_FAIL, false), ...turn("e2", "edit_file", { path: "src/A.java", edits: [] }, "Edited")];
 		expect(tool(project(compile), "c1").output).toMatch(/^\[ran before your edit at seq \d+/);
+	});
+
+	it("over the cap it drops whole lines, never the middle of a failure message", () => {
+		seq = 0;
+		const many = [
+			"[ERROR] Tests run: 30, Failures: 30, Errors: 0, Skipped: 0 <<< FAILURE!",
+			...Array.from({ length: 30 }, (_, i) => [
+				`[ERROR] com.x.Suite.case${i} -- Time elapsed: 0.01 s <<< FAILURE!`,
+				`org.opentest4j.AssertionFailedError: case ${i} should report the offending row number and the full bad value here ==> expected: <true> but was: <false>`,
+			].join("\n")),
+		].join("\n");
+		const text = note([ev({ type: "user.input", text: "go" }), ...turn("t1", "run_command", { command: "mvn test" }, many, false)])!;
+		const shown = text.split("\n").filter((l) => l.startsWith("    "));
+		expect(text).toMatch(/more line\(s\) not shown/);
+		for (const l of shown.filter((x) => /^    case\d+:/.test(x))) expect(l.endsWith("but was: <false>")).toBe(true);
+		expect(text.length).toBeLessThanOrEqual(1800);
 	});
 
 	it("a later passing run resolves an earlier compile-only failure; a green compile does not clear test failures", () => {
@@ -262,7 +288,8 @@ describe("board liveness", () => {
 		const tools: ToolPort = { specs: () => ["read_file", "write_file", "run_command"].map(spec), execute: async () => ({ ok: true, output: "Wrote" }) };
 		const log = new MemoryEventLog(() => 1);
 		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy, autonomySource: "run" });
-		await new HarnessLoop({ runId: "r", log, model, tools, behavior, writable: true, workspaceRoot: root } as never).run("Make the reader stream rows instead of loading the workbook", undefined, undefined, { plan: true }).catch(() => undefined);
+		// The planner-sketch start (hosts with no local facts); facts-first has its own tests (factsFirst.test.ts).
+		await new HarnessLoop({ runId: "r", log, model, tools, behavior, writable: true, workspaceRoot: root, initialFacts: async () => undefined } as never).run("Make the reader stream rows instead of loading the workbook", undefined, undefined, { plan: true }).catch(() => undefined);
 		rmSync(root, { recursive: true, force: true });
 		return log.read();
 	};
@@ -321,7 +348,7 @@ describe("board liveness", () => {
 		const tools: ToolPort = { specs: () => ["read_file", "write_file", "run_command"].map(spec), execute: async () => ({ ok: true, output: "ok" }) };
 		const log = new MemoryEventLog(() => 1);
 		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
-		const outcome = await new HarnessLoop({ runId: "r", log, model, tools, behavior, writable: true, workspaceRoot: root } as never).run("Make the reader stream rows instead of loading the workbook", undefined, undefined, { plan: true });
+		const outcome = await new HarnessLoop({ runId: "r", log, model, tools, behavior, writable: true, workspaceRoot: root, initialFacts: async () => undefined } as never).run("Make the reader stream rows instead of loading the workbook", undefined, undefined, { plan: true });
 		rmSync(root, { recursive: true, force: true });
 		await log.read();
 		expect(outcome.status).not.toBe("completed");

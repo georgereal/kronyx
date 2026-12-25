@@ -1,0 +1,135 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads CSV input with the same columns as the Excel input:
+ * githuburl, reponame, filesize.
+ */
+public class CsvReader {
+
+    /** One data row as read from a file, keeping its source file and line number. */
+    public static final class Row {
+        private final String githuburl;
+        private final String reponame;
+        private final String filesize;
+        private final String sourceFile;
+        private final int lineNumber;
+
+        Row(String githuburl, String reponame, String filesize, String sourceFile, int lineNumber) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesize = filesize;
+            this.sourceFile = sourceFile;
+            this.lineNumber = lineNumber;
+        }
+
+        public String getGithuburl()  { return githuburl; }
+        public String getReponame()   { return reponame; }
+        public String getFilesize()   { return filesize; }
+        public String getSourceFile() { return sourceFile; }
+        public int getLineNumber()    { return lineNumber; }
+    }
+
+    /** Columns in the input header; names are compared case-insensitively. */
+    private enum Column { GITHUB_URL, REPO_NAME, FILE_SIZE }
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /**
+     * Read all data rows. Blank lines are skipped; a missing/invalid header yields no rows.
+     * The returned list keeps file order and line numbers for reporting.
+     */
+    public List<Row> read() throws IOException {
+        List<Row> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(filePath), StandardCharsets.UTF_8))) {
+            int[] headers = null;
+            int lineNumber = 0;
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) continue;
+
+                String[] fields = parseCsvLine(line);
+                if (headers == null) {
+                    headers = headersFrom(fields);
+                    continue;
+                }
+                if (headers[Column.GITHUB_URL.ordinal()] == -1
+                        || headers[Column.REPO_NAME.ordinal()] == -1
+                        || headers[Column.FILE_SIZE.ordinal()] == -1) {
+                    continue;
+                }
+                String githuburl = field(fields, headers, Column.GITHUB_URL);
+                String reponame  = field(fields, headers, Column.REPO_NAME);
+                String filesize  = field(fields, headers, Column.FILE_SIZE);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                rows.add(new Row(githuburl, reponame, filesize, filePath, lineNumber));
+            }
+        }
+        return rows;
+    }
+
+    /** Parse a single CSV line, honouring double-quoted fields and "" escapes. */
+    private static String[] parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean inQuotes = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                } else {
+                    current.append(c);
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == ',') {
+                fields.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        fields.add(current.toString());
+        return fields.toArray(new String[0]);
+    }
+
+    /** Locate the three required columns by header name; unknown columns are ignored. */
+    private static int[] headersFrom(String[] headerFields) {
+        int[] idx = new int[Column.values().length];
+        for (int i = 0; i < idx.length; i++) idx[i] = -1;
+        for (int i = 0; i < headerFields.length; i++) {
+            String name = headerFields[i].trim().toLowerCase();
+            for (Column column : Column.values()) {
+                if (name.equals(column.name().toLowerCase())) {
+                    idx[column.ordinal()] = i;
+                }
+            }
+        }
+        return idx;
+    }
+
+    private static String field(String[] fields, int[] headers, Column column) {
+        int idx = headers[column.ordinal()];
+        return idx < fields.length ? fields[idx].trim() : "";
+    }
+}

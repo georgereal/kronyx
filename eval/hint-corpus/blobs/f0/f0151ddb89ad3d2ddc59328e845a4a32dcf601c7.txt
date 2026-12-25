@@ -1,0 +1,122 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+
+/**
+ * A single repository row read from any supported input format (.xlsx or .csv).
+ *
+ * <p>Instances are created by the readers; the tool itself only reads the accessors.</p>
+ */
+public class RepoRow {
+
+    private final String githubUrl;
+    private final String repoName;
+    private final long filesize;
+    private final String rawFileSize;
+    private final String sourceFile;
+    private final long lineNumber;
+
+    public RepoRow(String githubUrl, String repoName, long filesize, String rawFileSize,
+                   String sourceFile, long lineNumber) {
+        this.githubUrl = githubUrl;
+        this.repoName = repoName;
+        this.filesize = filesize;
+        this.rawFileSize = rawFileSize;
+        this.sourceFile = sourceFile;
+        this.lineNumber = lineNumber;
+    }
+
+    public String getGithubUrl()    { return githubUrl; }
+    public String getRepoName()     { return repoName; }
+    public long   getFilesize()     { return filesize; }
+    public String getRawFileSize()  { return rawFileSize; }
+    public String getSourceFile()   { return sourceFile; }
+    public long   getLineNumber()   { return lineNumber; }
+
+    @Override
+    public String toString() {
+        return "RepoRow{url='" + githubUrl + "', name='" + repoName + "', size=" + filesize
+                + ", raw='" + rawFileSize + "'}";
+    }
+
+    /** Thrown when a row's filesize cell cannot be interpreted as a byte size. */
+    public static class InvalidSizeException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private final String raw;
+        private final String sourceFile;
+        private final long lineNumber;
+
+        public InvalidSizeException(String raw, String sourceFile, long lineNumber, Throwable cause) {
+            super("Could not parse file size '" + raw + "' at " + sourceFile + ":" + lineNumber, cause);
+            this.raw = raw;
+            this.sourceFile = sourceFile;
+            this.lineNumber = lineNumber;
+        }
+
+        public String getRaw()          { return raw; }
+        public String getSourceFile()   { return sourceFile; }
+        public long   getLineNumber()   { return lineNumber; }
+    }
+
+    /**
+     * Parses a size value that may be a plain byte count or a suffixed value such as
+     * "500KB" or "1.5 MB". Anything unparsable is rejected rather than silently coerced.
+     *
+     * @throws InvalidSizeException when the value is blank or not a recognisable size
+     */
+    public static long parseSize(String text, String sourceFile, long lineNumber) {
+        if (text == null || text.isBlank()) {
+            throw new InvalidSizeException(raw(text), sourceFile, lineNumber, null);
+        }
+        String trimmed = text.trim();
+        String digits = trimmed.replaceAll("[A-Za-z\\s]", "");
+        String suffix = trimmed.toUpperCase().replaceAll("[0-9.]", "").replaceAll("\\s", "");
+        if (digits.isEmpty()) {
+            throw new InvalidSizeException(trimmed, sourceFile, lineNumber, null);
+        }
+        double value;
+        try {
+            value = Double.parseDouble(digits);
+        } catch (NumberFormatException e) {
+            throw new InvalidSizeException(trimmed, sourceFile, lineNumber, e);
+        }
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            throw new InvalidSizeException(trimmed, sourceFile, lineNumber, null);
+        }
+        switch (suffix) {
+            case "KB":
+                return Math.round(value * 1024);
+            case "MB":
+                return Math.round(value * 1024 * 1024);
+            case "GB":
+                return Math.round(value * 1024 * 1024 * 1024);
+            case "":
+                return Math.round(value);
+            default:
+                throw new InvalidSizeException(trimmed, sourceFile, lineNumber, null);
+        }
+    }
+
+    /** Format a byte count the same way the Excel reader does (B, KB, MB, GB, TB). */
+    public static String formatSize(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    private static String raw(String text) {
+        return text == null ? "" : text.trim();
+    }
+}

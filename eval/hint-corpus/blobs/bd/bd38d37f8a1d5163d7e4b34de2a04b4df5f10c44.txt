@@ -1,0 +1,368 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+    import org.apache.poi.xssf.model.SharedStringsTable;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.xml.sax.InputSource;
+import org.xml.sax.XMLReader;
+import org.xml.sax.helpers.DefaultHandler;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Iterator;
+
+/**
+ * Streaming Excel reader using Apache POI XSSF event API for memory-efficient processing.
+ * Reads rows iteratively and handles formula cells by reading their cached values.
+ */
+public class ExcelReaderStreaming {
+    private final String filePath;
+
+    public ExcelReaderStreaming(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        if (cell.getCellType() == CellType.NUMERIC) {
+            if (DateUtil.isCellDateFormatted(cell)) {
+                return String.valueOf(cell.getDateCellValue());
+            }
+            return String.valueOf(cell.getNumericCellValue());
+        }
+        return String.valueOf(cell.getCellType());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /**
+     * Read Excel file using streaming XSSF event API.
+     * This method processes rows iteratively without loading the full workbook into memory.
+     * Formula cells are read using their cached/evaluated values.
+     */
+    public void read() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(filePath);
+             InputStream fis = new FileInputStream(filePath)) {
+            
+            XSSFReader reader = new XSSFReader(pkg);
+            SharedStringsTable sst = new SharedStringsTable();
+            try (InputStream sstStream = reader.getSharedStrings()) {
+                sst.readFrom(sstStream);
+            }
+            
+            XMLReader parser = SAXParserFactory.newInstance().newSAXParser().getXMLReader();
+            SheetHandler handler = new SheetHandler(sst);
+            parser.setContentHandler(handler);
+            
+            InputStream sheetStream = reader.getSheet("http://schemas.openxmlformats.org/officeDocument/2006/relationships/sheet1");
+            try {
+                parser.parse(new InputSource(sheetStream));
+            } finally {
+                sheetStream.close();
+            }
+            
+            // Process the collected rows
+            processRows(handler.getRows());
+        }
+    }
+    
+    /**
+     * Process rows using Apache POI event API for memory efficiency.
+     * This processes each row as it's parsed without storing the entire workbook.
+     */
+    private void processRows(Iterable<RowData> rows) throws IOException {
+        int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+        boolean headerParsed = false;
+        
+        for (RowData rowData : rows) {
+            if (!headerParsed) {
+                for (CellData cellData : rowData.cells) {
+                    if (cellData != null && cellData.type == CellType.STRING) {
+                        String val = cellData.value.toLowerCase();
+                        if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cellData.index;
+                        if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cellData.index;
+                        if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cellData.index;
+                    }
+                }
+                headerParsed = true;
+                continue;
+            }
+            
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("Header columns not found. Please check the Excel file.");
+                break;
+            }
+            
+            // Get cell values from row data
+            String githuburl = "";
+            String reponame = "";
+            double filesize = 0.0;
+            
+            for (CellData cellData : rowData.cells) {
+                if (cellData == null) continue;
+                if (cellData.index == githuburlIdx) {
+                    githuburl = cellData.value;
+                } else if (cellData.index == reponameIdx) {
+                    reponame = cellData.value;
+                } else if (cellData.index == filesizeIdx) {
+                    filesize = parseFileSizeFromValue(cellData);
+                }
+            }
+            
+            if (githuburl.isBlank() || reponame.isBlank()) continue;
+            
+            String formattedSize = formatFilesize(filesize);
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+    }
+    
+    /**
+     * Parse file size from cell data value (handles numeric and string formats).
+     */
+    private double parseFileSizeFromValue(CellData cellData) {
+        if (cellData == null) return 0.0;
+        if (cellData.type == CellType.NUMERIC) {
+            return cellData.numericValue;
+        }
+        String text = cellData.value.trim();
+        if (text.isEmpty()) return 0.0;
+        
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        
+        String suffix = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+        switch (suffix) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value;
+        }
+    }
+
+    /**
+     * Row data container for streaming processing.
+     */
+    static class RowData {
+        CellData[] cells;
+        
+        RowData(int columnCount) {
+            cells = new CellData[columnCount];
+        }
+    }
+
+    /**
+     * Cell data container.
+     */
+    static class CellData {
+        int index;
+        CellType type;
+        String value;
+        double numericValue;
+        
+        CellData(int index, CellType type, String value) {
+            this.index = index;
+            this.type = type;
+            this.value = value;
+            this.numericValue = 0.0;
+        }
+        
+        CellData(int index, double numericValue) {
+            this.index = index;
+            this.type = CellType.NUMERIC;
+            this.value = String.valueOf(numericValue);
+            this.numericValue = numericValue;
+        }
+    }
+
+    /**
+     * SAX event handler for parsing XLSX sheets.
+     * Reads formula cells using their cached values.
+     */
+    private static class SheetHandler extends DefaultHandler {
+        private final SharedStrings sst;
+        private RowData currentRow;
+        private CellData currentCell;
+        private int columnCount = 0;
+        private boolean isFormulaCell = false;
+        private final java.util.List<RowData> rows = new java.util.ArrayList<>();
+        private StringBuilder content = new StringBuilder();
+        
+        SheetHandler(SharedStrings sst) {
+            this.sst = sst;
+        }
+        
+        java.util.List<RowData> getRows() {
+            return rows;
+        }
+        
+        @Override
+        public void startElement(String uri, String localName, String qName, org.xml.sax.Attributes attributes) {
+            content.setLength(0);
+            
+            if (qName.equals("row")) {
+                // Get the maximum column index for this row
+                String r = attributes.getValue("r");
+                int rowCount = 0;
+                if (r != null) {
+                    try {
+                        rowCount = Integer.parseInt(r);
+                    } catch (NumberFormatException e) {
+                        // ignore
+                    }
+                }
+                // Calculate column count from attributes
+                int cols = 0;
+                for (int i = 0; i < attributes.getLength(); i++) {
+                    if (attributes.getLocalName(i).equals("spans")) {
+                        String spans = attributes.getValue(i);
+                        if (spans != null) {
+                            String[] parts = spans.split(":");
+                            try {
+                                cols = Integer.parseInt(parts[1]) - Integer.parseInt(parts[0]) + 1;
+                            } catch (Exception e) {
+                                // ignore
+                            }
+                        }
+                    }
+                }
+                if (cols == 0) cols = columnCount;
+                if (cols == 0) cols = 100; // Default if we can't determine
+                currentRow = new RowData(cols);
+            } else if (qName.equals("c")) {
+                // Cell type attribute
+                String cellType = attributes.getValue("t");
+                String cellStyle = attributes.getValue("s");
+                
+                // Determine cell type
+                if (cellType != null) {
+                    if (cellType.equals("s")) {
+                        currentCell = new CellData(-1, CellType.STRING, "");
+                    } else if (cellType.equals("b")) {
+                        currentCell = new CellData(-1, CellType.BOOLEAN, "");
+                    } else if (cellType.equals("n")) {
+                        // Could be numeric or formula - check if it's a formula
+                        isFormulaCell = false;
+                        currentCell = new CellData(-1, CellType.NUMERIC, "");
+                    }
+                } else {
+                    currentCell = new CellData(-1, CellType.NUMERIC, "");
+                }
+            } else if (qName.equals("f")) {
+                // Formula element - mark that we're in a formula cell
+                isFormulaCell = true;
+            }
+        }
+        
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if (qName.equals("row")) {
+                if (currentRow != null) {
+                    rows.add(currentRow);
+                    currentRow = null;
+                }
+            } else if (qName.equals("c")) {
+                if (currentRow != null && currentCell != null && currentCell.index >= 0) {
+                    // Find the cell index from the reference (e.g., "A1" -> column 0)
+                    String ref = currentCell.value;
+                    if (ref.length() > 0 && Character.isLetter(ref.charAt(0))) {
+                        int colIndex = 0;
+                        int i = 0;
+                        while (i < ref.length() && Character.isLetter(ref.charAt(i))) {
+                            colIndex = colIndex * 26 + (ref.charAt(i) - 'A' + 1);
+                            i++;
+                        }
+                        colIndex--;
+                        currentCell.index = colIndex;
+                        
+                        // Update column count if needed
+                        if (colIndex >= columnCount) {
+                            columnCount = colIndex + 1;
+                        }
+                        
+                        currentRow.cells[colIndex] = currentCell;
+                    }
+                }
+                currentCell = null;
+            } else if (qName.equals("f")) {
+                // Formula text is in content, but we need the v element for the cached value
+                isFormulaCell = false;
+            } else if (qName.equals("v")) {
+                // Value element - contains the cached value
+                if (currentCell != null) {
+                    String value = content.toString().trim();
+                    if (currentCell.type == CellType.STRING && !value.isEmpty()) {
+                        try {
+                            int idx = Integer.parseInt(value);
+                            currentCell.value = sst.getItemAt(idx).getString();
+                        } catch (NumberFormatException e) {
+                            currentCell.value = value;
+                        }
+                    } else if (currentCell.type == CellType.NUMERIC) {
+                        try {
+                            currentCell.numericValue = Double.parseDouble(value);
+                            currentCell.value = value;
+                        } catch (NumberFormatException e) {
+                            currentCell.value = value;
+                        }
+                    } else {
+                        currentCell.value = value;
+                    }
+                }
+            }
+        }
+        
+        @Override
+        public void characters(char[] ch, int start, int length) {
+            content.append(ch, start, length);
+        }
+    }
+}

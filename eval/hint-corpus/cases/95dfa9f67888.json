@@ -1,0 +1,85 @@
+{
+ "id": "95dfa9f67888",
+ "run": "results/ide-matrix/csv-solar-v6-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 409,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[68,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[77,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[87,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[94,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[105,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[113,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[126,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[133,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[142,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[147,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[INFO] 10 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.658 s\n[INFO] Finished at: 2026-12-20T19:04:06+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[68,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[77,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[87,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[94,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[105,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[113,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[126,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[133,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[142,30] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-UYf9xA/src/test/java/com/threadestimator/CSVReaderTest.java:[147,33] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 68,
+   "column": 30,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 77,
+   "column": 33,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 87,
+   "column": 30,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 94,
+   "column": 33,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 105,
+   "column": 30,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 113,
+   "column": 33,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 126,
+   "column": 30,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 133,
+   "column": 33,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 142,
+   "column": 30,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 147,
+   "column": 33,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "c7e7344530e325df6bf145c8db455020296e0ecf",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c935d7ebb4d496553f5e6998407da9db2fa60a52",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "4e1d5bfab8125edc80a0f9ae274e50a28f7177e2"
+ }
+}

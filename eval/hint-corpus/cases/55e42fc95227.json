@@ -1,0 +1,35 @@
+{
+ "id": "55e42fc95227",
+ "run": "results/ide-matrix/adv-solar-v12-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 459,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[114,17] method readLegacyPrintAll() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[120,39] cannot find symbol\n  symbol:   class err\n  location: class java.lang.System\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[114,17] method readLegacyPrintAll() is already defined in class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-coTZM1/src/main/java/com/threadestimator/ExcelReader.java:[120,39] cannot find symbol\n[ERROR]   symbol:   class err\n[ERROR]   location: class java.lang.System\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 114,
+   "column": 17,
+   "message": "method readLegacyPrintAll() is already defined in class com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 120,
+   "column": 39,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class err",
+    "location": "class java.lang.System"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "61f65f49171f109300cf32b93f177cc495ddcf76",
+  "src/main/java/com/threadestimator/RowSource.java": "2485bdbeaa82d7f6a92c69192a12b58ca9231f65",
+  "src/main/java/com/threadestimator/CSVReader.java": "edf38405f3790e34d06bb5b540c775c3e422f5c3",
+  "src/main/java/com/threadestimator/ExcelReader.java": "3c0f739e619f76ffeb8e0e53dd997aaae288ce90",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "bd72ce897f12aa120b264189aeaa47db9fa41e8c",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "4a91d0a70b4609a96d3bf411b39768285c1d9d59"
+ }
+}

@@ -1,0 +1,61 @@
+{
+ "id": "c963c17c5425",
+ "run": "results/ide-matrix/force-qwen-or-r1/qwen_qwen3-coder-next/lean-force/session.jsonl",
+ "seq": 65,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H && mvn clean compile test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[102,41] cannot find symbol\n  symbol:   method processSheet(org.xml.sax.InputSource)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[107,33] cannot find symbol\n  symbol:   method processSheet(org.xml.sax.InputSource)\n  location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[175,32] non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[176,31] non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[179,31] non-static method parseFileSize(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[180,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[INFO] 6 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  1.077 s\n[INFO] Finished at: 2026-12-16T18:17:52+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[102,41] cannot find symbol\n[ERROR]   symbol:   method processSheet(org.xml.sax.InputSource)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[107,33] cannot find symbol\n[ERROR]   symbol:   method processSheet(org.xml.sax.InputSource)\n[ERROR]   location: variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[175,32] non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[176,31] non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[179,31] non-static method parseFileSize(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-uOWj6H/src/main/java/com/threadestimator/ExcelReader.java:[180,36] non-static method formatFilesize(double) cannot be referenced from a static context\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 102,
+   "column": 41,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method processSheet(org.xml.sax.InputSource)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 107,
+   "column": 33,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method processSheet(org.xml.sax.InputSource)",
+    "location": "variable sheetHandler of type org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 175,
+   "column": 32,
+   "message": "non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 176,
+   "column": 31,
+   "message": "non-static method getCellString(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 179,
+   "column": 31,
+   "message": "non-static method parseFileSize(org.apache.poi.ss.usermodel.CellType,java.lang.Object) cannot be referenced from a static context",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 180,
+   "column": 36,
+   "message": "non-static method formatFilesize(double) cannot be referenced from a static context",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "c3c34602f58364d8fef8d4a1924bb223ece6c35b"
+ }
+}

@@ -1,0 +1,98 @@
+{
+ "ElseCond": {
+  "source": "package x;\npublic class ElseCond {\n  void f(String e) {\n    if (e.isEmpty()) {\n      e = \"a\";\n    } else \".xlsx\".equals(e) {\n      e = \"b\";\n    } else {\n      e = \"c\";\n    }\n  }\n}\n",
+  "output": "src/x/ElseCond.java:6: error: ';' expected\n    } else \".xlsx\".equals(e) {\n                            ^\nsrc/x/ElseCond.java:8: error: 'else' without 'if'\n    } else {\n      ^\n2 errors\n"
+ },
+ "BareIf": {
+  "source": "package x;\npublic class BareIf {\n  void f(int a) {\n    if a > 1 {\n      a = 2;\n    }\n  }\n}\n",
+  "output": "src/x/BareIf.java:4: error: '(' expected\n    if a > 1 {\n      ^\nsrc/x/BareIf.java:4: error: ')' expected\n    if a > 1 {\n            ^\n2 errors\n"
+ },
+ "Semi": {
+  "source": "package x;\npublic class Semi {\n  void f() {\n    int a = 1\n    int b = 2;\n  }\n}\n",
+  "output": "src/x/Semi.java:4: error: ';' expected\n    int a = 1\n             ^\n1 error\n"
+ },
+ "Nested": {
+  "source": "package x;\npublic class Nested {\n  void f() {\n    int a = 1;\n\n  void g() {\n    int b = 2;\n  }\n}\n",
+  "output": "src/x/Nested.java:6: error: illegal start of expression\n  void g() {\n  ^\nsrc/x/Nested.java:6: error: ';' expected\n  void g() {\n        ^\nsrc/x/Nested.java:9: error: reached end of file while parsing\n}\n ^\n3 errors\n"
+ },
+ "Extra": {
+  "source": "package x;\npublic class Extra {\n  void f() {\n  }\n  }\n  void g() {\n  }\n}\n",
+  "output": "src/x/Extra.java:8: error: class, interface, enum, or record expected\n}\n^\nsrc/x/Extra.java:1: error: compact source file should not have package declaration\npackage x;\n^\n2 errors\n"
+ },
+ "Eof": {
+  "source": "package x;\npublic class Eof {\n  void f() {\n    if (true) {\n  }\n",
+  "output": "src/x/Eof.java:5: error: reached end of file while parsing\n  }\n   ^\n1 error\n"
+ },
+ "Lossy": {
+  "source": "package x;\npublic class Lossy {\n  int f(double d) {\n    int x = d * 2;\n    return x;\n  }\n}\n",
+  "output": "src/x/Lossy.java:4: error: incompatible types: possible lossy conversion from double to int\n    int x = d * 2;\n              ^\n1 error\n"
+ },
+ "NoRet": {
+  "source": "package x;\npublic class NoRet {\n  int f(int a) {\n    if (a > 1) return 1;\n  }\n}\n",
+  "output": "src/x/NoRet.java:5: error: missing return statement\n  }\n  ^\n1 error\n"
+ },
+ "Unrep": {
+  "source": "package x;\nimport java.io.*;\npublic class Unrep {\n  void f() {\n    new FileReader(\"a\");\n  }\n}\n",
+  "output": "src/x/Unrep.java:5: error: unreported exception FileNotFoundException; must be caught or declared to be thrown\n    new FileReader(\"a\");\n    ^\n1 error\n"
+ },
+ "Lambda": {
+  "source": "package x;\nimport java.io.*;\npublic class Lambda {\n  void f() {\n    Runnable r = () -> new FileReader(\"a\");\n  }\n}\n",
+  "output": "src/x/Lambda.java:5: error: unreported exception FileNotFoundException; must be caught or declared to be thrown\n    Runnable r = () -> new FileReader(\"a\");\n                       ^\n1 error\n"
+ },
+ "Uninit": {
+  "source": "package x;\npublic class Uninit {\n  int f(boolean b) {\n    int x;\n    if (b) x = 1;\n    return x;\n  }\n}\n",
+  "output": "src/x/Uninit.java:6: error: variable x might not have been initialized\n    return x;\n           ^\n1 error\n"
+ },
+ "Twice": {
+  "source": "package x;\npublic class Twice {\n  void f() {\n    int a = 1;\n    int a = 2;\n  }\n}\n",
+  "output": "src/x/Twice.java:5: error: variable a is already defined in method f()\n    int a = 2;\n        ^\n1 error\n"
+ },
+ "Static": {
+  "source": "package x;\npublic class Static {\n  void g() {}\n  public static void main(String[] a) {\n    g();\n  }\n}\n",
+  "output": "src/x/Static.java:5: error: non-static method g() cannot be referenced from a static context\n    g();\n    ^\n1 error\n"
+ },
+ "Unreach": {
+  "source": "package x;\npublic class Unreach {\n  int f() {\n    return 1;\n    int b = 2;\n  }\n}\n",
+  "output": "src/x/Unreach.java:5: error: unreachable statement\n    int b = 2;\n        ^\n1 error\n"
+ },
+ "Applied": {
+  "source": "package x;\npublic class Applied {\n  void g(String s) {}\n  void f() {\n    g(1, 2);\n  }\n}\n",
+  "output": "src/x/Applied.java:5: error: method g in class Applied cannot be applied to given types;\n    g(1, 2);\n    ^\n  required: String\n  found:    int,int\n  reason: actual and formal argument lists differ in length\n1 error\n"
+ },
+ "NoMethod": {
+  "source": "package x;\npublic class NoMethod {\n  void parseRow(String s) {}\n  void f() {\n    parseRows(\"a\");\n  }\n}\n",
+  "output": "src/x/NoMethod.java:5: error: cannot find symbol\n    parseRows(\"a\");\n    ^\n  symbol:   method parseRows(String)\n  location: class NoMethod\n1 error\n"
+ },
+ "NoVar": {
+  "source": "package x;\npublic class NoVar {\n  void f() {\n    int total = 1;\n    totl = 2;\n  }\n}\n",
+  "output": "src/x/NoVar.java:5: error: cannot find symbol\n    totl = 2;\n    ^\n  symbol:   variable totl\n  location: class NoVar\n1 error\n"
+ },
+ "NoImport": {
+  "source": "package x;\npublic class NoImport {\n  void f() {\n    BufferedReader r = null;\n  }\n}\n",
+  "output": "src/x/NoImport.java:4: error: cannot find symbol\n    BufferedReader r = null;\n    ^\n  symbol:   class BufferedReader\n  location: class NoImport\n1 error\n"
+ },
+ "ElseNoIf": {
+  "source": "package x;\npublic class ElseNoIf {\n  void f(int a) {\n    if (a > 1);\n      a = 2;\n    else\n      a = 3;\n  }\n}\n",
+  "output": "src/x/ElseNoIf.java:6: error: 'else' without 'if'\n    else\n    ^\n1 error\n"
+ },
+ "VoidRet": {
+  "source": "package x;\npublic class VoidRet {\n  void f() {\n    return 1;\n  }\n}\n",
+  "output": "src/x/VoidRet.java:4: error: incompatible types: unexpected return value\n    return 1;\n           ^\n1 error\n"
+ },
+ "Unclosed": {
+  "source": "package x;\npublic class Unclosed {\n  String f() {\n    return \"abc;\n  }\n}\n",
+  "output": "src/x/Unclosed.java:4: error: unclosed string literal\n    return \"abc;\n           ^\n1 error\n"
+ },
+ "Conv": {
+  "source": "package x;\npublic class Conv {\n  void f() {\n    int x = \"a\";\n  }\n}\n",
+  "output": "src/x/Conv.java:4: error: incompatible types: String cannot be converted to int\n    int x = \"a\";\n            ^\n1 error\n"
+ },
+ "Deref": {
+  "source": "package x;\npublic class Deref {\n  void f(int a) {\n    a.toString();\n  }\n}\n",
+  "output": "src/x/Deref.java:4: error: int cannot be dereferenced\n    a.toString();\n     ^\n1 error\n"
+ },
+ "Operand": {
+  "source": "package x;\npublic class Operand {\n  boolean f(String a, String b) {\n    return a > b;\n  }\n}\n",
+  "output": "src/x/Operand.java:4: error: bad operand types for binary operator '>'\n    return a > b;\n             ^\n  first type:  String\n  second type: String\n1 error\n"
+ }
+}

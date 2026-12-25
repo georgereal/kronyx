@@ -1,0 +1,121 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+
+public class CSVReader {
+    private final java.io.InputStream inputStream;
+
+    public CSVReader(java.io.InputStream inputStream) {
+        this.inputStream = inputStream;
+    }
+
+    public void read() throws IOException {
+        java.io.BufferedReader br = new BufferedReader(new java.io.InputStreamReader(inputStream));
+            String line;
+            // Read header line
+            if ((line = br.readLine()) == null) {
+                return;
+            }
+            String[] headers = line.split(",");
+            // Normalize headers to lower case for case-insensitive matching
+            String githuburlHeader = null, reponameHeader = null, filesizeHeader = null;
+            for (String header : headers) {
+                String h = header.trim().toLowerCase();
+                if ("githuburl".equals(h)) githuburlHeader = h;
+                else if ("reponame".equals(h)) reponameHeader = h;
+                else if ("filesize".equals(h)) filesizeHeader = h;
+            }
+
+            if (githuburlHeader == null || reponameHeader == null || filesizeHeader == null) {
+                System.err.println("CSV header missing required columns: githuburl, reponame, filesize");
+                throw new IOException("Missing required CSV columns");
+            }
+
+            // Column indices
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            for (int i = 0; i < headers.length; i++) {
+                String h = headers[i].trim().toLowerCase();
+                if ("githuburl".equals(h)) githuburlIdx = i;
+                else if ("reponame".equals(h)) reponameIdx = i;
+                else if ("filesize".equals(h)) filesizeIdx = i;
+            }
+
+            if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                System.err.println("CSV header missing required column indices");
+                throw new IOException("Missing required CSV columns in header");
+            }
+
+            // Process data rows
+            while ((line = br.readLine()) != null) {
+                String[] cells = line.split(",", -1);
+                // Skip rows that don't have enough cells
+                if (cells.length <= Math.max(githuburlIdx, Math.max(reponameIdx, filesizeIdx))) {
+                    continue;
+                }
+
+                String githuburl = cells[githuburlIdx].trim();
+                String reponame = cells[reponameIdx].trim();
+                String filesizeCell = cells[filesizeIdx].trim();
+
+                // Skip rows missing required values
+                if (githuburl.isEmpty() || reponame.isEmpty() || filesizeCell.isEmpty()) {
+                    continue;
+                }
+
+                double filesize = parseFileSize(filesizeCell);
+                String formattedSize = formatFilesize(filesize);
+
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        }
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(String text) {
+        if (text == null || text.isEmpty()) return 0.0;
+
+        // Try plain numeric first
+        try {
+            double value = Double.parseDouble(text.trim());
+            return value;
+        } catch (NumberFormatException e) {
+            // Not a plain number, try suffix-based
+        }
+
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            // Extract numeric part and suffix
+            String numericPart = upper.replaceAll("[^0-9.]", "");
+            if (numericPart.isEmpty()) return 0.0;
+            value = Double.parseDouble(numericPart);
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+}

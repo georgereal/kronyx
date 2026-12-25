@@ -1,0 +1,22 @@
+{
+ "id": "773d4dc87a8c",
+ "run": "results/ide-matrix/csv-nemotron-r32/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 230,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[70,92] ';' expected\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.485 s\n[INFO] Finished at: 2026-12-20T13:07:00+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fQeHxh/src/test/java/com/threadestimator/CSVReaderTest.java:[70,92] ';' expected\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 70,
+   "column": 92,
+   "message": "';' expected",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7c824ae6cb1cd18ca9782d2b2d9683fdb8fde0c6",
+  "src/main/java/com/threadestimator/CSVReader.java": "e7a3a87a9c6183d75e9220b4a179d65a604c4851",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "84c589ce1d32581ddb0d2b69b0d2462330ca9a3a"
+ }
+}

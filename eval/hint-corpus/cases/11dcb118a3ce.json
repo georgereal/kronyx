@@ -1,0 +1,35 @@
+{
+ "id": "11dcb118a3ce",
+ "run": "results/ide-matrix/adv-solar-v17-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 457,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[47,16] no suitable method found for run(com.threadestimator.RepoProcessor.Parsed)\n    method com.threadestimator.RepoProcessor.run(java.util.List<java.lang.String>) is not applicable\n      (argument mismatch; com.threadestimator.RepoProcessor.Parsed cannot be converted to java.util.List<java.lang.String>)\n    method com.threadestimator.RepoProcessor.run(com.threadestimator.RepoProcessor.Args) is not applicable\n      (argument mismatch; com.threadestimator.RepoProcessor.Parsed cannot be converted to com.threadestimator.RepoProcessor.Args)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[112,35] no suitable constructor found for FileInputStream(java.nio.file.Path)\n    constructor java.io.FileInputStream.FileInputStream(java.lang.String) is not applicable\n      (argument mismatch; java.nio.file.Path cannot be converted to java.lang.String)\n    constructor java.io.FileInputStream.FileInputStream(java.io.File) is not applicable\n      (argument mismatch; java.nio.file.Path cannot be converted to java.io.File)\n    constructor java.io.FileInputStream.FileInputStream(java.io.FileDescriptor) is not applicable\n      (argument mismatch; java.nio.file.Path cannot be converted to java.io.FileDescriptor)\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-W3noz7/src/main/java/com/threadestimator/RepoProcessor.java:[47,16] no suitable method found for run(com.threadestimator.RepoProcessor.Parsed)\n[ERROR]     method com.threadestimator.RepoProcessor.run(java.util.List<java.lang.String>) is not applicable\n[ERROR]       (",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 47,
+   "column": 16,
+   "message": "no suitable method found for run(com.threadestimator.RepoProcessor.Parsed)",
+   "detail": {
+    "cause": "method com.threadestimator.RepoProcessor.run(java.util.List<java.lang.String>) is not applicable (argument mismatch; com.threadestimator.RepoProcessor.Parsed cannot be converted to java.util.List<java.lang.String>) method com.threadestimator.RepoProcessor.run(com.threadestimator.RepoProcessor.Args) is not applicable (argument mismatch; com.threadestimator.RepoProcessor.Parsed cannot be converted to com.threadestimator.RepoProcessor.Args)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/RepoProcessor.java",
+   "line": 112,
+   "column": 35,
+   "message": "no suitable constructor found for FileInputStream(java.nio.file.Path)",
+   "detail": {
+    "cause": "constructor java.io.FileInputStream.FileInputStream(java.lang.String) is not applicable (argument mismatch; java.nio.file.Path cannot be converted to java.lang.String) constructor java.io.FileInputStream.FileInputStream(java.io.File) is not applicable (argument mismatch; java.nio.file.Path cannot be converted to java.io.File) constructor java.io.FileInputStream.FileInputStream(java.io.FileDescriptor) is not applicable (argument mismatch; java.nio.file.Path cannot be converted to java.io.FileDescriptor)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "ea402fdcc9e46a0dc9e2353e22ae558c2c108977",
+  "src/main/java/com/threadestimator/RepoRow.java": "16a5644ab0f6521ec31cb97f683d878fd0e69c8b",
+  "src/main/java/com/threadestimator/CsvRepoReader.java": "15e6567740da88dab83839e891168c77b3538f7e",
+  "src/test/java/com/threadestimator/RepoProcessorTest.java": "f42e2db7c6200bcb9b6d4b3ace89eeae3e5663a8",
+  "src/main/java/com/threadestimator/RepoProcessor.java": "41dfddb4a08609e8e1ff2a776403d5585da9f469"
+ }
+}

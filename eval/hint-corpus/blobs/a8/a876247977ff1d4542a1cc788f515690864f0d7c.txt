@@ -1,0 +1,240 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
+import org.apache.poi.xssf.usermodel.XSSFComment;
+import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
+import org.apache.poi.xssf.model.SharedStrings;
+import org.apache.poi.xssf.model.StylesTable;
+import org.xml.sax.InputSource;
+import org.xml.sax.XMLReader;
+import org.xml.sax.helpers.XMLReaderFactory;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private static String getCellString(String cellValue) {
+        if (cellValue == null) return "";
+        return cellValue.trim();
+    }
+
+    /** Parse a file size value (already extracted as string from cell). */
+    private static double parseFileSize(String cellValue) {
+        if (cellValue == null || cellValue.isEmpty()) return 0.0;
+        // Try to parse as numeric first
+        try {
+            double value = Double.parseDouble(cellValue.replaceAll("[A-Za-z\\s]", ""));
+            String upper = cellValue.toUpperCase();
+            String unit = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+            switch (unit) {
+                case "KB": return value * 1024;
+                case "MB": return value * 1024 * 1024;
+                case "GB": return value * 1024 * 1024 * 1024;
+                default:   return value; // assume bytes
+            }
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws IOException {
+        try (OPCPackage pkg = OPCPackage.open(filePath)) {
+            XSSFReader reader = new XSSFReader(pkg);
+            StylesTable styles = reader.getStylesTable();
+            SharedStrings sst = reader.getSharedStringsTable();
+            
+            // Use DataFormatter with cached values for formula cells
+            DataFormatter formatter = new DataFormatter();
+            formatter.setUseCachedValuesForFormulaCells(true);
+            
+            SheetHandler handler = new SheetHandler(sst, formatter);
+            XSSFSheetXMLHandler sheetHandler = new XSSFSheetXMLHandler(styles, sst, handler, formatter, false);
+            
+            XMLReader xmlReader = XMLReaderFactory.createXMLReader();
+            xmlReader.setContentHandler(sheetHandler);
+            
+            try (InputStream wsIs = reader.getWorkbookData()) {
+                InputSource inputSource = new InputSource(wsIs);
+                inputSource.setSystemId("tmp.xlsx");
+                xmlReader.parse(inputSource);
+            }
+            
+            // Output results after processing
+            for (RowData row : handler.getRows()) {
+                String githuburl = row.githuburl;
+                String reponame = row.reponame;
+                String filesize = row.filesize;
+                
+                if (githuburl == null || githuburl.isEmpty()) continue;
+                if (reponame == null || reponame.isEmpty()) continue;
+                
+                double size = parseFileSize(filesize);
+                String formattedSize = formatFilesize(size);
+                System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+            }
+        } catch (Exception e) {
+            throw new IOException("Failed to read Excel file: " + e.getMessage(), e);
+        }
+    }
+    
+    private InputStream getSharedStringsStream(OPCPackage pkg) throws IOException {
+        return pkg.getInputStream();
+    }
+    
+    private InputStream getWorkbookDataStream(OPCPackage pkg) throws IOException {
+        return pkg.getInputStream();
+    }
+    
+    private static class SheetHandler implements SheetContentsHandler {
+        private final SharedStrings sst;
+        private final DataFormatter formatter;
+        private final List<RowData> rows = new ArrayList<>();
+        private RowData currentRow;
+        private int currentRowNum = -1;
+        private String cellValue;
+        private int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+        private boolean headerParsed = false;
+        
+        public SheetHandler(SharedStrings sst, DataFormatter formatter) {
+            this.sst = sst;
+            this.formatter = formatter;
+        }
+        
+        public List<RowData> getRows() {
+            return rows;
+        }
+        
+        @Override
+        public void headerFooter(String text, boolean isHeader, String tagName) {
+            // Ignore header/footer content
+        }
+        
+        @Override
+        public void startRow(int rowNum) {
+            if (rowNum == 0) {
+                currentRow = new RowData();
+                currentRowNum = 0;
+            } else if (rowNum > 0 && headerParsed) {
+                currentRow = new RowData();
+                currentRowNum = rowNum;
+            } else {
+                currentRow = null;
+            }
+            cellValue = "";
+        }
+        
+        @Override
+        public void endRow(int rowNum) {
+            if (rowNum == 0) {
+                headerParsed = true;
+                parseHeader(currentRow);
+                currentRow = null;
+            } else if (rowNum > 0 && currentRow != null && headerParsed) {
+                if (isValidRow(currentRow)) {
+                    rows.add(currentRow);
+                }
+                currentRow = null;
+            }
+        }
+        
+        public void cell(String cellReference, String formattedValue, XSSFComment comment) {
+            if (currentRow == null) return;
+            
+            int colIndex = getColIndexFromRef(cellReference);
+            
+            if (colIndex >= currentRow.cells.length) return;
+            
+            if (!headerParsed) {
+                // Store header cell for later parsing
+                currentRow.cells[colIndex] = formattedValue;
+            } else {
+                // Store data cell
+                currentRow.cells[colIndex] = formattedValue;
+            }
+        }
+        
+        @Override
+        public void headerFooter(String text, boolean isHeader, String tagName) {
+            // Ignore header/footer content
+        }
+        
+        private void parseHeader(RowData row) {
+            for (int i = 0; i < row.cells.length; i++) {
+                String val = getCellString(row.cells[i]);
+                if (val.isEmpty()) continue;
+                String lower = val.toLowerCase();
+                if (lower.equals(Config.COL_GITHUB_URL)) githuburlIdx = i;
+                if (lower.equals(Config.COL_REPO_NAME)) reponameIdx = i;
+                if (lower.equals(Config.COL_FILE_SIZE)) filesizeIdx = i;
+            }
+        }
+        
+        private boolean isValidRow(RowData row) {
+            if (githuburlIdx < 0 || reponameIdx < 0 || filesizeIdx < 0) return false;
+            if (githuburlIdx >= row.cells.length || reponameIdx >= row.cells.length || filesizeIdx >= row.cells.length) return false;
+            
+            String githuburl = getCellString(row.cells[githuburlIdx]);
+            String reponame = getCellString(row.cells[reponameIdx]);
+            
+            return !githuburl.isBlank() && !reponame.isBlank();
+        }
+        
+        private int getColIndexFromRef(String ref) {
+            if (ref == null) return 0;
+            StringBuilder colLetters = new StringBuilder();
+            for (int i = 0; i < ref.length(); i++) {
+                char c = ref.charAt(i);
+                if (c >= 'A' && c <= 'Z') {
+                    colLetters.append(c);
+                } else {
+                    break;
+                }
+            }
+            int col = 0;
+            for (int i = 0; i < colLetters.length(); i++) {
+                col = col * 26 + (colLetters.charAt(i) - 'A' + 1);
+            }
+            return col - 1;
+        }
+    }
+    
+    private static class RowData {
+        private static final int MAX_COLS = 100;
+        private final String[] cells = new String[MAX_COLS];
+        private String githuburl, reponame, filesize;
+        
+        @Override
+        public String toString() {
+            return "RowData{githuburl=" + githuburl + ", reponame=" + reponame + ", filesize=" + filesize + "}";
+        }
+    }
+}

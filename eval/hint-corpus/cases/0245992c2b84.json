@@ -1,0 +1,76 @@
+{
+ "id": "0245992c2b84",
+ "run": "results/ide-matrix/adv-solar-v7-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 204,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[35,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[67,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[69,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[72,25] cannot find symbol\n  symbol:   class ReadResult\n  location: class com.threadestimator.RepoPipeline\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[82,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[86,9] cannot find symbol\n  symbol:   class List\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-EcXmtZ/src/main/java/com/threadestimator/ThreadEstimator.java:[35,9] cannot find symbol\n[ERROR]   symbol:   class List\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45d",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 35,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 67,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 69,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 72,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ReadResult",
+    "location": "class com.threadestimator.RepoPipeline"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 82,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 86,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class List",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "185808e226d7ae62e9ec88a2a2e874fecc7487b5",
+  "src/main/java/com/threadestimator/SizeFormat.java": "781a984b99ccd48874fc5c0530cc70f4b5788ed8",
+  "src/main/java/com/threadestimator/Repo.java": "cb9f5fa53dffacb9c3610e1eb9afe37ede372bd4",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "fda3568af040b8102edcdcce6a8126873cefa83f"
+ }
+}

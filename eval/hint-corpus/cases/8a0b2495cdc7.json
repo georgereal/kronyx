@@ -1,0 +1,58 @@
+{
+ "id": "8a0b2495cdc7",
+ "run": "results/ide-matrix/adv-nemotron-v8-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 263,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Qmfd24/src/test/java/com/threadestimator/DedupSortTopTest.java:[13,29] constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;\n  required: java.lang.String[]\n  found:    java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]\n  reason: varargs mismatch; java.lang.String[] cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Qmfd24/src/test/java/com/threadestimator/DedupSortTopTest.java:[104,49] invalid method reference\n  cannot find symbol\n    symbol:   method n()\n    location: class java.lang.String[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Qmfd24/src/test/java/com/threadestimator/DedupSortTopTest.java:[144,49] invalid method reference\n  cannot find symbol\n    symbol:   method n()\n    location: class java.lang.String[]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Qmfd24/src/test/java/com/threadestimator/DedupSortTopTest.java:[152,49] invalid method reference\n  cannot find symbol\n    symbol:   method n()\n    location: class java.lang.String[]\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Qmfd24/src/test/java/com/threadestimator/DedupSortTopTest.java:[13,29] constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;\n[ERROR]   required: java.lang.String[]\n[ERROR]   found:    java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]\n[ERROR]   reason: varargs mismatch; java.lang.String[] cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv13",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/DedupSortTopTest.java",
+   "line": 13,
+   "column": 29,
+   "message": "constructor ProcessBuilder in class java.lang.ProcessBuilder cannot be applied to given types;",
+   "detail": {
+    "required": "java.lang.String[]",
+    "found": "java.lang.String,java.lang.String,java.lang.String,java.lang.String,java.lang.String[]",
+    "reason": "varargs mismatch; java.lang.String[] cannot be converted to java.lang.String"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/DedupSortTopTest.java",
+   "line": 104,
+   "column": 49,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method n()",
+    "location": "class java.lang.String[]"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/DedupSortTopTest.java",
+   "line": 144,
+   "column": 49,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method n()",
+    "location": "class java.lang.String[]"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/DedupSortTopTest.java",
+   "line": 152,
+   "column": 49,
+   "message": "invalid method reference",
+   "detail": {
+    "cause": "cannot find symbol",
+    "symbol": "method n()",
+    "location": "class java.lang.String[]"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6a1dfdd36153e51ede6c056f62017f430d6c1568",
+  "src/test/java/com/threadestimator/DedupSortTopTest.java": "97ca366eef4c64f01da5839e135ab80a8ff285d3"
+ }
+}

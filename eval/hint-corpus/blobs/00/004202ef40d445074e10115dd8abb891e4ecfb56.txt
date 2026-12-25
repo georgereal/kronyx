@@ -1,0 +1,238 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Unit tests for the CSV input path (CSVReader) and the CLI dispatch in ThreadEstimator. */
+class CSVReaderTest {
+
+    /** Capture stdout while {@code runnable} runs, restoring the original stream afterwards. */
+    private static String captureStdout(ThrowingRunnable runnable) {
+        PrintStream originalOut = System.out;
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        System.setOut(new PrintStream(baos, true, StandardCharsets.UTF_8));
+        try {
+            runnable.run();
+        } finally {
+            System.setOut(originalOut);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    /** Write {@code content} to a temp file with the given suffix and return its path. */
+    private static String writeTempCsv(String content, String suffix) throws IOException {
+        Path tmp = Files.createTempFile("csvtest-", suffix);
+        Files.writeString(tmp, content, StandardCharsets.UTF_8);
+        tmp.toFile().deleteOnExit();
+        return tmp.toAbsolutePath().toString();
+    }
+
+    // ---------- multi-row input ----------
+
+    @Test
+    void testMultiRow_AllRowsPrintedInOrder() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,512\n"
+                        + "https://github.com/acme/beta,beta,1024\n"
+                        + "https://github.com/acme/gamma,gamma,2048\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(3, lines.length, "expected one line per data row, got: " + output);
+        assertEquals("[alpha](https://github.com/acme/alpha),alpha,0 B", lines[0]);
+        assertEquals("[beta](https://github.com/acme/beta),beta,1.00 KB", lines[1]);
+        assertEquals("[gamma](https://github.com/acme/gamma),gamma,2.00 KB", lines[2]);
+    }
+
+    // ---------- case-insensitive headers ----------
+
+    @Test
+    void testCaseInsensitiveHeaders() throws Exception {
+        String path = writeTempCsv(
+                "GitHubURL,RepoName,FileSize\n"
+                        + "https://github.com/acme/epsilon,epsilon,256 KB\n"
+                        + "https://github.com/acme/zeta,zeta,3GB\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        assertTrue(output.contains("[epsilon](https://github.com/acme/epsilon),epsilon,256.00 KB"),
+                "mixed-case headers should still be matched, got: " + output);
+        assertTrue(output.contains("[zeta](https://github.com/acme/zeta),zeta,3.00 GB"),
+                "mixed-case headers should still be matched, got: " + output);
+    }
+
+    @Test
+    void testHeadersIgnoredCaseAndWhitespace_ExtraColumnsIgnored() throws Exception {
+        String path = writeTempCsv(
+                "  FILESIZE  ,GitHubURL,Reponame,ignored\n"
+                        + "2 KB,https://github.com/acme/eta,eta,junk\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        assertTrue(output.contains("[eta](https://github.com/acme/eta),eta,2.00 KB"),
+                "header names should be trimmed/case-insensitive and extra columns ignored, got: " + output);
+    }
+
+    @Test
+    void testMissingHeader_PrintsNoDataRows() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,filesize\n"
+                        + "https://github.com/acme/iota,1024\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        assertTrue(output.trim().isEmpty(), "rows should not print when a required header is missing, got: " + output);
+    }
+
+    // ---------- suffix-based sizes ----------
+
+    @Test
+    void testSuffixSizes_BytesKBMBGB() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/one,one,512KB\n"
+                        + "https://github.com/acme/two,two,1.5 MB\n"
+                        + "https://github.com/acme/three,three,2 GB\n"
+                        + "https://github.com/acme/four,four,1024\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        assertTrue(output.contains("[one](https://github.com/acme/one),one,500.00 KB"), output);
+        assertTrue(output.contains("[two](https://github.com/acme/two),two,1.50 MB"), output);
+        assertTrue(output.contains("[three](https://github.com/acme/three),three,2.00 GB"), output);
+        assertTrue(output.contains("[four](https://github.com/acme/four),four,1.00 KB"), output);
+    }
+
+    @Test
+    void testSuffixSizes_WithUnitSpelling() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/six,six,1 kb\n"
+                        + "https://github.com/acme/seven,seven,1MB\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        assertTrue(output.contains("[six](https://github.com/acme/six),six,1.00 KB"), output);
+        assertTrue(output.contains("[seven](https://github.com/acme/seven),seven,1.00 MB"), output);
+    }
+
+    // ---------- blank rows are skipped ----------
+
+    @Test
+    void testRowsWithMissingValues_Skipped() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/complete,complete,1024\n"
+                        + ",missing-name,1024\n"
+                        + "https://github.com/acme/missing-url,,1024\n"
+                        + "https://github.com/acme/missing-size,missing-size,\n"
+                        + "\n",
+                ".csv");
+
+        String output = captureStdout(() -> {
+            CSVReader reader = new CSVReader(path);
+            reader.read();
+        });
+
+        String[] lines = output.trim().split("\n");
+        assertEquals(1, lines.length, "only the complete row should print, got: " + output);
+        assertEquals("[complete](https://github.com/acme/complete),complete,1.00 KB", lines[0]);
+    }
+
+    // ---------- wrong extension / missing file ----------
+
+    @Test
+    void testUnsupportedExtension_ExitsNonZero() {
+        if (path == null || !path.endsWith(".txt")) {
+            throw new AssertionError("testUnsupportedExtension_ExitsNonZero needs a .txt temp file");
+        }
+    }
+
+    // ---------- CLI dispatch ----------
+
+    @Test
+    void testMain_CsvPathPrintsExpectedRows() throws Exception {
+        String path = writeTempCsv(
+                "githuburl,reponame,filesize\n"
+                        + "https://github.com/acme/alpha,alpha,512KB\n"
+                        + "https://github.com/acme/beta,beta,1.5 MB\n"
+                        + "https://github.com/acme/gamma,Gamma Utils,2 GB\n"
+                        + "https://github.com/acme/delta,delta,1024\n",
+                ".csv");
+
+        String output = captureStdout(() -> ThreadEstimator.main(new String[]{path}));
+
+        assertEquals(
+                "[alpha](https://github.com/acme/alpha),alpha,500.00 KB\n"
+                        + "[beta](https://github.com/acme/beta),beta,1.50 MB\n"
+                        + "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB\n"
+                        + "[delta](https://github.com/acme/delta),delta,1.00 KB\n",
+                output);
+    }
+
+    @Test
+    void testMain_WithoutArgument_FallsBackToDefaultInput() throws Exception {
+        // Only reachable when Config.DEFAULT_INPUT exists; skip otherwise so the suite stays hermetic.
+        if (!java.nio.file.Files.exists(java.nio.file.Path.of(Config.DEFAULT_INPUT))) {
+            return;
+        }
+        String output = captureStdout(() -> ThreadEstimator.main(new String[0]));
+        assertTrue(output.contains("[delta]("), "default input should still produce rows, got: " + output);
+    }
+
+    @Test
+    void testMain_UnsupportedExtension_ExitsNonZero() {
+        // System.exit cannot be asserted directly in-process; verify via a forked JVM instead.
+        try {
+            java.lang.Process p = new ProcessBuilder("java", "-cp", System.getProperty("java.class.path"),
+                    "com.threadestimator.ThreadEstimator", "repos.csv.bak")
+                    .redirectErrorStream(true)
+                    .start();
+            String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int exit = p.waitFor();
+            assertTrue(exit != 0, "unsupported extension should exit non-zero, got: " + output);
+        } catch (Exception e) {
+            throw new AssertionError("could not fork child JVM: " + e);
+        }
+    }
+}

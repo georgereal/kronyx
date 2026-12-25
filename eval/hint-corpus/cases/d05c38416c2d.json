@@ -1,0 +1,40 @@
+{
+ "id": "d05c38416c2d",
+ "run": "results/ide-matrix/l1-se-qwen-or-r1/qwen_qwen3-coder-next/l1-scaffolded/session.jsonl",
+ "seq": 151,
+ "by": "model",
+ "command": "mvn compile 2>&1 | tail -20",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rdKAc7/src/main/java/com/threadestimator/ExcelReader.java:[47,103] incompatible types: org.apache.poi.ss.usermodel.Workbook cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rdKAc7/src/main/java/com/threadestimator/ExcelReader.java:[106,13] cannot find symbol\n[ERROR]   symbol:   class XSSFFormulaEvaluator\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-rdKAc7/src/main/java/com/threadestimator/ExcelReader.java:[106,57] cannot find symbol\n[ERROR]   symbol:   class XSSFFormulaEvaluator\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 47,
+   "column": 103,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Workbook cannot be converted to org.apache.poi.xssf.usermodel.XSSFWorkbook",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 106,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFFormulaEvaluator",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 106,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class XSSFFormulaEvaluator",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "565e7f9132c563956ea1e8472518871799109f85"
+ }
+}

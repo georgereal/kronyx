@@ -1,0 +1,31 @@
+{
+ "id": "347c0bfd0c92",
+ "run": "results/ide-matrix/adv-solar-v20-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 243,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[176,23] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[187,39] incompatible types: int cannot be converted to java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[176,23] incompatible types: java.lang.String cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-t3x2lA/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[187,39] incompatible types: int cannot be converted to java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 176,
+   "column": 23,
+   "message": "incompatible types: java.lang.String cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 187,
+   "column": 39,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "895e332693a0305bcc29ce7e3fd35f155b34522d",
+  "src/main/java/com/threadestimator/Repo.java": "f422e4c97f0b024ae9c85ec37542f7686d4bf090",
+  "src/main/java/com/threadestimator/FileSizes.java": "8e6ca1c3baf881de1a2119fc1e8037bb4954def6",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "59577091c98bbb4419f108d552598ae71981beb4",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "6702fd78bf6c313b31d11f062d015bc0ae18945d"
+ }
+}

@@ -1,0 +1,79 @@
+{
+ "id": "f5656413ef8c",
+ "run": "results/ide-matrix/adv-solar-v10-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 161,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[34,20] InputReader() has private access in com.threadestimator.InputReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[34,49] incompatible types: java.lang.String[] cannot be converted to java.util.List<java.lang.String>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[45,40] incompatible types: java.util.List<com.threadestimator.CsvReader.Row> cannot be converted to long\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[52,64] filesize has private access in com.threadestimator.CsvReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[52,76] filesize has private access in com.threadestimator.CsvReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[53,80] reponame has private access in com.threadestimator.CsvReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[53,49] reponame has private access in com.threadestimator.CsvReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[53,78] incompatible types: int cannot be converted to boolean\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-jHwz3z/src/main/java/com/threadestimator/Report.java:[54,45] reponame has private access in com.threadestimator.CsvReader.Row\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000g",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 34,
+   "column": 20,
+   "message": "InputReader() has private access in com.threadestimator.InputReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 34,
+   "column": 49,
+   "message": "incompatible types: java.lang.String[] cannot be converted to java.util.List<java.lang.String>",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 45,
+   "column": 40,
+   "message": "incompatible types: java.util.List<com.threadestimator.CsvReader.Row> cannot be converted to long",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 52,
+   "column": 64,
+   "message": "filesize has private access in com.threadestimator.CsvReader.Row",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 52,
+   "column": 76,
+   "message": "filesize has private access in com.threadestimator.CsvReader.Row",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 53,
+   "column": 80,
+   "message": "reponame has private access in com.threadestimator.CsvReader.Row",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 53,
+   "column": 49,
+   "message": "reponame has private access in com.threadestimator.CsvReader.Row",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 53,
+   "column": 78,
+   "message": "incompatible types: int cannot be converted to boolean",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/Report.java",
+   "line": 54,
+   "column": 45,
+   "message": "reponame has private access in com.threadestimator.CsvReader.Row",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "43c52d3d79b068dadb3fbb035375c9e200ceb43a",
+  "src/main/java/com/threadestimator/SizeFormatter.java": "04e687bed6f2e121174ce2239823e421d42fca10",
+  "src/main/java/com/threadestimator/InputReader.java": "51969f3505df0c9cb350bd820c0da94d58be316b",
+  "src/main/java/com/threadestimator/Report.java": "99bc33af7063d24b347b129becab124ded444987"
+ }
+}

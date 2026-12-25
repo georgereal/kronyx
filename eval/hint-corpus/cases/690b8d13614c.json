@@ -1,0 +1,33 @@
+{
+ "id": "690b8d13614c",
+ "run": "results/ide-matrix/adv-nemotron-v7-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 125,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[131,34] cannot find symbol\n  symbol:   method comparingString((RowData r[...]oName,java.util.Comparator<java.lang.String>)\n  location: interface java.util.Comparator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[243,40] cannot find symbol\n  symbol:   class usermodel\n  location: package org.apache.poi.xssf\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[131,34] cannot find symbol\n[ERROR]   symbol:   method comparingString((RowData r[...]oName,java.util.Comparator<java.lang.String>)\n[ERROR]   location: interface java.util.Comparator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-b9OIHF/src/main/java/com/threadestimator/ThreadEstimator.java:[243,40] cannot find symbol\n[ERROR]   symbol:   class usermodel\n[ERROR]   location: package org.apache.poi.xssf\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 131,
+   "column": 34,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method comparingString((RowData r[...]oName,java.util.Comparator<java.lang.String>)",
+    "location": "interface java.util.Comparator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 243,
+   "column": 40,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class usermodel",
+    "location": "package org.apache.poi.xssf"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "0a843cd396ba79dc5a27142ade1c4e872d6dab32"
+ }
+}

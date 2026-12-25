@@ -1,0 +1,42 @@
+package com.threadestimator;
+
+/**
+ * Centralized configuration for ThreadEstimator constants: default file paths,
+ * expected spreadsheet headers, and output formatting rules.
+ */
+public final class Config {
+
+    // ── Input defaults ────────────────────────────────────────────
+    public static final String DEFAULT_INPUT = "src/main/resources/tech_debt.xlsx";
+
+    // ── Expected column headers (case-insensitive match) ──────────
+    public static final String COL_GITHUB_URL = "githuburl";
+    public static final String COL_REPO_NAME  = "reponame";
+    public static final String COL_FILE_SIZE  = "filesize";
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    public static String formatBytes(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    // ── Output formatting ─────────────────────────────────────────
+    public static final String SIZE_UNIT_B   = "B";
+    public static final String SIZE_UNIT_KB  = "KB";
+    public static final String SIZE_UNIT_MB  = "MB";
+    public static final String SIZE_UNIT_GB  = "GB";
+
+    private Config() {
+        // Prevent instantiation — utility class only.
+    }
+}

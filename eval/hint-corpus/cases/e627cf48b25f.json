@@ -1,0 +1,30 @@
+{
+ "id": "e627cf48b25f",
+ "run": "results/ide-matrix/adv-nemotron-v4-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 427,
+ "by": "model",
+ "command": "mvn -q compile 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[321,57] cannot find symbol\n  symbol:   variable filesizeBytes\n  location: variable rec of type java.lang.Object\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[321,81] incompatible types: java.util.Comparator<java.lang.Object> cannot be converted to java.util.Comparator<com.threadestimator.ThreadEstimator.RepoRecord>\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[321,57] cannot find symbol\n[ERROR]   symbol:   variable filesizeBytes\n[ERROR]   location: variable rec of type java.lang.Object\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iF1TEE/src/main/java/com/threadestimator/ThreadEstimator.java:[321,81] incompatible types: java.util.Comparator<java.lang.Object> cannot be converted to java.util.Comparator<com.threadestimator.ThreadEstimator.RepoRecord>\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 321,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable filesizeBytes",
+    "location": "variable rec of type java.lang.Object"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 321,
+   "column": 81,
+   "message": "incompatible types: java.util.Comparator<java.lang.Object> cannot be converted to java.util.Comparator<com.threadestimator.ThreadEstimator.RepoRecord>",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "f771d9f78d5665597c534d77def51b5b0f216c04"
+ }
+}

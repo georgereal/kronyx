@@ -20,7 +20,7 @@ import type { SteeringRuleOpts } from "../core/policies/steering";
 /** A run_command that reads source files instead of using the read and search tools. */
 const SHELL_SOURCE_READ = /(^|[\s;&|])(cat|head|tail|tree|grep|rg|sed\s+-n|less|more)\b[^\n]*\.(java|js|jsx|ts|tsx|kt|py|go|rs|c|cc|cpp|h|cs|xml|gradle|properties|yml|yaml|json|md)\b/;
 /** Writes that replace file content (edit_file and write_file rewrites included). */
-const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|apply_patch)$/;
+const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|apply_patch)$/;
 /** After this many writes to one file, a targeted edit is what the next change needs. */
 const REWRITE_NOTE_AT = 4;
 /** Whole-file payloads beyond this size are larger than Solar can reliably hold together with its small output allowance; implementation must be assembled in compiling increments instead. */

@@ -1,0 +1,43 @@
+{
+ "id": "488dc1911025",
+ "run": "results/ide-matrix/excel-nemotron-lightning-r1/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 76,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr && mvn compile -q",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[6,37] cannot find symbol\n  symbol:   class SXSSFWorkbook\n  location: package org.apache.poi.xssf.usermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[86,13] cannot find symbol\n  symbol:   class SXSSFWorkbook\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[86,42] cannot find symbol\n  symbol:   class SXSSFWorkbook\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[6,37] cannot find symbol\n[ERROR]   symbol:   class SXSSFWorkbook\n[ERROR]   location: package org.apache.poi.xssf.usermodel\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[86,13] cannot find symbol\n[ERROR]   symbol:   class SXSSFWorkbook\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-fn4Ilr/src/main/java/com/threadestimator/ExcelReader.java:[86,42] cannot find symbol\n[ERROR]   symbol:   class SXSSFWorkbook\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 6,
+   "column": 37,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SXSSFWorkbook",
+    "location": "package org.apache.poi.xssf.usermodel"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 86,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SXSSFWorkbook",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 86,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SXSSFWorkbook",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "3124718bd8c1f25736a1bfb27751e279a093fbeb"
+ }
+}

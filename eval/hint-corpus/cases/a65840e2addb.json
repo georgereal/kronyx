@@ -1,0 +1,22 @@
+{
+ "id": "a65840e2addb",
+ "run": "results/ide-matrix/csv-nemotron-r36/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 389,
+ "by": "model",
+ "command": "mvn test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[66,16] variable output is already defined in method testSuffixBasedFileSizes()\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.931 s\n[INFO] Finished at: 2026-12-20T13:59:29+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-eaFc5E/src/test/java/com/threadestimator/CSVReaderTest.java:[66,16] variable output is already defined in method testSuffixBasedFileSizes()\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 66,
+   "column": 16,
+   "message": "variable output is already defined in method testSuffixBasedFileSizes()",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "6fc9c694a47072c81a3f8516d2950b3b8e21eda5",
+  "src/main/java/com/threadestimator/CSVReader.java": "fa5977eacfcf62f264585b7783bded9a27014cb0",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "cf608e3c8684d25ed15dc02b7cfd0157e0b2beb9"
+ }
+}

@@ -1,0 +1,242 @@
+package com.threadestimator;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * End-to-end tests for the multi-file report tool: CSV input, dedupe, sorting,
+ * --top, --format=csv, malformed-row skipping, and the trailing summary line.
+ *
+ * The tool's entry point is a separate runner class that returns an exit code
+ * instead of calling System.exit, so the tests can run many scenarios in one
+ * JVM and capture stdout/stderr.
+ */
+class ReportToolTest {
+
+    // ---------- helpers ----------
+
+    private static String writeCsv(String content) throws Exception {
+        File tmp = File.createTempFile("repos-", ".csv");
+        tmp.deleteOnExit();
+        Files.writeString(tmp.toPath(), content, StandardCharsets.UTF_8);
+        return tmp.getAbsolutePath();
+    }
+
+    /** Captured result of one tool invocation. */
+    private static final class Outcome {
+        final String out;
+        final String err;
+        final int exitCode;
+
+        Outcome(String out, String err, int exitCode) {
+            this.out = out;
+            this.err = err;
+            this.exitCode = exitCode;
+        }
+
+        String line(int index) {
+            List<String> lines = out.lines().toList();
+            return index < lines.size() ? lines.get(index) : "";
+        }
+
+        List<String> rows() {
+            return out.lines().filter(l -> l.contains("acme/")).toList();
+        }
+    }
+
+    private static Outcome run(String... args) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+        int code;
+        try {
+            code = ReportToolRunner.run(args);
+        } finally {
+            System.setOut(originalOut);
+            System.setErr(originalErr);
+        }
+        return new Outcome(out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8), code);
+    }
+
+    private static int countLines(String text, String needle) {
+        return (int) text.lines().filter(l -> l.contains(needle)).count();
+    }
+
+    // ---------- dedupe ----------
+
+    @Test
+    void dedupeKeepsFirstOccurrence() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,1024\n"
+                + "https://github.com/acme/beta,beta,2048\n");
+        Outcome o = run(path, "--sort=name");
+        assertEquals(0, o.exitCode);
+        assertEquals(1, countLines(o.out, "acme/alpha"), "first occurrence of alpha should be printed once");
+        assertEquals(1, countLines(o.out, "acme/beta"), "beta should be printed once");
+    }
+
+    @Test
+    void dedupeAcrossFilesReportsDuplicatesOnStderr() throws Exception {
+        String a = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,1024\n"
+                + "https://github.com/acme/beta,beta,2048\n");
+        String b = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,9999\n"
+                + "https://github.com/acme/gamma,gamma,4096\n");
+        Outcome o = run(a, b, "--sort=name");
+        assertEquals(0, o.exitCode);
+        assertTrue(o.err.contains("duplicate"), "duplicate count must be reported on stderr: " + o.err);
+        assertTrue(o.err.contains("1"), "one duplicate should be reported: " + o.err);
+        // the first occurrence's size (1024 => 1.00 KB) is kept, not the duplicate's
+        assertTrue(o.out.contains("1.00 KB"), "first occurrence should win with its original size: " + o.out);
+        assertFalse(o.out.contains("9999"), "duplicate row must not be printed: " + o.out);
+    }
+
+    // ---------- sorting ----------
+
+    @Test
+    void sortSizeDescending() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,100\n"
+                + "https://github.com/acme/b,b,1048576\n"
+                + "https://github.com/acme/c,c,10000000\n");
+        Outcome o = run(path, "--sort=size");
+        assertEquals(0, o.exitCode);
+        List<String> rows = o.rows();
+        assertEquals(3, rows.size());
+        assertTrue(rows.get(0).contains("acme/c"), "largest first: " + rows);
+        assertTrue(rows.get(1).contains("acme/b"), "second largest second: " + rows);
+        assertTrue(rows.get(2).contains("acme/a"), "smallest last: " + rows);
+    }
+
+    @Test
+    void sortNameCaseInsensitive() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/zed,ZED,1\n"
+                + "https://github.com/acme/apple,apple,2\n"
+                + "https://github.com/acme/mike,mike,3\n");
+        Outcome o = run(path, "--sort=name");
+        List<String> rows = o.rows();
+        assertEquals(3, rows.size());
+        assertTrue(rows.get(0).contains("apple"), "apple first: " + rows);
+        assertTrue(rows.get(1).contains("mike"), "mike second: " + rows);
+        assertTrue(rows.get(2).contains("ZED"), "case-insensitive: ZED after mike: " + rows);
+    }
+
+    @Test
+    void defaultSortKeepsInputOrder() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/small,small,1\n"
+                + "https://github.com/acme/big,big,1000000\n");
+        Outcome o = run(path);
+        List<String> rows = o.rows();
+        assertEquals(2, rows.size());
+        assertTrue(rows.get(0).contains("small"), "default keeps input order: " + rows);
+        assertTrue(rows.get(1).contains("big"), "default keeps input order: " + rows);
+    }
+
+    // ---------- --top ----------
+
+    @Test
+    void topKeepsFirstNAfterSorting() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1000\n"
+                + "https://github.com/acme/b,b,2000\n"
+                + "https://github.com/acme/c,c,3000\n");
+        Outcome o = run(path, "--sort=size", "--top=2");
+        assertEquals(0, o.exitCode);
+        List<String> rows = o.rows();
+        assertEquals(2, rows.size());
+        assertTrue(rows.get(0).contains("acme/c"), "top applies after sorting (largest first): " + rows);
+        assertTrue(rows.get(1).contains("acme/b"));
+        assertFalse(o.out.contains("acme/a"), "third row must be dropped");
+        assertTrue(o.out.contains("Processed 2 repos"), "summary counts printed rows");
+    }
+
+    // ---------- malformed rows ----------
+
+    @Test
+    void malformedRowSkippedWithStderrAndRunContinues() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/good,good,1024\n"
+                + "https://github.com/acme/bad,bad,not-a-size\n"
+                + "https://github.com/acme/also,also,2048\n");
+        Outcome o = run(path);
+        assertEquals(0, o.exitCode);
+        assertTrue(o.out.contains("acme/good"), "good row before bad row must still print");
+        assertTrue(o.out.contains("acme/also"), "good row after bad row must still print");
+        assertFalse(o.out.contains("acme/bad"), "bad row must be skipped");
+        assertTrue(o.err.contains("bad"), "stderr must name the file/repo of the bad row: " + o.err);
+        assertTrue(o.err.contains("not-a-size"), "stderr must contain the bad value: " + o.err);
+        assertTrue(o.err.contains("3"), "stderr must contain the line number (line 3): " + o.err);
+        assertTrue(o.out.contains("Processed 2 repos"), "summary counts only printed rows");
+    }
+
+    @Test
+    void exitCodeTwoWhenNothingPrintable() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/bad,bad,oops\n");
+        Outcome o = run(path);
+        assertEquals(2, o.exitCode, "exit code 2 when no rows printed");
+        assertTrue(o.out.isBlank(), "no rows should be printed");
+        assertTrue(o.err.contains("oops"), "bad value should be reported");
+    }
+
+    @Test
+    void exitCodeZeroWhenSomeRowsPrinted() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/ok,ok,1\n");
+        Outcome o = run(path);
+        assertEquals(0, o.exitCode);
+    }
+
+    // ---------- format ----------
+
+    @Test
+    void formatCsvPrintsHeaderAndPlainBytes() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1024\n"
+                + "https://github.com/acme/b,b,1.5 MB\n");
+        Outcome o = run(path, "--format=csv");
+        assertEquals(0, o.exitCode);
+        String[] lines = o.out.trim().split("\n");
+        assertEquals("githuburl,reponame,filesize", lines[0]);
+        assertTrue(lines[1].contains("https://github.com/acme/a,a,1024"), "plain byte size for 1024: " + lines[1]);
+        assertTrue(lines[2].contains("acme/b,b,1572864"), "plain byte size for 1.5 MB: " + lines[2]);
+        assertFalse(o.out.contains("KB"), "csv format must not emit human units: " + o.out);
+        assertTrue(o.out.contains("Processed 2 repos"), "summary still printed in csv format");
+    }
+
+    @Test
+    void defaultFormatStillHumanReadable() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1024\n");
+        Outcome o = run(path);
+        assertEquals(0, o.exitCode);
+        assertTrue(o.out.contains("[a]("), "default format keeps markdown links: " + o.out);
+        assertTrue(o.out.contains("1.00 KB"), "default format keeps human sizes: " + o.out);
+    }
+
+    @Test
+    void summaryLineIsLastAndMatchesPrintedRows() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\n"
+                + "https://github.com/acme/a,a,1\n"
+                + "https://github.com/acme/b,b,2\n"
+                + "https://github.com/acme/c,c,3\n");
+        Outcome o = run(path, "--sort=size", "--top=2");
+        String last = o.out.trim().lines().reduce((a, b) -> b).orElse("");
+        assertTrue(last.startsWith("Processed 2 repos"), "summary should be the last line: " + last);
+        assertTrue(last.contains("total size 2.00 KB"), "summary size should sum printed rows: " + last);
+    }
+}

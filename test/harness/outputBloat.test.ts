@@ -21,19 +21,37 @@ const longRun = async (reads: number, readChars: number) => {
 };
 
 describe("output bloat: older results do not accumulate in later requests", () => {
-	it("25 large reads replay as a bounded recent window plus one-line pointers", async () => {
-		const log = await longRun(25, 1500);
-		const ctx = buildContext(stateFrom(await log.read()), tools);
+	it("25 large reads of unchanged files stay whole while the context has room", async () => {
+		const log = await longRun(25, 5000);
+		const ctx = buildContext(stateFrom(await log.read()), tools, undefined, undefined, { inputTokens: 400_000, outputReserveTokens: 8_000 });
+		const toolMsgs = ctx.messages.filter((m) => m.kind === "tool");
+		// A read is the text the model edits from: no file changed, so every read is still the file's content.
+		for (const m of toolMsgs) expect(m.kind === "tool" && m.output.length).toBeGreaterThan(5000);
+	});
+
+	it("when context is tight, older reads collapse to one-line pointers and the request stays bounded", async () => {
+		const log = await longRun(25, 5000);
+		const ctx = buildContext(stateFrom(await log.read()), tools, undefined, undefined, { inputTokens: 12_000, outputReserveTokens: 2_000 });
 		const toolMsgs = ctx.messages.filter((m) => m.kind === "tool");
 		const total = toolMsgs.reduce((n, m) => n + (m.kind === "tool" ? m.output.length : 0), 0);
-		// Raw output is 25 x 1500 = 37.5k chars. The recent window keeps the newest results; the rest are pointers.
-		expect(total).toBeLessThan(12_000);
+		// Raw output is 25 x 5000 = 125k chars. Under pressure the recent window keeps its output; the rest are pointers.
+		expect(total).toBeLessThan(20_000);
 		const pointers = toolMsgs.filter((m) => m.kind === "tool" && /^\[tool result (compressed|elided)/.test(m.output));
 		expect(pointers.length).toBeGreaterThan(10);
 		for (const p of pointers) expect(p.kind === "tool" && p.output.length).toBeLessThan(200);
 	});
 
-	it("keeps a fresh recovery result through its short use window, then collapses it", async () => {
+	it("small reads stay whole and append-only: a later request repeats every earlier message byte-for-byte", async () => {
+		const small = await longRun(12, 1500);
+		const before = buildContext(stateFrom(await small.read()), tools).messages.filter((m) => m.kind === "tool").map((m) => (m.kind === "tool" ? m.output : ""));
+		expect(before.every((o) => o.length > 1500)).toBe(true);
+		const more = await longRun(13, 1500);
+		const after = buildContext(stateFrom(await more.read()), tools).messages.filter((m) => m.kind === "tool").map((m) => (m.kind === "tool" ? m.output : ""));
+		// The cached prefix: everything the earlier request held is unchanged in the later one.
+		expect(after.slice(0, before.length)).toEqual(before);
+	});
+
+	it("a recovery result is shown in full in its own turn, then takes its replay form once", async () => {
 		const log = new MemoryEventLog(() => 1);
 		const turn = async (callId: string, name: string, input: Record<string, unknown>, output: string) => {
 			await log.append({ type: "model.response", text: "", toolCalls: [{ callId, name, input }], usage: { inputTokens: 1, outputTokens: 1 }, runId: "r" } as never);
@@ -43,19 +61,18 @@ describe("output bloat: older results do not accumulate in later requests", () =
 		const recovered = `ExcelReader.java (lines 1-80 of 80).\n${"y".repeat(4000)}`;
 		await log.append({ type: "user.input", text: "implement the change", runId: "r" } as never);
 		await turn("slice", "log_slice", { from: 10, to: 10 }, recovered);
-		await turn("p0", "read_file", { path: "other0" }, "ok");
 		let ctx = buildContext(stateFrom(await log.read()), tools);
 		let slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
 		expect(slice?.kind === "tool" && slice.output).toContain("yyyy");
+		await turn("p0", "read_file", { path: "other0" }, "ok");
+		ctx = buildContext(stateFrom(await log.read()), tools);
+		slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
+		expect(slice?.kind === "tool" && slice.output).toMatch(/^\[tool result (compressed|elided)/);
+		// and it stays that way: a later turn does not change its form again
 		await turn("p1", "read_file", { path: "other1" }, "ok");
 		ctx = buildContext(stateFrom(await log.read()), tools);
-		slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
-		expect(slice?.kind === "tool" && slice.output).toContain("yyyy");
-		await turn("p2", "read_file", { path: "other2" }, "ok");
-		ctx = buildContext(stateFrom(await log.read()), tools);
-		slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
-		expect(slice?.kind === "tool" && slice.output).not.toContain("yyyy");
-		expect(slice?.kind === "tool" && slice.output).toMatch(/^\[tool result (compressed|elided)/);
+		const again = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
+		expect(again?.kind === "tool" && again.output).toMatch(/^\[tool result (compressed|elided)/);
 	});
 
 	it("an old recovery result (log_slice of raw events) collapses instead of being replayed", async () => {

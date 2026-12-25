@@ -1,0 +1,23 @@
+{
+ "id": "18275a28ce60",
+ "run": "results/ide-matrix/csv-solar-r3/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 136,
+ "by": "model",
+ "command": "mvn -q compile 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gFhzua/src/main/java/com/threadestimator/CSVReader.java:[48,103] incompatible types: java.lang.String cannot be converted to double\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-gFhzua/src/main/java/com/threadestimator/CSVReader.java:[48,103] incompatible types: java.lang.String cannot be converted to double\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 48,
+   "column": 103,
+   "message": "incompatible types: java.lang.String cannot be converted to double",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "f4b1e39e0e8d340512e9ff015ca48f17a257539f",
+  "src/main/java/com/threadestimator/FileSizes.java": "e3aad2d3b5914ea795eb5804fe661f0f9cf79efe",
+  "src/main/java/com/threadestimator/ExcelReader.java": "56311c8a0fae261173e4e5eb4fdbd788201ae813",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "4d2d0fcfce5665af3f3f59678f8638fa54a462fc"
+ }
+}

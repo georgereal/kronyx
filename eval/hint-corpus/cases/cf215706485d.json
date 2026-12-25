@@ -1,0 +1,24 @@
+{
+ "id": "cf215706485d",
+ "run": "results/ide-matrix/csv-solar-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 260,
+ "by": "model",
+ "command": "mvn -q compile && mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/CSVReader.java:[11,13] cannot find symbol\n  symbol: variable filePath\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mWoEi8/src/main/java/com/threadestimator/CSVReader.java:[11,13] cannot find symbol\n[ERROR]   symbol: variable filePath\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 11,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable filePath"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/FileSize.java": "d35cb9aded2341586e90df7f951c1b68946c3b5b",
+  "src/main/java/com/threadestimator/CSVReader.java": "42fbade67de96c96f5d82ddc8b91533acc88e213",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "9bc41a2e1dddac910ae2113dcdbbcf46c8e21e8b"
+ }
+}

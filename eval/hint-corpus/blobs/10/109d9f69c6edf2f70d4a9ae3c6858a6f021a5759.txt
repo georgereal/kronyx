@@ -1,0 +1,17 @@
+package com.threadestimator;
+
+import java.io.IOException;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public void read() throws IOException {
+        // Use the streaming reader instead of loading full workbook
+        XLSXStreamingReader reader = new XLSXStreamingReader(filePath);
+        reader.read();
+    }
+}

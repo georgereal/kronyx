@@ -1,0 +1,60 @@
+{
+ "id": "bf71422175a4",
+ "run": "results/ide-matrix/2026-12-161310-excel-streaming-r10-qwen/qwen_qwen3-coder-next/l2-guided/session.jsonl",
+ "seq": 100,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP && mvn compile 2>&1 | head -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[30,47] filePath has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[31,25] incompatible types: try-with-resources not applicable to variable type\n    (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[34,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[44,62] filePath has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[99,36] cannot find symbol\n  symbol:   method getEntryAt(int)\n  location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[109,61] incompatible types: int cannot be converted to java.lang.String\n[INFO] 6 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.897 s\n[INFO] Finished at: 2026-12-16T13:06:30+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[30,47] filePath has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[31,25] incompatible types: try-with-resources not applicable to variable type\n[ERROR]     (org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[34,66] incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[44,62] filePath has private access in com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[99,36] cannot find symbol\n[ERROR]   symbol:   method getEntryAt(int)\n[ERROR]   location: variable sst of type org.apache.poi.xssf.model.SharedStringsTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-xz2QgP/src/main/java/com/threadestimator/XLSXStreamingReader.java:[109,61] incompatible types: int cannot be converted to java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 30,
+   "column": 47,
+   "message": "filePath has private access in com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 31,
+   "column": 25,
+   "message": "incompatible types: try-with-resources not applicable to variable type",
+   "detail": {
+    "cause": "(org.apache.poi.xssf.eventusermodel.XSSFReader cannot be converted to java.lang.AutoCloseable)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 34,
+   "column": 66,
+   "message": "incompatible types: org.apache.poi.xssf.model.SharedStrings cannot be converted to org.apache.poi.xssf.model.SharedStringsTable",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 44,
+   "column": 62,
+   "message": "filePath has private access in com.threadestimator.ExcelReader",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 99,
+   "column": 36,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getEntryAt(int)",
+    "location": "variable sst of type org.apache.poi.xssf.model.SharedStringsTable"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/XLSXStreamingReader.java",
+   "line": 109,
+   "column": 61,
+   "message": "incompatible types: int cannot be converted to java.lang.String",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/XLSXStreamingReader.java": "1b1602ad882beafad22aba0a226fd2bda302efee"
+ }
+}

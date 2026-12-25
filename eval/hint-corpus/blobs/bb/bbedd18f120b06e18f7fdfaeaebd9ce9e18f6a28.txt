@@ -1,0 +1,296 @@
+/*
+ * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
+ */
+
+package com.threadestimator;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ *
+ * @author jacobgeorge
+ */
+public class ThreadEstimator {
+
+    public static void main(String[] args) {
+        List<String> inputPaths;
+        if (args.length > 0) {
+            inputPaths = new ArrayList<>();
+            for (String arg : args) {
+                if (!arg.startsWith("--")) {
+                    inputPaths.add(arg);
+                }
+            }
+        } else {
+            inputPaths = new ArrayList<>();
+            inputPaths.add(Config.DEFAULT_INPUT);
+        }
+
+        String sortBy = null;
+        int topN = -1;
+        boolean csvFormat = false;
+
+        for (int i = 0; i < args.length; i++) {
+            if ("--sort=size".equals(args[i])) {
+                sortBy = "size";
+            } else if ("--sort=name".equals(args[i])) {
+                sortBy = "name";
+            } else if (args[i].startsWith("--top=")) {
+                try {
+                    topN = Integer.parseInt(args[i].substring("--top=".length()));
+                } catch (NumberFormatException e) {
+                    System.err.println("Invalid --top value: " + args[i]);
+                    System.exit(2);
+                }
+            } else if ("--format=csv".equals(args[i])) {
+                csvFormat = true;
+            }
+        }
+
+        List<RowData> allRows = new ArrayList<>();
+        int dupCount = 0;
+        boolean hadErrors = false;
+
+        for (String path : inputPaths) {
+            String ext = getExtension(path);
+            List<RowData> rows;
+            if (".csv".equalsIgnoreCase(ext)) {
+                rows = readCSV(path);
+            } else if (".xlsx".equalsIgnoreCase(ext)) {
+                rows = readExcel(path);
+            } else {
+                System.err.println("Error: unsupported file extension: " + ext);
+                hadErrors = true;
+                continue;
+            }
+
+            for (RowData row : rows) {
+                if (row == null) continue;
+                // Check for duplicate githuburl
+                boolean found = false;
+                for (RowData existing : allRows) {
+                    if (existing.githuburl.equals(row.githuburl)) {
+                        dupCount++;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    allRows.add(row);
+                }
+            }
+        }
+
+        if (hadErrors && allRows.isEmpty()) {
+            System.exit(2);
+        }
+
+        // Sort
+        if ("size".equals(sortBy)) {
+            allRows.sort(Comparator.comparingLong(RowData::filesize).reversed());
+        } else if ("name".equals(sortBy)) {
+            allRows.sort(Comparator.comparingDouble((RowData r) -> r.reponame.toLowerCase()));
+        }
+
+        // Apply top N
+        if (topN > 0 && topN < allRows.size()) {
+            allRows = allRows.subList(0, topN);
+        }
+
+        // Print rows
+        long totalSize = 0;
+        int printedCount = 0;
+        for (RowData row : allRows) {
+            if (csvFormat) {
+                System.out.println(row.githuburl + "," + row.reponame + "," + row.filesize);
+            } else {
+                System.out.printf("[%s](%s),%s,%.2f %s\n",
+                    row.reponame, row.githuburl, row.reponame,
+                    (double) row.filesize / 1024, Config.SIZE_UNIT_KB);
+            }
+            totalSize += row.filesize;
+            printedCount++;
+        }
+
+        // Summary (default format only)
+        if (!csvFormat) {
+            String formattedTotal = formatSize(totalSize);
+            System.out.printf("Processed %d repos, total size %s\n", printedCount, formattedTotal);
+        } else {
+            System.out.println("Processed " + printedCount + " repos");
+        }
+
+        // Report duplicates
+        if (dupCount > 0) {
+            System.err.println(dupCount + " duplicate" + (dupCount == 1 ? "" : "s") + " dropped");
+        }
+
+        // Exit code
+        if (printedCount == 0) {
+            System.exit(2);
+        }
+    }
+
+    private static String getExtension(String path) {
+        int lastDot = path.lastIndexOf('.');
+        if (lastDot >= 0 && lastDot < path.length() - 1) {
+            return path.substring(lastDot);
+        }
+        return "";
+    }
+
+    private static List<RowData> readCSV(String path) {
+        List<RowData> rows = new ArrayList<>();
+        // Simple CSV reader
+        try {
+            java.util.List<String> lines = java.nio.file.Files.readAllLines(java.nio.file.Paths.get(path));
+            if (lines.isEmpty()) return rows;
+            // Skip header
+            for (int i = 1; i < lines.size(); i++) {
+                String line = lines.get(i).trim();
+                if (line.isEmpty()) continue;
+                String[] parts = line.split(",", -1);
+                if (parts.length >= 3) {
+                    String githuburl = parts[0].trim();
+                    String reponame = parts[1].trim();
+                    String filesizeStr = parts[2].trim();
+                    long filesize = parseSizeByte(filesizeStr);
+                    if (filesize < 0) {
+                        System.err.println("Skip file " + path + ", line " + (i + 1) + ": bad value '" + filesizeStr + "'");
+                        continue;
+                    }
+                    rows.add(new RowData(githuburl, reponame, filesize));
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("Error reading CSV: " + e.getMessage());
+        }
+        return rows;
+    }
+
+    private static List<RowData> readExcel(String path) throws IOException {
+        return new ArrayList<>(); // placeholder
+    }
+
+    static class RowData {
+        final String githuburl;
+        final String reponame;
+        final long filesize; // in bytes
+
+        RowData(String githuburl, String reponame, long filesize) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesize = filesize;
+        }
+    }
+
+    private static long parseSizeByte(String text) {
+        if (text == null || text.trim().isEmpty()) return -1;
+        text = text.trim();
+        // Try plain number (bytes)
+        try {
+            long bytes = Long.parseLong(text);
+            if (bytes >= 0) return bytes;
+        } catch (NumberFormatException e) {
+            // ignore
+        }
+        // Try suffix-based: KB, MB, GB
+        String upper = text.toUpperCase();
+        // Pattern for number followed by suffix
+        Pattern kbPattern = Pattern.compile("^([0-9.]+)\\s*KB$");
+        Pattern mbPattern = Pattern.compile("^([0-9.]+)\\s*MB$");
+        Pattern gbPattern = Pattern.compile("^([0-9.]+)\\s*GB$");
+        Pattern bPattern = Pattern.compile("^([0-9.]+)\\s*B$");
+
+        java.util.Match m = kbPattern.matcher(upper);
+        if (m.find()) {
+            try {
+                return Math.round(Double.parseDouble(m.group(1)) * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        m = mbPattern.matcher(upper);
+        if (m.find()) {
+            try {
+                return Math.round(Double.parseDouble(m.group(1)) * 1024 * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        m = gbPattern.matcher(upper);
+        if (m.find()) {
+            try {
+                return Math.round(Double.parseDouble(m.group(1)) * 1024 * 1024 * 1024);
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+        // Try just number without suffix (already tried above)
+        return -1;
+    }
+
+    private static String formatSize(long bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    private static List<RowData> sortRows(List<RowData> rows, String[] args) {
+        // Already sorted in main, but returning for compatibility
+        return rows;
+    }
+
+    private static List<RowData> applyTop(List<RowData> rows, String[] args) {
+        int topN = -1;
+        for (String arg : args) {
+            if (arg.startsWith("--top=")) {
+                try {
+                    topN = Integer.parseInt(arg.substring("--top=".length()));
+                } catch (NumberFormatException e) {
+                    // ignore
+                }
+            }
+        }
+        if (topN > 0 && topN < rows.size()) {
+            return rows.subList(0, topN);
+        }
+        return rows;
+    }
+
+    private static void printRows(List<RowData> rows, String[] args) {
+        boolean csvFormat = false;
+        for (String arg : args) {
+            if ("--format=csv".equals(arg)) {
+                csvFormat = true;
+                break;
+            }
+        }
+
+        if (csvFormat) {
+            System.out.println("githuburl,reponame,filesize");
+            for (RowData row : rows) {
+                System.out.println(row.githuburl + "," + row.reponame + "," + row.filesize);
+            }
+        } else {
+            for (RowData row : rows) {
+                System.out.printf("[%s](%s),%s,%s\n",
+                    row.reponame, row.githuburl, row.reponame,
+                    formatSize(row.filesize));
+            }
+        }
+    }
+}

@@ -54,7 +54,7 @@ export function writtenFacts(text: string, writtenPath: string): WrittenFacts {
 	return { symbols: [...symbols].slice(0, 6), quoted: [...quoted].slice(0, 8), sizes: [...sizes.values()].slice(0, 6) };
 }
 
-function testFiles(root: string): string[] {
+export function testFiles(root: string): string[] {
 	const out: string[] = [];
 	const walk = (dir: string): void => {
 		if (out.length >= MAX_FILES) return;
@@ -78,8 +78,18 @@ function testFiles(root: string): string[] {
 	return out;
 }
 
+/** Whether a test line states a written literal: as the whole string literal, or — for a distinctive one (8+ chars,
+ *  or punctuation) — as a token. A short plain word is not a contract: adv-v9's "size" and "name" matched
+ *  `filesize` in a header array and a word in an assertion message, ~1.5k chars of noise on every request. */
+export function statesLiteral(line: string, literal: string): boolean {
+	if (line.includes(`"${literal}"`)) return true;
+	if (literal.length < 8 && /^[A-Za-z0-9_ ]+$/.test(literal)) return false;
+	const esc = literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	return new RegExp(`(?<![A-Za-z0-9_])${esc}(?![A-Za-z0-9_])`).test(line);
+}
+
 /** Test-source lines that call a written symbol, or state a written literal verbatim. */
-export function existingTestContracts(root: string, facts: WrittenFacts, cap: number): ContractLine[] {
+export function existingTestContracts(root: string, facts: WrittenFacts, cap: number, written?: string): ContractLine[] {
 	if (!facts.symbols.length && !facts.quoted.length && !facts.sizes.length) return [];
 	const callers = facts.symbols.map((name) => ({ name, re: new RegExp(`\\b${name.replace(/\$/g, "\\$")}\\s*\\(`) }));
 	const found: ContractLine[] = [];
@@ -93,13 +103,18 @@ export function existingTestContracts(root: string, facts: WrittenFacts, cap: nu
 		} catch {
 			continue;
 		}
+		// A literal or size in a test pins the written file only when the test is about it: named for it, or naming its
+		// class (nemotron adv-v10-plan-r8: ExcelReaderTest's "1.5 MB" was quoted as pinning ThreadEstimator, which
+		// ExcelReaderTest never touches). Calls to a symbol the write declares always count.
+		const cls = written ? path.basename(written).replace(/\.\w+$/, "") : undefined;
+		const about = !cls || path.basename(rel).replace(/\.\w+$/, "").replace(/(?:Tests?|IT|Spec)$|^Test/, "") === cls || lines.some((l) => new RegExp(`\\b${cls}\\b`).test(l));
 		for (let i = 0; i < lines.length && found.length < cap; i++) {
 			const line = lines[i]!;
 			const key = `${rel}:${i + 1}`;
 			if (seenLines.has(key)) continue;
 			const why = callers.find((c) => (perSymbol.get(c.name) ?? 0) < 2 && c.re.test(line))?.name;
-			const quotedHit = facts.quoted.find((q) => line.includes(q));
-			const sizeHit = facts.sizes.find((s) => lineHasSize(line, s.value, s.unit));
+			const quotedHit = about ? facts.quoted.find((q) => statesLiteral(line, q)) : undefined;
+			const sizeHit = about ? facts.sizes.find((s) => lineHasSize(line, s.value, s.unit)) : undefined;
 			if (!why && !quotedHit && !sizeHit) continue;
 			seenLines.add(key);
 			if (why) perSymbol.set(why, (perSymbol.get(why) ?? 0) + 1);
@@ -137,6 +152,7 @@ export function unitQuantityConflicts(root: string, cap = 3): QuantityConflict[]
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
+				if (isAssertionMessage(line, q.index!)) continue;
 				for (const m of q[1]!.matchAll(QUANTITY)) {
 					const bytes = Number(m[1]) * UNIT_BYTES[m[2]!]!;
 					if (!Number.isFinite(bytes)) continue;
@@ -161,19 +177,66 @@ function lineHasSize(line: string, value: number, unit: string): boolean {
 	return false;
 }
 
+/** Assertions whose string arguments are only ever failure messages, never compared values. */
+const MESSAGE_ONLY = new Set(["assertTrue", "assertFalse", "assertNull", "assertNotNull", "fail", "assertThrows", "assertDoesNotThrow", "assertTimeout"]);
+/** Assertions whose LAST string argument is a message when there are three or more (JUnit 5 order). */
+const TRAILING_MESSAGE = new Set(["assertEquals", "assertNotEquals", "assertArrayEquals", "assertSame", "assertNotSame", "assertIterableEquals", "assertLinesMatch"]);
+
+/** Whether the string literal starting at `at` is an assertion's failure message rather than a compared value:
+ *  `assertTrue(alpha > beta, "512KB should come before 2KB")` states no expectation about "512KB" (solar
+ *  adv-v11: that message was read as a 0-decimal KB expectation and a false conflict was noted five times). */
+export function isAssertionMessage(line: string, at: number): boolean {
+	// Walk left to the call that directly encloses the literal, counting its arguments on the way.
+	let depth = 0;
+	let argIndex = 0;
+	let open = -1;
+	let inString = false;
+	for (let i = at - 1; i >= 0; i--) {
+		const ch = line[i]!;
+		if (ch === '"' && line[i - 1] !== "\\") inString = !inString;
+		if (inString) continue;
+		if (ch === ")" || ch === "]" || ch === "}") depth++;
+		else if (ch === "(" || ch === "[" || ch === "{") {
+			if (depth === 0) { open = i; break; }
+			depth--;
+		} else if (ch === "," && depth === 0) argIndex++;
+	}
+	if (open < 0 || line[open] !== "(") return false;
+	const callee = line.slice(0, open).match(/([A-Za-z_$][\w$]*)\s*$/)?.[1] ?? "";
+	if (MESSAGE_ONLY.has(callee)) return true;
+	if (!TRAILING_MESSAGE.has(callee)) return false;
+	// Count the call's arguments to the right of the literal at depth 0.
+	let after = 0;
+	depth = 0;
+	inString = false;
+	for (let i = at + 1; i < line.length; i++) {
+		const ch = line[i]!;
+		if (ch === '"' && line[i - 1] !== "\\") { inString = !inString; continue; }
+		if (inString) continue;
+		if (ch === "(" || ch === "[" || ch === "{") depth++;
+		else if (ch === ")" || ch === "]" || ch === "}") {
+			if (depth === 0) break;
+			depth--;
+		} else if (ch === "," && depth === 0) after++;
+	}
+	const total = argIndex + after + 1;
+	return total >= 3 && after === 0;
+}
+
 /** An assertion line: an expectation, not test data. Data rows and comments do not count. */
 const ASSERTION = /\b(assert\w*|expect\w*|should\w*|contains|equals|toBe|toEqual|isEqualTo)\b|Expected:/i;
 
 export interface PrecisionConflict {
 	unit: string;
-	/** Distinct decimal-place counts this unit is expected with, each with the first line that uses it. */
+	/** Every expectation line for this unit, one per line. Lines at the first-seen precision come first, so the
+	 *  rule the existing tests pin is listed before the expectations that disagree with it. */
 	variants: Array<{ decimals: number } & ContractLine>;
 }
 
 /** Units the run's own tests expect at more than one precision (`1.00 KB` and `512.0 KB`). One formatting
  *  rule cannot satisfy both; the model needs the conflict named, not another guess at the formatter. */
 export function unitPrecisionConflicts(root: string, cap = 3): PrecisionConflict[] {
-	const byUnit = new Map<string, Map<number, ContractLine & { decimals: number }>>();
+	const byUnit = new Map<string, Array<ContractLine & { decimals: number }>>();
 	for (const rel of testFiles(root)) {
 		let lines: string[];
 		try {
@@ -185,20 +248,27 @@ export function unitPrecisionConflicts(root: string, cap = 3): PrecisionConflict
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
+				if (isAssertionMessage(line, q.index!)) continue;
 				for (const m of q[1]!.matchAll(SIZE)) {
 					const decimals = (m[1]!.split(".")[1] ?? "").length;
 					const unit = m[2]!;
-					const variants = byUnit.get(unit) ?? new Map<number, ContractLine & { decimals: number }>();
-					if (!variants.has(decimals)) variants.set(decimals, { path: rel, line: i + 1, text: line.trim(), why: `expects "${m[0]}"`, decimals });
+					const variants = byUnit.get(unit) ?? [];
+					// One entry per line: a second wrong expectation at a precision already listed is still a conflict.
+					if (!variants.some((v) => v.path === rel && v.line === i + 1)) variants.push({ path: rel, line: i + 1, text: line.trim(), why: `expects "${m[0]}"`, decimals });
 					byUnit.set(unit, variants);
 				}
 			}
 		});
 	}
 	const out: PrecisionConflict[] = [];
-	for (const [unit, variants] of byUnit) {
-		if (variants.size < 2) continue;
-		out.push({ unit, variants: [...variants.values()].slice(0, 4) });
+	for (const [unit, lines] of byUnit) {
+		const precisions = [...new Set(lines.map((v) => v.decimals))];
+		if (precisions.length < 2) continue;
+		// The first-seen line at each precision, then the rest in file order, capped so a large test suite stays small.
+		const first = new Map<number, ContractLine & { decimals: number }>();
+		for (const v of lines) if (!first.has(v.decimals)) first.set(v.decimals, v);
+		const rest = lines.filter((v) => first.get(v.decimals) !== v);
+		out.push({ unit, variants: [...first.values(), ...rest].slice(0, 10) });
 		if (out.length >= cap) break;
 	}
 	return out;

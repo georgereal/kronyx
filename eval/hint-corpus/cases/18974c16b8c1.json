@@ -1,0 +1,48 @@
+{
+ "id": "18974c16b8c1",
+ "run": "results/ide-matrix/adv-solar-v4-r1/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 171,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[50,22] no suitable constructor found for RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean)\n    constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int) is not applicable\n      (actual and formal argument lists differ in length)\n    constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean,java.lang.String) is not applicable\n      (actual and formal argument lists differ in length)\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[58,48] incompatible types: java.util.List<java.lang.String> cannot be converted to java.util.List<com.threadestimator.RepoRow>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[60,28] incompatible types: com.threadestimator.RepoRow cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-mYFOpe/src/main/java/com/threadestimator/InputReader.java:[64,22] no suitable constructor found for RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean)\n    constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int) is not applicable\n      (actual and formal argument lists differ in length)\n    constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean,java.lang.String) is not applicable\n      (actual and formal argument lists differ in length)\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 50,
+   "column": 22,
+   "message": "no suitable constructor found for RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean)",
+   "detail": {
+    "cause": "constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int) is not applicable (actual and formal argument lists differ in length) constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean,java.lang.String) is not applicable (actual and formal argument lists differ in length)"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 58,
+   "column": 48,
+   "message": "incompatible types: java.util.List<java.lang.String> cannot be converted to java.util.List<com.threadestimator.RepoRow>",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 60,
+   "column": 28,
+   "message": "incompatible types: com.threadestimator.RepoRow cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/InputReader.java",
+   "line": 64,
+   "column": 22,
+   "message": "no suitable constructor found for RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean)",
+   "detail": {
+    "cause": "constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int) is not applicable (actual and formal argument lists differ in length) constructor com.threadestimator.RepoRow.RepoRow(java.lang.String,java.lang.String,long,java.lang.String,int,boolean,java.lang.String) is not applicable (actual and formal argument lists differ in length)"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "8a9c019197fde83ee0168745ae3005542b401fdf",
+  "src/main/java/com/threadestimator/RepoRow.java": "16240314f199305260af8fb4e208b8871dddf717",
+  "src/main/java/com/threadestimator/InputReader.java": "dcbb8df8b1feb633487cc495432bbaa5c2863318",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "8cb7d2aeae718e608c7d778ff18375c6ca8f6cda"
+ }
+}

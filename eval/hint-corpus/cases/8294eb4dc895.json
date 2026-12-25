@@ -1,0 +1,22 @@
+{
+ "id": "8294eb4dc895",
+ "run": "results/ide-matrix/csv-nemotron-r38/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 266,
+ "by": "model",
+ "command": "mvn test -X 2>&1 | grep -A 5 \"FAILURE\\|Exception\\|Error\"",
+ "output": "/private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[112,9] unreachable statement\n\n    at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:333)\n    at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)\n    at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:212)\n--\nCaused by: org.apache.maven.plugin.compiler.CompilationFailureException: Compilation failure\n/private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[112,9] unreachable statement\n\n    at org.apache.maven.plugin.compiler.AbstractCompilerMojo.execute (AbstractCompilerMojo.java:1309)\n    at org.apache.maven.plugin.compiler.TestCompilerMojo.execute (TestCompilerMojo.java:208)\n    at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)\n--\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException\n[DEBUG] Shutting down adapter factory; available factories [file-lock, rwlock-local, semaphore-local, noop]; available name mappers [discriminating, file-gav, file-hgav, file-static, gav, static]",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 112,
+   "column": 9,
+   "message": "unreachable statement",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "7fe3f01f105aaf28e87ae4d94cea30d8c915f106",
+  "src/main/java/com/threadestimator/CSVReader.java": "6b845523abb7efee974d0b9e7f9b810e59d6175a",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "51aa48e2f900944c395c613ce5c35bb39ecb13a7"
+ }
+}

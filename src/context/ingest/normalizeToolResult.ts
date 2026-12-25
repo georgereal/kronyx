@@ -94,7 +94,7 @@ function genericSummary(toolName: string, input: unknown, output: string, ok: bo
 			structured: { path, chars: output.length, lines },
 		};
 	}
-	if (/^(write_file|edit_file|append_file|insert_lines|file_editor)$/.test(toolName)) {
+	if (/^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor)$/.test(toolName)) {
 		return {
 			summary: `${toolName} ${ok ? "completed" : "failed"}${path ? ` on ${path}` : ""}: ${oneLine(output).slice(0, 220) || "no detail"}`,
 			structured: { path, chars: output.length },
@@ -104,7 +104,9 @@ function genericSummary(toolName: string, input: unknown, output: string, ok: bo
 		const matches = countMatches(output, /\n/) + (output.trim() ? 1 : 0);
 		// Few matches: the results ARE the answer — inline them rather than
 		// describing them, so the replay tier carries the actual findings.
-		const inlined = output.trim() && output.length <= 480 ? `\n${output.trim().slice(0, 480)}` : "";
+		// Listings and short search results inline their lines (up to 2k chars), so a compressed pointer
+		// still names the paths the model needs instead of only counting them.
+		const inlined = output.trim() && output.length <= 2000 ? `\n${output.trim()}` : "";
 		return {
 			summary: `${toolName} ${ok ? "returned" : "failed"} about ${matches} result line${matches === 1 ? "" : "s"}.${inlined}`,
 			structured: { resultLines: matches, chars: output.length },
@@ -137,7 +139,7 @@ export function isNoMatchExit(command: string | undefined, output: string): bool
 function outcomeFor(toolName: string, ok: boolean, output: string, command?: string): ToolResultEnvelope["outcome"] {
 	if (toolName === "run_command" && isNoMatchExit(command, output)) return "negative";
 	if (!ok) return "error";
-	if (/^(write_file|edit_file|append_file|insert_lines|file_editor|save_plan|task_)/.test(toolName)) return "neutral";
+	if (/^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|save_plan|task_)/.test(toolName)) return "neutral";
 	if (/^run_command$/.test(toolName)) {
 		// The no-matches marker is harness-generated stable text (fileTools.ts),
 		// not user prose — matching it is contract consumption, not sniffing.

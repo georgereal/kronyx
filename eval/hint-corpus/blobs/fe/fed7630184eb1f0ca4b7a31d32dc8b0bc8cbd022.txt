@@ -1,0 +1,124 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads a repository report (.xlsx) and returns one row per data row.
+ * The xlsx path is unchanged in behavior: same headers, same link format,
+ * same human-readable sizes, and column order is matched by header name.
+ */
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** One parsed repository row from a spreadsheet. */
+    public record Row(String githubUrl, String repoName, long bytes, int lineNumber) { }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        if (cell.getCellType() != CellType.STRING) return 0.0;
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Split a numeric part from an optional trailing suffix like "KB", "MB" or "GB".
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]*)").matcher(text);
+        if (!m.matches()) return 0.0;
+        double value;
+        try {
+            value = Double.parseDouble(m.group(1));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (m.group(2).toUpperCase(java.util.Locale.ROOT)) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // plain bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB).
+     *  Plain bytes are printed with no unit (e.g. 300); larger values get 2 decimals and a unit. */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0";
+        if (bytes < 1024) return String.valueOf((long) bytes);
+        final String[] units = {"KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /** Read every data row into memory, in sheet order, preserving the original skip behavior. */
+    public List<Row> read() throws IOException {
+        List<Row> rows = new ArrayList<>();
+        try (FileInputStream fis = new FileInputStream(filePath);
+             XSSFWorkbook workbook = new XSSFWorkbook(fis)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            int githuburlIdx = -1, reponameIdx = -1, filesizeIdx = -1;
+            boolean headerParsed = false;
+            for (org.apache.poi.ss.usermodel.Row poiRow : sheet) {
+                if (!headerParsed) {
+                    for (Cell cell : poiRow) {
+                        if (cell.getCellType() == CellType.STRING) {
+                            String val = cell.getStringCellValue().toLowerCase();
+                            if (val.equals(Config.COL_GITHUB_URL)) githuburlIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_REPO_NAME)) reponameIdx = cell.getColumnIndex();
+                            if (val.equals(Config.COL_FILE_SIZE)) filesizeIdx = cell.getColumnIndex();
+                        }
+                    }
+                    if (githuburlIdx == -1 || reponameIdx == -1 || filesizeIdx == -1) {
+                        throw new IOException("Header columns not found. Please check the Excel file.");
+                    }
+                    headerParsed = true;
+                    continue;
+                }
+
+                Cell githuburlCell = poiRow.getCell(githuburlIdx);
+                Cell reponameCell  = poiRow.getCell(reponameIdx);
+                Cell filesizeCell  = poiRow.getCell(filesizeIdx);
+
+                if (githuburlCell == null || reponameCell == null || filesizeCell == null) continue;
+
+                String githuburl = getCellString(githuburlCell);
+                String reponame  = getCellString(reponameCell);
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+
+                double filesize = parseFileSize(filesizeCell);
+                if (filesize < 0) continue;
+
+                rows.add(new Row(githuburl, reponame, (long) filesize, poiRow.getRowNum() + 1));
+            }
+        }
+        return rows;
+    }
+
+}

@@ -1,0 +1,31 @@
+{
+ "id": "61620a1cf945",
+ "run": "results/ide-matrix/ab2-minimal-r2/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 89,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[96,49] incompatible types: inference variable T has incompatible bounds\n    equality constraints: java.lang.String[]\n    lower bounds: java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[112,49] incompatible types: inference variable T has incompatible bounds\n    equality constraints: java.lang.String[]\n    lower bounds: java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[96,49] incompatible types: inference variable T has incompatible bounds\n[ERROR]     equality constraints: java.lang.String[]\n[ERROR]     lower bounds: java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-Eg9qb8/src/main/java/com/threadestimator/ThreadEstimator.java:[112,49] incompatible types: inference variable T has incompatible bounds\n[ERROR]     equality constraints: java.lang.String[]\n[ERROR]     lower bounds: java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 96,
+   "column": 49,
+   "message": "incompatible types: inference variable T has incompatible bounds",
+   "detail": {
+    "cause": "equality constraints: java.lang.String[] lower bounds: java.lang.String"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 112,
+   "column": 49,
+   "message": "incompatible types: inference variable T has incompatible bounds",
+   "detail": {
+    "cause": "equality constraints: java.lang.String[] lower bounds: java.lang.String"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "eb889ad4711fda147ffb02eb67a1ee6d40133359"
+ }
+}

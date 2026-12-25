@@ -1,0 +1,64 @@
+{
+ "id": "b15549726082",
+ "run": "results/ide-matrix/adv-nemotron-v10-plan-r8/nvidia_nemotron-3.5-lightning/l1-scaffolded/session.jsonl",
+ "seq": 71,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[163,14] cannot find symbol\n  symbol:   class BufferedReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[163,38] cannot find symbol\n  symbol:   class BufferedReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[163,57] cannot find symbol\n  symbol:   class FileReader\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[210,13] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[210,46] cannot find symbol\n  symbol:   class ByteArrayOutputStream\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[163,14] cannot find symbol\n[ERROR]   symbol:   class BufferedReader\n[ERROR]   location: class com.threadestimator.ThreadEstimator\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-iyzs0B/src/main/java/com/threadestimator/ThreadEstimator.java:[163,38] cannot find symbol\n[ERROR]   symbol:   class BufferedReader\n[ERROR]   ",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 163,
+   "column": 14,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class BufferedReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 163,
+   "column": 38,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class BufferedReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 163,
+   "column": 57,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class FileReader",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 210,
+   "column": 13,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 210,
+   "column": 46,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ByteArrayOutputStream",
+    "location": "class com.threadestimator.ThreadEstimator"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CsvReader.java": "6fdec99f0e54d3d3cca5b4250176125a2a7bd19f",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "1d8f6b9f0392cb56b8c2035f11a9c050880865ea"
+ }
+}

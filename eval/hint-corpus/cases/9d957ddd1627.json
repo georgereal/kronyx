@@ -1,0 +1,22 @@
+{
+ "id": "9d957ddd1627",
+ "run": "results/ide-matrix/csv-solar-r2/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 441,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6 && mvn -q test 2>&1 | tail -40",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[47,24] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-K2PvL6/src/test/java/com/threadestimator/CSVReaderTest.java:[47,24] unreported exception java.io.IOException; must be caught or declared to be thrown\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 47,
+   "column": 24,
+   "message": "unreported exception java.io.IOException; must be caught or declared to be thrown",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "9e3be3f3fba63c323e16f48ea51a6126886aa5d1",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "2d183f98a382ac03998beb152839bdd1690b0712",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "8a21adfdc84b3d56b715b187f9a9fababd618a6a"
+ }
+}

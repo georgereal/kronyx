@@ -4,7 +4,7 @@
  * every provider — profiles change behavior, never this format.
  */
 
-import { expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
+import { expectArray, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
 import { isVerificationCommand } from "../../tools/verification";
 
 export const TASK_STATUSES = ["pending", "in_progress", "blocked", "done", "stale"] as const;
@@ -20,6 +20,51 @@ export type Acceptance = { kind: "command"; command: string } | { kind: "reviewe
 export interface StepSignal {
 	tool: string;
 	path?: string;
+}
+
+/** How the harness tells a requirement is met (PLAN-026). `run`: the harness runs the command itself and
+ *  checks its output contains every `expect` string and its exit is zero (or non-zero when `exit` says so).
+ *  `test`: a test with that name exists in that file and the latest test run after the latest source edit
+ *  passed with it. `build`: a build/test command passes — enough for a build requirement, never alone for a
+ *  behavior one. */
+export type CompletionCheck =
+	| {
+			kind: "run";
+			command: string;
+			expect: string[];
+			exit?: "zero" | "nonzero";
+			/** Harness-computed only: the lines the run prints, whole and in order (each as many times as listed). */
+			lines?: string[];
+			/** Harness-computed only: how each input row's printed line starts (up to its size). A printed line starting
+			 *  with one that `lines` does not hold is a row the run should not print (a skipped row shown as `0 B`). */
+			rows?: string[];
+			/** Harness-set only: the requirement this check was made for. It judges that requirement (and `done`) only,
+			 *  so a task covering r1–r6 does not report r3's "line 3" as the reason r1 is not met (r25). */
+			for?: string;
+	  }
+	| { kind: "test"; file: string; name: string }
+	| { kind: "build"; command: string };
+
+export function parseCompletionCheck(value: unknown, path: string): CompletionCheck {
+	const o = expectObject(value, path);
+	const kind = expectOneOf(o.kind, ["run", "test", "build"] as const, `${path}.kind`);
+	if (kind === "build") return { kind, command: expectString(o.command, `${path}.command`) };
+	if (kind === "test") {
+		// Named by kind: strict-mode senders fill every field, and a bare "got missing" left the model guessing which
+		// check shape it had sent (nemotron v10-plan-r3: four attempts changed everything but the check that failed).
+		const missing = ["file", "name"].filter((k) => typeof o[k] !== "string" || !(o[k] as string).trim());
+		if (missing.length) throw new SchemaError(`${path}: a test check needs file and name (the test file's path and the test's name); this one lacks ${missing.join(" and ")}. For a check that runs a program, use kind "run" with command and expect instead.`);
+		return { kind, file: expectString(o.file, `${path}.file`), name: expectString(o.name, `${path}.name`) };
+	}
+	const expect = o.expect === undefined || o.expect === null ? [] : typeof o.expect === "string" ? [o.expect] : expectArray(o.expect, `${path}.expect`).map((e, i) => expectString(e, `${path}.expect[${i}]`)).filter((e) => e.trim());
+	// A run check with nothing to look for in the output is a build check: the command must pass. Rejecting it threw away
+	// a whole eight-task plan over one such check (nemotron adv-v9-r1 T6), and the next plan dropped every check.
+	if (!expect.length) return { kind: "build", command: expectString(o.command, `${path}.command`) };
+	const exit = o.exit === undefined ? undefined : expectOneOf(o.exit, ["zero", "nonzero"] as const, `${path}.exit`);
+	const lines = o.lines === undefined || o.lines === null ? undefined : expectStringArray(o.lines, `${path}.lines`);
+	const rows = o.rows === undefined || o.rows === null ? undefined : expectStringArray(o.rows, `${path}.rows`);
+	const forReq = typeof o.for === "string" && o.for.trim() ? o.for.trim() : undefined;
+	return { kind, command: expectString(o.command, `${path}.command`), expect, ...(exit ? { exit } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
 }
 
 export interface Step {
@@ -53,6 +98,10 @@ export interface Task {
 	createdSeq?: number;
 	/** plan = seeded or model-planned work; divergence = harness-synthesized record of off-plan work the model actually did. Absent means plan (older logs). */
 	origin?: "plan" | "divergence";
+	/** The request's requirement ids (r1, r2…) this task delivers (PLAN-026). */
+	covers?: string[];
+	/** The checks that show the covered requirements are met. */
+	checks?: CompletionCheck[];
 }
 
 export function parseAcceptance(value: unknown, path = "acceptance"): Acceptance {
@@ -100,5 +149,7 @@ export function parseTask(value: unknown, path = "task"): Task {
 		...(o.planId === undefined ? {} : { planId: expectString(o.planId, `${path}.planId`) }),
 		...(o.adoptedFrom === undefined ? {} : { adoptedFrom: expectString(o.adoptedFrom, `${path}.adoptedFrom`) }),
 		...(o.origin === undefined ? {} : { origin: expectOneOf(o.origin, ["plan", "divergence"] as const, `${path}.origin`) }),
+		...(o.covers === undefined ? {} : { covers: expectStringArray(o.covers, `${path}.covers`) }),
+		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, `${path}.checks`).map((c, i) => parseCompletionCheck(c, `${path}.checks[${i}]`)) }),
 	};
 }

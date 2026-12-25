@@ -1,0 +1,23 @@
+{
+ "id": "925545cd8a7a",
+ "run": "results/ide-matrix/csv-solar-v13-r1/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 344,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lkYTI6; mvn -q clean test > /tmp/v2.log 2>&1; echo \"MVN_EXIT=$?\" > /tmp/v2.exit",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lkYTI6/src/main/java/com/threadestimator/ThreadEstimator.java:[42,5] missing return statement\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-lkYTI6/src/main/java/com/threadestimator/ThreadEstimator.java:[42,5] missing return statement\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ThreadEstimator.java",
+   "line": 42,
+   "column": 5,
+   "message": "missing return statement",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "cc728d888f416c0f0b20dbad198d33e835cc9e74",
+  "src/main/java/com/threadestimator/SizeFormat.java": "f80c88ba5c93bb713036bb0453fd3ac285352477",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "c9de2591f9a617db41f2c05b86f097248e65e2a6",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "4a845a895c5c38d9c254ffe8829c3393a9f1d47d"
+ }
+}

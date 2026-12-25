@@ -139,8 +139,10 @@ describe("behaviour ladder (qwen 2m-r2: green build, 7 assertion failures, one w
 		const events = await log.read();
 		// No second contracts note, the observe rung at the 3rd failure overall, and the question at the 6th.
 		expect(rules(events).filter((r) => r.startsWith("behavior."))).toEqual(["behavior.contracts", "behavior.observe"]);
-		expect(asked(events)).toHaveLength(1);
-		expect(asked(events)[0]!.questions[0]!.question).toContain("has failed 6 times");
+		// The first process's turn-limit stop asks the user to continue; the stuck question comes once, at the 6th.
+		expect(asked(events)).toHaveLength(2);
+		expect(asked(events)[0]!.questions[0]!.question).toMatch(/^This run reached its limit of 4 turns/);
+		expect(asked(events)[1]!.questions[0]!.question).toContain("has failed 6 times");
 	});
 
 	it("a passing suite ends the episode: later failures start the ladder over", async () => {

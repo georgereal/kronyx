@@ -1,0 +1,112 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Reads a CSV or XLSX input (by extension) and returns its rows with byte sizes.
+ */
+public class InputReader {
+
+    public List<RepoRow> read(String filePath) throws IOException {
+        Path path = Path.of(filePath);
+        String extension = extensionOf(path);
+        return switch (extension) {
+            case "csv" -> readCsv(path);
+            case "xlsx" -> readXlsx(path);
+            default -> throw new IOException("Unsupported input file extension '" + extension + "' (expected .csv or .xlsx): " + path);
+        };
+    }
+
+    private static String extensionOf(Path path) {
+        String name = path.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return "";
+        String ext = name.substring(dot + 1);
+        return ext.isEmpty() ? "" : ext.toLowerCase();
+    }
+
+    private List<RepoRow> readCsv(Path path) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        for (CsvReader.RepoRow row : new CsvReader(path.toString()).read()) {
+            rows.add(new RepoRow(row.githuburl, row.reponame, parseCsvSize(row.filesize, path, row.lineNumber),
+                    path.toString(), row.lineNumber));
+        }
+        return rows;
+    }
+
+    private List<RepoRow> readXlsx(Path path) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        ExcelRowCollector collector = new ExcelRowCollector(path);
+        new ExcelReader(path).read(collector);
+        return collector.rows;
+    }
+
+    /**
+     * Parses a byte count, tolerating the KB/MB/GB suffixes used by the spreadsheet
+     * files and by the sample CSV files. Returns {@code null} when the value is not
+     * a valid size, which lets the caller skip the row and report it.
+     */
+    static Long parseSize(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) return null;
+        String upper = trimmed.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(upper.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return Math.round(value * 1024);
+            case "MB": return Math.round(value * 1024 * 1024);
+            case "GB": return Math.round(value * 1024 * 1024 * 1024);
+            case "TB": return Math.round(value * 1024 * 1024 * 1024 * 1024);
+            default: {
+                try {
+                    return Math.round(Double.parseDouble(trimmed.replaceAll("[^\\d.eE+-]", "")));
+                } catch (NumberFormatException e2) {
+                    return null;
+                }
+            }
+        }
+    }
+
+    private static long parseCsvSize(String text, Path path, int lineNumber) {
+        Long bytes = parseSize(text);
+        if (bytes == null) {
+            throw new MalformedSizeException(path.toString(), lineNumber, text);
+        }
+        return bytes;
+    }
+
+    /** Signals a row whose filesize could not be parsed. */
+    static final class MalformedSizeException extends RuntimeException {
+        final String file;
+        final int lineNumber;
+        final String value;
+
+        MalformedSizeException(String file, int lineNumber, String value) {
+            super(file + ":" + lineNumber + ": invalid filesize '" + value + "'");
+            this.file = file;
+            this.lineNumber = lineNumber;
+            this.value = value;
+        }
+    }
+
+    /** Collects rows produced by {@link ExcelReader} as it streams them. */
+    static final class ExcelRowCollector implements ExcelReader.RowSink {
+        final List<RepoRow> rows = new ArrayList<>();
+
+        @Override
+        public void row(String githuburl, String reponame, long bytes, String file, int lineNumber) {
+            rows.add(new RepoRow(githuburl, reponame, bytes, file, lineNumber));
+        }
+    }
+}

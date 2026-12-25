@@ -1,0 +1,168 @@
+{
+ "id": "49dd8007a078",
+ "run": "results/ide-matrix/excel-solar-or-r5/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 173,
+ "by": "model",
+ "command": "mvn -q -o compile 2>&1 | tail -60",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[174,20] cannot find symbol\n  symbol:   variable SpreadsheetUtil\n  location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[180,47] cannot find symbol\n  symbol:   method getStringValue()\n  location: interface org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[197,64] incompatible types: org.apache.poi.ss.usermodel.Cell cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[206,54] cannot find symbol\n  symbol:   method getStringValue()\n  location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[222,30] com.threadestimator.ExcelReader.RowHandler.ValueCell is not abstract and does not override abstract method isPartOfArrayFormulaGroup() in org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[231,17] getColumnIndex() in com.threadestimator.ExcelReader.RowHandler.ValueCell cannot implement getColumnIndex() in org.apache.poi.ss.usermodel.Cell\n  attempting to assign weaker access privileges; was public\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[15,30] cannot find symbol\n[ERROR]   symbol:   class SpreadsheetUtil\n[ERROR]   location: package org.apache.poi.ss.util\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[16,42] cannot find symbol\n[ERROR]   symbol:   class ExtendedXSSFSheetHandler\n[ERROR]   location: package org.apache.poi.xssf.eventusermodel  [× 4 occurrences in output]\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[117,65] cannot find symbol\n[ERROR]   symbol:   class StylesTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[128,44] cannot find symbol\n[ERROR]   symbol:   class ExtendedXSSFSheetHandler\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[134,83] cannot find symbol\n[ERROR]   symbol:   class StylesTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[100,47] cannot find symbol\n[ERROR]   symbol:   class StylesTable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[104,68] for-each not applicable to expression type\n[ERROR]   required: array or java.lang.Iterable\n[ERROR]   found:    java.util.Iterator<java.io.InputStream>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[138,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[144,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[150,70] incompatible types: org.apache.poi.ss.usermodel.Cell cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[152,41] incompatible types: java.util.Map<java.lang.Integer,java.lang.String> cannot be converted to java.util.Map<java.lang.Integer,org.apache.poi.ss.usermodel.Cell>\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[159,9] method does not override or implement a method from a supertype\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[174,20] cannot find symbol\n[ERROR]   symbol:   variable SpreadsheetUtil\n[ERROR]   location: class com.threadestimator.ExcelReader.RowHandler\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[180,47] cannot find symbol\n[ERROR]   symbol:   method getStringValue()\n[ERROR]   location: interface org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[197,64] incompatible types: org.apache.poi.ss.usermodel.Cell cannot be converted to int\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[206,54] cannot find symbol\n[ERROR]   symbol:   method getStringValue()\n[ERROR]   location: variable cell of type org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[222,30] com.threadestimator.ExcelReader.RowHandler.ValueCell is not abstract and does not override abstract method isPartOfArrayFormulaGroup() in org.apache.poi.ss.usermodel.Cell\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ebpFgJ/src/main/java/com/threadestimator/ExcelReader.java:[231,17] getColumnIndex() in com.threadestimator.ExcelReader.RowHandler.ValueCell cannot implement getColumnIndex() in org.apache.poi.ss.usermodel.Cell\n[ERROR]   attempting to assign weaker access privileges; was public\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 174,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "variable SpreadsheetUtil",
+    "location": "class com.threadestimator.ExcelReader.RowHandler"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 180,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStringValue()",
+    "location": "interface org.apache.poi.ss.usermodel.Cell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 197,
+   "column": 64,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Cell cannot be converted to int",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 206,
+   "column": 54,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method getStringValue()",
+    "location": "variable cell of type org.apache.poi.ss.usermodel.Cell"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 222,
+   "column": 30,
+   "message": "com.threadestimator.ExcelReader.RowHandler.ValueCell is not abstract and does not override abstract method isPartOfArrayFormulaGroup() in org.apache.poi.ss.usermodel.Cell",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 231,
+   "column": 17,
+   "message": "getColumnIndex() in com.threadestimator.ExcelReader.RowHandler.ValueCell cannot implement getColumnIndex() in org.apache.poi.ss.usermodel.Cell",
+   "detail": {
+    "cause": "attempting to assign weaker access privileges; was public"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 15,
+   "column": 30,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class SpreadsheetUtil",
+    "location": "package org.apache.poi.ss.util"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 16,
+   "column": 42,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ExtendedXSSFSheetHandler",
+    "location": "package org.apache.poi.xssf.eventusermodel"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 117,
+   "column": 65,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 128,
+   "column": 44,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class ExtendedXSSFSheetHandler",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 134,
+   "column": 83,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 100,
+   "column": 47,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class StylesTable"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 104,
+   "column": 68,
+   "message": "for-each not applicable to expression type",
+   "detail": {
+    "required": "array or java.lang.Iterable",
+    "found": "java.util.Iterator<java.io.InputStream>"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 138,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 144,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 150,
+   "column": 70,
+   "message": "incompatible types: org.apache.poi.ss.usermodel.Cell cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 152,
+   "column": 41,
+   "message": "incompatible types: java.util.Map<java.lang.Integer,java.lang.String> cannot be converted to java.util.Map<java.lang.Integer,org.apache.poi.ss.usermodel.Cell>",
+   "detail": {}
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 159,
+   "column": 9,
+   "message": "method does not override or implement a method from a supertype",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ExcelReader.java": "4f3aa911cf367d6381167a4ceb4996639f2df3ed"
+ }
+}

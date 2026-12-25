@@ -1,0 +1,21 @@
+{
+ "id": "5b72efe0c1c4",
+ "run": "results/ide-matrix/2026-12-161510-excel-streaming-r11v4-vercel-qwen/alibaba_qwen3-coder-next/l2-guided/session.jsonl",
+ "seq": 367,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GE4S9Q && mvn clean compile test 2>&1 | tail -100",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GE4S9Q/src/main/java/com/threadestimator/ExcelReader.java:[92,6] reached end of file while parsing\n[INFO] 1 error\n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.550 s\n[INFO] Finished at: 2026-12-16T15:57:37+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-GE4S9Q/src/main/java/com/threadestimator/ExcelReader.java:[92,6] reached end of file while parsing\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 92,
+   "column": 6,
+   "message": "reached end of file while parsing",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/StreamingExcelReader.java": "4600a52c9763e8579dc5c23bb144982d9b62bf27",
+  "src/main/java/com/threadestimator/ExcelReader.java": "5a30fde4dce89bfa71448cca4db09ebb901cd01a"
+ }
+}

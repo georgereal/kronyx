@@ -1,0 +1,22 @@
+{
+ "id": "0983df27359c",
+ "run": "results/ide-matrix/csv-nemotron-r26/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 322,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q && mvn -q test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[20,13] variable isFilePath might already have been assigned\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-h4380Q/src/main/java/com/threadestimator/CSVReader.java:[20,13] variable isFilePath might already have been assigned\n[ERROR] \n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/CSVReader.java",
+   "line": 20,
+   "column": 13,
+   "message": "variable isFilePath might already have been assigned",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "58774d5ee9da111e3c57d399d4699f1fe3286968",
+  "src/main/java/com/threadestimator/CSVReader.java": "2900c1ee7482207adb18ca3328cda9e40d04da81",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "73819c61bc2f9dea725467a26e4e5c63036425bf"
+ }
+}

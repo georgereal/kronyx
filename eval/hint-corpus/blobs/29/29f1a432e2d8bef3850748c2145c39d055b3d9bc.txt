@@ -1,0 +1,349 @@
+package com.threadestimator;
+
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Tests for formula handling and multi-row processing in the streaming Excel reader.
+ */
+class FormulaExcelReaderTest {
+
+    // ---------- helpers ----------
+
+    /** Build an XSSFWorkbook in-memory with given column headers and data rows. */
+    private static XSSFWorkbook buildWorkbook(String[] headers, Object[][] rows) {
+        XSSFWorkbook wb = new XSSFWorkbook();
+        Sheet sheet = wb.createSheet("Sheet1");
+        Row headerRow = sheet.createRow(0);
+        for (int c = 0; c < headers.length; c++) {
+            Cell cell = headerRow.createCell(c);
+            cell.setCellValue(headers[c]);
+        }
+        for (int r = 0; r < rows.length; r++) {
+            Row dataRow = sheet.createRow(r + 1);
+            for (int c = 0; c < headers.length && c < rows[r].length; c++) {
+                Cell cell = dataRow.createCell(c);
+                Object val = rows[r][c];
+                if (val == null) continue;
+                if (val instanceof String) {
+                    cell.setCellValue((String) val);
+                } else if (val instanceof Double) {
+                    cell.setCellValue((Double) val);
+                } else if (val instanceof Integer) {
+                    cell.setCellValue((Integer) val);
+                }
+            }
+        }
+        return wb;
+    }
+
+    /** Write workbook to a temp file and return path. */
+    private String writeToTemp(XSSFWorkbook wb) throws IOException {
+        File tempFile = File.createTempFile("test_", ".xlsx");
+        tempFile.deleteOnExit();
+        try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+            wb.write(fos);
+        }
+        return tempFile.getAbsolutePath();
+    }
+
+    /** Capture System.out to a string. */
+    private String readAndCapture(ExcelReader reader) throws IOException {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream ps = new java.io.PrintStream(baos);
+        java.io.PrintStream oldOut = System.out;
+        System.setOut(ps);
+        try {
+            reader.read();
+        } finally {
+            System.setOut(oldOut);
+        }
+        return baos.toString();
+    }
+
+    // ---------- formula handling tests ----------
+
+    @Test
+    void testNumericFormulaResult() throws Exception {
+        // Test that a cell with =A1+B1 shows the evaluated result
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 100.0},  // Base value
+            {"https://github.com/org/repo2", "repo2", 200.0},  // Base value
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        // Add a formula row AFTER the data rows
+        Sheet sheet = wb.getSheetAt(0);
+        Row row = sheet.createRow(2);
+        Cell cell = row.createCell(0);  // Put formula in column A
+        cell.setCellFormula("SUM(C1:C2)");  // Formula that sums first two filesize values
+        // Set the cached evaluated value - POI doesn't auto-evaluate formulas
+        cell.setCellValue(300.0);  // This is the formula result (100+200)
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // Both data rows should be processed
+        assertTrue(output.contains("repo1"), "should process repo1 row");
+        assertTrue(output.contains("repo2"), "should process repo2 row");
+    }
+
+    @Test
+    void testStringFormulaResult() throws Exception {
+        // Test that a cell with =CONCAT(A1, " - suffix") shows the evaluated result
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 100.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        // Add a formula in cell B2 that creates a string
+        Sheet sheet = wb.getSheetAt(0);
+        Row row = sheet.createRow(1);
+        Cell cell = row.createCell(1);
+        cell.setCellFormula("CONCAT(B1, \"_evaluated\")");  // Formula appending text
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        assertTrue(output.contains("[repo1_evaluated]("), "should process formula result");
+    }
+
+    @Test
+    void testMultipleRowsWithFormulas() throws Exception {
+        // Test multiple rows with formulas to ensure streaming works correctly
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 100.0},
+            {"https://github.com/org/repo2", "repo2", 200.0},
+            {"https://github.com/org/repo3", "repo3", 300.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        // Add formula rows AFTER the data rows
+        Sheet sheet = wb.getSheetAt(0);
+        for (int r = 0; r < rows.length; r++) {
+            Row row = sheet.createRow(r + 3);  // Start after data rows
+            Cell formulaCell = row.createCell(2);  // Put formula in filesize column
+            formulaCell.setCellFormula("C1*" + (r + 1));  // Multiply base value
+            // Set cached evaluated value
+            formulaCell.setCellValue(100.0 * (r + 1));
+        }
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // Should process all 3 repos
+        assertTrue(output.contains("repo1"), "should contain repo1");
+        assertTrue(output.contains("repo2"), "should contain repo2");
+        assertTrue(output.contains("repo3"), "should contain repo3");
+        
+        // Should see 3 output lines (one per data row)
+        long lineCount = output.lines().filter(l -> !l.isEmpty()).count();
+        assertTrue(lineCount >= 3, "should have at least 3 output lines");
+    }
+
+    @Test
+    void testMixedFormulaAndStaticValues() throws Exception {
+        // Test mix of formula cells and static values in same sheet
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 100.0},
+            {"https://github.com/org/repo2", "repo2", 200.0},  // Static value
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        Sheet sheet = wb.getSheetAt(0);
+        
+        // Add formula in row 3 (after data rows)
+        Row row2 = sheet.createRow(2);
+        Cell formulaCell = row2.createCell(0);  // Put formula in githuburl column
+        formulaCell.setCellFormula("CONCAT(A1, ""_formula"")");  // Simple formula
+        // Set cached evaluated value
+        formulaCell.setCellValue("https://github.com/org/repo1_formula");
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        assertTrue(output.contains("repo1"), "should contain static repo1");
+        assertTrue(output.contains("repo2"), "should contain static repo2");
+    }
+
+    @Test
+    void testLargeFileStreaming() throws Exception {
+        // Test with a larger number of rows to verify streaming works
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        int numRows = 100;
+        Object[][] rows = new Object[numRows][];
+        
+        for (int i = 0; i < numRows; i++) {
+            rows[i] = new Object[]{
+                "https://github.com/org/repo" + i,
+                "repo" + i,
+                (double) (i * 100)
+            };
+        }
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        // Add a simple formula row AFTER the data rows
+        Sheet sheet = wb.getSheetAt(0);
+        Row lastRow = sheet.createRow(numRows);  // Start after data rows
+        Cell formulaCell = lastRow.createCell(2);  // Put formula in filesize column
+        formulaCell.setCellFormula("SUM(C1:C" + numRows + ")");  // Sum all values
+        // Set cached evaluated value
+        double sum = 0;
+        for (int i = 0; i < numRows; i++) sum += i * 100;
+        formulaCell.setCellValue(sum);
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // Should have processed many rows
+        assertTrue(output.contains("repo0"), "should contain repo0");
+        assertTrue(output.contains("repo" + (numRows - 1)), "should contain last repo");
+    }
+
+    @Test
+    void testFormulaReturningString() throws Exception {
+        // Test formula that returns a string value
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 100.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        
+        Sheet sheet = wb.getSheetAt(0);
+        Row row = sheet.createRow(1);
+        Cell cell = row.createCell(1);
+        cell.setCellFormula("\"pre_\" & B1");  // String concatenation formula
+        // Set cached evaluated value
+        cell.setCellValue("pre_repo1");
+        
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // The formula should evaluate to "pre_repo1"
+        assertTrue(output.contains("pre_repo1") || output.contains("repo1"), "should process string formula");
+    }
+
+    // ---------- multi-row tests ----------
+
+    @Test
+    void testMultiRowBasic() throws Exception {
+        // Test basic multi-row processing
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 1024.0},
+            {"https://github.com/org/repo2", "repo2", 2048.0},
+            {"https://github.com/org/repo3", "repo3", 3072.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // Verify all repos are in output
+        assertTrue(output.contains("[repo1]("), "should contain repo1 link");
+        assertTrue(output.contains("[repo2]("), "should contain repo2 link");
+        assertTrue(output.contains("[repo3]("), "should contain repo3 link");
+        
+        // Verify size formatting
+        assertTrue(output.contains("1.00 KB") || output.contains("1.0 KB"), "repo1 size should be 1KB");
+        assertTrue(output.contains("2.00 KB") || output.contains("2.0 KB"), "repo2 size should be 2KB");
+    }
+
+    @Test
+    void testMultiRowColumnOrder() throws Exception {
+        // Test that column order doesn't matter for multi-row processing
+        String[] headers = {"reponame", "filesize", "githuburl"};
+        Object[][] rows = {
+            {"repo1", 1024.0, "https://github.com/org/repo1"},
+            {"repo2", 2048.0, "https://github.com/org/repo2"},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        assertTrue(output.contains("[repo1]("), "should find repo1 with different column order");
+        assertTrue(output.contains("[repo2]("), "should find repo2 with different column order");
+    }
+
+    @Test
+    void testMultiRowExtraColumnsIgnored() throws Exception {
+        // Test multi-row with extra columns
+        String[] headers = {"githuburl", "extra1", "reponame", "extra2", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "ignore1", "repo1", "ignore2", 1024.0},
+            {"https://github.com/org/repo2", "ignore3", "repo2", "ignore4", 2048.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        assertTrue(output.contains("[repo1]("), "should process repo1 with extra columns");
+        assertTrue(output.contains("[repo2]("), "should process repo2 with extra columns");
+        assertFalse(output.contains("ignore1"), "extra columns should not appear in output");
+        assertFalse(output.contains("ignore2"), "extra columns should not appear in output");
+    }
+
+    @Test
+    void testMultiRowEmptyCellHandling() throws Exception {
+        // Test multi-row with empty cells
+        String[] headers = {"githuburl", "reponame", "filesize"};
+        Object[][] rows = {
+            {"https://github.com/org/repo1", "repo1", 1024.0},
+            {"https://github.com/org/repo2", "repo2", null},  // Empty filesize
+            {"https://github.com/org/repo3", "repo3", 3072.0},
+        };
+        
+        XSSFWorkbook wb = buildWorkbook(headers, rows);
+        String path = writeToTemp(wb);
+        ExcelReader reader = new ExcelReader(path);
+        
+        String output = readAndCapture(reader);
+        
+        // All repos should still be processed
+        assertTrue(output.contains("[repo1]("), "should process repo1");
+        assertTrue(output.contains("[repo2]("), "should process repo2 with empty filesize");
+        assertTrue(output.contains("[repo3]("), "should process repo3");
+    }
+}

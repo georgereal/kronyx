@@ -76,6 +76,13 @@ const server = createServer((req, res) => {
 		res.setHeader("content-type", "application/json");
 		res.end(JSON.stringify({ error: "not_found" }));
 	})().catch((error) => {
+		// Client went away mid-request (eval window killed, IDE polling dropped):
+		// the socket error is expected, not a backend fault — don't log it as unhandled.
+		const code = (error as NodeJS.ErrnoException)?.code;
+		if (req.destroyed || res.destroyed || code === "ECONNRESET" || code === "EPIPE") {
+			dbg("http", `${req.method ?? "?"} ${req.url ?? "?"} aborted by client`);
+			return;
+		}
 		console.error("[backend] unhandled:", error);
 		if (!res.headersSent) {
 			res.statusCode = 500;

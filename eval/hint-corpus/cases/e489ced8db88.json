@@ -1,0 +1,29 @@
+{
+ "id": "e489ced8db88",
+ "run": "results/ide-matrix/csv-nemotron-r38/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 193,
+ "by": "model",
+ "command": "mvn -q compile test",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[98,71] incompatible types: int cannot be converted to java.util.concurrent.atomic.AtomicInteger\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[108,24] incompatible types: java.util.concurrent.atomic.AtomicInteger cannot be converted to int\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[98,71] incompatible types: int cannot be converted to java.util.concurrent.atomic.AtomicInteger\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-BG61jb/src/test/java/com/threadestimator/ThreadEstimatorTest.java:[108,24] incompatible types: java.util.concurrent.atomic.AtomicInteger cannot be converted to int\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 98,
+   "column": 71,
+   "message": "incompatible types: int cannot be converted to java.util.concurrent.atomic.AtomicInteger",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ThreadEstimatorTest.java",
+   "line": 108,
+   "column": 24,
+   "message": "incompatible types: java.util.concurrent.atomic.AtomicInteger cannot be converted to int",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "3378a2fa549c181062ccd4dbf93e194de649aa00",
+  "src/main/java/com/threadestimator/CSVReader.java": "6b845523abb7efee974d0b9e7f9b810e59d6175a",
+  "src/test/java/com/threadestimator/ThreadEstimatorTest.java": "4534eed7f2b5ba51c2ef12a2b3f41d6f58f03f14"
+ }
+}

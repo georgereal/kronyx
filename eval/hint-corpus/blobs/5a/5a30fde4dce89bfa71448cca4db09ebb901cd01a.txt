@@ -1,0 +1,92 @@
+package com.threadestimator;
+
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.List;
+
+public class ExcelReader {
+    private final String filePath;
+
+    public ExcelReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /** Read a cell value as a trimmed string, returning empty string for null/blank/non-string cells. */
+    private String getCellString(Cell cell) {
+        if (cell == null || cell.getCellType() == CellType.BLANK) return "";
+        if (cell.getCellType() == CellType.STRING) {
+            return cell.getStringCellValue().trim();
+        }
+        return String.valueOf(cell.getNumericCellValue());
+    }
+
+    /** Parse a file size cell: support bytes (numeric), KB/MB/GB suffixed strings, or plain numbers. */
+    private double parseFileSize(Cell cell) {
+        if (cell == null) return 0.0;
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue(); // raw bytes
+        }
+        String text = cell.getStringCellValue().trim();
+        if (text.isEmpty()) return 0.0;
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = text.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(text.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "")) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    /** Format a file size in bytes to a human-readable string (B, KB, MB, GB). */
+    private String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    public void read() throws Exception {
+        StreamingExcelReader streamingReader = new StreamingExcelReader(filePath);
+        List<StreamingExcelReader.RowData> rows = streamingReader.read(1, 0);
+        StreamingExcelReader.HeaderMapping mapping = streamingReader.getHeaderMapping();
+        
+        for (StreamingExcelReader.RowData rowData : rows) {
+            if (mapping.githuburlIdx < 0 || mapping.reponameIdx < 0 || mapping.filesizeIdx < 0) {
+                continue;
+            }
+            
+            if (rowData.cells.size() <= mapping.githuburlIdx || 
+                rowData.cells.size() <= mapping.reponameIdx || 
+                rowData.cells.size() <= mapping.filesizeIdx) {
+                continue;
+            }
+            
+            String githuburl = rowData.cells.get(mapping.githuburlIdx);
+            String reponame = rowData.cells.get(mapping.reponameIdx);
+            String filesizeStr = rowData.cells.get(mapping.filesizeIdx);
+            
+            if (githuburl == null || reponame == null || githuburl.isBlank() || reponame.isBlank()) {
+                continue;
+            }
+            
+            double filesize = parseFileSizeString(filesizeStr);
+            String formattedSize = formatFilesize(filesize);
+            
+            System.out.printf("[%s](%s),%s,%s\n", reponame, githuburl, reponame, formattedSize);
+        }
+    }

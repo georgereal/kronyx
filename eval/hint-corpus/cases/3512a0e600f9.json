@@ -1,0 +1,43 @@
+{
+ "id": "3512a0e600f9",
+ "run": "results/ide-matrix/csv-solar-v9-r2/upstage_solar-mini-4-5/l0-supervised/session.jsonl",
+ "seq": 179,
+ "by": "model",
+ "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY && mvn -q test 2>&1 | tail -40; echo \"MVN_EXIT=${PIPESTATUS[0]}\"",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[40,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[53,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[69,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[97,43] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:testCompile (default-testCompile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[40,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[53,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[69,35] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-8Nx0SY/src/test/java/com/threadestimator/CSVReaderTest.java:[97,43] incompatible types: java.nio.file.Path cannot be converted to java.lang.String\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 40,
+   "column": 35,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 53,
+   "column": 35,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 69,
+   "column": 35,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/CSVReaderTest.java",
+   "line": 97,
+   "column": 43,
+   "message": "incompatible types: java.nio.file.Path cannot be converted to java.lang.String",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/CSVReader.java": "92e113a706a74ccf217667fcf8266f9276ae75e7",
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "34cbe2ff207715c6862d61fa664ea23cef9b591f",
+  "src/test/java/com/threadestimator/CSVReaderTest.java": "1d6902b263798495134ce9690ec17465ce3c9043"
+ }
+}

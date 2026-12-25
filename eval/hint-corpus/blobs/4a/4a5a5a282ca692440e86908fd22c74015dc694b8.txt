@@ -1,0 +1,194 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Minimal CSV reader: handles quoted fields, embedded commas, newlines and
+ * escaped quotes. The first non-blank record is the header.
+ */
+public class CsvReader {
+
+    /** One parsed CSV record (a data row, header excluded). */
+    public record Row(List<String> values, int lineNumber) {}
+
+    /** Parsed CSV file: header column names and data rows with 1-based line numbers. */
+    public record Sheet(List<String> header, List<Row> rows) {}
+
+    /** A parsed input row with a valid, parseable size. */
+    public record Entry(String githuburl, String reponame, long bytes, String source, int lineNumber) {}
+
+    public static Sheet read(Path path) throws IOException {
+        return parse(Files.readAllLines(path, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Parse an in-memory CSV body (used by tests).
+     * Line numbers are 1-based and count physical lines so they line up with the file.
+     */
+    public static Sheet parse(List<String> lines) {
+        List<Row> rows = new ArrayList<>();
+        List<String> header = null;
+        int index = 0;
+        while (index < lines.size()) {
+            List<String> fields = new ArrayList<>();
+            StringBuilder field = new StringBuilder();
+            boolean inQuotes = false;
+            boolean started = false;
+            int firstLine = index;
+            while (true) {
+                if (index >= lines.size()) break;
+                String lineText = lines.get(index);
+                for (int i = 0; i < lineText.length(); i++) {
+                    char c = lineText.charAt(i);
+                    if (inQuotes) {
+                        if (c == '"') {
+                            if (i + 1 < lineText.length() && lineText.charAt(i + 1) == '"') {
+                                field.append('"');
+                                i++;
+                            } else {
+                                inQuotes = false;
+                            }
+                        } else {
+                            field.append(c);
+                        }
+                    } else if (c == '"') {
+                        inQuotes = true;
+                        started = true;
+                    } else if (c == ',') {
+                        fields.add(field.toString());
+                        field.setLength(0);
+                        started = true;
+                    } else {
+                        field.append(c);
+                        started = true;
+                    }
+                }
+                index++;
+                if (inQuotes) {
+                    // quoted newline: keep going on the next physical line
+                    continue;
+                }
+                fields.add(field.toString());
+                break;
+            }
+            boolean allBlank = fields.stream().allMatch(f -> f.trim().isEmpty());
+            if (header == null) {
+                header = fields.stream().map(String::trim).toList();
+                if (header.size() == 1 && allBlank) header = new ArrayList<>();
+                continue;
+            }
+            if (allBlank) continue;
+            rows.add(new Row(List.copyOf(fields), firstLine + 1));
+        }
+        return new Sheet(header == null ? new ArrayList<>() : header, rows);
+    }
+
+    /** Value of the column named {@code headerName} (case-insensitive), or "". */
+    public static String get(List<String> header, Row row, String headerName) {
+        int idx = indexOf(header, headerName);
+        if (idx < 0 || idx >= row.values().size()) return "";
+        return row.values().get(idx).trim();
+    }
+
+    /** Index of the column named {@code headerName} (case-insensitive), or -1. */
+    public static int indexOf(List<String> header, String headerName) {
+        String want = headerName.trim().toLowerCase();
+        for (int i = 0; i < header.size(); i++) {
+            if (header.get(i).trim().toLowerCase().equals(want)) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Parse a size value into a byte count. Returns null when the value is not
+     * recognisable (not a number, or a number with an unrecognised unit).
+     */
+    public static Long parseSize(String raw) {
+        if (raw == null) return null;
+        String text = raw.trim();
+        if (text.isEmpty()) return null;
+        String upper = text.toUpperCase();
+        String numberPart = text.replaceAll("[^\\d.]", "");
+        String unitPart = upper.replaceAll("[0-9.\\s]", "");
+        if (numberPart.isEmpty()) return null;
+        double value;
+        try {
+            value = Double.parseDouble(numberPart);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (unitPart.isEmpty()) return (long) value;
+        double multiplier;
+        switch (unitPart) {
+            case "B": multiplier = 1; break;
+            case "KB": multiplier = 1024; break;
+            case "MB": multiplier = 1024 * 1024; break;
+            case "GB": multiplier = 1024L * 1024 * 1024; break;
+            case "TB": multiplier = 1024L * 1024 * 1024 * 1024; break;
+            default: return null;
+        }
+        return (long) (value * multiplier);
+    }
+
+    /** Human-readable size using the same B/KB/MB/GB formatting as the tool's rows. */
+    public static String formatSize(long bytes) {
+        if (bytes <= 0) return "0 B";
+        if (bytes < 1024) return String.format("%.0f %s", (double) bytes, "B");
+        double size = bytes;
+        String unit;
+        if (bytes < 1024L * 1024) { size /= 1024; unit = "KB"; }
+        else if (bytes < 1024L * 1024 * 1024) { size /= 1024 * 1024; unit = "MB"; }
+        else { size /= 1024 * 1024 * 1024; unit = "GB"; }
+        return String.format("%.2f %s", size, unit);
+    }
+
+    /** Total physical line count of the file, used for line-number references. */
+    public static int countLines(Path path) throws IOException {
+        return (int) Files.lines(path, StandardCharsets.UTF_8).count();
+    }
+
+    /**
+     * Read a CSV file and convert each row into an {@link Entry}, skipping rows whose
+     * filesize cannot be parsed (reported on stderr with file, line and bad value).
+     */
+    public static List<Entry> readEntries(Path path) throws IOException {
+        Sheet sheet = read(path);
+        List<Entry> entries = new ArrayList<>();
+        String githuburlCol = Config.COL_GITHUB_URL;
+        String reponameCol = Config.COL_REPO_NAME;
+        String filesizeCol = Config.COL_FILE_SIZE;
+        int urlIdx = indexOf(sheet.header(), githuburlCol);
+        int nameIdx = indexOf(sheet.header(), reponameCol);
+        int sizeIdx = indexOf(sheet.header(), filesizeCol);
+        if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+            System.err.println("Missing required column in " + path + " (need githuburl, reponame, filesize).");
+            return entries;
+        }
+        for (Row row : sheet.rows()) {
+            String url = valueAt(row, urlIdx);
+            String name = valueAt(row, nameIdx);
+            String rawSize = valueAt(row, sizeIdx);
+            Long size = parseSize(rawSize);
+            if (size == null) {
+                System.err.println("Skipping " + path + ":" + row.lineNumber()
+                        + " — invalid filesize '" + rawSize + "'");
+                continue;
+            }
+            entries.add(new Entry(url, name, size, path.toString(), row.lineNumber()));
+        }
+        return entries;
+    }
+
+    private static String valueAt(Row row, int index) {
+        return index < row.values().size() ? row.values().get(index) : "";
+    }
+
+    private CsvReader() {}
+}

@@ -1,0 +1,64 @@
+package com.threadestimator;
+
+import java.util.Locale;
+
+/** Parses human readable sizes ("512KB", "1.5 MB", "2 GB", "1024") into byte counts. */
+public final class SizeParser {
+
+    private SizeParser() {
+    }
+
+    /**
+     * Parse a size such as "1024", "512KB", "1.5 MB", "2 GB".
+     * Accepts optional whitespace between number and unit, and units B/KB/MB/GB/TB (case-insensitive).
+     *
+     * @return the size in bytes
+     * @throws IllegalArgumentException if the text is not a valid size
+     */
+    public static double parse(String text) {
+        if (text == null) {
+            throw new IllegalArgumentException("null size");
+        }
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("empty size");
+        }
+        // Split number from unit, e.g. "1.5 MB" -> ["1.5", "MB"], "512KB" -> ["512", "KB"].
+        String numberPart = trimmed.replaceAll("(?i)\\s*(B|KB|MB|GB|TB)$", "");
+        String unitPart = trimmed.substring(numberPart.length()).trim().toUpperCase(Locale.ROOT);
+        double value;
+        try {
+            value = Double.parseDouble(numberPart);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("not a number: " + trimmed, e);
+        }
+        double multiplier = switch (unitPart) {
+            case "" -> 1;
+            case "B" -> 1;
+            case "KB" -> 1024;
+            case "MB" -> 1024 * 1024;
+            case "GB" -> 1024 * 1024 * 1024;
+            case "TB" -> 1024 * 1024 * 1024 * 1024;
+            default -> throw new IllegalArgumentException("unknown unit: " + trimmed);
+        };
+        return value * multiplier;
+    }
+
+    /**
+     * Format a byte count in the project's human-readable style: integers below 1024, two decimals above.
+     */
+    public static String format(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format(Locale.ROOT, "%.0f %s", size, units[unitIndex]);
+        }
+        return String.format(Locale.ROOT, "%.2f %s", size, units[unitIndex]);
+    }
+}

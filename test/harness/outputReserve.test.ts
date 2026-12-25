@@ -61,6 +61,6 @@ describe("output-reserve clamp", () => {
 		expect(calls).toBe(2);
 		const events = await log.read();
 		const note = events.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "provider.output-truncated") as { text?: string } | undefined;
-		expect(note?.text).toContain("truncated before anything executable came out");
+		expect(note?.text).toContain("on hidden reasoning and produced no text or tool call, so nothing ran");
 	});
 });

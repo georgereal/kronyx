@@ -1,0 +1,251 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ThreadEstimatorTest {
+
+    private static final String CSV_HEADER = "githuburl,reponame,filesize\n";
+
+    @TempDir
+    Path tempDir;
+
+    // ---------- helpers ----------
+
+    private Path write(String name, String content) throws IOException {
+        Path p = tempDir.resolve(name);
+        Files.writeString(p, content, StandardCharsets.UTF_8);
+        return p;
+    }
+
+    private static Result runCli(List<String> args) throws IOException {
+        return runCapture(args);
+    }
+
+    private static Result runCli(String... args) throws IOException {
+        return runCli(List.of(args));
+    }
+
+    private static Result runCli() throws IOException {
+        return runCli(List.of());
+    }
+
+    /** Run the CLI and capture stdout, stderr, and the exit code. */
+    private record Result(int exitCode, String out, String err) { }
+
+    private static class Capture {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final ByteArrayOutputStream err = new ByteArrayOutputStream();
+    }
+
+    /** Run the CLI in-process, redirecting System.out/System.err. */
+    private static Result runCapture(List<String> args) throws IOException {
+        PrintStream realOut = System.out;
+        PrintStream realErr = System.err;
+        Capture capture = new Capture();
+        int code;
+        try (PrintStream outStream = new PrintStream(capture.out, true, StandardCharsets.UTF_8);
+             PrintStream errStream = new PrintStream(capture.err, true, StandardCharsets.UTF_8)) {
+            System.setOut(outStream);
+            System.setErr(errStream);
+            code = ThreadEstimator.run(args.toArray(new String[0]));
+        } finally {
+            System.setOut(realOut);
+            System.setErr(realErr);
+        }
+        return new Result(code, capture.out.toString(StandardCharsets.UTF_8), capture.err.toString(StandardCharsets.UTF_8));
+    }
+
+    // ---------- dedupe ----------
+
+    @Test
+    void dedupeKeepsFirstOccurrenceAndCountsDrops() throws IOException {
+        Path a = write("a.csv", CSV_HEADER
+                + "https://github.com/o/x,x,100\n"
+                + "https://github.com/o/b,b,200\n");
+        Path b = write("b.csv", CSV_HEADER
+                + "https://github.com/o/x,x,999\n"
+                + "https://github.com/o/c,c,300\n");
+
+        Result r = runCli(a.toString(), b.toString(), "--format=csv");
+        assertEquals(0, r.exitCode(), r.err());
+        assertEquals("https://github.com/o/x,x,100", line(r.out(), 0));
+        assertEquals("https://github.com/o/c,c,300", line(r.out(), 1));
+        assertTrue(r.err().contains("Dropped 1"), "expected duplicate count on stderr, got: " + r.err());
+        assertTrue(r.out().lines().filter(l -> l.contains("o/x")).count() == 1,
+                "duplicate should appear exactly once: " + r.out());
+    }
+
+    @Test
+    void dedupeIsCaseSensitiveOnUrl() throws IOException {
+        Path a = write("c1.csv", CSV_HEADER
+                + "https://github.com/o/X,x,100\n");
+        Path b = write("c2.csv", CSV_HEADER
+                + "https://github.com/o/X,x,200\n");
+
+        Result r = runCli(a.toString(), b.toString(), "--format=csv");
+        assertEquals(0, r.exitCode(), r.err());
+        assertTrue(r.out().contains("o/X,x,100"), "first occurrence should win: " + r.out());
+        assertTrue(r.err().contains("Dropped 1"));
+    }
+
+    // ---------- sorting ----------
+
+    @Test
+    void sortBySizeDescending() throws IOException {
+        Path a = write("s1.csv", CSV_HEADER
+                + "https://github.com/o/small,small,1 KB\n"
+                + "https://github.com/o/huge,huge,2 MB\n"
+                + "https://github.com/o/med,med,500 KB\n");
+
+        Result r = runCli(a.toString(), "--sort=size");
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals(3, rows.length);
+        assertEquals("[huge](https://github.com/o/huge),huge,2.00 MB", rows[0]);
+        assertEquals("[med](https://github.com/o/med),med,500.00 KB", rows[1]);
+        assertEquals("[small](https://github.com/o/small),small,1.00 KB", rows[2]);
+    }
+
+    @Test
+    void sortByNameCaseInsensitive() throws IOException {
+        Path a = write("n1.csv", CSV_HEADER
+                + "https://github.com/o/zed,zed,10\n"
+                + "https://github.com/o/Alpha,alpha,20\n"
+                + "https://github.com/o/beta,beta,30\n");
+
+        Result r = runCli(a.toString(), "--sort=name");
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals(3, rows.length);
+        assertEquals("[alpha](https://github.com/o/Alpha),alpha,20", rows[0]);
+        assertEquals("[beta](https://github.com/o/beta),beta,30", rows[1]);
+        assertEquals("[zed](https://github.com/o/zed),zed,10", rows[2]);
+    }
+
+    @Test
+    void defaultOrderPreservedWithoutSort() throws IOException {
+        Path a = write("o1.csv", CSV_HEADER
+                + "https://github.com/o/a,a,300\n"
+                + "https://github.com/o/b,b,200\n");
+
+        Result r = runCli(a.toString());
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals("[a](https://github.com/o/a),a,300", rows[0]);
+        assertEquals("[b](https://github.com/o/b),b,200", rows[1]);
+    }
+
+    // ---------- --top ----------
+
+    @Test
+    void topKeepsFirstNSizedRows() throws IOException {
+        Path a = write("t1.csv", CSV_HEADER
+                + "https://github.com/o/tiny,tiny,1 KB\n"
+                + "https://github.com/o/large,large,9 MB\n"
+                + "https://github.com/o/medium,medium,2 MB\n"
+                + "https://github.com/o/big,big,5 MB\n");
+
+        Result r = runCli(a.toString(), "--sort=size", "--top=2");
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals(2, rows.length);
+        assertEquals("[large](https://github.com/o/large),large,9.00 MB", rows[0]);
+        assertEquals("[big](https://github.com/o/big),big,5.00 MB", rows[1]);
+        assertTrue(r.out().contains("Processed 2 repos"),
+                "summary should count printed rows: " + r.out());
+    }
+
+    @Test
+    void topDoesNotExceedInputSize() throws IOException {
+        Path a = write("t2.csv", CSV_HEADER
+                + "https://github.com/o/only,only,10\n");
+
+        Result r = runCli(a.toString(), "--sort=size", "--top=5");
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals(1, rows.length);
+        assertTrue(r.out().contains("Processed 1 repos"));
+    }
+
+    @Test
+    void csvFormatPrintsHeaderAndPlainBytes() throws IOException {
+        Path a = write("f1.csv", CSV_HEADER
+                + "https://github.com/o/zed,zed,2048\n"
+                + "https://github.com/o/one,one,1024\n");
+
+        Result r = runCli(a.toString(), "--format=csv");
+        assertEquals(0, r.exitCode(), r.err());
+        String[] lines = r.out().lines().toArray(String[]::new);
+        assertEquals("githuburl,reponame,filesize", lines[0]);
+        assertEquals("https://github.com/o/zed,zed,2048", lines[1]);
+        assertEquals("https://github.com/o/one,one,1024", lines[2]);
+        assertTrue(r.out().lines().anyMatch(l -> l.contains("Processed 2 repos, total size 3.00 KB")),
+                "summary line should be present: " + r.out());
+    }
+
+    // ---------- malformed rows ----------
+
+    @Test
+    void malformedRowIsSkippedWithFileLineAndValue() throws IOException {
+        Path a = write("bad.csv", CSV_HEADER
+                + "https://github.com/o/ok,ok,100\n"
+                + "https://github.com/o/bad,bad,not-a-size\n"
+                + "https://github.com/o/ok2,ok2,300\n");
+
+        Result r = runCli(a.toString());
+        assertEquals(0, r.exitCode(), r.err());
+        String[] rows = r.out().lines().filter(l -> l.startsWith("[")).toArray(String[]::new);
+        assertEquals(2, rows.length);
+        assertTrue(r.err().contains("bad.csv"), "stderr should name the file: " + r.err());
+        assertTrue(r.err().contains("3"), "stderr should name the line number: " + r.err());
+        assertTrue(r.err().contains("not-a-size"), "stderr should name the bad value: " + r.err());
+        assertTrue(r.out().contains("Processed 2 repos"));
+    }
+
+    @Test
+    void allRowsMalformedExitsTwo() throws IOException {
+        Path a = write("bad2.csv", CSV_HEADER
+                + "https://github.com/o/bad,bad,nope\n");
+
+        Result r = runCli(a.toString());
+        assertEquals(2, r.exitCode(), "expected exit code 2, got " + r.exitCode());
+        assertTrue(r.out().isBlank(), "nothing should print to stdout: " + r.out());
+        assertTrue(r.err().contains("nope"));
+    }
+
+    @Test
+    void unsupportedExtensionExitsNonZero() throws IOException {
+        Path a = write("d.txt", "githuburl,reponame,filesize\nhttps://github.com/o/x,x,1\n");
+
+        Result r = runCli(a.toString());
+        assertTrue(r.exitCode() != 0, "expected non-zero exit, got " + r.exitCode());
+        assertTrue(r.err().contains("unsupported"), "stderr should explain the extension: " + r.err());
+    }
+
+    @Test
+    void defaultInputWhenNoArguments() {
+        Result r = runCli();
+        // Default input is the shipped xlsx; whether it exists depends on the checkout.
+        assertNotNull(r);
+        // Either the default path works (exit 0) or it fails cleanly (non-zero) - never hang.
+    }
+
+    // ---------- small utils ----------
+
+    private static String line(String text, int index) {
+        return text.lines().filter(l -> !l.startsWith("Processed ")).toArray(String[]::new)[index];
+    }
+}

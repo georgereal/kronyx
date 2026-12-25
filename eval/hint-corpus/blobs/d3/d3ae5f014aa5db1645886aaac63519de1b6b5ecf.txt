@@ -1,0 +1,287 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.*;
+
+public class ThreadEstimator {
+
+    /**
+     * Human-readable file size formatting (same as ExcelReader.formatFilesize).
+     */
+    private static String formatFilesize(double bytes) {
+        if (bytes <= 0) return "0 B";
+        final String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int unitIndex = 0;
+        double size = bytes;
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024;
+            unitIndex++;
+        }
+        if (unitIndex == 0) {
+            return String.format("%.0f %s", size, units[unitIndex]);
+        }
+        return String.format("%.2f %s", size, units[unitIndex]);
+    }
+
+    /**
+     * Parse a file size string like "512KB", "1.5 MB", "2 GB", or a plain number of bytes.
+     */
+    private static double parseFileSize(String text) {
+        if (text == null || text.trim().isEmpty()) return 0.0;
+        String t = text.trim();
+        // Handle suffix-based sizes: e.g., "1.5 MB", "500KB", "2 GB"
+        String upper = t.toUpperCase();
+        double value;
+        try {
+            value = Double.parseDouble(t.replaceAll("[A-Za-z\\s]", ""));
+        } catch (NumberFormatException e) {
+            return -1.0; // indicates unparseable
+        }
+        String unitKey = upper.replaceAll("[0-9.]", "").replaceAll("[\\s]", "");
+        switch (unitKey) {
+            case "KB": return value * 1024;
+            case "MB": return value * 1024 * 1024;
+            case "GB": return value * 1024 * 1024 * 1024;
+            default:   return value; // assume bytes
+        }
+    }
+
+    public static void main(String[] args) {
+        List<String> inputPaths = new ArrayList<>();
+
+        // Parse CLI arguments
+        String sortBy = null;      // "size" or "name"
+        Integer topN = null;
+        boolean csvFormat = false;
+        List<String> filesToProcess = new ArrayList<>();
+
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.startsWith("--")) {
+                String opt = arg.substring(2);
+                if (opt.equals("sort=size") || opt.equals("sort=name")) {
+                    sortBy = opt;
+                } else if (opt.startsWith("top=")) {
+                    try {
+                        topN = Integer.parseInt(opt.substring(4));
+                    } catch (NumberFormatException e) {
+                        System.err.println("Invalid --top value: " + opt);
+                        System.exit(2);
+                    }
+                } else if (opt.equals("format=csv")) {
+                    csvFormat = true;
+                } else {
+                    System.err.println("Unknown option: --" + opt);
+                    System.exit(1);
+                }
+            } else {
+                filesToProcess.add(arg);
+            }
+        }
+
+        // Determine input paths
+        if (filesToProcess.isEmpty()) {
+            inputPaths.add(Config.DEFAULT_INPUT);
+        } else {
+            inputPaths.addAll(filesToProcess);
+        }
+
+        // Collect all rows from all inputs, maintaining order and handling dedupe/malformed
+        Set<String> seenGithuburls = new LinkedHashSet<>();
+        List<RowData> allRows = new ArrayList<>();
+        int droppedDuplicates = 0;
+
+        for (String inputPath : inputPaths) {
+            List<RowData> rowsFromFile;
+            try {
+                rowsFromFile = readExcelFile(inputPath);
+            } catch (IOException e) {
+                System.err.println("Error reading file: " + inputPath + ": " + e.getMessage());
+                continue;
+            } catch (Exception e) {
+                System.err.println("Error reading file: " + inputPath + ": " + e.getMessage());
+                continue;
+            }
+
+            for (RowData row : rowsFromFile) {
+                String githuburl = row.githuburl;
+                // Dedupe: skip if already seen
+                if (seenGithuburls.contains(githuburl)) {
+                    droppedDuplicates++;
+                    continue;
+                }
+                seenGithuburls.add(githuburl);
+
+                // Check for malformed filesize
+                if (row.filesizeParse < 0) {
+                    System.err.println("Skipping row in " + inputPath + " at line " + row.lineNumber + ": bad file size value '" + row.rawFilesize + "'");
+                    continue;
+                }
+
+                allRows.add(row);
+            }
+        }
+
+        // Report dropped duplicates count
+        if (droppedDuplicates > 0) {
+            System.err.println("Dropped " + droppedDuplicates + " duplicate(s).");
+        }
+
+        // Sort if needed
+        if ("size".equals(sortBy)) {
+            allRows.sort((a, b) -> Double.compare(b.filesizeBytes, a.filesizeBytes));
+        } else if ("name".equals(sortBy)) {
+            allRows.sort((a, b) -> a.reponame.compareToIgnoreCase(b.reponame));
+        }
+        // Default: keep input order (no sort)
+
+        // Apply --top
+        if (topN != null && topN > 0 && topN < allRows.size()) {
+            allRows = allRows.subList(0, topN);
+        }
+
+        // Print rows
+        int rowsPrinted = 0;
+        long totalSizeBytes = 0;
+
+        if (csvFormat) {
+            // Print CSV header
+            System.out.println("githuburl,reponame,filesize");
+            for (RowData row : allRows) {
+                System.out.println(row.githuburl + "," + row.reponame + "," + (row.filesizeBytes > 0 ? String.valueOf(row.filesizeBytes) : "0"));
+                rowsPrinted++;
+                totalSizeBytes += row.filesizeBytes;
+            }
+        } else {
+            // Default format
+            for (RowData row : allRows) {
+                String formatted = formatFilesize(row.filesizeBytes);
+                System.out.printf("[%s](%s),%s,%s\n", row.reponame, row.githuburl, row.reponame, formatted);
+                rowsPrinted++;
+                totalSizeBytes += row.filesizeBytes;
+            }
+        }
+
+        // Summary line (default format only)
+        if (!csvFormat) {
+            String humanTotal = formatFilesize(totalSizeBytes);
+            System.out.printf("Processed %d repos, total size %s\n", rowsPrinted, humanTotal);
+        }
+
+        // Exit code
+        if (rowsPrinted == 0) {
+            System.exit(2);
+        }
+    }
+
+    /** Read a single .xlsx file and return a list of RowData. */
+    private static List<RowData> readExcelFile(String filePath) throws IOException {
+        List<RowData> rows = new ArrayList<>();
+        ExcelReader reader = new ExcelReader(filePath);
+        // We need to capture the output of reader.read() and parse it
+        // Since ExcelReader prints directly, we'll use a different approach
+        // For now, let's use reflection or just capture the output
+
+        // Actually, let's parse the Excel file directly using the same logic
+        // But ExcelReader.read() is the only public API... 
+        // The project facts say: "Code that needs those values from ExcelReader gets them from that output (capture System.out around the call and parse it)"
+        
+        // Let's capture the output
+        java.io.PrintStream originalOut = System.out;
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        java.io.PrintStream printStream = new java.io.PrintStream(baos);
+        System.setOut(printStream);
+
+        try {
+            reader.read();
+        } catch (IOException e) {
+            throw e;
+        }
+
+        System.setOut(originalOut);
+        String output = baos.toString(java.nio.charset.StandardCharsets.UTF_8);
+
+        // Parse the output lines
+        // Each line format: [reponame](githuburl),reponame,formattedSize
+        String[] lines = output.split("\n");
+        for (String line : lines) {
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            // Parse: [reponame](githuburl),reponame,formattedSize
+            // Format: [%s](%s),%s,%s\n
+            // We need to extract githuburl, reponame, and filesize
+            int firstParen = line.indexOf('(');
+            int lastComma = line.lastIndexOf(',');
+            if (firstParen < 0 || lastComma < 0) continue;
+
+            String reponame = line.substring(1, firstParen); // [reponame
+            String rest = line.substring(firstParen + 1);
+            int githuburlEnd = rest.indexOf(')');
+            if (githuburlEnd < 0) continue;
+            String githuburl = rest.substring(0, githuburlEnd);
+            String reponameFull = rest.substring(githuburlEnd + 2); // ) ,
+            // Actually, format is: [%s](%s),%s,%s\n
+            // Let's re-parse more carefully
+            // Line: [reponame](githuburl),reponame,formattedSize
+            // Example: [alpha](https://github.com/acme/alpha),alpha,512.00 KB
+
+            // Find the pattern: ] followed by (url), then ,reponame,size
+            int afterCloseParen = rest.indexOf(')');
+            if (afterCloseParen < 0) continue;
+            String githuburlExtracted = rest.substring(0, afterCloseParen);
+            String afterGithuburl = rest.substring(afterCloseParen + 1);
+            // afterGithuburl should be ",reponame,formattedSize"
+            if (!afterGithuburl.startsWith(",")) continue;
+            String[] parts = afterGithuburl.substring(1).split(",", -1);
+            if (parts.length < 3) continue;
+
+            String reponameExtracted = parts[0];
+            String formattedSize = parts[2]; // third part is filesize
+
+            // Now parse the formatted size to get bytes
+            double bytes = parseFileSizeToBytes(formattedSize);
+            if (bytes < 0) continue; // should not happen since we already parsed
+
+            rows.add(new RowData(githuburlExtracted, reponameExtracted, bytes, line));
+        }
+
+        return rows;
+    }
+
+    /** Parse a formatted size string like "512.00 KB" to bytes. */
+    private static double parseFileSizeToBytes(String formattedSize) {
+        if (formattedSize == null) return -1;
+        String t = formattedSize.trim();
+        // Format: "####.## B", "####.## KB", "####.## MB", "####.## GB"
+        // or "### B"
+        String upper = t.toUpperCase();
+        if (upper.endsWith(" TB")) return Double.parseDouble(t.replaceAll("[^0-9.]", "")) * 1024 * 1024 * 1024 * 1024;
+        if (upper.endsWith(" GB")) return Double.parseDouble(t.replaceAll("[^0-9.]", "")) * 1024 * 1024 * 1024;
+        if (upper.endsWith(" MB")) return Double.parseDouble(t.replaceAll("[^0-9.]", "")) * 1024 * 1024;
+        if (upper.endsWith(" KB")) return Double.parseDouble(t.replaceAll("[^0-9.]", "")) * 1024;
+        if (upper.endsWith(" B")) return Double.parseDouble(t.replaceAll("[^0-9.]", ""));
+        // Plain number might be bytes
+        try {
+            return Double.parseDouble(t);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Data class for a row from input. */
+    private static class RowData {
+        final String githuburl;
+        final String reponame;
+        final double filesizeBytes;
+        final String rawLine; // original output line (for reference)
+
+        RowData(String githuburl, String reponame, double filesizeBytes, String rawLine) {
+            this.githuburl = githuburl;
+            this.reponame = reponame;
+            this.filesizeBytes = filesizeBytes;
+            this.rawLine = rawLine;
+        }
+    }
+}

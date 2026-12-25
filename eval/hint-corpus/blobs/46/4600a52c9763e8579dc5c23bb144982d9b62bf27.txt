@@ -1,0 +1,115 @@
+package com.threadestimator;
+
+import org.apache.poi.openxml4j.exceptions.OpenXML4JException;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.xssf.eventusermodel.ReadOnlySpreadsheetReader;
+import org.apache.poi.xssf.eventusermodel.XSSFReader;
+import org.apache.poi.xssf.model.SharedStringsTable;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Streaming Excel reader using XSSF event API for memory-efficient processing.
+ * Reads rows iteratively without loading the entire workbook into memory.
+ */
+public class StreamingExcelReader extends DefaultHandler {
+    private static final String GITHUB_URL_HEADER = "githuburl";
+    private static final String REPO_NAME_HEADER = "reponame";
+    private static final String FILE_SIZE_HEADER = "filesize";
+
+    private final File excelFile;
+    private List<RowData> rows = new ArrayList<>();
+
+    public StreamingExcelReader(String filePath) {
+        this.excelFile = new File(filePath);
+    }
+
+    public static class RowData {
+        public final int rowIndex;
+        public final List<String> cells;
+
+        public RowData(int rowIndex, List<String> cells) {
+            this.rowIndex = rowIndex;
+            this.cells = cells;
+        }
+    }
+
+    /**
+     * Read the Excel file starting from a specific row offset.
+     * Returns rows as a list of cell values.
+     */
+    public List<RowData> read(int headerRowsToSkip, int startRowOffset) throws IOException, OpenXML4JException, SAXException {
+        try (FileInputStream fis = new FileInputStream(excelFile)) {
+            return read(fis, headerRowsToSkip, startRowOffset);
+        }
+    }
+
+    /**
+     * Read the Excel file from an InputStream.
+     */
+    private List<RowData> read(InputStream inputStream, int headerRowsToSkip, int startRowOffset) 
+            throws IOException, OpenXML4JException, SAXException {
+        
+        XSSFReader reader = new XSSFReader(inputStream);
+        SharedStringsTable sharedStrings = reader.getSharedStringsTable();
+
+        SAXParserFactory factory = SAXParserFactory.newInstance();
+        factory.setNamespaceAware(true);
+        SAXParser saxParser = factory.newSAXParser();
+        XSSFReader.SheetHandler handler = new XSSFReader.SheetHandler(
+            sharedStrings, this, headerRowsToSkip, startRowOffset);
+        
+        XSSFReader.SheetIterator sheets = (XSSFReader.SheetIterator) reader.getSheetsData();
+        while (sheets.hasNext()) {
+            try (InputStream sheetStream = sheets.next()) {
+                saxParser.parse(new InputSource(sheetStream), handler);
+            }
+        }
+        
+        return handler.getRows();
+    }
+
+    /**
+     * Get header index mapping from the first row.
+     */
+    public HeaderMapping getHeaderMapping() throws IOException, OpenXML4JException, SAXException {
+        List<RowData> firstRow = read(0, 0);
+        HeaderMapping mapping = new HeaderMapping();
+        
+        if (!firstRow.isEmpty() && !firstRow.get(0).cells.isEmpty()) {
+            List<String> headers = firstRow.get(0).cells;
+            for (int i = 0; i < headers.size(); i++) {
+                String header = headers.get(i).toLowerCase().trim();
+                if (header.equals(GITHUB_URL_HEADER)) {
+                    mapping.githuburlIdx = i;
+                } else if (header.equals(REPO_NAME_HEADER)) {
+                    mapping.reponameIdx = i;
+                } else if (header.equals(FILE_SIZE_HEADER)) {
+                    mapping.filesizeIdx = i;
+                }
+            }
+        }
+        
+        return mapping;
+    }
+
+    /**
+     * Container for header column indices.
+     */
+    public static class HeaderMapping {
+        public int githuburlIdx = -1;
+        public int reponameIdx = -1;
+        public int filesizeIdx = -1;
+    }
+}

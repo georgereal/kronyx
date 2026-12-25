@@ -30,3 +30,16 @@ describe("not-found reply hint", () => {
 		expect(sameNameFiles(root, "missing.csv")).toEqual([]);
 	});
 });
+
+describe("masked acceptance commands", () => {
+	it("rejects a build followed by an echo or tail, whose exit status hides a failed build", async () => {
+		const { acceptanceProblem } = await import("../../src/harness/core/taskLedger");
+		expect(acceptanceProblem("mvn -q test > /tmp/test.log 2>&1; echo $?; tail -5 /tmp/test.log")).toMatch(/mask failure/);
+		expect(acceptanceProblem("mvn -q test; echo EXIT:$?")).toMatch(/mask failure/);
+	});
+
+	it("accepts the bare build command", async () => {
+		const { acceptanceProblem } = await import("../../src/harness/core/taskLedger");
+		expect(acceptanceProblem("mvn -q test")).toBeUndefined();
+	});
+});

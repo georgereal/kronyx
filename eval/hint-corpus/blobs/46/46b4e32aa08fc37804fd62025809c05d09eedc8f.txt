@@ -1,0 +1,110 @@
+package com.threadestimator;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Minimal CSV reader: handles quoted fields, embedded commas, newlines and
+ * escaped quotes. The first non-blank record is the header.
+ */
+public class CsvReader {
+
+    /** One parsed CSV record (a data row, header excluded). */
+    public record Row(List<String> values, int lineNumber) {}
+
+    /** Parsed CSV file: header column names and data rows with 1-based line numbers. */
+    public record Sheet(List<String> header, List<Row> rows) {}
+
+    public static Sheet read(Path path) throws IOException {
+        return parse(Files.readAllLines(path, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Parse an in-memory CSV body (used by tests).
+     * Line numbers are 1-based and count physical lines so they line up with the file.
+     */
+    public static Sheet parse(List<String> lines) {
+        List<Row> rows = new ArrayList<>();
+        List<String> header = null;
+        int index = 0;
+        while (index < lines.size()) {
+            List<String> fields = new ArrayList<>();
+            StringBuilder field = new StringBuilder();
+            boolean inQuotes = false;
+            boolean started = false;
+            int firstLine = index;
+            while (true) {
+                if (index >= lines.size()) break;
+                String lineText = lines.get(index);
+                for (int i = 0; i < lineText.length(); i++) {
+                    char c = lineText.charAt(i);
+                    if (inQuotes) {
+                        if (c == '"') {
+                            if (i + 1 < lineText.length() && lineText.charAt(i + 1) == '"') {
+                                field.append('"');
+                                i++;
+                            } else {
+                                inQuotes = false;
+                            }
+                        } else {
+                            field.append(c);
+                        }
+                    } else if (c == '"') {
+                        inQuotes = true;
+                        started = true;
+                    } else if (c == ',') {
+                        fields.add(field.toString());
+                        field.setLength(0);
+                        started = true;
+                    } else {
+                        field.append(c);
+                        started = true;
+                    }
+                }
+                index++;
+                if (inQuotes) {
+                    // quoted newline: keep going on the next physical line
+                    continue;
+                }
+                fields.add(field.toString());
+                break;
+            }
+            boolean allBlank = fields.stream().allMatch(f -> f.trim().isEmpty());
+            if (header == null) {
+                header = fields.stream().map(String::trim).toList();
+                if (header.size() == 1 && allBlank) header = new ArrayList<>();
+                continue;
+            }
+            if (allBlank) continue;
+            rows.add(new Row(List.copyOf(fields), firstLine + 1));
+        }
+        return new Sheet(header == null ? new ArrayList<>() : header, rows);
+    }
+
+    /** Value of the column named {@code headerName} (case-insensitive), or "". */
+    public static String get(List<String> header, Row row, String headerName) {
+        int idx = indexOf(header, headerName);
+        if (idx < 0 || idx >= row.values().size()) return "";
+        return row.values().get(idx).trim();
+    }
+
+    /** Index of the column named {@code headerName} (case-insensitive), or -1. */
+    public static int indexOf(List<String> header, String headerName) {
+        String want = headerName.trim().toLowerCase();
+        for (int i = 0; i < header.size(); i++) {
+            if (header.get(i).trim().toLowerCase().equals(want)) return i;
+        }
+        return -1;
+    }
+
+    /** Total physical line count of the file, used for line-number references. */
+    public static int countLines(Path path) throws IOException {
+        return (int) Files.lines(path, StandardCharsets.UTF_8).count();
+    }
+
+    private CsvReader() {}
+}

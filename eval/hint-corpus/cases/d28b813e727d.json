@@ -1,0 +1,55 @@
+{
+ "id": "d28b813e727d",
+ "run": "results/ide-matrix/adv-solar-v18-r3/upstage_solar-mini-4-5/l1-scaffolded/session.jsonl",
+ "seq": 848,
+ "by": "harness",
+ "command": "mvn -q test-compile",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[142,12] cannot find symbol\n  symbol:   class LinkedHashMap\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[144,9] cannot find symbol\n  symbol:   class LinkedHashMap\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[144,60] cannot find symbol\n  symbol:   class LinkedHashMap\n  location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[194,20] cannot find symbol\n  symbol:   class LinkedHashMap\n  location: class com.threadestimator.ExcelReader\n[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project ThreadEstimator: Compilation failure: Compilation failure: \n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[142,12] cannot find symbol\n[ERROR]   symbol:   class LinkedHashMap\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[144,9] cannot find symbol\n[ERROR]   symbol:   class LinkedHashMap\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-yeXGjC/src/main/java/com/threadestimator/ExcelReader.java:[144,60] cannot find symbol\n[ERROR]   symbol:   class LinkedHashMap\n[ERROR]   location: class com.threadestimator.ExcelReader\n[ERROR]",
+ "errors": [
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 142,
+   "column": 12,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class LinkedHashMap",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 144,
+   "column": 9,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class LinkedHashMap",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 144,
+   "column": 60,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class LinkedHashMap",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  },
+  {
+   "path": "src/main/java/com/threadestimator/ExcelReader.java",
+   "line": 194,
+   "column": 20,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "class LinkedHashMap",
+    "location": "class com.threadestimator.ExcelReader"
+   }
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/RepoRow.java": "75896b73dd8029806db8fc71cb88515f0706ff54",
+  "src/main/java/com/threadestimator/ExcelReader.java": "d44d4567f375ad52a68d33cd70a4678014ded396",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "9627865e934e32ba284cc6fe436e9d4a77877a84"
+ }
+}

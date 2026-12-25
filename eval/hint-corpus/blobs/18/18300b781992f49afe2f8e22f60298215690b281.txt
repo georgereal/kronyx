@@ -1,0 +1,110 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+/**
+ * Reads repository rows from a CSV file. Header columns are located by name
+ * (case-insensitive), so column order does not matter. Rows whose filesize
+ * cannot be parsed are skipped and reported through the callback.
+ */
+public class CSVReader implements RowSource {
+
+    private final String filePath;
+
+    public CSVReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    @Override
+    public String sourceName() {
+        return filePath;
+    }
+
+    @Override
+    public List<RepoRow> read(Consumer<RepoRow> onMalformed) throws IOException {
+        List<RepoRow> rows = new ArrayList<>();
+        List<Integer> lineNumbers = new ArrayList<>();
+        try (BufferedReader reader = Files.newBufferedReader(Path.of(filePath), StandardCharsets.UTF_8)) {
+            String[] headers = null;
+            String line;
+            int lineNumber = 0;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (headers == null) {
+                    headers = splitLine(line);
+                    continue;
+                }
+                if (line.isBlank()) continue;
+                String[] cells = splitLine(line);
+                int idx = indexOf(headers, Config.COL_GITHUB_URL);
+                int nameIdx = indexOf(headers, Config.COL_REPO_NAME);
+                int sizeIdx = indexOf(headers, Config.COL_FILE_SIZE);
+                if (idx < 0 || nameIdx < 0 || sizeIdx < 0) {
+                    System.err.println("Header columns not found. Please check the CSV file: " + filePath);
+                    return rows;
+                }
+                String githuburl = get(cells, idx).trim();
+                String reponame  = get(cells, nameIdx).trim();
+                String raw       = get(cells, sizeIdx).trim();
+                if (githuburl.isEmpty() || reponame.isEmpty() || raw.isEmpty()) continue;
+                long bytes;
+                try {
+                    bytes = parseSize(raw);
+                } catch (NumberFormatException e) {
+                    RepoRow bad = new RepoRow(githuburl, reponame, 0, raw, lineNumber);
+                    System.err.printf("Skipping %s:%d - unparseable filesize '%s'%n", filePath, lineNumber, raw);
+                    if (onMalformed != null) onMalformed.accept(bad);
+                    continue;
+                }
+                rows.add(new RepoRow(githuburl, reponame, bytes, raw, lineNumber));
+                lineNumbers.add(lineNumber);
+            }
+        }
+        return rows;
+    }
+
+    /** Split a single CSV line on commas. Not a full RFC 4180 parser (no quoted fields needed). */
+    static String[] splitLine(String line) {
+        return line.split(",", -1);
+    }
+
+    static int indexOf(String[] headers, String name) {
+        if (headers == null) return -1;
+        for (int i = 0; i < headers.length; i++) {
+            if (headers[i].trim().toLowerCase(Locale.ROOT).equals(name)) return i;
+        }
+        return -1;
+    }
+
+    static String get(String[] cells, int index) {
+        return index < cells.length ? cells[index] : "";
+    }
+
+    /** Parse a size such as "1024", "512KB" or "1.5 MB" into bytes. */
+    static long parseSize(String text) {
+        String trimmed = text.trim();
+        if (trimmed.isEmpty()) throw new NumberFormatException("empty size");
+        String upper = trimmed.toUpperCase(Locale.ROOT);
+        String digits = upper.replaceAll("[A-Za-z\\s]", "");
+        double value;
+        try {
+            value = Double.parseDouble(digits);
+        } catch (NumberFormatException e) {
+            throw new NumberFormatException("not a number: '" + trimmed + "'");
+        }
+        switch (upper.replaceAll("[0-9.]", "").replaceAll("\\s", "")) {
+            case "KB": return Math.round(value * 1024);
+            case "MB": return Math.round(value * 1024 * 1024);
+            case "GB": return Math.round(value * 1024 * 1024 * 1024);
+            default:   return Math.round(value);
+        }
+    }
+}

@@ -56,8 +56,9 @@ describe("context redesign", () => {
 			...turn("e1", "edit_file", { path: "src/main/java/x/R.java", edits: [] }, "Edited"),
 			...turn("v2", "run_command", { command: "mvn compile" }, mvnFail("cannot find symbol"), false),
 		]);
-		const current = systems(ms).at(-1)!;
-		expect(current.text).toMatch(/^Current state/);
+		// A failed build gets its next move after Current state, board or not.
+		expect(systems(ms).at(-1)!.text).toMatch(/^Next: `mvn compile` failed/);
+		const current = systems(ms).find((m) => m.text.startsWith("Current state"))!;
 		expect(current.text).toContain("`mvn compile` (seq");
 		expect(current.text).toContain("FAILED — after your latest change");
 		expect(current.text).toContain("src/main/java/x/R.java:[44,66] cannot find symbol");
@@ -65,9 +66,9 @@ describe("context redesign", () => {
 		expect(memory.text).toContain("do not repeat these mistakes");
 		expect(memory.text).toContain("try-with-resources not applicable");
 		expect(memory.text).not.toContain("/tmp/ws");
-		// Only the newest failed verification keeps its output; the older one is a pointer.
+		// A small older failure stays whole inside the keep-whole budget; the memory and current state name it too.
 		const v1 = ms.find((m) => m.kind === "tool" && m.callId === "v1") as Extract<Message, { kind: "tool" }>;
-		expect(v1.output).toMatch(/^\[tool result (compressed|elided)/);
+		expect(v1.output).not.toMatch(/^\[tool result (compressed|elided)/);
 	});
 
 	it("older narration keeps only its opening", () => {
@@ -87,11 +88,14 @@ describe("context redesign", () => {
 				ev({ type: "user.input", text: "go" }),
 				...turn("r1", "read_file", { path: "src/test/T.java" }, `src/test/T.java (lines 1-30 of 30).\n${spec.split("\n").map((l, i) => `${i + 1}| ${l}`).join("\n")}`),
 				...turn("w1", "write_file", { path: "src/main/R.java", content: "class R {}\n" }, "Created src/main/R.java (1 lines)."),
+				// The edit result shows no whole copy, so the write's arguments are no longer the file's text.
+				...turn("e1", "edit_file", { path: "src/main/R.java", edits: [{ old_text: "class R {}", new_text: "class R { int a; }" }] }, "Edited src/main/R.java: applied 1 of 1 edits."),
 			],
 			{ maxFiles: 3, maxChars: 30_000, maxFileChars: 20_000, scope: "written" },
 		);
 		const pin = systems(ms).find((m) => m.text.startsWith("Working files"))!;
 		expect(pin.text).toContain("### src/main/R.java");
+		expect(pin.text).toContain("class R { int a; }");
 		expect(pin.text).not.toContain("src/test/T.java");
 	});
 });

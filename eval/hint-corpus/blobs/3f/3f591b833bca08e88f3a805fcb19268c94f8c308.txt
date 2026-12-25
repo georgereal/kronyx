@@ -1,0 +1,72 @@
+package com.threadestimator;
+
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Reads a CSV file with a header row containing githuburl, reponame and filesize columns.
+ */
+public class CsvReader {
+
+    private final String filePath;
+
+    public CsvReader(String filePath) {
+        this.filePath = filePath;
+    }
+
+    /**
+     * Read every data row, returning a RepoEntry per row. Rows whose filesize cannot be parsed are
+     * reported to stderr with file name, line number and the bad value, and skipped.
+     *
+     * @throws IOException if the file cannot be opened/read
+     */
+    public List<RepoEntry> read() throws IOException {
+        List<RepoEntry> entries = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new FileReader(filePath))) {
+            String headerLine = reader.readLine();
+            if (headerLine == null) {
+                return entries;
+            }
+            String[] header = headerLine.split(",", -1);
+            int urlIdx = -1, nameIdx = -1, sizeIdx = -1;
+            for (int i = 0; i < header.length; i++) {
+                switch (header[i].trim().toLowerCase()) {
+                    case Config.COL_GITHUB_URL: urlIdx = i; break;
+                    case Config.COL_REPO_NAME: nameIdx = i; break;
+                    case Config.COL_FILE_SIZE: sizeIdx = i; break;
+                }
+            }
+            if (urlIdx < 0 || nameIdx < 0 || sizeIdx < 0) {
+                throw new IOException("CSV header must contain githuburl, reponame and filesize columns: " + filePath);
+            }
+
+            String line;
+            int lineNumber = 1;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.isBlank()) continue;
+                String[] cols = line.split(",", -1);
+                if (urlIdx >= cols.length || nameIdx >= cols.length || sizeIdx >= cols.length) {
+                    System.err.printf("Skipping %s line %d: malformed row (expected 3 columns)%n", filePath, lineNumber);
+                    continue;
+                }
+                String githuburl = cols[urlIdx].trim();
+                String reponame = cols[nameIdx].trim();
+                String sizeText = cols[sizeIdx].trim();
+                double bytes;
+                try {
+                    bytes = Sizes.parse(sizeText);
+                } catch (NumberFormatException e) {
+                    System.err.printf("Skipping %s line %d: unparseable filesize '%s'%n", filePath, lineNumber, sizeText);
+                    continue;
+                }
+                if (githuburl.isBlank() || reponame.isBlank()) continue;
+                entries.add(new RepoEntry(githuburl, reponame, bytes, filePath, lineNumber));
+            }
+        }
+        return entries;
+    }
+}

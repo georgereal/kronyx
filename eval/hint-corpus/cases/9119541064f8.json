@@ -1,0 +1,116 @@
+{
+ "id": "9119541064f8",
+ "run": "results/ide-matrix/csv-nemotron-r12/nvidia_nemotron-3.5-lightning/l0-supervised/session.jsonl",
+ "seq": 171,
+ "by": "model",
+ "command": "mvn test 2>&1",
+ "output": "[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[98,25] cannot find symbol\n  symbol:   method read()\n  location: variable reader of type java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[116,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[135,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[152,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[170,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[187,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[211,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[228,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[261,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[279,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[304,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[327,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[349,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[369,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[INFO] 14 errors \n[INFO] -------------------------------------------------------------\n[INFO] ------------------------------------------------------------------------\n[INFO] BUILD FAILURE\n[INFO] ------------------------------------------------------------------------\n[INFO] Total time:  0.677 s\n[INFO] Finished at: 2026-12-18T18:06:00+05:30\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[98,25] cannot find symbol\n[ERROR]   symbol:   method read()\n[ERROR]   location: variable reader of type java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[116,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[135,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[152,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[170,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[187,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[211,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[228,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[261,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[279,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[304,40] incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[327,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[349,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[ERROR] /private/var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-sJdd5j/src/test/java/com/threadestimator/ExcelReaderTest.java:[369,40] incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable\n[ERROR] -> [Help 1]\n[ERROR] \n[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.\n[ERROR] Re-run Maven using the -X switch to enable full debug logging.\n[ERROR] \n[ERROR] For more information about the errors and possible solutions, please read the following articles:\n[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException",
+ "errors": [
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 98,
+   "column": 25,
+   "message": "cannot find symbol",
+   "detail": {
+    "symbol": "method read()",
+    "location": "variable reader of type java.io.Closeable"
+   }
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 116,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 135,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 152,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 170,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 187,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 211,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 228,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 261,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 279,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 304,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.ExcelReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 327,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 349,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  },
+  {
+   "path": "src/test/java/com/threadestimator/ExcelReaderTest.java",
+   "line": 369,
+   "column": 40,
+   "message": "incompatible types: com.threadestimator.CSVReader cannot be converted to java.io.Closeable",
+   "detail": {}
+  }
+ ],
+ "files": {
+  "src/main/java/com/threadestimator/ThreadEstimator.java": "02eafdefab4d050292d61780965f3fbd4fdb36f6",
+  "src/main/java/com/threadestimator/CSVReader.java": "1ce7b3429b062d921b023b22a2ca796bc1a0cd78",
+  "src/test/java/com/threadestimator/ExcelReaderTest.java": "d7345fc68dd0737a90f3ba0629ce4cfaa1a523b7"
+ }
+}
