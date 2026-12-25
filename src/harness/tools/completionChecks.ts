@@ -61,10 +61,26 @@ export function exercisesRequirement(check: CompletionCheck, text: string): bool
 	return literals.some((l) => expected.includes(l.toLowerCase()));
 }
 
+/** Whether one output line names every piece of `m.has` and the number `m.number` as a whole number (outside the
+ *  pieces themselves, so a file name's own digits do not count). */
+export function messageShown(m: { has: string[]; number: number }, output: string): boolean {
+	return output.split("\n").some((line) => {
+		const low = line.toLowerCase();
+		if (!m.has.every((h) => low.includes(h.toLowerCase()))) return false;
+		let rest = low;
+		for (const h of m.has) rest = rest.split(h.toLowerCase()).join(" ");
+		return new RegExp(`(?<![\\d.])${m.number}(?![\\d.])`).test(rest);
+	});
+}
+
+export function describeMessage(m: { has: string[]; number: number }): string {
+	return `one line naming ${m.has.map((h) => `"${h}"`).join(" and ")} and line number ${m.number}`;
+}
+
 export function describeCheck(check: CompletionCheck): string {
 	if (check.kind === "build") return `\`${check.command}\` passes`;
 	if (check.kind === "test") return check.name === "*" ? `the tests in ${check.file} pass` : `test ${check.name} in ${check.file} passes`;
-	return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} showing ${check.expect.map((e) => `"${e}"`).join(", ")}`;
+	return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} showing ${[...check.expect.map((e) => `"${e}"`), ...(check.message ? [describeMessage(check.message)] : [])].join(", ")}`;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
@@ -75,11 +91,12 @@ export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>
 	const exitOk = check.exit === "nonzero" ? !ok : ok;
 	const text = norm(output);
 	const missing = check.expect.filter((e) => !text.includes(norm(e)));
+	const noMessage = check.message && !messageShown(check.message, output) ? describeMessage(check.message) : "";
 	const exact = [...(check.lines?.length ? linesOutcome(check.lines, check.rows ?? [], output) : []), ...optionsReadAsInput(check.command, output)];
-	if (exitOk && !missing.length && !exact.length) return { ok: true, reason: "output and exit as expected" };
+	if (exitOk && !missing.length && !noMessage && !exact.length) return { ok: true, reason: "output and exit as expected" };
 	const parts = [
 		exitOk ? "" : check.exit === "nonzero" ? "it exited 0, expected a failure exit" : "it failed (non-zero exit)",
-		missing.length ? `output lacks ${missing.map((m) => `"${m}"`).join(", ")}` : "",
+		missing.length || noMessage ? `output lacks ${[missing.map((m) => `"${m}"`).join(", "), noMessage].filter(Boolean).join(", and ")}` : "",
 		...exact,
 	].filter(Boolean);
 	return { ok: false, reason: parts.join("; ") };
@@ -88,10 +105,14 @@ export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>
 /** The command's own `--` options that the output reports as files it could not open: the program took them as input
  *  paths, whatever else it printed (r25: "Error reading file: --sort=size: --sort=size (No such file or directory)",
  *  and the --sort checks passed). */
+/** A printed line that reports a path the program could not use: not found, unreadable, or an extension it does not
+ *  take (nemotron adv-v10-plan-r30: `Error: unknown file extension: --top=3` from T4 on, never named). */
+export const PATH_REJECTED = /NoSuchFile|FileNotFound|No such file|cannot (?:read|open)|Error reading|not found|(?:unknown|unsupported|unrecognized|invalid) (?:file )?(?:extension|file type|input file)/i;
+
 export function optionsReadAsInput(command: string, output: string): string[] {
 	const options = [...new Set([...command.matchAll(/(?<![\w-])(--[a-z][\w-]*(?:=[^\s'"|;&]*)?)/gi)].map((m) => m[1]!))];
-	const bad = options.filter((o) => output.split("\n").some((l) => l.includes(o) && /NoSuchFile|FileNotFound|No such file|cannot (?:read|open)|Error reading|not found/i.test(l)));
-	return bad.length ? [`it read ${bad.map((b) => `\`${b}\``).join(" and ")} as input file${bad.length === 1 ? "" : "s"} (the output reports ${bad.length === 1 ? "it" : "them"} as a file it could not open)`] : [];
+	const bad = options.filter((o) => output.split("\n").some((l) => l.includes(o) && PATH_REJECTED.test(l)));
+	return bad.length ? [`it read ${bad.map((b) => `\`${b}\``).join(" and ")} as input file${bad.length === 1 ? "" : "s"} (the output reports ${bad.length === 1 ? "it" : "them"} as a file it could not use)`] : [];
 }
 
 /** What departs from the exact lines a harness-computed check expects: a line printed with something more (`524288.0`

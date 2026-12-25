@@ -14,6 +14,7 @@
  */
 
 import { renderRowProbe } from "../../harness/tools/rowDrop";
+import type { ValueTrace } from "../../harness/tools/valueMismatch";
 import { renderSite } from "../../harness/tools/printSites";
 import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
 import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
@@ -29,7 +30,7 @@ import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
 import { mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { renderUnread, unreadCollections } from "../../harness/tools/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
-import { exercisesRequirement } from "../../harness/tools/completionChecks";
+import { exercisesRequirement, PATH_REJECTED } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
 import type { ProjectedContext } from "../../harness/core/policies/context";
@@ -2310,9 +2311,56 @@ export function clipReasons(reason: string, max = 360): string {
 
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
 	const move = nextMoveCore(state, inputs, runId);
+	if (!move) return move;
 	const again = repeatedCommand(state, inputs);
-	if (!move || !again) return move;
-	return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same; change the code first. `);
+	const elsewhere = testedElsewhere(state, inputs);
+	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
+	return elsewhere ? move.replace(/^Next: /, `Next: ${elsewhere} `) : move;
+}
+
+/** The model's own latest run, when it is not a failing check's command and none of its inputs is one the failing
+ *  check reads: what it shows is right, and the failure is elsewhere (nemotron adv-v10-plan-r30 T14–T26: it ran
+ *  repos.csv ten times, saw right rows and blamed stale classes, while the failing check read tech_debt.xlsx). */
+export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
+	const lastWrite = Math.max(-1, ...tools.filter((m) => m.ok && isWriteToolCall(m.name, inputs.get(m.callId))).map((m) => m.seq));
+	const mine = [...tools].reverse().find((m) => m.seq > lastWrite && RUN_COMMAND_TOOLS.test(m.name) && typeof asRecord(inputs.get(m.callId))?.command === "string" && /\bjava\b/.test(String(asRecord(inputs.get(m.callId))!.command)));
+	if (!mine) return undefined;
+	const failing = Object.values(state.requirements?.checks ?? {}).filter((r) => !r.ok && r.seq > lastWrite);
+	if (!failing.length) return undefined;
+	const files = (c: string) => [...c.matchAll(/(?:^|\s)([\w./-]+\.(?:csv|xlsx|xls|tsv|txt|json))(?=\s|$)/g)].map((m) => m[1]!);
+	const ran = files(String(asRecord(inputs.get(mine.callId))!.command));
+	const theirs = failing.find((f) => files(f.command).some((x) => !ran.includes(x)));
+	if (!theirs || !ran.length) return undefined;
+	const missing = files(theirs.command).filter((x) => !ran.includes(x));
+	return `Your run of ${ran.map((r) => `\`${r}\``).join(", ")} does not show the failure: the failing check runs \`${shortCommand(theirs.command)}\`, on ${missing.map((r) => `\`${r}\``).join(", ")}.`;
+}
+
+/** A failing check or the request's example, run on the current code, whose output reports one of its own `--`
+ *  options as a file it could not use: the printed line, the command, and the code lines that take that option only
+ *  as a whole argument (`equals("--top")`, `case "--top":`) when the command writes it with `=`. */
+export function optionMisreadMove(state: HarnessState, inputs: Map<string, unknown>, editSeq: number): string | undefined {
+	const runs: Array<{ command: string; output: string }> = [];
+	const ex = state.requirements?.example;
+	if (ex && !ex.ok && ex.seq > editSeq) runs.push({ command: ex.command, output: ex.output });
+	for (const r of Object.values(state.requirements?.checks ?? {})) if (!r.ok && r.seq > editSeq) runs.push({ command: r.command, output: r.detail });
+	for (const run of runs) {
+		const options = [...new Set([...run.command.matchAll(/(?<![\w-])(--[a-z][\w-]*(?:=[^\s'"|;&]*)?)/gi)].map((m) => m[1]!))];
+		for (const line of run.output.split("\n").map((l) => l.trim())) {
+			const option = options.find((o) => line.includes(o));
+			if (!option || !PATH_REJECTED.test(line)) continue;
+			const name = option.split("=")[0]!;
+			const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path));
+			const whole = held.flatMap((f) => f.lines.map((text, i) => ({ file: f.path.split("/").pop()!, n: i + 1, text: text.trim() })))
+				.filter((x) => new RegExp(`(?:equals(?:IgnoreCase)?\\(\\s*"${name}"\\s*\\)|case\\s+"${name}"\\s*:)`).test(x.text))
+				.slice(0, 2);
+			const code = option.includes("=") && whole.length
+				? ` ${whole.map((x) => `${x.file} line ${x.n} (\`${x.text.slice(0, 120)}\`)`).join(" and ")} take${whole.length === 1 ? "s" : ""} \`${name}\` only as a whole argument, so \`${option}\`, written with \`=\` as the request writes it, does not match and goes on as a path.`
+				: " The code that collects input paths took it: handle options (arguments starting with `--`) first, and pass only the others on as paths.";
+			return `Next: \`${shortCommand(run.command)}\` printed \`${line.slice(0, 200)}\`: the program read the option \`${option}\` as an input file.${code} Every check that passes \`${option}\` fails on this.`;
+		}
+	}
+	return undefined;
 }
 
 /** The model's latest commands, when it ran the same one 2+ times with the same output and nothing changed a file in
@@ -2385,13 +2433,21 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// so the step that writes it comes first (r25 T3–T4: after the parser step, Next quoted "r1 is not met" for the
 	// untouched main class, and the model read it twice before writing it at T5).
 	const mainClass = Object.values(state.ledger.tasks).flatMap((t) => (t.checks ?? []).map((c) => (c.kind === "run" ? /\s([a-z_][\w]*(?:\.[a-z_][\w]*)*\.([A-Z]\w*))(?=\s|$)/.exec(c.command)?.[2] : undefined))).find(Boolean);
-	if (act && mainClass && !sourceWrites.some((w) => normPath(w.path).split("/").pop() === `${mainClass}.java`)) {
+	// Written in the run, not since the current plan: a replan does not unwrite the program (nemotron adv-v10-plan-r30
+	// T28–T35: after the T27 replan, Next was "t2 s1 Fix formatSize … write the code now" for code written at T2).
+	const runStart = Math.min(...ids.map((id) => state.ledger.tasks[id]?.createdSeq ?? 0));
+	if (act && mainClass && !writes.some((w) => w.seq >= runStart && isSourceEditPath(w.path) && normPath(w.path).split("/").pop() === `${mainClass}.java`)) {
 		// The task's first open step, as long as one of its open steps writes the program (an earlier step, like the
 		// parser it calls, comes first).
 		const open = (act.steps ?? []).filter((st) => st.status !== "done" && st.status !== "failed");
 		const writesMain = open.some((st) => st.signal?.tool !== "run_command" && (new RegExp(`\\b${mainClass}\\b`).test(st.text) || (st.signal?.path ?? "").split("/").pop() === `${mainClass}.java`));
 		if (writesMain && open[0]) return stepMove(act, open[0]);
 	}
+	// An option read as an input file breaks every check that passes it, whichever requirement Next would name: it
+	// leads (nemotron adv-v10-plan-r30: the example printed `Error: unknown file extension: --top=3` from T4 on, and
+	// Next named r1's check every turn).
+	const misread = optionMisreadMove(state, inputs, editSeq);
+	if (misread) return `${misread}${already}`;
 	const activeUnmet = act && reqs ? reqs.items.find((r) => r.id !== "done" && act.covers?.includes(r.id) && reqs.status[r.id]?.status === "unmet") : undefined;
 	const example = activeUnmet ? undefined : exampleFailedMove(state, lastWrite?.seq ?? -1, inputs);
 	if (example) return `${example}${already}`;
@@ -2561,7 +2617,7 @@ export function runtimeErrorHint(line: string): string | undefined {
 	// An option opened as a file: the argument loop treats every argument as a path (r25: "Error reading file:
 	// --sort=size: --sort=size (No such file or directory)" was answered "check the path it builds").
 	const option = /(?<![\w-])(--[a-z][\w-]*(?:=[^\s:,)]*)?)/i.exec(line)?.[1];
-	if (option && /NoSuchFile|FileNotFound|No such file|cannot (?:read|open)|not found|Error reading/i.test(line)) return `The program read the option \`${option}\` as an input file: the code that collects input paths takes every argument. Options start with \`--\`: handle them first and pass only the other arguments on as paths.`;
+	if (option && PATH_REJECTED.test(line)) return `The program read the option \`${option}\` as an input file: the code that collects input paths takes every argument. Options start with \`--\`: handle them first and pass only the other arguments on as paths.`;
 	if (/NoSuchFileException|FileNotFoundException|No such file or directory/.test(line)) return "The program opened a path that does not exist from where it runs (the workspace root): check the path it builds.";
 	if (/NumberFormatException/.test(line)) return "A value was parsed as a number that is not one: the row should be skipped with its message, not crash the run.";
 	return undefined;
@@ -2603,10 +2659,18 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	const body = latest.detail.split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !RUNTIME_NOISE.test(l) && !/^at\s/.test(l));
 	const at = programErrorAt(latest.detail);
 	const hint = body.map(runtimeErrorHint).find(Boolean);
-	const printed = body.length ? ` It printed: ${body.slice(0, 4).map((l) => `"${l.slice(0, 160)}"`).join(", ")}${body.length > 4 ? `, … (${body.length - 4} more lines)` : ""}.` : " It printed nothing.";
+	// The whole output when it is short, else its start and its end: a missing last line (the summary) sits at the end,
+	// and "… (5 more lines)" hid that it was never printed (nemotron adv-v10-plan-r31 T30–T35).
+	const q = (l: string) => `"${l.slice(0, 160)}"`;
+	const shown = body.length <= 12 ? body.map(q).join(", ") : `${body.slice(0, 4).map(q).join(", ")}, … (${body.length - 7} more lines) …, ${body.slice(-3).map(q).join(", ")}`;
+	const printed = body.length ? ` It printed: ${shown}.` : " It printed nothing.";
 	// No row printed: a collection main fills and never reads is the cause, stated from the file as it is (r23: four
-	// turns of "It printed nothing" while main returned right after filling allRows).
-	const rowless = !body.some((l) => /\]\(|,/.test(l) && !/^(?:error|warning|filesize|skipp|bad|line)\b/i.test(l));
+	// turns of "It printed nothing" while main returned right after filling allRows). Only for a check that expects
+	// rows: a check of an error exit prints none by design (r31 T12: `flags` named for `input.txt`'s error).
+	const [checkTask, checkIndex] = (results[0]?.[0] ?? "").split("#");
+	const def = state.ledger.tasks[checkTask ?? ""]?.checks?.[Number(checkIndex)];
+	const expectsRows = !def || def.kind !== "run" || (def.exit !== "nonzero" && (!!def.lines?.length || def.expect.some((e) => /\]\(|,/.test(e))));
+	const rowless = expectsRows && !body.some((l) => /\]\(|,/.test(l) && !/^(?:error|warning|filesize|skipp|bad|line)\b/i.test(l));
 	const unread = rowless && inputs ? collectWorkingFiles(state, inputs, HELD_FILES).flatMap((f) => (/\.java$/.test(f.path) ? unreadCollections(f.lines.join("\n")).map((u) => renderUnread(f.path, u)) : [])).slice(0, 2).join("") : "";
 	// The example printed the same line and the harness found where (r19: every Next quoted "Error: Unknown file
 	// extension:" from r1's check, while the example's site, the line and the option that reached it, went unshown).
@@ -2625,6 +2689,19 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
  *  and a read went by before the model found `int lineNum = 2` above `lineNum++`. */
 export function numberCause(state: HarnessState, failing: { detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
 	const missing = [...(/^output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	// A message check ("one line naming "not-a-size" and "repos_dupes.csv" and line number 3"): the program's own
+	// message line with its one other number put right is the line the check wants, in the program's wording.
+	const lineNo = /\bline number (\d+)\b/.exec(failing.detail.split("\n")[0] ?? "")?.[1];
+	if (lineNo) {
+		const parts = missing.filter((m) => !/^\[/.test(m));
+		const msg = printed.find((l) => parts.length > 0 && parts.every((p) => l.toLowerCase().includes(p.toLowerCase())));
+		if (msg) {
+			let masked = msg;
+			for (const p of parts) masked = masked.split(p).join(" ".repeat(p.length));
+			const nums = [...masked.matchAll(/(?<![\d.])\d+(?![\d.])/g)];
+			if (nums.length === 1 && nums[0]![0] !== lineNo) missing.push(msg.slice(0, nums[0]!.index) + lineNo + msg.slice(nums[0]!.index! + nums[0]![0].length));
+		}
+	}
 	for (const want of missing) {
 		const num = /^(\D*?)(\d+)(\D*)$/.exec(want);
 		if (!num || !num[1]!.trim()) continue;
@@ -2685,8 +2762,22 @@ function exitOnly(state: HarnessState, failing: { detail: string }, printed: rea
 /** A printed row that is near the expected one: which values differ, and when another check printed that row right
  *  from another input type, that the reader of this type is where the value goes wrong (adv-solar-v10-plan-r1). */
 function valueCause(state: HarnessState, failing: { command: string; detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
+	const a = valueAnalysis(state, failing, printed, inputs);
+	if (!a) return "";
+	return renderMismatch(a.cause, a.readers, a.printers, a.captures, valueTraceOf(state, a.cause, failing, printed, a.printers, a.held, a.factsText));
+}
+
+/** The trace of a failing run check's wrong value, as data, for the harness to measure (value.probe): the file,
+ *  the trace and the values. `detail` is the check's result as logged (`reason\noutput`). */
+export function valueTraceForCheck(state: HarnessState, inputs: Map<string, unknown>, failing: { command: string; detail: string }): ValueTraceData | undefined {
+	const body = failing.detail.split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !RUNTIME_NOISE.test(l) && !/^at\s/.test(l));
+	const a = valueAnalysis(state, failing, body, inputs);
+	return a ? valueTraceData(state, a.cause, failing, body, a.printers, a.held, a.factsText) : undefined;
+}
+
+function valueAnalysis(state: HarnessState, failing: { command: string; detail: string }, printed: readonly string[], inputs?: Map<string, unknown>) {
 	const missing = [...(/^output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
-	if (!missing.length) return "";
+	if (!missing.length) return undefined;
 	const checks = Object.values(state.requirements?.checks ?? {});
 	const ex = state.requirements?.example;
 	const others = [
@@ -2696,7 +2787,7 @@ function valueCause(state: HarnessState, failing: { command: string; detail: str
 	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
 	const defaultInput = facts && "text" in facts ? /With no arguments the program reads `([^`]+)`/.exec(facts.text)?.[1] : undefined;
 	const cause = mismatchCause({ command: failing.command, missing, printed }, others, defaultInput);
-	if (!cause) return "";
+	if (!cause) return undefined;
 	const word = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /excel|xlsx|sheet|workbook/i : cause.wrongExt ? new RegExp(cause.wrongExt, "i") : undefined;
 	const written = inputs ? [...new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)).filter(isSourceEditPath))] : [];
 	const readers = word ? written.filter((p) => word.test(p.split("/").pop() ?? "")) : [];
@@ -2708,19 +2799,55 @@ function valueCause(state: HarnessState, failing: { command: string; detail: str
 	const ownFile = (path: string) => written.some((w) => w === normPath(path) || w.endsWith(`/${normPath(path)}`) || normPath(path).endsWith(`/${w}`));
 	const captures = held.some((f) => ownFile(f.path) && f.lines.some((l) => /System\.setOut\s*\(/.test(l)));
 	const printers = rowPrinters(cause.want, held.filter((f) => !captures || ownFile(f.path)).map((f) => ({ path: f.path, lines: f.lines, own: written.some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)) })));
-	return renderMismatch(cause, readers, printers, captures, valueTraceOf(state, cause, failing, printed, printers, held, facts && "text" in facts ? facts.text : undefined));
+	return { cause, readers, printers, captures, held, factsText: facts && "text" in facts ? facts.text : undefined };
 }
 
 /** Where the wrong value of a row is made: the path from the run's own print call back to the method that made it,
  *  the row's input value, and the input values that printed right through the same lines (nemotron adv-v10-plan-r28:
  *  `512KB` printed `0 B` while `700 KB` printed `700.00 KB`, and Next named only the print line). */
 function valueTraceOf(state: HarnessState, cause: NonNullable<ReturnType<typeof mismatchCause>>, failing: { command: string }, printed: readonly string[], printers: readonly RowPrinter[], held: ReadonlyArray<{ path: string; lines: readonly string[] }>, factsText?: string): string | undefined {
+	const data = valueTraceData(state, cause, failing, printed, printers, held, factsText);
+	if (!data) return undefined;
+	// The harness's measurement of the trace's method on the right value, when it ran after this check (value.probe).
+	// Only a probe newer than this check's latest result: the code it measured is the code that check ran.
+	const checkSeq = Math.max(-1, ...Object.values(state.requirements?.checks ?? {}).filter((c) => c.command === failing.command).map((c) => c.seq));
+	const probe = Object.values(state.requirements?.valueProbes ?? {}).filter((p) => p.command === failing.command && p.method === data.t.source?.method && p.path === data.file.path && p.seq > checkSeq).sort((a, b) => b.seq - a.seq)[0];
+	return renderTrace(data.file.path, data.t, data.d.got, data.d.want, data.raw, data.right, probe);
+}
+
+export interface ValueTraceData {
+	file: { path: string; lines: readonly string[] };
+	t: ValueTrace;
+	d: { got: string; want: string };
+	raw?: { value: string; where: string };
+	right: Array<{ raw: string; printed: string }>;
+	/** The trace's own inputs, for the trace corpus (eval/traceCorpus.ts): the print line, the printed row and the
+	 *  branch preference the walk used. */
+	printLine: number;
+	row: string;
+	prefer?: string;
+	/** The expected row the failing check lacks. */
+	wantRow: string;
+}
+
+/** The text of a source file as the request holds it now (Working files tracking, then the project facts' whole copy). */
+export function heldFileLines(state: HarnessState, path: string): readonly string[] | undefined {
+	const held = collectWorkingFiles(state, toolInputsByCallId(state), HELD_FILES);
+	const hit = held.find((f) => normPath(f.path) === normPath(path) || normPath(f.path).endsWith(`/${normPath(path)}`) || normPath(path).endsWith(`/${normPath(f.path)}`));
+	if (hit) return hit.lines;
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	return facts && "text" in facts ? fullFileBlocks(facts.text).get(normPath(path)) : undefined;
+}
+
+function valueTraceData(state: HarnessState, cause: NonNullable<ReturnType<typeof mismatchCause>>, failing: { command: string }, printed: readonly string[], printers: readonly RowPrinter[], held: ReadonlyArray<{ path: string; lines: readonly string[] }>, factsText?: string): ValueTraceData | undefined {
 	const own = printers.filter((p) => p.own);
 	const d = cause.diffs[0];
 	if (own.length !== 1 || !d) return undefined;
 	const file = held.find((f) => normPath(f.path) === normPath(own[0]!.file) || normPath(f.path).endsWith(`/${normPath(own[0]!.file)}`) || normPath(own[0]!.file).endsWith(`/${normPath(f.path)}`));
 	if (!file) return undefined;
-	const t = traceValue(file.lines, own[0]!.line, cause.got, d.got);
+	// Which branch to follow when a field is set in several: the failing input's type.
+	const prefer = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /ExcelReader|\.xlsx|Excel/i : cause.wrongExt ? new RegExp(`\\.${cause.wrongExt}\\b`, "i") : /ExcelReader|\.xlsx/i.test(failing.command) ? /ExcelReader|\.xlsx|Excel/i : undefined;
+	const t = traceValue(file.lines, own[0]!.line, cause.got, d.got, prefer);
 	if (!t || (!t.steps.length && !t.source)) return undefined;
 	// Input rows, by the check's input files, from the project facts' whole copies.
 	const blocks = factsText ? fullFileBlocks(factsText) : new Map<string, string[]>();
@@ -2734,7 +2861,8 @@ function valueTraceOf(state: HarnessState, cause: NonNullable<ReturnType<typeof 
 		for (const input of inputs) {
 			const lines = [...blocks.entries()].find(([p]) => p === input || p.endsWith(`/${input}`))?.[1];
 			const i = lines?.findIndex((l) => l.split(",").includes(url)) ?? -1;
-			if (!lines || i < 0) continue;
+			// Line 1 of a csv is its header, never a row's value (r27: "`filesize` printed `filesize`").
+			if (!lines || i < 1) continue;
 			const cells = lines[i]!.split(",");
 			if (cells.length !== row.split(",").length) return undefined;
 			return { value: cells[at]!.trim(), where: `${input} line ${i + 1}` };
@@ -2752,7 +2880,7 @@ function valueTraceOf(state: HarnessState, cause: NonNullable<ReturnType<typeof 
 		const r = cell ? rawOf(l, cell) : undefined;
 		return r && cell ? [{ raw: r.value, printed: cell.trim() }] : [];
 	});
-	return renderTrace(file.path, t, d.got, d.want, raw, right);
+	return { file, t, d, ...(raw ? { raw } : {}), right, printLine: own[0]!.line, row: cause.got, ...(prefer ? { prefer: prefer.source } : {}), wantRow: cause.want };
 }
 
 /** After the request's own example failed and nothing has been edited since: its first real error line, and what it

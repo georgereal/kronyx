@@ -152,6 +152,10 @@ export type EventBody =
 	 *  called on each, the condition deciding `.add(`, and what the harness got calling that method on the real rows
 	 *  (nemotron adv-v10-plan-r29: every row dropped by `parseFormattedSizeBack(line) >= 0`, and nothing said so). */
 	| { type: "probe.result"; taskId: string; check: number; probe: RowProbe }
+	/** The harness called the method a failing check's value trace names on the right value (tools/valueMismatch.ts):
+	 *  `right` is whether it returned the expected value. A method is blamed in Next only when it did not
+	 *  (nemotron adv-v10-plan-r30: `formatSize` was named for 14 turns and was right). */
+	| { type: "value.probe"; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean }
 	/** The request's own example run by the harness after a passing build that followed a source edit: the program's
 	 *  output as a fact, never a verdict (nemotron adv-v10-plan-r5: sizes printed 0 and --top=3 picked the wrong rows,
 	 *  and nothing showed the model the program's output). */
@@ -278,6 +282,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"requirement.status",
 	"check.result",
 	"probe.result",
+	"value.probe",
 	"example.result",
 	"compile.hints",
 	"shell.plan",
@@ -793,6 +798,17 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				command: expectString(o.command, "event.command"),
 				ok: o.ok === true,
 				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
+			};
+		case "value.probe":
+			return {
+				type,
+				command: expectString(o.command, "event.command"),
+				path: expectString(o.path, "event.path"),
+				method: expectString(o.method, "event.method"),
+				input: expectString(o.input, "event.input", { allowEmpty: true }),
+				returned: expectString(o.returned, "event.returned", { allowEmpty: true }),
+				expected: expectString(o.expected, "event.expected", { allowEmpty: true }),
+				right: o.right === true,
 			};
 		case "probe.result": {
 			const p = (o.probe && typeof o.probe === "object" ? o.probe : {}) as Record<string, unknown>;

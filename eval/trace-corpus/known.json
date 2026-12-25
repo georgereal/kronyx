@@ -1,0 +1,14 @@
+[
+ {
+  "run": "adv-nemotron-v10-plan-r30",
+  "file": "ThreadEstimator.java",
+  "line": "String filesizePart = rest.substring(commaIdx + 1);",
+  "note": "The .xlsx branch keeps `alpha,512.00 KB` as the size: ExcelReader prints `[name](url),name,size`, and the size is after the LAST comma. Never fixed in the run (paused at the 1M budget); found in the r30 audit."
+ },
+ {
+  "run": "adv-nemotron-v10-plan-r27",
+  "file": "ThreadEstimator.java",
+  "line": "System.out.println(row.githuburl + \",\" + row.reponame + \",\" + row.filesizeBytes);",
+  "note": "filesizeBytes is a double, so the --format=csv row prints 2147483648 as 2.147483648E9 and 524288 as 524288.0; the print must write it as a whole number. Never fixed in the run; found in the trace-corpus review."
+ }
+]

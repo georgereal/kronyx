@@ -89,6 +89,22 @@ describe("a number printed off by some count (r27 T12-T14)", () => {
 		expect(out).toContain("It is printed at ThreadEstimator.java line 12:");
 		expect(out).toContain("`lineNumber` comes from these lines:\nThreadEstimator.java    4| int lineNum = 2; // data starts after header\nThreadEstimator.java    7| lineNum++;");
 	});
+	it("reads a message check's line number the same way (r31)", () => {
+		seq = 0;
+		const numbered = source.split("\n").map((l, i) => `${i + 1}| ${l}`).join("\n");
+		const lines = source.split("\n").length;
+		const st = [
+			ev({ type: "user.input", text: "go" }),
+			ev({ type: "model.response", text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: MAIN, content: source } }] }),
+			ev({ type: "tool.requested", callId: "w1", name: "write_file", input: { path: MAIN, content: source } }),
+			ev({ type: "tool.finished", callId: "w1", name: "write_file", ok: true, output: `Wrote ${MAIN}\n\nCurrent content of ${MAIN} (lines 1-${lines} of ${lines}):\n${numbered}` }),
+		].reduce(reduce, initialState());
+		const detail = 'output lacks one line naming "not-a-size" and "repos_dupes.csv" and line number 3';
+		const out = numberCause(st, { detail }, ["File repos_dupes.csv, line 4: bad file size value: 'not-a-size'"], toolInputsByCallId(st));
+		expect(out).toContain("It printed `File repos_dupes.csv, line 4: bad file size value: 'not-a-size'` where the check expects `File repos_dupes.csv, line 3: bad file size value: 'not-a-size'`");
+		expect(out).toContain("(1 more): the number is off");
+		expect(numberCause(st, { detail }, ["repos_dupes.csv line 3: not-a-size"], toolInputsByCallId(st))).toBe("");
+	});
 	it("says nothing when the expected text is not a number off", () => {
 		expect(numberCause(initialState(), { detail: 'output lacks "Gamma"' }, ["alpha"])).toBe("");
 	});

@@ -138,6 +138,8 @@ export interface RequirementsState {
 	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string }>;
 	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
 	probes?: Record<string, { seq: number } & RowProbe>;
+	/** The harness's calls of value-trace methods on the right value, keyed `command|path|method` (value.probe). */
+	valueProbes?: Record<string, { seq: number; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean }>;
 	/** The latest run of the request's own example (example.result). */
 	example?: { seq: number; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite };
 }
@@ -456,6 +458,12 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		case "check.result":
 			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } } };
+			break;
+		case "value.probe":
+			if (requirements) {
+				const { type: _t, seq: _s, at: _a, runId: _r, ...rest } = event as typeof event & { at?: number; runId?: string };
+				requirements = { ...requirements, valueProbes: { ...(requirements.valueProbes ?? {}), [`${event.command}|${event.path}|${event.method}`]: { ...rest, seq: event.seq } } };
+			}
 			break;
 		case "probe.result":
 			if (requirements) requirements = { ...requirements, probes: { ...(requirements.probes ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ...event.probe } } };

@@ -638,3 +638,28 @@ function closesBlock(lines: readonly string[], n: number): string | undefined {
 function blankForCount(text: string): string {
 	return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (m) => " ".repeat(m.length));
 }
+
+/**
+ * The message for an edit whose old_text and new_text arrived identical. When old_text is in the file it is a
+ * no-op; when it is not, but a line of the file reads as old_text once its `"` characters are dropped, both strings
+ * were cut where the model wrote an unescaped `"` (nemotron adv-v10-plan-r30 T4–T7: old_text and new_text both
+ * arrived as `System.out.printf([%s](%s),%s,%.2f %s\n` for the line `System.out.printf("[%s](%s),%s,%.2f %s\n", …`,
+ * the change after the format string never reached the tool, and "put the corrected text in new_text" was sent three
+ * times about text the model had written). `line` is that line's number, for the caller to show numbered.
+ */
+export function identicalEditMessage(label: string, content: string, oldText: string): { message: string; line?: number } {
+	if (findMatches(content, oldText).length > 0) return { message: `${label}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.` };
+	const want = oldText.replace(/"/g, "").trim();
+	if (want.length >= 8) {
+		const lines = content.split("\n");
+		const hits = lines.map((l, i) => ({ l, i })).filter(({ l }) => l.includes('"') && l.replace(/"/g, "").includes(want));
+		if (hits.length === 1) {
+			const n = hits[0]!.i + 1;
+			return {
+				line: n,
+				message: `${label}: old_text and new_text arrived identical, and both lack the \`"\` characters of line ${n}. The text was cut at a \`"\` that was not escaped, so the change you wrote after it never reached the tool (this is not a no-op on your side). Nothing was written. Send the change with replace_lines: start_line ${n}, end_line ${n}, new_text the whole new line, with every \`"\` inside it written as \\" in the call's JSON.`,
+			};
+		}
+	}
+	return { message: `${label}: old_text and new_text are identical, so this edit changes nothing (and old_text is not in the file as written). Put the corrected text in new_text.` };
+}

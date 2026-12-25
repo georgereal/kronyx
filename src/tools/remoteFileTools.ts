@@ -2,7 +2,7 @@ import type { AgentTool } from "@cline/shared";
 import type { SandboxHandle } from "../sandbox/provider";
 import { isSharedManifest, ownsMatch } from "../agent/decompose";
 import { computeHunks, formatHunks } from "../diff/hunks";
-import { bracketDamage, checkCutAtQuote, findMatches, labelledNewTexts, missingReplacement, repairContext, replacementFor } from "./matching";
+import { bracketDamage, checkCutAtQuote, findMatches, identicalEditMessage, labelledNewTexts, missingReplacement, repairContext, replacementFor } from "./matching";
 import { ignoreIndexLoader, isSensitivePath, secretFileStub } from "./workspace";
 import { ambiguousMessage, noMatchMessage } from "./fileTools";
 
@@ -242,7 +242,7 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 					if (oldText.trim() === "") throw new Error(`${label}: old_text is empty.`);
 					const noReplacement = missingReplacement(label, edit as unknown as Record<string, unknown>, oldText);
 					if (noReplacement) throw new Error(noReplacement);
-					if (oldText === newText) throw new Error(`${label}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+					if (oldText === newText) throw new Error(identicalEditMessage(label, text, oldText).message);
 					let matches = findMatches(text, oldText);
 					let repairNote = "";
 					if (matches.length === 0) {

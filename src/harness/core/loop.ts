@@ -54,7 +54,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { collectWorkingFiles, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { collectWorkingFiles, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -99,7 +99,8 @@ import { missingImportHint } from "../tools/jdkImports";
 import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { workspaceFiles } from "../tools/pathResolve";
-import { findRowDrop, gateHolds, javaClasspath, parseProbe, probeCommand } from "../tools/rowDrop";
+import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../tools/rowDrop";
+import { sizeBytes } from "../tools/valueMismatch";
 
 import { paramCount, rememberSignatures, signatureChanges, signatureConflictText, testCallsOf } from "../tools/signatureConflict";
 import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
@@ -1929,8 +1930,10 @@ export class HarnessLoop {
 		// NOT MET from T7 on, on a program that printed the 7 rows and the right summary).
 		const whole = expectedRun(sim.rules, sim.fmt, sim.rowsOf, args, sim.defaultInput)?.stdout ?? stdout;
 		const lines = whole.filter((l) => !head || whole.length === 1 || !l.startsWith(head));
-		// A run whose computed output has no summary (`--format=csv`: "default format only") must not print one either.
-		const noSummary = !!head && !whole.some((l) => l.startsWith(head));
+		// `--format=csv` must not print the summary: the request says "default format only". A no-argument run is held to
+		// neither: the request says only that it reads the default input "as today" (nemotron adv-v10-plan-r31 T26: the
+		// summary read as "a row it should not" print there, and the model deleted the summary code for every run).
+		const noSummary = !!head && args.includes("--format=csv");
 		return rows && lines.length ? { lines, rows: noSummary ? [...rows, head!] : rows } : undefined;
 	}
 
@@ -2016,7 +2019,10 @@ export class HarnessLoop {
 				const odd = (arg: string) => { const ext = /\.([a-z0-9]+)$/i.exec(arg)?.[1]?.toLowerCase(); return !!ext && !known.has(ext); };
 				if (!runs.some((c) => (programArgs(c.command, sim.main) ?? []).some(odd))) {
 					const bad = known.has("txt") ? "input.dat" : "input.txt";
-					made.push({ kind: "run", command: `${run} ${bad}`, expect: [bad], exit: "nonzero" });
+					// Expect the extension, which the path and any message about it both carry: the request asks for "a
+					// clear error", not for the path (nemotron adv-v10-plan-r31 T12–T17: `Unknown file extension: .txt`
+					// read as lacking "input.txt", and the model rewrote a right message three times).
+					made.push({ kind: "run", command: `${run} ${bad}`, expect: [bad.slice(bad.lastIndexOf("."))], exit: "nonzero" });
 				}
 			}
 			const checks = made.filter((c): c is CompletionCheck => !!c).map((c) => (c.kind === "run" ? { ...c, for: req.id } : c));
@@ -2092,17 +2098,22 @@ export class HarnessLoop {
 		// file's good rows still print. r15's check expected only the value and file name, so a program that reported
 		// line 2 and also skipped the valid 512KB row was judged met.
 		const rows = sim ? (expectedRun(sim.rules, sim.fmt, sim.rowsOf, [bad.file], sim.defaultInput)?.stdout ?? []).filter((l) => !sim.rules.summary || !l.startsWith(sim.rules.summary.split("<")[0]!)) : [];
-		const want = [bad.value, path.basename(bad.file), `line ${bad.line}`, ...rows];
+		// The message: one line naming the value, the file and the line number, in the program's own wording (r31: the
+		// literal "line 3" failed `repos_dupes.csv:3:not-a-size` for 14 turns).
+		const message = { has: [bad.value, path.basename(bad.file)], number: bad.line };
+		const said = `one line naming the file, the bad value \`${bad.value}\` and its line number ${bad.line}, in any wording`;
+		const literalLine = (e: string) => new RegExp(`^line\\s*${bad.line}$`, "i").test(e.trim());
 		const existing = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run" && c.expect.includes(bad.value)).map((c) => ({ t, c })))[0];
 		if (existing) {
-			const missing = want.filter((w) => !existing.c.expect.some((e) => e.toLowerCase() === w.toLowerCase()));
-			if (!missing.length) return tasks;
-			repairs.push(`${req.id}'s check \`${shortCommand(existing.c.command)}\` now also expects ${missing.map((m) => `"${m}"`).join(", ")}: the bad row is line ${bad.line} of ${bad.file}, and the file's other rows still print.`);
-			return tasks.map((t) => (t === existing.t ? { ...t, checks: (t.checks ?? []).map((c) => (c === existing.c ? { ...existing.c, expect: [...existing.c.expect, ...missing], for: req.id } : c)) } : t));
+			const missing = rows.filter((w) => !existing.c.expect.some((e) => e.toLowerCase() === w.toLowerCase()));
+			if (!missing.length && existing.c.message) return tasks;
+			repairs.push(`${req.id}'s check \`${shortCommand(existing.c.command)}\` now expects ${said}${missing.length ? `, and also ${missing.map((m) => `"${m}"`).join(", ")}` : ""}: the bad row is line ${bad.line} of ${bad.file}, and the file's other rows still print.`);
+			return tasks.map((t) => (t === existing.t ? { ...t, checks: (t.checks ?? []).map((c) => (c === existing.c ? { ...existing.c, expect: [...existing.c.expect.filter((e) => !literalLine(e)), ...missing], message, for: req.id } : c)) } : t));
 		}
 		const target = covering[0]!;
-		const check: CompletionCheck = { kind: "run", command: `${run} ${bad.file}`, expect: want, for: req.id };
-		repairs.push(`No check showed ${req.id}'s message, so the harness added one to ${target.id}: it runs \`${shortCommand(check.command)}\` and expects ${want.map((w) => `"${w}"`).join(", ")}. That row is line ${bad.line} of ${bad.file}: the message names the file, "line ${bad.line}" and the value, and the file's other rows still print.`);
+		const want = [bad.value, path.basename(bad.file), ...rows];
+		const check: CompletionCheck = { kind: "run", command: `${run} ${bad.file}`, expect: want, message, for: req.id };
+		repairs.push(`No check showed ${req.id}'s message, so the harness added one to ${target.id}: it runs \`${shortCommand(check.command)}\` and expects ${said}, and ${rows.length ? "the file's other rows" : "nothing else"}. That row is line ${bad.line} of ${bad.file}.`);
 		return tasks.map((t) => (t === target ? { ...t, checks: [...(t.checks ?? []), check] } : t));
 	}
 
@@ -2373,6 +2384,7 @@ export class HarnessLoop {
 		if (example && example.seq > ctx.lastEditSeq) results.set(norm(example.command), { ok: example.ok, output: example.output });
 		let allOk = true;
 		let probed = false;
+		let valueProbed = false;
 		for (const d of due) {
 			const key = norm(d.check.command);
 			let r = results.get(key);
@@ -2398,11 +2410,89 @@ export class HarnessLoop {
 				allOk = false;
 				this.armEditLock(`${outcome.reason}\n${shown}`, true);
 				if (!probed) probed = await this.probeRowDrop(d, r.output, ctx.lastEditSeq);
+				if (!valueProbed) valueProbed = await this.probeTraceMethod(d.check.command, `${outcome.reason}\n${shown}`, ctx.lastEditSeq);
 			}
 		}
 		// A new result changes what the requirements' statuses are, whichever path asked for it.
 		await this.refreshRequirements();
 		return allOk;
+	}
+
+	/** Checks the method a failing check's value trace names before Next blames it (nemotron adv-v10-plan-r30: Next said
+	 *  "It is made by `formatSize(row.filesizeBytes)`" for 14 turns; formatSize was right, and repos.csv printed the
+	 *  same row right through it). The harness calls the static one-parameter method on the right value (the row's
+	 *  input value from the facts when the trace reached it, else the expected printed value) through the verifier
+	 *  port, and logs `value.probe` with whether it returned the expected value. Once per command, file and method per
+	 *  source edit. Returns whether a probe ran. */
+	private async probeTraceMethod(command: string, detail: string, lastEditSeq: number): Promise<boolean> {
+		const root = this.deps.workspaceRoot;
+		if (!root || !this.deps.verifier) return false;
+		const data = valueTraceForCheck(this.state, toolInputsByCallId(this.state), { command, detail });
+		const src = data?.t.source;
+		if (!data || !src) return false;
+		const key = `${command}|${data.file.path}|${src.method}`;
+		const last = this.state.requirements?.valueProbes?.[key];
+		if (last && last.seq > lastEditSeq) return false;
+		const sig = staticSignature(data.file.lines, src.declared);
+		if (!sig) return false;
+		const text = data.file.lines.join("\n");
+		const pkg = /^\s*package\s+([\w.]+)\s*;/m.exec(text)?.[1];
+		const cls = /\b(?:public\s+)?(?:final\s+)?class\s+([A-Z]\w*)/.exec(text)?.[1];
+		if (!cls) return false;
+		const bytes = sizeBytes(data.d.want);
+		const numericOut = /^(?:long|int|double|float|Long|Integer|Double)$/.test(sig.returns);
+		// What to call it with, and what it should give back.
+		let arg: string | number | undefined;
+		let expected: string | undefined;
+		if (sig.param === "String") {
+			arg = data.t.stopped ? data.d.want : data.raw?.value ?? data.d.want;
+			expected = numericOut ? (bytes !== undefined ? String(bytes) : undefined) : data.d.want;
+		} else if (bytes !== undefined) {
+			arg = bytes;
+			expected = numericOut ? String(bytes) : data.d.want;
+		}
+		const literal = arg === undefined ? undefined : javaLiteral(sig.param, arg);
+		if (literal === undefined || expected === undefined) return false;
+		const run = methodProbeCommand(pkg ? `${pkg}.${cls}` : cls, src.method, sig.param, [literal], javaClasspath(command));
+		if (!run) return false;
+		let returned: string | undefined;
+		try {
+			const verdict = await this.deps.verifier.check({ id: "probe", title: "probe", status: "in_progress", steps: [], dependsOn: [], evidence: [], acceptance: { kind: "command", command: run } } as unknown as Task);
+			returned = parseProbe(verdict.detail, 1)[0];
+		} catch {
+			return false;
+		}
+		if (returned === undefined) return false;
+		// Throwing on the right value is a wrong answer too.
+		const right = returned.startsWith("threw ") ? false : numericOut ? Math.abs(Number(returned) - Number(expected)) < 0.5 : returned.trim() === expected.trim();
+		await this.emit({ type: "value.probe", command, path: data.file.path, method: src.method, input: literal, returned, expected, right });
+		return true;
+	}
+
+	/** Run checks that failed on the current code (no source edit since they ran), with the command and the reason. */
+	private failingChecksOnCurrentCode(): Array<{ command: string; reason: string; covers: string[] }> {
+		const ctx = this.checkContext();
+		const out: Array<{ command: string; reason: string; covers: string[] }> = [];
+		for (const [key, r] of Object.entries(this.state.requirements?.checks ?? {})) {
+			if (r.ok || r.seq < ctx.lastEditSeq) continue;
+			const [taskId, index] = key.split("#");
+			const task = this.state.ledger.tasks[taskId!];
+			if (!task || task.runId !== this.deps.runId) continue;
+			if (out.some((o) => o.command === r.command)) continue;
+			out.push({ command: r.command, reason: wholeEntries(r.detail.split("\n")[0]!, 200), covers: task.checks?.[Number(index)] && "for" in task.checks[Number(index)]! && (task.checks[Number(index)] as { for?: string }).for ? [(task.checks[Number(index)] as { for: string }).for] : (task.covers ?? []) });
+		}
+		return out;
+	}
+
+	/** The plan note's line for failures that stand through a replan: each failing check, and the new task that runs
+	 *  it, or that none does. */
+	private failingCarriedNote(failing: ReadonlyArray<{ command: string; reason: string; covers: string[] }>, tasks: readonly Task[]): string {
+		const norm = (c: string) => shortCommand(c).replace(/\s+2>&1\s*$/, "").trim();
+		const lines = failing.slice(0, 4).map((f) => {
+			const owner = tasks.find((t) => (t.checks ?? []).some((c) => c.kind === "run" && norm(c.command) === norm(f.command)));
+			return `- \`${shortCommand(f.command)}\`${f.covers.length ? ` (${f.covers.join(", ")})` : ""}: ${f.reason}. ${owner ? `${owner.id} runs it.` : "No task of this plan runs it, and the requirement still needs it."}`;
+		});
+		return `A new plan does not change the code: these checks failed on the code as it is now, and they still fail until the code changes:\n${lines.join("\n")}\nFix these first; a task whose own checks already pass does not move them.`;
 	}
 
 	/** Where a failing run check's rows went, when it printed none of the rows it expects (nemotron adv-v10-plan-r29
@@ -6932,11 +7022,18 @@ export class HarnessLoop {
 					// Plan validation (PLAN-026 phase 3): a plan that leaves a requirement without a check is refused here,
 					// before the board changes, naming each gap. Two refused plans, then the user is asked; after that
 					// question a plan with gaps is accepted with the gaps stated (the stop gate still holds).
+					// What fails on the current code before the plan changes: a replan does not change the code, so those
+					// failures stand (nemotron adv-v10-plan-r30 T27: the replan staled the tasks whose tech_debt.xlsx check had
+					// failed, every requirement read "open", and Next fell back to the new plan's first step).
+					const failingBefore = this.failingChecksOnCurrentCode();
 					const planCheck = await this.validatePlanChecks(built);
 					built.splice(0, built.length, ...planCheck.tasks, ...planCheck.add);
 					for (const id of drop) await this.emit({ type: "task.updated", id, to: "stale" });
 					for (const task of built) await this.emit({ type: "task.created", task });
-					if (planCheck.accepted) await this.noteAll([{ rule: "plan.checks", text: planCheck.accepted }]);
+					const carried = failingBefore.length ? this.failingCarriedNote(failingBefore, built) : "";
+					if (planCheck.accepted || carried) await this.noteAll([{ rule: "plan.checks", text: [planCheck.accepted ?? "", carried].filter(Boolean).join("\n") }]);
+					// The new plan's checks run on the code as it is now, so the next request shows what fails.
+					if (failingBefore.length) await this.runRequirementRunChecks("active");
 					const mintedNote = minted.length ? ` Colliding ids were remapped to fresh ones — use the new ids from now on: ${minted.join(", ")}.` : "";
 					return { ok: true, output: `Plan ${planId} replaces ${prevPlan ?? "the old board"}: ${drop.length} task(s) marked stale, ${built.length} created. The stale plan is history on the board — leave it alone and work ${planId}'s steps.${mintedNote}${normNotes ? ` ${normNotes}` : ""}` };
 				}
@@ -7518,4 +7615,14 @@ export function sameLineErrors(errors: ReadonlyArray<import("../tools/compileHin
 		groups.set(text, g);
 	}
 	return [...groups.values()].map((g) => (g.columns.length > 1 ? `${g.text} (${g.columns.length} times, columns ${g.columns.join(", ")})` : g.text));
+}
+
+/** A reason cut to `max` chars at a whole quoted entry, never inside one (r25: "`java com.t. It printed:"). */
+function wholeEntries(reason: string, max: number): string {
+	if (reason.length <= max) return reason;
+	const cut = reason.slice(0, max);
+	const at = Math.max(cut.lastIndexOf('", '), cut.lastIndexOf('"; '));
+	const kept = at > 0 ? cut.slice(0, at + 1) : cut.replace(/\s+\S*$/, "");
+	const more = (reason.slice(kept.length).match(/"(?:[^"\\]|\\.)*"/g) ?? []).length;
+	return `${kept}${more ? `, and ${more} more` : " …"}`;
 }

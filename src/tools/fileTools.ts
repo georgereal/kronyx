@@ -9,7 +9,7 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { bracketDamage, checkCutAtQuote, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
 import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK, PROGRAM_FAILED_MARK, programFailedAfterBuild } from "../harness/tools/verification";
@@ -196,6 +196,18 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 	const shownCovers = (shown: ReadonlyArray<[number, number]>, start: number, end: number): boolean => {
 		for (let line = start; line <= end; line++) if (!shown.some(([s, e]) => s <= line && line <= e)) return false;
 		return true;
+	};
+
+	// An identical old_text/new_text pair: a no-op, or both cut at an unescaped `"`. For the cut, the line it was
+	// meant for is shown numbered (±2) and registered, so replace_lines takes it.
+	const identicalEdit = (label: string, rel: string, text: string, oldText: string): string => {
+		const { message, line } = identicalEditMessage(label, text, oldText);
+		if (line === undefined) return message;
+		const lines = fileLines(text);
+		const from = Math.max(1, line - 2);
+		const to = Math.min(lines.length, line + 2);
+		noteView(views, rel, text, from, to);
+		return `${message}\n${numberedRegion(rel, lines, from, to)}`;
 	};
 
 	const withCurrentContent = (output: string, rel: string, text: string, from?: number, to?: number): string => {
@@ -496,7 +508,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						throw new Error(
 							`${label}: old_text is empty or missing (received keys: ${Object.keys(edit).join(", ") || "none"}) — pass the exact text to replace as old_text and its replacement as new_text. To add text without replacing, use insert_lines or append_file.`,
 						);
-					if (oldText === newText) throw new Error(`${label}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+					if (oldText === newText) throw new Error(identicalEdit(label, guard.relative(abs), text, oldText));
 					let matches = findMatches(text, oldText);
 					let repairNote = "";
 					if (matches.length === 0) {
@@ -1062,7 +1074,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 							if (!oldText.trim()) throw new Error(`Edit ${index + 1}: old_text is empty — pass the exact text to replace.`);
 							const noReplacement = missingReplacement(`Edit ${index + 1}`, e as Record<string, unknown>, oldText);
 							if (noReplacement) throw new Error(noReplacement);
-							if (oldText === newText) throw new Error(`Edit ${index + 1}: old_text and new_text are identical, so this edit changes nothing. Put the corrected text in new_text.`);
+							if (oldText === newText) throw new Error(identicalEdit(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
 							let matches = findMatches(text, oldText);
 							let repairNote = "";
 							if (matches.length === 0) {

@@ -464,7 +464,7 @@ describe("r25: what a check result says, and to which requirement", () => {
 	const OUT = "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB\nProcessed 1 repos, total size 2.00 GB\nrepos_dupes.csv: line 1: bad filesize value: not-a-size\nError reading file: --sort=size: --sort=size (No such file or directory)\nError reading file: --top=1: --top=1 (No such file or directory)";
 	const CMD = "java -cp x com.threadestimator.ThreadEstimator repos.csv --sort=size --top=1";
 	it("an option the program opened as a file fails the check, whatever else it printed", () => {
-		expect(optionsReadAsInput(CMD, OUT)).toEqual(["it read `--sort=size` and `--top=1` as input files (the output reports them as a file it could not open)"]);
+		expect(optionsReadAsInput(CMD, OUT)).toEqual(["it read `--sort=size` and `--top=1` as input files (the output reports them as a file it could not use)"]);
 		expect(runCheckOutcome({ kind: "run", command: CMD, expect: ["[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"] }, true, OUT).ok).toBe(false);
 		expect(optionsReadAsInput(CMD, OUT.split("\n").slice(0, 3).join("\n"))).toEqual([]);
 	});

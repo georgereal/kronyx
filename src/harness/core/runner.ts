@@ -535,6 +535,8 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
 		case "check.result":
 			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
+		case "value.probe":
+			return [{ type: "harness-step", kind: "check", title: `Checked \`${e.method}\` on the right value: ${e.right ? "it is right" : "it gives the wrong value"}`, ok: e.right, detail: `${e.method}(${e.input}) returned ${e.returned}; ${e.expected} belongs there` }];
 		case "probe.result": {
 			const first = e.probe.inputs[0];
 			return [{ type: "harness-step", kind: "check", title: `Traced where the rows are dropped: ${e.probe.path.split("/").pop()} line ${e.probe.gateLine}`, ...(first?.kept !== undefined ? { ok: first.kept } : {}), detail: e.probe.inputs.map((i) => `${e.probe.method}(${JSON.stringify(i.value)}) returned ${i.returned ?? "nothing"}`).join("\n") }];

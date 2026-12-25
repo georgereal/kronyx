@@ -178,8 +178,9 @@ describe("plan repairs from facts", () => {
 		const created = (await log.read()).filter((e): e is Extract<SessionEvent, { type: "task.created" }> => e.type === "task.created").map((e) => e.task);
 		const t1 = created.find((t) => t.id === "t1")!;
 		expect(t1.dependsOn).toContain("t2");
-		// r15: the message names the bad row's line, and the file's valid rows still print.
-		expect(t1.checks?.at(-1)).toMatchObject({ kind: "run", expect: ["not-a-size", "repos.csv", "line 3", "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"] });
+		// r15: the message names the bad row's line, and the file's valid rows still print. r31: the line number in any
+		// wording, on the line that names the file and the value.
+		expect(t1.checks?.at(-1)).toMatchObject({ kind: "run", expect: ["not-a-size", "repos.csv", "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"], message: { has: ["not-a-size", "repos.csv"], number: 3 } });
 	});
 
 	it("a whole read of the file just written is answered with where its copy is, once", async () => {

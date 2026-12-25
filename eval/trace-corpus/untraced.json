@@ -1,0 +1,294 @@
+[
+ {
+  "id": "ab-full-r1@126",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator unknown.xyz",
+  "lacks": "Unknown input format: .xyz. Only .csv and .xlsx are supported",
+  "near": "Unknown input format: unknown.xyz. Only .csv and .xlsx are supported."
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r15@117",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "1 duplicate"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r15@122",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "Processed 7 repos, total size 2.01 GB",
+  "near": "Processed 6 repos, total size 2.01 GB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r17@47",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv 2>&1",
+  "lacks": "line 3"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r17@109",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv 2>&1",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r17@111",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_weird.csv 2>&1",
+  "lacks": "3.00 GB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r21@77",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv 2>&1 | grep -i \"not-a-size\"",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r21@80",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_weird.csv 2>&1 | tail -1",
+  "lacks": "[epsilon](https://github.com/acme/epsilon),epsilon,256.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r21@116",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --format=csv 2>/dev/null | head -1",
+  "lacks": "https://github.com/acme/alpha,alpha,524288"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r21@135",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@125",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3 --format=csv",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@126",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=name",
+  "lacks": "acme/alpha"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@127",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator --top=2 repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "acme/alpha"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@128",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator --format=csv repos.csv",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@142",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3",
+  "lacks": "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@144",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "1 duplicate"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r23@145",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv",
+  "lacks": "line 3"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r25@41",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "[iota](https://github.com/acme/iota),iota,4.00 KB",
+  "near": "[beta](https://github.com/acme/beta),beta,1.50 MB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r25@42",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv 2>&1",
+  "lacks": "not-a-size"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r25@44",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "1 duplicate"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r25@47",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --format=csv",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r25@135",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv 2>&1",
+  "lacks": "line 3"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r26@59",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator; echo \"exit: $?\"",
+  "lacks": "exit: 0",
+  "near": "exit: 2"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r27@77",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv 2>&1",
+  "lacks": "line 3"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r27@80",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator input.txt",
+  "lacks": "input.txt"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r27@196",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "1 duplicate"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r28@179",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator 2>&1",
+  "lacks": "Hello World!"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r28@180",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator bad.xyz 2>&1; echo \"exit=$?\"",
+  "lacks": "error"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r28@181",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator src/main/resources/tech_debt.xlsx",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r28@259",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv 2>&1",
+  "lacks": "Processed 7 repos, total size 2.01 GB",
+  "near": "Processed 8 repos, total size 2.01 GB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r29@87",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator src/main/resources/tech_debt.xlsx",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r29@88",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator input.txt",
+  "lacks": "input.txt"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r29@124",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r30@67",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "[beta](https://github.com/acme/beta),beta,1.50 MB",
+  "near": "[beta](https://github.com/acme/beta),beta,1536.00 KB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r30@137",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --format=csv",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r30@138",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "Processed 7 repos, total size 2.01 GB",
+  "near": "Processed 7 repos, total size 2.00 GB"
+ },
+ {
+  "id": "adv-nemotron-v10-plan-r30@379",
+  "command": "mvn -q clean compile -q 2>&1 && java -cp \"target/classes:$(cat target/cp.txt 2>&1 || echo 'target/classes')\" com.threadestimator.ThreadEstimator repos.csv --format=csv 2>&1",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@48",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv",
+  "lacks": "not-a-size"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@49",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator",
+  "lacks": "Processed 4 repos, total size 2.00 GB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@50",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv",
+  "lacks": "[iota](https://github.com/acme/iota),iota,4.00 KB",
+  "near": "[beta](https://github.com/acme/beta),beta,1.50 MB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@53",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "Processed 6 repos"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@54",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "1 duplicate"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@55",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv --sort=size",
+  "lacks": "[kappa](https://github.com/acme/kappa),kappa,10.00 MB",
+  "near": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@56",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv --sort=name",
+  "lacks": "[iota](https://github.com/acme/iota),iota,4.00 KB",
+  "near": "[beta](https://github.com/acme/beta),beta,1.50 MB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@57",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv --sort=size --top=1",
+  "lacks": "Processed 1 repos, total size 2.00 GB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@58",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv --format=csv",
+  "lacks": "githuburl,reponame,filesize"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@59",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3",
+  "lacks": "Processed 3 repos"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@60",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3",
+  "lacks": "[kappa](https://github.com/acme/kappa),kappa,10.00 MB",
+  "near": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@61",
+  "command": "mvn -q test",
+  "lacks": "Tests run:"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@109",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB",
+  "near": "[alpha]](https://github.com/acme/alpha),alpha],512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@328",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos_dupes.csv",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@329",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@331",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@333",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_more.csv --sort=size --top=3",
+  "lacks": "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@334",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=name --top=1",
+  "lacks": "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"
+ },
+ {
+  "id": "adv-solar-v10-plan-r1@336",
+  "command": "mvn -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp \"target/classes:$(cat target/cp.txt)\" com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3",
+  "lacks": "[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"
+ }
+]

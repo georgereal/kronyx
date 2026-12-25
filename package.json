@@ -676,6 +676,7 @@
 		"context-replay": "node scripts/context-replay.mjs",
 		"step-replay": "node scripts/step-replay.mjs",
 		"hint-corpus": "node scripts/hint-corpus.mjs",
+		"trace-corpus": "node scripts/trace-corpus.mjs",
 		"shell-fixture": "tsx scripts/gen-real-shell-fixture.mts",
 		"post-run": "node scripts/post-run.mjs"
 	},

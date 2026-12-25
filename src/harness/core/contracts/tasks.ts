@@ -38,6 +38,11 @@ export type CompletionCheck =
 			/** Harness-computed only: how each input row's printed line starts (up to its size). A printed line starting
 			 *  with one that `lines` does not hold is a row the run should not print (a skipped row shown as `0 B`). */
 			rows?: string[];
+			/** Harness-set only: one output line that names every one of `has` and the number `number` as a whole number,
+			 *  in any wording (`repos_dupes.csv line 3: not-a-size`, `repos_dupes.csv:3:not-a-size`). The request asks
+			 *  for "a message naming the file, the line number and the bad value", not for the words "line 3" (nemotron
+			 *  adv-v10-plan-r31 T11–T25 reworded a right message to match that literal). */
+			message?: { has: string[]; number: number };
 			/** Harness-set only: the requirement this check was made for. It judges that requirement (and `done`) only,
 			 *  so a task covering r1–r6 does not report r3's "line 3" as the reason r1 is not met (r25). */
 			for?: string;

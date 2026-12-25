@@ -239,3 +239,39 @@ export function renderRowProbe(p: RowProbe): string {
 	if (first.kept === false) parts.push(`Change what line ${p.callLine} passes to \`${p.method}\`, or what \`${p.method}\` returns for such a line.`);
 	return parts.join(" ");
 }
+
+/** A static one-parameter method's declaration as written: its parameter's Java type and its return type. */
+export function staticSignature(lines: readonly string[], declared: number): { param: string; returns: string } | undefined {
+	const d = /\bstatic\s+(?:final\s+)?([\w<>[\]]+)\s+\w+\s*\(\s*(?:final\s+)?([\w<>[\]]+)\s+\w+\s*\)/.exec(lines[declared - 1] ?? "");
+	return d ? { returns: d[1]!, param: d[2]! } : undefined;
+}
+
+const NUMERIC: Record<string, string> = { long: "long.class", int: "int.class", double: "double.class", float: "float.class", Long: "Long.class", Integer: "Integer.class", Double: "Double.class" };
+
+/** A Java literal of `value` for a parameter of type `param`, or undefined when it cannot be one. */
+export function javaLiteral(param: string, value: string | number): string | undefined {
+	if (param === "String") return typeof value === "string" ? `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : undefined;
+	const n = typeof value === "number" ? value : Number(value);
+	if (!Number.isFinite(n)) return undefined;
+	if (/^(?:long|Long)$/.test(param)) return Number.isInteger(n) ? `${n}L` : undefined;
+	if (/^(?:int|Integer)$/.test(param)) return Number.isInteger(n) && Math.abs(n) < 2 ** 31 ? `${n}` : undefined;
+	if (/^(?:double|Double|float)$/.test(param)) return `${n}${Number.isInteger(n) ? ".0" : ""}${param === "float" ? "f" : ""}`;
+	return undefined;
+}
+
+/** A command that calls `className.method(arg)` for each literal and prints what it returns, one marked line each. */
+export function methodProbeCommand(className: string, method: string, param: string, literals: readonly string[], cp: string): string | undefined {
+	const cls = param === "String" ? "String.class" : NUMERIC[param];
+	if (!cls) return undefined;
+	const src = [
+		"import java.lang.reflect.*;",
+		"public class Probe {",
+		"  public static void main(String[] args) throws Exception {",
+		`    Method m = Class.forName("${className}").getDeclaredMethod("${method}", ${cls});`,
+		"    m.setAccessible(true);",
+		...literals.map((lit, i) => `    { Object r; try { r = m.invoke(null, ${lit}); } catch (InvocationTargetException e) { r = "threw " + e.getCause(); } System.out.println("${PROBE_MARK} ${i} " + r); }`),
+		"  }",
+		"}",
+	].join("\n");
+	return `mkdir -p target/kronyx-probe && cat > target/kronyx-probe/Probe.java <<'KRONYX_PROBE_EOF' && java -cp ${cp} target/kronyx-probe/Probe.java\n${src}\nKRONYX_PROBE_EOF`;
+}
