@@ -1,7 +1,7 @@
 "use client";
 
 import type { User } from "firebase/auth";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { marked } from "marked";
 import { apiFetch } from "@/lib/api";
 import { CopyButton } from "@/components/CopyButton";
@@ -650,6 +650,94 @@ function HarnessStepRow({ e }: { e: RunEvent }) {
 	);
 }
 
+type PlanTableTask = { id: string; title: string; status: string; by: string; covers: string[]; dependsOn: string[]; steps: Array<{ id: string; text: string; status: string }>; checks: string[]; acceptance?: string };
+
+/** The whole plan, each time it changes: one row per live task. */
+interface RunOutcome {
+	tasks?: Array<{ id: string; title: string; status: string; by?: string }>;
+	requirements?: Array<{ id: string; text: string; status: string; reason?: string }>;
+}
+
+const outcomeMark = (s: string) => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
+
+/** What the run accomplished, from the harness: each requirement with its verdict, then the plan's tasks. */
+function OutcomeList({ outcome }: { outcome: RunOutcome }) {
+	const reqs = outcome.requirements ?? [];
+	const tasks = outcome.tasks ?? [];
+	const mark = { display: "inline-block", width: "1.4em" } as const;
+	return (
+		<div className="result-summary" style={{ fontSize: 13 }}>
+			{reqs.length > 0 && (
+				<>
+					<div style={{ fontWeight: 600, margin: "6px 0 3px" }}>Requirements — {reqs.filter((r) => r.status === "met").length} of {reqs.length} met</div>
+					<ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+						{reqs.map((r) => (
+							<li key={r.id} style={{ padding: "1px 0" }}>
+								<span style={mark}>{outcomeMark(r.status)}</span>
+								{r.text}
+								{r.status !== "met" && r.reason && <div className="muted" style={{ marginLeft: "1.4em", fontSize: 12 }}>{r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason}</div>}
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+			{tasks.length > 0 && (
+				<>
+					<div style={{ fontWeight: 600, margin: "6px 0 3px" }}>Plan — {tasks.filter((t) => t.status === "done").length} of {tasks.length} task{tasks.length === 1 ? "" : "s"} done</div>
+					<ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+						{tasks.map((t) => (
+							<li key={t.id} style={{ padding: "1px 0" }}>
+								<span style={mark}>{outcomeMark(t.status)}</span>
+								{t.title}
+								{t.by && t.by !== "plan" && <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>{t.by === "harness" ? "added by harness" : "split by harness"}</span>}
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</div>
+	);
+}
+
+function PlanTableRow({ e }: { e: RunEvent }) {
+	const ev = e.event;
+	const tasks = (Array.isArray(ev.tasks) ? ev.tasks : []) as PlanTableTask[];
+	const added = tasks.filter((t) => t.by === "harness").length;
+	const mark = (s: string) => (s === "done" ? "✓" : s === "in_progress" ? "▸" : s === "blocked" || s === "failed" ? "✗" : "○");
+	const cell: CSSProperties = { border: "1px solid var(--border)", padding: "3px 6px", verticalAlign: "top", textAlign: "left" };
+	return (
+		<ActionCard
+			icon={<span className="mono" style={{ color: "var(--accent)" }}>plan</span>}
+			title={<span className="mono muted">{`Plan${Number(ev.version) > 1 ? ` v${ev.version}` : ""} — ${tasks.length} task${tasks.length === 1 ? "" : "s"}${added ? ` (${added} added by the harness)` : ""}${ev.superseded ? ` · ${ev.superseded} superseded` : ""}`}</span>}
+			status={null}
+			done
+		>
+			<div style={{ overflowX: "auto" }}>
+				<table style={{ borderCollapse: "collapse", width: "100%", fontSize: "0.9em" }}>
+					<thead>
+						<tr>{["Task", "Steps", "Covers", "Checks", "After"].map((h) => <th key={h} style={{ ...cell, fontWeight: 600 }}>{h}</th>)}</tr>
+					</thead>
+					<tbody>
+						{tasks.map((t) => (
+							<tr key={t.id}>
+								<td style={cell}>
+									<span className="mono muted" style={{ marginRight: 6 }}>{t.id}</span>
+									<strong>{t.title}</strong>
+									<div className="muted" style={{ fontSize: "0.9em" }}>{t.status.replace("_", " ")}{t.by === "harness" ? " · added by harness" : t.by === "split" ? " · split off by harness" : ""}</div>
+								</td>
+								<td style={cell}>{t.steps.map((st) => <div key={st.id}><span className="muted" style={{ display: "inline-block", width: "1.2em" }}>{mark(st.status)}</span>{st.text}</div>)}</td>
+								<td style={{ ...cell, whiteSpace: "nowrap" }} className="mono">{t.covers.join(", ") || "—"}</td>
+								<td style={cell}>{t.checks.length || t.acceptance ? <>{t.checks.map((c, i) => <div key={i}>{c}</div>)}{t.acceptance ? <div className="muted">acceptance: {t.acceptance}</div> : null}</> : "—"}</td>
+								<td style={{ ...cell, whiteSpace: "nowrap" }} className="mono">{t.dependsOn.join(", ") || "—"}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</ActionCard>
+	);
+}
+
 function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, count }: { user: User; sessionId: string; e: RunEvent; events: RunEvent[]; runs: RunDoc[]; githubUrl?: string; onShowFailures?: (runId: string) => void; count?: number }) {
 	const ev = e.event;
 	const kind = KIND[ev.type] ?? ev.type;
@@ -793,6 +881,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 
 	if (ev.type === "check") return <CheckRow e={e} />;
 	if (ev.type === "harness-step") return <HarnessStepRow e={e} />;
+	if (ev.type === "plan-table") return <PlanTableRow e={e} />;
 	if (ev.type === "tool-finished") {
 		// Orphan finish (no matching tool-started in the window) — one muted line.
 		const ok = ev.ok !== false;
@@ -834,9 +923,21 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 	if (ev.type === "run-finished" && hasRunCompleted) return null;
 	if (ev.type === "run-completed" || ev.type === "run-finished") {
 		// Skip zero-diff churn (binary/.pyc artifacts) — not meaningful changes.
-		const files = events.filter(
-			(x) => x.runId === e.runId && x.event.type === "file-changed" && Number(x.event.added ?? 0) + Number(x.event.removed ?? 0) > 0,
-		);
+		// Per file: the host's net change since the run started where it has the file (file-tool writes); for a file
+		// only shell commands or the harness changed, the sum of the run's changes to it.
+		const finish = ev.type === "run-finished" ? ev : events.find((x) => x.runId === e.runId && x.event.type === "run-finished")?.event;
+		const net = new Map<string, { added: number; removed: number }>();
+		if (Array.isArray(finish?.files)) for (const f of finish.files as Array<{ path: string; added: number; removed: number }>) net.set(f.path, { added: f.added, removed: f.removed });
+		const summed = new Map<string, { added: number; removed: number }>();
+		for (const x of events) {
+			if (x.runId !== e.runId || x.event.type !== "file-changed" || net.has(String(x.event.path))) continue;
+			const t = summed.get(String(x.event.path)) ?? { added: 0, removed: 0 };
+			t.added += Number(x.event.added ?? 0);
+			t.removed += Number(x.event.removed ?? 0);
+			summed.set(String(x.event.path), t);
+		}
+		const files = [...net.values(), ...summed.values()].filter((f) => f.added + f.removed > 0);
+		const outcome = finish?.outcome as RunOutcome | undefined;
 		const checks = events.filter((x) => x.runId === e.runId && x.event.type === "check" && x.event.ok === true);
 		// Bubble up problems: failed tool calls + failed checks shouldn't hide
 		// behind a "Task completed" banner.
@@ -845,8 +946,8 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 			toolEvents.filter((x) => x.event.ok === false && !isRefusal(x.event as Record<string, unknown>)).length +
 			events.filter((x) => x.runId === e.runId && x.event.type === "check" && x.event.ok === false).length;
 		const refused = toolEvents.filter((x) => x.event.ok === false && isRefusal(x.event as Record<string, unknown>)).length;
-		const added = files.reduce((a, x) => a + Number(x.event.added ?? 0), 0);
-		const removed = files.reduce((a, x) => a + Number(x.event.removed ?? 0), 0);
+		const added = files.reduce((a, f) => a + f.added, 0);
+		const removed = files.reduce((a, f) => a + f.removed, 0);
 		const run = runs.find((r) => r.runId === e.runId);
 		const dur = run?.durationMs ? fmtDur(run.durationMs) : "";
 		const ts = fmtTime(e.at);
@@ -893,6 +994,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 					</div>
 				)}
 				{summary && <div className="result-summary"><Md text={summary} /></div>}
+				{outcome && <OutcomeList outcome={outcome} />}
 				{rollup.length > 0 && <div className="result-summary muted" style={{ fontSize: 12 }}>{rollup.join(" · ")}</div>}
 				<div className="result-stats">
 					{files.length > 0 && <div className="result-stat"><b>{files.length}</b><span className="muted">Files changed</span></div>}

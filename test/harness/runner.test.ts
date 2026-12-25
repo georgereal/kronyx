@@ -23,7 +23,7 @@ describe("harness event to run-view mapping", () => {
 		expect(paused!.questions).toEqual([question]);
 		toViewEvents({ type: "run.status", seq: 3, at: 0, runId: "r1", status: "running" } as never, st, 50);
 		const [later] = toViewEvents({ type: "run.status", seq: 4, at: 0, runId: "r1", status: "paused", reason: "max_turns" } as never, st, 50) as unknown as Array<{ text: string }>;
-		expect(later!.text).toBe("Paused (max_turns). Send a message to continue.");
+		expect(later!.text).toBe("Stopped at the turn limit after 0 turns. Send a message to continue.");
 	});
 
 	it("maps a failed run to run-failed with classification", () => {
@@ -235,5 +235,32 @@ describe("model calls in the chat", () => {
 		expect(reply).toContainEqual(expect.objectContaining({ type: "model-reply", turn: 3, text: "Reading it.", toolCalls: ["read_file"], usage: { inputTokens: 900, outputTokens: 12, cachedTokens: 0 } }));
 		// The raw response travels with the reply for the ⓘ pane.
 		expect(reply.find((e: { type: string; turn?: number }) => e.type === "model-reply" && e.turn === 3)).toHaveProperty("response.toolCalls");
+	});
+});
+
+describe("the plan table in the chat", () => {
+	it("shows once after a burst of plan changes, with the plan's live tasks", async () => {
+		const { toViewEvents } = await import("../../src/harness/core/runner");
+		const st = { turn: 0, runStart: 0, lastText: "", starts: new Map(), usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0 }, taskTitles: new Map(), taskSteps: new Map(), blocked: [] } as never;
+		let seq = 0;
+		const ev = (e: object) => ({ ...e, seq: ++seq, at: seq, runId: "r" }) as never;
+		const task = (id: string, extra: object = {}) => ({ id, title: `T ${id}`, acceptance: { kind: "command", command: "mvn -q compile && mvn -q test" }, dependsOn: [], status: "pending", evidence: [], steps: [{ id: "s1", text: "Write it", status: "pending", callIds: [] }], covers: ["r1"], checks: [{ kind: "run", command: 'mvn -q compile && java -cp "x" a.T in.csv', expect: ["row"] }], ...extra });
+		const views = [
+			ev({ type: "task.created", task: task("inv1") }),
+			ev({ type: "steer.note", rule: "x", text: "n" }),
+			ev({ type: "task.updated", id: "inv1", to: "stale" }),
+			ev({ type: "task.created", task: task("t1") }),
+			ev({ type: "task.created", task: task("example", { dependsOn: ["t1"] }) }),
+			ev({ type: "task.created", task: task("x1", { origin: "divergence" }) }),
+			ev({ type: "tool.finished", callId: "c", name: "task_replace", ok: true, output: "ok" }),
+			ev({ type: "step.updated", taskId: "t1", stepId: "s1", to: "done", callIds: [] }),
+			ev({ type: "tool.finished", callId: "d", name: "write_file", ok: true, output: "ok" }),
+		].flatMap((e) => toViewEvents(e, st, 0)).filter((v) => (v as { type: string }).type === "plan-table") as Array<{ version: number; tasks: Array<{ id: string; by: string; checks: string[]; acceptance?: string }>; superseded: number }>;
+		expect(views.map((v) => v.version)).toEqual([1, 2]);
+		expect(views[1]!.tasks.map((t) => t.id)).toEqual(["t1", "example"]);
+		expect(views[1]!.superseded).toBe(1);
+		expect(views[1]!.tasks[1]!.by).toBe("harness");
+		expect(views[1]!.tasks[0]!.checks).toEqual(['`java a.T in.csv` succeeds showing "row"']);
+		expect(views[1]!.tasks[0]!.acceptance).toBe("mvn -q test");
 	});
 });

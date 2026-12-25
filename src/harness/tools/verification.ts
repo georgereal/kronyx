@@ -78,9 +78,43 @@ export const FILTER_HID_OUTCOME_NOTE = "the grep in this pipeline matched nothin
  *  compile — verify-before-reconstruction then refused the real compile three times. */
 export const CHAIN_STOPPED_MARK = "the build/test did not run: an earlier command in the && chain failed";
 
-/** True when a verification's output says its own outcome is unknown. */
+/** Marker the shell tool writes when the build/test of an `&&` chain passed and a program the chain ran after it
+ *  exited non-zero. nemotron adv-v10-plan-r27 T6: `mvn -q compile … && java … input.txt` printed the program's own
+ *  "unsupported file extension" error (the behaviour the request asks for) and exited 1; the harness read a failed
+ *  compile, quoted the program's message as "javac's message as-is" for three turns, and refused two compiles. */
+export const PROGRAM_FAILED_MARK = "the build passed; the program this command ran after it exited non-zero";
+
+/** True when a verification's output says its own outcome is unknown, or that the failure was not the build's. */
 export function verificationOutcomeHidden(output: string | undefined): boolean {
-	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK) || output.includes(CHAIN_STOPPED_MARK));
+	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK) || output.includes(CHAIN_STOPPED_MARK) || output.includes(PROGRAM_FAILED_MARK));
+}
+
+/** Lines a build tool or compiler prints when it fails. */
+const BUILD_FAILED = /^\[ERROR\]|BUILD FAILURE|BUILD FAILED|^FAILURE:|COMPILATION ERROR|npm ERR!|error TS\d+|\.\w+:\d+: error:|^error(?:\[E\d+\])?: |^Tests run:.*(?:Failures: [1-9]|Errors: [1-9])/m;
+
+/** Executables that only report on what ran before them (`echo "EXIT: $?"`, `true`): never the failing program. */
+const REPORTERS = new Set(["echo", "printf", "true", "false", "cat", "tail", "head", "tee"]);
+
+/** The program that failed after a passing build/test in a `&&` chain, or undefined. Claimed only when every
+ *  segment from the last build/test to that program is joined by `&&` (so the program ran only because the build
+ *  passed) and the output carries none of the build tool's failure lines. */
+export function programFailedAfterBuild(command: string, output: string): string | undefined {
+	if (BUILD_FAILED.test(output)) return undefined;
+	// Quoted text and `$(…)` are not shell control flow.
+	const flat = command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''").replace(/\$\([^()]*\)/g, "''");
+	const parts = flat.split(/(&&|\|\||;|\n|\|)/);
+	const segments: Array<{ text: string; joinedBy: string }> = [];
+	for (let i = 0; i < parts.length; i += 2) segments.push({ text: parts[i]!.trim(), joinedBy: i ? parts[i - 1]! : "" });
+	const lastBuild = segments.map((s) => isVerificationCommand(s.text)).lastIndexOf(true);
+	if (lastBuild < 0) return undefined;
+	for (let j = lastBuild + 1; j < segments.length; j++) {
+		const seg = segments[j]!;
+		if (seg.joinedBy !== "&&") return undefined;
+		const exe = (seg.text.split(/\s+/).find((w) => w && !/^\w+=/.test(w)) ?? "").replace(/^.*\//, "");
+		if (!exe || exe === "cd" || REPORTERS.has(exe)) continue;
+		return exe;
+	}
+	return undefined;
 }
 
 /** Lines a build tool or compiler prints once it has started. */

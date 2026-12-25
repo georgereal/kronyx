@@ -1212,8 +1212,9 @@
 	};
 
 	/** Per-run counters for the summary card — reset on run-started. */
-	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map() };
-	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map() }; runOutcomes.length = 0; };
+	/** `edits`: every file change of the run in order, with the turn it happened in — the card's per-turn list. */
+	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map(), edits: /** @type {any[]} */ ([]) };
+	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map(), edits: [] }; runOutcomes.length = 0; };
 	/** Ordered (key, ok) outcome log for resolution-aware failure accounting —
 	 *  iteration failures resolve when the same target later succeeds. */
 	const runOutcomes = /** @type {{key: string, ok: boolean, label: string}[]} */ ([]);
@@ -1234,6 +1235,78 @@
 			else if (g.fails) { unresolvedFails += g.fails; unresolvedKeys.push(g.fails > 1 ? `${g.label} ×${g.fails}` : g.label); }
 		}
 		return { resolvedFails, unresolvedFails, unresolvedKeys };
+	};
+	/** Net change per file: the host's (text before the run vs now) where it has the file, else the sum of the run's
+	 *  changes to it. Returns {path, added, removed}. */
+	const runFiles = (/** @type {any} */ hostFiles = undefined, /** @type {any[]} */ edits = []) => {
+		const out = new Map();
+		if (Array.isArray(hostFiles)) for (const f of hostFiles) out.set(f.path, { path: f.path, added: f.added || 0, removed: f.removed || 0 });
+		const summed = new Map();
+		for (const e of edits) {
+			if (out.has(e.path)) continue;
+			const t = summed.get(e.path) ?? { path: e.path, added: 0, removed: 0 };
+			t.added += e.added;
+			t.removed += e.removed;
+			summed.set(e.path, t);
+		}
+		return [...out.values(), ...summed.values()];
+	};
+	/** The run's file changes turn by turn: what each turn changed, and who (a file tool, a shell command, the harness). */
+	const renderEditsByTurn = (/** @type {any[]} */ edits = []) => {
+		const box = el("details", "result-turns");
+		const turns = new Set(edits.map((e) => e.turn));
+		box.appendChild(el("summary", "muted", `Changes by turn — ${edits.length} change${edits.length === 1 ? "" : "s"} over ${turns.size} turn${turns.size === 1 ? "" : "s"}`));
+		const list = el("ul", "outcome-list");
+		for (const e of edits) {
+			const li = el("li", "outcome-item");
+			li.appendChild(el("span", "turn-no muted", e.turn ? `T${e.turn}` : "·"));
+			li.appendChild(el("span", "outcome-text", `${e.kind === "created" ? "✚" : e.kind === "deleted" ? "✖" : "✎"} ${e.path}`));
+			const st = el("span", "file-stats");
+			if (e.counted) {
+				if (e.added) st.appendChild(el("span", "stat-add", `+${e.added}`));
+				if (e.removed) st.appendChild(el("span", "stat-del", `−${e.removed}`));
+				if (!e.added && !e.removed) st.appendChild(el("span", "muted", "no change"));
+			} else st.appendChild(el("span", "muted", "lines not counted"));
+			li.appendChild(st);
+			if (e.by) li.appendChild(el("span", "plan-by", e.by === "harness" ? "harness" : "shell"));
+			list.appendChild(li);
+		}
+		box.appendChild(list);
+		return box;
+	};
+	/** What the run accomplished, from the harness: each requirement of the request with its verdict, then the plan's tasks. */
+	const renderOutcome = (/** @type {any} */ outcome = undefined) => {
+		const box = el("div", "result-outcome");
+		const mark = (/** @type {string} */ s = "") => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
+		const reqs = Array.isArray(outcome.requirements) ? outcome.requirements : [];
+		if (reqs.length) {
+			const met = reqs.filter((/** @type {any} */ r = undefined) => r.status === "met").length;
+			box.appendChild(el("div", "outcome-head", `Requirements — ${met} of ${reqs.length} met`));
+			const list = el("ul", "outcome-list");
+			for (const r of reqs) {
+				const li = el("li", `outcome-item ${r.status}`);
+				li.appendChild(el("span", "outcome-mark", mark(r.status)));
+				li.appendChild(el("span", "outcome-text", r.text));
+				if (r.status !== "met" && r.reason) li.appendChild(el("div", "outcome-reason muted", r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason));
+				list.appendChild(li);
+			}
+			box.appendChild(list);
+		}
+		const tasks = Array.isArray(outcome.tasks) ? outcome.tasks : [];
+		if (tasks.length) {
+			const done = tasks.filter((/** @type {any} */ t = undefined) => t.status === "done").length;
+			box.appendChild(el("div", "outcome-head", `Plan — ${done} of ${tasks.length} task${tasks.length === 1 ? "" : "s"} done`));
+			const list = el("ul", "outcome-list");
+			for (const t of tasks) {
+				const li = el("li", `outcome-item ${t.status}`);
+				li.appendChild(el("span", "outcome-mark", mark(t.status)));
+				li.appendChild(el("span", "outcome-text", t.title));
+				if (t.by !== "plan") li.appendChild(el("span", "plan-by", t.by === "harness" ? "added by harness" : "split by harness"));
+				list.appendChild(li);
+			}
+			box.appendChild(list);
+		}
+		return box;
 	};
 	/** Resolution key: file operations group by path, commands by normalized invocation. */
 	const outcomeKey = (/** @type {any} */ name = undefined, /** @type {any} */ input = undefined) => {
@@ -2458,6 +2531,7 @@
 				groupStats.removed += msg.removed || 0;
 				if ((msg.added || 0) + (msg.removed || 0) > 0) groupStats.files.add(msg.path);
 				runStats.files.set(msg.path, { added: msg.added || 0, removed: msg.removed || 0 });
+				runStats.edits.push({ turn: iterMax ? iterMax - iterMin + 1 : 0, path: msg.path, kind: msg.kind, added: msg.added || 0, removed: msg.removed || 0, by: msg.by, counted: msg.added !== undefined || msg.removed !== undefined });
 				updateGroupTitle("Working for");
 				const pending = takePending(msg.path);
 				if (msg.diff || pending) {
@@ -2468,7 +2542,8 @@
 					break;
 				}
 				const row = el("div", "step file");
-				row.appendChild(el("span", "file-name", `${msg.kind === "created" ? "✚" : "✎"} ${msg.path}`));
+				row.appendChild(el("span", "file-name", `${msg.kind === "created" ? "✚" : msg.kind === "deleted" ? "✖" : "✎"} ${msg.path}`));
+				if (msg.by) row.appendChild(el("span", "file-by muted", msg.by === "harness" ? "by the harness" : "by a shell command"));
 				if (msg.added || msg.removed) {
 					const stats = el("span", "file-stats");
 					if (msg.added) stats.appendChild(el("span", "stat-add", `+${msg.added}`));
@@ -2495,6 +2570,65 @@
 				summary.appendChild(hstat);
 				card.appendChild(summary);
 				if (msg.detail) card.appendChild(el("pre", "io", msg.detail));
+				add(card);
+				break;
+			}
+			case "plan-table": {
+				// The whole plan each time it changes: one row per live task, its steps, what it covers, its checks.
+				// The newest table stays open; earlier ones collapse to their one-line summary.
+				ensureSegment();
+				for (const prev of document.querySelectorAll("details.plan-table[open]")) /** @type {any} */ (prev).open = false;
+				const card = el("details", "step plan-table");
+				card.open = true;
+				const summary = el("summary");
+				summary.appendChild(el("span", "twisty", "›"));
+				summary.appendChild(el("span", "tool-name harness-badge", "plan"));
+				const tasks = Array.isArray(msg.tasks) ? msg.tasks : [];
+				const added = tasks.filter((/** @type {any} */ t = undefined) => t.by === "harness").length;
+				summary.appendChild(el("span", "tool-arg", `Plan ${msg.version > 1 ? `v${msg.version}` : ""} — ${tasks.length} task${tasks.length === 1 ? "" : "s"}${added ? ` (${added} added by the harness)` : ""}${msg.superseded ? ` · ${msg.superseded} superseded` : ""}`.replace("Plan  —", "Plan —")));
+				card.appendChild(summary);
+				const wrap = el("div", "plan-table-wrap");
+				const table = el("table", "plan-grid");
+				const head = el("tr");
+				for (const h of ["Task", "Steps", "Covers", "Checks", "After"]) head.appendChild(el("th", "", h));
+				table.appendChild(el("thead")).appendChild(head);
+				const body = el("tbody");
+				const mark = (/** @type {string} */ status = "") => (status === "done" ? "✓" : status === "in_progress" ? "▸" : status === "blocked" || status === "failed" ? "✗" : "○");
+				for (const t of tasks) {
+					const row = el("tr", `plan-row ${t.status}`);
+					const name = el("td", "plan-task");
+					name.appendChild(el("span", "plan-id", t.id));
+					name.appendChild(el("span", "plan-title", t.title));
+					const meta = el("div", "plan-meta");
+					meta.appendChild(el("span", `plan-status ${t.status}`, String(t.status).replace("_", " ")));
+					if (t.by === "harness") meta.appendChild(el("span", "plan-by", "added by harness"));
+					if (t.by === "split") meta.appendChild(el("span", "plan-by", "split off by harness"));
+					name.appendChild(meta);
+					row.appendChild(name);
+					const steps = el("td", "plan-steps");
+					const ol = el("ol");
+					for (const st of t.steps || []) {
+						const li = el("li", `plan-step ${st.status}`);
+						li.appendChild(el("span", "plan-mark", mark(st.status)));
+						li.appendChild(el("span", "", st.text));
+						ol.appendChild(li);
+					}
+					steps.appendChild(ol);
+					row.appendChild(steps);
+					row.appendChild(el("td", "plan-covers", (t.covers || []).join(", ") || "—"));
+					const checks = el("td", "plan-checks");
+					const ul = el("ul");
+					for (const c of t.checks || []) ul.appendChild(el("li", "", c));
+					if (t.acceptance) ul.appendChild(el("li", "plan-accept", `acceptance: ${t.acceptance}`));
+					if (!ul.childNodes.length) checks.textContent = "—";
+					else checks.appendChild(ul);
+					row.appendChild(checks);
+					row.appendChild(el("td", "plan-after", (t.dependsOn || []).join(", ") || "—"));
+					body.appendChild(row);
+				}
+				table.appendChild(body);
+				wrap.appendChild(table);
+				card.appendChild(wrap);
 				add(card);
 				break;
 			}
@@ -2722,13 +2856,15 @@
 				const issues = resolution.unresolvedFails;
 				settlePending("Interrupted");
 				// Zero-diff churn (binary/.pyc) isn't a meaningful change.
-				const files = [...runStats.files.values()].filter((f) => f.added + f.removed > 0);
+				// Per file: the host's net change since the run started where it has one (file-tool writes); for a file
+				// only shell commands or the harness changed, the sum of those turns' changes.
+				const files = runFiles(msg.files, runStats.edits).filter((/** @type {any} */ f = undefined) => f.added + f.removed > 0);
 				const added = files.reduce((a, f) => a + f.added, 0);
 				const removed = files.reduce((a, f) => a + f.removed, 0);
 				const card = el("div", `step done result-card${stopped ? " stopped" : ""}${pausedRun ? " paused" : ""}${issues ? " has-issues" : ""}`);
 				const title = el("div", "result-title");
 				title.appendChild(el("span", stopped ? "stop-circle" : pausedRun ? "pause-circle" : "check-circle", stopped ? "■" : pausedRun ? "⏸" : "✓"));
-				title.appendChild(el("span", "result-heading", stopped ? "Stopped" : pausedRun ? "Waiting for input" : msg.status === "completed" || msg.status === "success" ? "Task completed" : `Finished (${msg.status})`));
+				title.appendChild(el("span", "result-heading", stopped ? "Stopped" : pausedRun ? (msg.questions?.length ? "Waiting for your answer" : "Paused") : msg.status === "completed" || msg.status === "success" ? "Task completed" : `Finished (${msg.status})`));
 				const pill = stopped
 					? el("span", "status-pill stopped", "Stopped")
 					: pausedRun
@@ -2752,6 +2888,7 @@
 					rs.appendChild(md);
 					card.appendChild(rs);
 				}
+				if (msg.outcome) card.appendChild(renderOutcome(msg.outcome));
 				const stats = el("div", "result-stats");
 				const stat = (/** @type {any} */ val = undefined, /** @type {any} */ cls = undefined, /** @type {any} */ label = undefined) => {
 					const d = el("div", "result-stat");
@@ -2770,6 +2907,7 @@
 				if (runStats.checksPassed) stats.appendChild(stat(runStats.checksPassed, "", "Checks passed"));
 				if (issues) stats.appendChild(stat(issues, "stat-del", "Failed"));
 				card.appendChild(stats);
+				if (showDiff && runStats.edits.length) card.appendChild(renderEditsByTurn(runStats.edits));
 				const foot = el("div", "result-foot muted");
 				const steps = iterMax ? iterMax - iterMin + 1 : msg.iterations;
 				foot.textContent = `${secs ? `${secs}s · ` : ""}${steps} step(s)`;

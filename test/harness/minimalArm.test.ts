@@ -67,7 +67,10 @@ describe("arm minimal: rollback after two failing builds", () => {
 		await loop.run("make T return one");
 		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe(good);
 		expect(JSON.stringify(requests.at(-1)!.messages)).toContain("back to the text they had when the build last passed");
-		expect(JSON.stringify(requests.at(-1)!.messages)).toContain("the failing edits' first error was [ERROR] /w/src/T.java:[2,35] illegal start of expression");
+		// The failing edits' error without the workspace path or a line number of text that is gone (r28).
+		const sent = JSON.stringify(requests.at(-1)!.messages);
+		expect(sent).toMatch(/Make the next change against that text, as a smaller step\. (?:What failed in those edits|Their first error: illegal start of expression in T\.java)/);
+		expect(sent).not.toContain("/w/src/T.java:[2,35]");
 		// The restore is logged as the harness's own change and the build runs again on the restored text.
 		expect(JSON.stringify(requests.at(-1)!.messages)).toContain("The build was run again on it and passes.");
 	});

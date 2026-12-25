@@ -150,6 +150,98 @@ const matchLayer = (rules: PermissionRules, toolName: string, target: string): P
  * rule matches (caller falls back to mode defaults).
  */
 export function evaluate(layers: PermissionLayers, toolName: string, input: unknown, mode?: string): PermissionDecision {
+	// A shell command is as permitted as its least permitted part: `npm run test:unit && rm -rf /tmp/x` is denied by a
+	// deny on `rm -rf *`, and an allow on `npm run test:*` does not allow what follows the `&&`.
+	if (toolName === "run_command" || toolName === "start_process") {
+		const whole = ruleTarget(toolName, input);
+		const parts = commandParts(whole);
+		if (parts.length > 1) {
+			const decisions = [whole, ...parts].map((cmd) => evaluateOne(layers, toolName, { ...((input ?? {}) as object), command: cmd }, mode));
+			if (decisions.includes("deny")) return "deny";
+			if (decisions.includes("ask")) return "ask";
+			return decisions.slice(1).every((d) => d === "allow") ? "allow" : undefined;
+		}
+	}
+	return evaluateOne(layers, toolName, input, mode);
+}
+
+/**
+ * The simple commands a shell command line runs: split at `&&`, `||`, `;`, `|`, `&` and newlines outside quotes, plus
+ * the commands inside `$(…)`, backticks and `sh -c "…"` / `bash -c '…'`. Each part is trimmed; empty parts are dropped.
+ */
+export function commandParts(command: string): string[] {
+	const out: string[] = [];
+	const push = (part: string) => {
+		const t = part.trim();
+		if (!t) return;
+		out.push(t);
+		// The script a shell is told to run is a command line of its own.
+		const inner = /^(?:\S*\/)?(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c\s+(["'])([\s\S]*)\1\s*$/.exec(t);
+		if (inner) for (const p of commandParts(inner[2]!)) out.push(p);
+	};
+	let cur = "";
+	let quote: string | undefined;
+	for (let i = 0; i < command.length; i++) {
+		const c = command[i]!;
+		if (quote) {
+			cur += c;
+			if (c === "\\" && quote === '"' && i + 1 < command.length) cur += command[++i];
+			else if (c === quote) quote = undefined;
+			// Command substitution runs even inside double quotes.
+			if (quote === '"' && c === "$" && command[i + 1] === "(") {
+				const end = closingParen(command, i + 1);
+				for (const p of commandParts(command.slice(i + 2, end))) out.push(p);
+			} else if (quote === '"' && c === "`") {
+				const end = command.indexOf("`", i + 1);
+				const stop = end < 0 ? command.length : end;
+				for (const p of commandParts(command.slice(i + 1, stop))) out.push(p);
+				cur += command.slice(i + 1, stop + 1);
+				i = stop;
+			}
+			continue;
+		}
+		if (c === "'" || c === '"') { quote = c; cur += c; continue; }
+		if (c === "\\" && i + 1 < command.length) { cur += c + command[++i]; continue; }
+		if (c === "$" && command[i + 1] === "(") {
+			const end = closingParen(command, i + 1);
+			for (const p of commandParts(command.slice(i + 2, end))) out.push(p);
+			cur += command.slice(i, end + 1);
+			i = end;
+			continue;
+		}
+		if (c === "`") {
+			const end = command.indexOf("`", i + 1);
+			const stop = end < 0 ? command.length : end;
+			for (const p of commandParts(command.slice(i + 1, stop))) out.push(p);
+			cur += command.slice(i, stop + 1);
+			i = stop;
+			continue;
+		}
+		if (c === "\n" || c === ";" || c === "|" || c === "&") {
+			// `2>&1` and `>&2` are redirections, not separators.
+			if (c === "&" && (command[i - 1] === ">" || command[i + 1] === ">")) { cur += c; continue; }
+			push(cur);
+			cur = "";
+			if ((c === "&" || c === "|") && command[i + 1] === c) i++;
+			continue;
+		}
+		cur += c;
+	}
+	push(cur);
+	return out;
+}
+
+/** Index of the `)` closing the `(` at `open`, counting nesting; the end of the string when it never closes. */
+function closingParen(text: string, open: number): number {
+	let depth = 0;
+	for (let i = open; i < text.length; i++) {
+		if (text[i] === "(") depth++;
+		else if (text[i] === ")" && --depth === 0) return i;
+	}
+	return text.length;
+}
+
+function evaluateOne(layers: PermissionLayers, toolName: string, input: unknown, mode?: string): PermissionDecision {
 	let target = ruleTarget(toolName, input);
 	let ruleName = toolName;
 	// MCP tools are named `mcp_<server>_<tool>` — rules match the server as the

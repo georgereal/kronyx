@@ -224,6 +224,25 @@ function methodsOf(text: string): Array<{ name: string; params: string; line: nu
 	return out;
 }
 
+/** A method `name` with `arity` parameters that another Java file of the workspace declares, with its modifiers, from
+ *  the point of view of `from` (its package decides whether a package-private method is visible). */
+function elsewhereMethod(ws: Workspace | undefined, name: string, arity: number, from: string, fromText: string): { cls: string; file: string; line: number; decl: string; isStatic: boolean; isPrivate: boolean } | undefined {
+	const pkg = (t: string) => /^\s*package\s+([\w.]+)\s*;/m.exec(t)?.[1] ?? "";
+	const here = pkg(fromText);
+	const fromName = from.split("/").pop();
+	for (const f of ws?.files ?? []) {
+		if (!/\.java$/.test(f.path) || f.path.split("/").pop() === fromName) continue;
+		const m = methodsOf(f.text).find((x) => x.name === name && (x.params ? x.params.split(",").length : 0) === arity);
+		if (!m) continue;
+		const declLine = (f.text.split("\n")[m.line - 1] ?? "").trim().replace(/\s*\{.*$/, "");
+		const isPrivate = /\bprivate\b/.test(declLine);
+		const isPublic = /\bpublic\b/.test(declLine);
+		if (!isPrivate && !isPublic && pkg(f.text) !== here) continue;
+		return { cls: classOfFile(f.path), file: f.path.split("/").pop()!, line: m.line, decl: declLine, isStatic: /\bstatic\b/.test(declLine), isPrivate };
+	}
+	return undefined;
+}
+
 /** Fields and constructor parameters of a class declared in this file (top-level or nested), by simple name. */
 function classMembers(text: string, cls: string): { fields: string[]; ctors: string[][] } | undefined {
 	const code = blankStringsAndComments(text);
@@ -684,6 +703,10 @@ export function escapeFix(src: string): { line: string; bad: string[]; regex: bo
 	const bad: string[] = [];
 	const line = src.replace(/"(?:\\.|[^"\\\n])*"/g, (lit) =>
 		lit.replace(/(\\+)([^\\])/g, (all, run: string, ch: string) => {
+			// In a regex string a single `\s` or `\b` compiles, but it is a space or a backspace, not the regex's class or
+			// boundary. The corrected line doubles them too, as the hint's own rule says (nemotron adv-v10-plan-r28 T32: the
+			// line kept `\s` single next to `\\[`, and the model's repair doubled some escapes and missed others).
+			if (regex && run.length === 1 && /[sb]/.test(ch)) return `\\\\${ch}`;
 			if (run.length % 2 === 0 || /[btnfrs"'0-7u]/.test(ch)) return all;
 			bad.push(`\\${ch}`);
 			if (run.length >= 3) return `${run.slice(1)}${ch}`;
@@ -1035,6 +1058,16 @@ function hintFor(e: CompileError, text: string | undefined, all: CompileError[],
 			const near = own.map((m) => ({ m, d: editDistance(m.name.toLowerCase(), method[1]!.toLowerCase()) })).filter((x) => x.d <= 2).sort((a, b) => a.d - b.d)[0];
 			if (near) return `This file declares no \`${method[1]}\`; it has \`${near.m.name}(${near.m.params})\` at line ${near.m.line}. Call that, or declare \`${method[1]}\`.`;
 			const arity = method[2]!.trim() ? method[2]!.split(",").length : 0;
+			// Another class of the project declares it: call that one. A copy declared here would make the tests check the
+			// copy, not the program (nemotron adv-v10-plan-r29 T29–T34: "This file declares no method `parseFilesize`:
+			// declare it" while ThreadEstimator declared it static in the same package, and the model copied four methods
+			// into the test).
+			const there = elsewhereMethod(ws, method[1]!, arity, e.path, text);
+			if (there) return there.isPrivate
+				? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}), but it is private, so this file cannot call it. Drop \`private\` there and call \`${there.cls}.${method[1]}(…)\` here; a copy declared in this file would be checked instead of ${there.cls}'s.`
+				: !there.isStatic
+					? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}) as an instance method: call it on a \`${there.cls}\` object. Do not declare a copy here.`
+					: `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}): call it as \`${there.cls}.${method[1]}(…)\`${src ? `; ${at(e.line)} becomes ${quote(src.trim().replace(new RegExp(`(^|[^\\w.])${method[1]}\\s*\\(`, "g"), `$1${there.cls}.${method[1]}(`), 200)}` : ""}. Do not declare a copy here: it would be checked instead of ${there.cls}'s.`;
 			const fit = own.filter((m) => (m.params ? m.params.split(",").length : 0) === arity && m.name !== "main");
 			// The declaration as the call uses it: `!m(…)` or `if (m(…))` wants a boolean, `T v = m(…)` a T; the class's
 			// closing `}` is where it goes (nemotron adv-v10-plan-r22: "declare it (`private static … m(String)`)" left the

@@ -27814,6 +27814,86 @@ Please report this to https://github.com/markedjs/marked.`, e) {
       }
     );
   }
+  var outcomeMark = (s) => s === "met" || s === "done" ? "\u2713" : s === "unmet" || s === "blocked" || s === "failed" ? "\u2717" : s === "in_progress" ? "\u25B8" : "\u25CB";
+  function OutcomeList({ outcome }) {
+    const reqs = outcome.requirements ?? [];
+    const tasks = outcome.tasks ?? [];
+    const mark = { display: "inline-block", width: "1.4em" };
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-summary", style: { fontSize: 13 }, children: [
+      reqs.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { fontWeight: 600, margin: "6px 0 3px" }, children: [
+          "Requirements \u2014 ",
+          reqs.filter((r) => r.status === "met").length,
+          " of ",
+          reqs.length,
+          " met"
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("ul", { style: { listStyle: "none", margin: 0, padding: 0 }, children: reqs.map((r) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("li", { style: { padding: "1px 0" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: mark, children: outcomeMark(r.status) }),
+          r.text,
+          r.status !== "met" && r.reason && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "muted", style: { marginLeft: "1.4em", fontSize: 12 }, children: r.reason.length > 220 ? `${r.reason.slice(0, 220)}\u2026` : r.reason })
+        ] }, r.id)) })
+      ] }),
+      tasks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { style: { fontWeight: 600, margin: "6px 0 3px" }, children: [
+          "Plan \u2014 ",
+          tasks.filter((t) => t.status === "done").length,
+          " of ",
+          tasks.length,
+          " task",
+          tasks.length === 1 ? "" : "s",
+          " done"
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("ul", { style: { listStyle: "none", margin: 0, padding: 0 }, children: tasks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("li", { style: { padding: "1px 0" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: mark, children: outcomeMark(t.status) }),
+          t.title,
+          t.by && t.by !== "plan" && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", style: { marginLeft: 6, fontSize: 12 }, children: t.by === "harness" ? "added by harness" : "split by harness" })
+        ] }, t.id)) })
+      ] })
+    ] });
+  }
+  function PlanTableRow({ e }) {
+    const ev = e.event;
+    const tasks = Array.isArray(ev.tasks) ? ev.tasks : [];
+    const added = tasks.filter((t) => t.by === "harness").length;
+    const mark = (s) => s === "done" ? "\u2713" : s === "in_progress" ? "\u25B8" : s === "blocked" || s === "failed" ? "\u2717" : "\u25CB";
+    const cell = { border: "1px solid var(--border)", padding: "3px 6px", verticalAlign: "top", textAlign: "left" };
+    return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      ActionCard,
+      {
+        icon: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "mono", style: { color: "var(--accent)" }, children: "plan" }),
+        title: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "mono muted", children: `Plan${Number(ev.version) > 1 ? ` v${ev.version}` : ""} \u2014 ${tasks.length} task${tasks.length === 1 ? "" : "s"}${added ? ` (${added} added by the harness)` : ""}${ev.superseded ? ` \xB7 ${ev.superseded} superseded` : ""}` }),
+        status: null,
+        done: true,
+        children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { style: { overflowX: "auto" }, children: /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("table", { style: { borderCollapse: "collapse", width: "100%", fontSize: "0.9em" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("thead", { children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tr", { children: ["Task", "Steps", "Covers", "Checks", "After"].map((h) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("th", { style: { ...cell, fontWeight: 600 }, children: h }, h)) }) }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("tbody", { children: tasks.map((t) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("tr", { children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("td", { style: cell, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "mono muted", style: { marginRight: 6 }, children: t.id }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("strong", { children: t.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "muted", style: { fontSize: "0.9em" }, children: [
+                t.status.replace("_", " "),
+                t.by === "harness" ? " \xB7 added by harness" : t.by === "split" ? " \xB7 split off by harness" : ""
+              ] })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { style: cell, children: t.steps.map((st2) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", style: { display: "inline-block", width: "1.2em" }, children: mark(st2.status) }),
+              st2.text
+            ] }, st2.id)) }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { style: { ...cell, whiteSpace: "nowrap" }, className: "mono", children: t.covers.join(", ") || "\u2014" }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { style: cell, children: t.checks.length || t.acceptance ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [
+              t.checks.map((c2, i) => /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { children: c2 }, i)),
+              t.acceptance ? /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "muted", children: [
+                "acceptance: ",
+                t.acceptance
+              ] }) : null
+            ] }) : "\u2014" }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("td", { style: { ...cell, whiteSpace: "nowrap" }, className: "mono", children: t.dependsOn.join(", ") || "\u2014" })
+          ] }, t.id)) })
+        ] }) })
+      }
+    );
+  }
   function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, count }) {
     const ev = e.event;
     const kind = KIND[ev.type] ?? ev.type;
@@ -27951,6 +28031,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
     }
     if (ev.type === "check") return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(CheckRow, { e });
     if (ev.type === "harness-step") return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(HarnessStepRow, { e });
+    if (ev.type === "plan-table") return /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(PlanTableRow, { e });
     if (ev.type === "tool-finished") {
       const ok = ev.ok !== false;
       return /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "ev-line muted", children: [
@@ -27988,15 +28069,25 @@ Please report this to https://github.com/markedjs/marked.`, e) {
     const hasRunCompleted = events.some((x2) => x2.runId === e.runId && x2.event.type === "run-completed");
     if (ev.type === "run-finished" && hasRunCompleted) return null;
     if (ev.type === "run-completed" || ev.type === "run-finished") {
-      const files = events.filter(
-        (x2) => x2.runId === e.runId && x2.event.type === "file-changed" && Number(x2.event.added ?? 0) + Number(x2.event.removed ?? 0) > 0
-      );
+      const finish = ev.type === "run-finished" ? ev : events.find((x2) => x2.runId === e.runId && x2.event.type === "run-finished")?.event;
+      const net = /* @__PURE__ */ new Map();
+      if (Array.isArray(finish?.files)) for (const f of finish.files) net.set(f.path, { added: f.added, removed: f.removed });
+      const summed = /* @__PURE__ */ new Map();
+      for (const x2 of events) {
+        if (x2.runId !== e.runId || x2.event.type !== "file-changed" || net.has(String(x2.event.path))) continue;
+        const t = summed.get(String(x2.event.path)) ?? { added: 0, removed: 0 };
+        t.added += Number(x2.event.added ?? 0);
+        t.removed += Number(x2.event.removed ?? 0);
+        summed.set(String(x2.event.path), t);
+      }
+      const files = [...net.values(), ...summed.values()].filter((f) => f.added + f.removed > 0);
+      const outcome = finish?.outcome;
       const checks = events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === true);
       const toolEvents = events.filter((x2) => x2.runId === e.runId && x2.event.type === "tool-finished");
       const issues = toolEvents.filter((x2) => x2.event.ok === false && !isRefusal(x2.event)).length + events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === false).length;
       const refused = toolEvents.filter((x2) => x2.event.ok === false && isRefusal(x2.event)).length;
-      const added = files.reduce((a3, x2) => a3 + Number(x2.event.added ?? 0), 0);
-      const removed = files.reduce((a3, x2) => a3 + Number(x2.event.removed ?? 0), 0);
+      const added = files.reduce((a3, f) => a3 + f.added, 0);
+      const removed = files.reduce((a3, f) => a3 + f.removed, 0);
       const run = runs.find((r) => r.runId === e.runId);
       const dur = run?.durationMs ? fmtDur(run.durationMs) : "";
       const ts = fmtTime(e.at);
@@ -28039,6 +28130,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
           " refused by harness policy \u2014 the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement."
         ] }),
         summary && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Md, { text: summary }) }),
+        outcome && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(OutcomeList, { outcome }),
         rollup.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary muted", style: { fontSize: 12 }, children: rollup.join(" \xB7 ") }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stats", children: [
           files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [

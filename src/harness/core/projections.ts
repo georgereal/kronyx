@@ -4,7 +4,7 @@
  */
 
 import type { ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
-import type { ExampleSite } from "./contracts/events";
+import type { ExampleSite, RowProbe } from "./contracts/events";
 import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
@@ -136,6 +136,8 @@ export interface RequirementsState {
 	keyed?: boolean;
 	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
 	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string }>;
+	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
+	probes?: Record<string, { seq: number } & RowProbe>;
 	/** The latest run of the request's own example (example.result). */
 	example?: { seq: number; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite };
 }
@@ -454,6 +456,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		case "check.result":
 			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } } };
+			break;
+		case "probe.result":
+			if (requirements) requirements = { ...requirements, probes: { ...(requirements.probes ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ...event.probe } } };
 			break;
 		case "workspace.changed":
 			fileChanges = [...(fileChanges ?? []), { seq: event.seq, ...(event.callId ? { callId: event.callId } : {}), changes: event.changes }];

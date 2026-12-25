@@ -69,7 +69,16 @@ export type RunViewEvent =
 	| { type: "reasoning"; iteration: number; text: string; redacted?: boolean }
 	| { type: "tool-started"; id: string; name: string; input: unknown; iteration?: number }
 	| { type: "tool-finished"; id: string; name?: string; ok: boolean; output: string; durationMs: number; iteration?: number; refused?: boolean }
-	| { type: "file-changed"; path: string; kind: FileChangeKind; added?: number; removed?: number; diff?: string }
+	| {
+			type: "file-changed";
+			path: string;
+			kind: FileChangeKind | "deleted";
+			added?: number;
+			removed?: number;
+			diff?: string;
+			/** Who changed it when not a file tool: a shell command the run ran, or the harness itself (a rollback). */
+			by?: "shell" | "harness";
+		}
 	| { type: "assistant-delta"; text: string }
 	/** A turn's streamed deltas produced no user-visible text (e.g. text-channel
 	 *  tool-call syntax recovered into real calls) — drop any open streaming bubble. */
@@ -88,6 +97,9 @@ export type RunViewEvent =
 	 *  `ok` absent = no verdict; `detail` is the expandable body. */
 	| { type: "harness-step"; kind: string; title: string; ok?: boolean; detail?: string; durationMs?: number }
 	| { type: "plan-ready"; path: string }
+	/** The whole plan, each time it changes (a new or replaced plan, the harness's repairs, a task gone stale): one
+	 *  row per live task with its steps, the requirements it covers, its checks and what it waits on. */
+	| { type: "plan-table"; version: number; tasks: PlanTableTask[]; superseded: number }
 	| { type: "task-board"; tasks: Array<{ id: string; title: string; status: string; steps: Array<{ id: string; text: string; status: string }> }> }
 	// Lightweight ledger names (always emitted, debug-independent) so the view can
 	// resolve t1/s3 refs in narration to task titles without the full board.
@@ -115,7 +127,16 @@ export type RunViewEvent =
 			/** Effective context ceiling for this run's task profile (compaction triggers against this, not the model's max window). */
 			contextBudget?: number;
 		}
-	| { type: "run-finished"; status: string; text: string; iterations: number }
+	| {
+			type: "run-finished";
+			status: string;
+			text: string;
+			iterations: number;
+			/** What the run accomplished, from the harness's own state: the plan's tasks and the request's requirements. */
+			outcome?: RunOutcomeSummary;
+			/** Net change per file from the run's start to its end (not the last edit's diff), set by the host. */
+			files?: Array<{ path: string; kind: "created" | "modified" | "deleted"; added: number; removed: number }>;
+		}
 	| { type: "run-failed"; error: string; errorKind?: RunErrorKind; retryable?: boolean }
 	/** No activity for the stall threshold while running — transient, never persisted. */
 	| { type: "run-stalled"; idleMs: number }
@@ -186,3 +207,25 @@ export interface RunnerHost {
 
 /** Modes where a run that ends with zero tool calls gets one "proceed" nudge. */
 export const WRITE_MODES: ReadonlySet<AgentMode> = new Set(["code", "smart", "bypass"]);
+
+/** A run's end state for the result card: the live plan tasks and every requirement with its evidence-judged status. */
+export interface RunOutcomeSummary {
+	tasks: Array<{ id: string; title: string; status: string; by: "plan" | "harness" | "split" }>;
+	requirements: Array<{ id: string; text: string; status: "open" | "met" | "unmet"; reason?: string }>;
+}
+
+/** One task of a `plan-table` view event. */
+export interface PlanTableTask {
+	id: string;
+	title: string;
+	status: string;
+	/** "plan" for the model's plan, "harness" for a task the harness added (a requirement, the example, no arguments),
+	 *  "split" for one the harness split off a plan task that covered several requirements. */
+	by: "plan" | "harness" | "split";
+	covers: string[];
+	dependsOn: string[];
+	steps: Array<{ id: string; text: string; status: string }>;
+	/** Each check in words; `acceptance` is the task's acceptance command, when it has one. */
+	checks: string[];
+	acceptance?: string;
+}

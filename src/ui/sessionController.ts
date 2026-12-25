@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { AgentMode, ProviderSettings, RunnerAttachment, RunnerHost } from "../agent/types";
@@ -51,6 +51,7 @@ import { autoApproveWrites, currentSelection, estimateCostUsd, implementPrompt, 
 import { log } from "../log";
 import type { ApiCallRow } from "../store";
 import * as git from "../git";
+import { netFileChanges } from "../diff/hunks";
 import type { RunComments } from "./comments";
 import type { DiffReview } from "./diffReview";
 import type { AttachmentPreview, ModelOption, RunViewProvider, WebviewMessage } from "./runViewProvider";
@@ -279,6 +280,10 @@ export class SessionController {
 	private runnerRoot: string | undefined;
 	private approveAll = false;
 	private changedPaths = new Set<string>();
+	/** Each file's text before the run first wrote it (null: it did not exist), for the result card's net diff.
+	 *  Kept across a pause and its continuation, so a resumed run reports everything since the user's request. */
+	private runBaseline = new Map<string, string | null>();
+	private lastFinishPaused = false;
 	private indexTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	private diagBaseline: { errors: number; warnings: number } | undefined;
 	private runStartedAt = 0;
@@ -673,14 +678,14 @@ export class SessionController {
 						isDirty: (abs) => vscode.workspace.textDocuments.some((doc) => doc.isDirty && doc.uri.fsPath === abs),
 						onFileChanged: (abs, kind, stats) =>
 							this.onEvent({ type: "file-changed", path: path.relative(root, abs).split(path.sep).join("/"), kind, ...stats } as Parameters<RunViewProvider["post"]>[0]),
-						onBeforeWrite: (abs, before) => this.deps.diffReview.record(abs, before),
+						onBeforeWrite: (abs, before) => this.noteBefore(abs, before),
 						execCommand: (command) => this.execCommand(command),
 						planDir: planDir() ? () => planDir()! : undefined,
 						onMemoryFact: (fact) => appendFact(root, fact),
 					}),
 					...createIdeTools({
 						root,
-						onBeforeWrite: (abs, before) => this.deps.diffReview.record(abs, before),
+						onBeforeWrite: (abs, before) => this.noteBefore(abs, before),
 						onFileChanged: (abs) =>
 							this.onEvent({ type: "file-changed", path: path.relative(root, abs).split(path.sep).join("/"), kind: "modified" } as Parameters<RunViewProvider["post"]>[0]),
 						report: (d) =>
@@ -700,7 +705,7 @@ export class SessionController {
 				},
 				log: (tag, message) => log(tag, message),
 				files: {
-					onBeforeWrite: (abs, before) => this.deps.diffReview.record(abs, before),
+					onBeforeWrite: (abs, before) => this.noteBefore(abs, before),
 					execCommand: (command) => this.execCommand(command),
 					listSkillFiles: async () => {
 						const dir = path.join(root, ".kronyx", "skills");
@@ -752,6 +757,11 @@ export class SessionController {
 		);
 	}
 
+	private noteBefore(abs: string, before: string | null): void {
+		if (!this.runBaseline.has(abs)) this.runBaseline.set(abs, before);
+		this.deps.diffReview.record(abs, before);
+	}
+
 	private onEvent(event: Parameters<RunViewProvider["post"]>[0]): void {
 		// Wall-clock stamp at emission: the live UI shows this exact time and the
 		// persisted copy carries it into replays.
@@ -766,6 +776,14 @@ export class SessionController {
 			stamp.runId ??= this.runId;
 			stamp.providerId ??= this.runProvider?.providerId;
 			stamp.modelId ??= this.runProvider?.modelId;
+			// The card's file counts are the net change since the run started, not the last edit's diff.
+			if (this.runnerRoot && this.runBaseline.size) {
+				const root = this.runnerRoot;
+				(event as { files?: unknown }).files = netFileChanges(this.runBaseline, (abs) => {
+					try { return readFileSync(abs, "utf8"); } catch { return null; }
+				}).map((f) => ({ ...f, path: path.relative(root, f.path).split(path.sep).join("/") }));
+			}
+			this.lastFinishPaused = event.status === "paused";
 		}
 		this.surface.post(event);
 		// Delta events are transient streaming frames — final messages persist separately.
@@ -982,6 +1000,7 @@ export class SessionController {
 				`[${this.name}] Run with ${settings.providerId} ${settings.modelId} at ${settings.baseUrl} (mode: ${this.deps.modeRef.current})`,
 			);
 			this.changedPaths.clear();
+			if (!this.lastFinishPaused) this.runBaseline.clear();
 			this.runId = randomUUID();
 			await this.beforeRun(task);
 			const restored = freshRunner ? summarizePrior(await this.deps.loadEvents(this.name)) : "";

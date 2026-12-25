@@ -234,3 +234,23 @@ export function readWorkspaceFile(root: string, rel: string): string | undefined
 		return undefined;
 	}
 }
+
+/** The one requirement a run check shows, among the behavior requirements its task covers: the one whose flags its
+ *  command passes, else whose quoted literals it expects. A check with neither stays with every requirement it covers.
+ *  A tagged check judges that requirement only, so a failing --sort check no longer fails r1, r2 and r3 too
+ *  (nemotron adv-v10-plan-r25). */
+export function checkRequirement(check: CompletionCheck, covered: ReadonlyArray<{ id: string; text: string; checks: readonly string[] }>): string | undefined {
+	if (check.kind !== "run") return undefined;
+	const behaviors = covered.filter((r) => r.id !== "done" && isBehaviorRequirement(r));
+	if (behaviors.length < 2) return undefined;
+	const cmd = check.command.toLowerCase();
+	const expected = check.expect.join("\n").toLowerCase();
+	const scored = behaviors.map((r, i) => {
+		const { flags, literals } = requirementFeatures(r.text);
+		const f = flags.filter((x) => new RegExp(`(?<![\\w-])${x.replace(/-/g, "\\-")}(?![\\w-])`).test(cmd)).length;
+		const l = literals.filter((x) => expected.includes(x.toLowerCase())).length;
+		return { id: r.id, score: f * 10 + l, i };
+	});
+	scored.sort((a, b) => b.score - a.score || a.i - b.i);
+	return scored[0]!.score > 0 ? scored[0]!.id : undefined;
+}

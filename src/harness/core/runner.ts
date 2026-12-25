@@ -5,7 +5,10 @@
  * same plan the model is held to.
  */
 
-import type { RunViewEvent } from "../../agent/types";
+import type { PlanTableTask, RunOutcomeSummary, RunViewEvent } from "../../agent/types";
+import type { HarnessState } from "./projections";
+import { describeCheck } from "../tools/completionChecks";
+import type { Task } from "./contracts";
 import { shortCommand } from "../tools/commandText";
 import { classifyRunError } from "../../agent/errorKind";
 import type { ImageInput, ModelPort, SessionEvent, ToolPort, Usage, VerifierPort } from "./contracts";
@@ -106,6 +109,13 @@ interface Tracker {
 	blocked: string[];
 	starts: Map<string, number>;
 	usage: Usage;
+	/** The plan as the ledger holds it, for the chat's plan table: tasks in creation order. */
+	plan?: Map<string, Task>;
+	/** The plan changed since the table was last shown. */
+	planDirty?: boolean;
+	planVersion?: number;
+	/** The loop's projected state as of the last event, for the result card's outcome. */
+	state?: HarnessState;
 }
 
 /** Emits a usage row for tokens spent outside a model.response (planner, subagent). */
@@ -279,6 +289,13 @@ export function renderQuestions(questions: ReadonlyArray<{ question: string; opt
 	return `${body}\n\nReply to continue — your answer goes straight to the run.`;
 }
 
+/** A pause's chat line in user words: what stopped the run, then how to go on. */
+export function pausedText(reason: string | undefined, turns: number): string {
+	const why = reason === "max_turns" ? `Stopped at the turn limit after ${turns} turn${turns === 1 ? "" : "s"}.`
+		: `Paused (${reason ?? "limit"}).`;
+	return `${why} Send a message to continue.`;
+}
+
 export function translateBlockedReason(reason: string | undefined, st: Tracker, taskId: string): string {
 	if (!reason) return "";
 	const stranded = /^signaled step\(s\) never completed: (.+)$/.exec(reason);
@@ -297,7 +314,96 @@ export function translateBlockedReason(reason: string | undefined, st: Tracker, 
 	return reason;
 }
 
-export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug = false): RunViewEvent[] {
+/** Ids the harness gives the tasks it adds to a plan (a requirement's own task, the request's example, the
+ *  no-argument run). */
+const HARNESS_TASK = /^(?:req\w+|example\d*|noargs\d*)$/;
+
+/** The plan table, from the tracked plan: live tasks in creation order, stale ones counted. */
+export function planTable(st: Tracker): RunViewEvent | undefined {
+	const all = [...(st.plan?.values() ?? [])].filter((t) => t.origin !== "divergence");
+	const live = all.filter((t) => t.status !== "stale");
+	if (!live.length) return undefined;
+	st.planVersion = (st.planVersion ?? 0) + 1;
+	const tasks: PlanTableTask[] = live.map((t) => ({
+		id: t.id,
+		title: t.title,
+		status: t.status,
+		by: HARNESS_TASK.test(t.id) ? "harness" : /_r\w+$/.test(t.id) ? "split" : "plan",
+		covers: [...(t.covers ?? [])],
+		dependsOn: [...(t.dependsOn ?? [])],
+		steps: (t.steps ?? []).map((s) => ({ id: s.id, text: s.text, status: s.status })),
+		checks: (t.checks ?? []).map((c) => describeCheck(c).replace(/`([^`]+)`/g, (_m, cmd: string) => `\`${shortCommand(cmd)}\``)),
+		...(t.acceptance?.kind === "command" ? { acceptance: shortCommand(t.acceptance.command) } : {}),
+	}));
+	return { type: "plan-table", version: st.planVersion, tasks, superseded: all.length - live.length };
+}
+
+/** What the run accomplished, from the harness's state: the latest run's plan tasks (not off-plan episodes, not
+ *  superseded versions) and the request's requirements with their evidence-judged status. */
+export function runOutcome(state: HarnessState | undefined): RunOutcomeSummary | undefined {
+	if (!state) return undefined;
+	const all = state.ledger.order.map((id) => state.ledger.tasks[id]).filter((t): t is Task => !!t && t.origin !== "divergence");
+	const latestRun = all.at(-1)?.runId;
+	const tasks = all
+		.filter((t) => t.status !== "stale" && (latestRun === undefined || t.runId === latestRun))
+		.map((t) => ({ id: t.id, title: t.title, status: t.status, by: (HARNESS_TASK.test(t.id) ? "harness" : /_r\w+$/.test(t.id) ? "split" : "plan") as "plan" | "harness" | "split" }));
+	const req = state.requirements;
+	const requirements = (req?.items ?? []).map((r) => {
+		const s = req?.status[r.id];
+		const reason = s?.reason?.replace(/`([^`]+)`/g, (_m, cmd: string) => `\`${shortCommand(cmd)}\``);
+		return { id: r.id, text: r.text, status: s?.status ?? ("open" as const), ...(reason ? { reason } : {}) };
+	});
+	if (!tasks.length && !requirements.length) return undefined;
+	return { tasks, requirements };
+}
+
+/** Plan bookkeeping for the table: a burst of task.created/task.updated(stale)/removed events changes the plan, and
+ *  the table is shown once, with the next other event (task_replace lands as one burst, then its result). */
+function trackPlan(e: SessionEvent, st: Tracker): RunViewEvent[] {
+	const plan = (st.plan ??= new Map<string, Task>());
+	if (e.type === "task.created") {
+		plan.set(e.task.id, structuredClone(e.task));
+		// An off-plan episode the harness tracks is not a change to the plan.
+		if (e.task.origin !== "divergence") st.planDirty = true;
+		return [];
+	}
+	if (e.type === "task.removed") {
+		st.planDirty = plan.delete(e.id) || st.planDirty;
+		return [];
+	}
+	if (e.type === "task.updated") {
+		const t = plan.get(e.id);
+		if (t) {
+			t.status = e.to;
+			if (e.to === "stale") st.planDirty = true;
+		}
+		return [];
+	}
+	if (e.type === "step.added") {
+		const t = plan.get(e.taskId);
+		t?.steps.push(structuredClone(e.step));
+		if (t && t.origin !== "divergence") st.planDirty = true;
+		return [];
+	}
+	if (e.type === "step.updated") {
+		const step = plan.get(e.taskId)?.steps.find((x: { id: string }) => x.id === e.stepId);
+		if (step) step.status = e.to;
+		return [];
+	}
+	if (!st.planDirty) return [];
+	st.planDirty = false;
+	const table = planTable(st);
+	return table ? [table] : [];
+}
+
+export function toViewEvents(e: SessionEvent, st: Tracker, limit: number, debug = false): RunViewEvent[] {
+	const table = trackPlan(e, st);
+	const views = viewEventsOf(e, st, limit, debug);
+	// After the event's own views: callers read a run's closing events by position.
+	return table.length ? [...views, ...table] : views;
+}
+
+function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = false): RunViewEvent[] {
 	switch (e.type) {
 		case "model.request": {
 			// Every model call, as sent. The messages are capped: the chat keeps the whole request reachable
@@ -429,6 +535,10 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
 		case "check.result":
 			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
+		case "probe.result": {
+			const first = e.probe.inputs[0];
+			return [{ type: "harness-step", kind: "check", title: `Traced where the rows are dropped: ${e.probe.path.split("/").pop()} line ${e.probe.gateLine}`, ...(first?.kept !== undefined ? { ok: first.kept } : {}), detail: e.probe.inputs.map((i) => `${e.probe.method}(${JSON.stringify(i.value)}) returned ${i.returned ?? "nothing"}`).join("\n") }];
+		}
 		case "requirement.status":
 			// Open is the starting state of every requirement: only verdicts are steps.
 			return e.status === "open" ? [] : [{ type: "harness-step", kind: "requirement", title: `Requirement ${e.id} ${e.status === "met" ? "met" : "not met"}`, ok: e.status === "met", detail: e.reason }];
@@ -437,8 +547,20 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 		case "research.facts":
 			return [{ type: "harness-step", kind: "research", title: e.facts.trim() ? `Found facts on ${e.subject}` : `No facts found on ${e.subject}`, ...(e.facts.trim() ? { detail: [e.facts, ...e.citations].join("\n") } : {}), durationMs: e.latencyMs }];
 		case "workspace.changed":
-			// Changes a call of the run made are that call's own result; only outside changes are news.
-			return e.callId ? [] : [{ type: "harness-step", kind: "workspace", title: `Changed outside the run: ${e.changes.map((c) => c.path.split("/").pop()).join(", ")}` }];
+			// A change a call of the run made (a shell write) or the harness made (a rollback) is the run's work: shown
+			// and counted like a file tool's write. A file tool reports its own paths itself (ownTool). Only changes
+			// nobody in the run made are news.
+			if (e.callId || e.by === "harness") {
+				return e.changes.filter((c) => !c.ownTool).map((c) => ({
+					type: "file-changed" as const,
+					path: c.path,
+					kind: c.kind,
+					...(c.added !== undefined ? { added: c.added } : {}),
+					...(c.removed !== undefined ? { removed: c.removed } : {}),
+					by: e.by === "harness" ? "harness" as const : "shell" as const,
+				}));
+			}
+			return [{ type: "harness-step", kind: "workspace", title: `Changed outside the run: ${e.changes.map((c) => c.path.split("/").pop()).join(", ")}` }];
 		case "steer.note":
 			// plan.start is user-facing — it marks the unstreamed planner call
 			// that would otherwise read as dead air before the first task.
@@ -488,7 +610,8 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 					const s = `Finish the blocked work: ${title}`;
 					if (!suggestions.includes(s) && suggestions.length < 5) suggestions.unshift(s);
 				}
-				return [{ type: "run-finished", status: "completed", text, iterations: st.turn - st.runStart, ...(suggestions.length ? { suggestions } : {}) }];
+				const outcome = runOutcome(st.state);
+				return [{ type: "run-finished", status: "completed", text, iterations: st.turn - st.runStart, ...(suggestions.length ? { suggestions } : {}), ...(outcome ? { outcome } : {}) }];
 			}
 			// A paused run has no resume button on this path; the next message resumes it from the log.
 			// A pause is not a stop — the run is resumable, often simply waiting on
@@ -500,8 +623,10 @@ export function toViewEvents(e: SessionEvent, st: Tracker, _limit: number, debug
 				// question had never been noticed by a user).
 				const questions = st.questions;
 				st.questions = undefined;
-				if (questions?.length) return [{ type: "run-finished", status: "paused", text: renderQuestions(questions), iterations: st.turn - st.runStart, ...{ questions } }];
-				return [{ type: "run-finished", status: "paused", text: `Paused (${e.reason ?? "limit"}). Send a message to continue.`, iterations: st.turn - st.runStart }];
+				const outcome = runOutcome(st.state);
+				const extra = outcome ? { outcome } : {};
+				if (questions?.length) return [{ type: "run-finished", status: "paused", text: renderQuestions(questions), iterations: st.turn - st.runStart, ...{ questions }, ...extra }];
+				return [{ type: "run-finished", status: "paused", text: pausedText(e.reason, st.turn - st.runStart), iterations: st.turn - st.runStart, ...extra }];
 			}
 			if (e.status === "failed") {
 				const { errorKind, retryable } = classifyRunError(e.reason ?? "");

@@ -77,9 +77,9 @@ describe("a wrong value is traced to where it is made", () => {
 			"src/main/resources/tech_debt.xlsx",
 		)!;
 		expect(cause.wrongExt).toBe("xlsx");
-		const text = renderMismatch(cause, ["src/main/java/x/ExcelRows.java"]);
+		const text = renderMismatch(cause, ["src/main/java/x/ExcelRows.java"], [{ file: "src/main/java/x/T.java", line: 9, text: 'System.out.printf("[%s](%s),%s,%s%n", n, u, n, s);', own: true }]);
 		expect(text).toContain("`alpha]` where `alpha` belongs");
-		expect(text).toContain("The same row prints right from .csv input, so the print code is right; the difference comes from how .xlsx rows are read (ExcelRows.java)");
+		expect(text).toContain("The same row prints right from .csv input through the same code, so the print code is right; the difference comes from how .xlsx rows are read (ExcelRows.java)");
 	});
 
 	it("an unrelated output gives no cause", () => {

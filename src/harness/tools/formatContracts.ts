@@ -152,7 +152,7 @@ export function unitQuantityConflicts(root: string, cap = 3): QuantityConflict[]
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
-				if (isAssertionMessage(line, q.index!)) continue;
+				if (isAssertionMessage(line, q.index!) || isCallInput(line, q.index!)) continue;
 				for (const m of q[1]!.matchAll(QUANTITY)) {
 					const bytes = Number(m[1]) * UNIT_BYTES[m[2]!]!;
 					if (!Number.isFinite(bytes)) continue;
@@ -223,6 +223,30 @@ export function isAssertionMessage(line: string, at: number): boolean {
 	return total >= 3 && after === 0;
 }
 
+/** Calls whose string arguments are compared output: an assertion, or a string comparison on printed text. */
+const COMPARES = /^(assert\w*|expect\w*|should\w*|contains|equals|equalsIgnoreCase|startsWith|endsWith|matches|toBe|toEqual|toContain|isEqualTo|containsString|hasToString)$/;
+
+/** Whether the string literal starting at `at` is an argument of an ordinary call — input the test feeds the
+ *  program, not text it expects printed. `assertEquals(512 * 1024, parseFilesize("512KB"))` expects a number;
+ *  "512KB" is what the parser is given (nemotron adv-v10-plan-r29 T26: read as a 0-decimal KB expectation). */
+export function isCallInput(line: string, at: number): boolean {
+	let depth = 0;
+	let inString = false;
+	for (let i = at - 1; i >= 0; i--) {
+		const ch = line[i]!;
+		if (ch === '"' && line[i - 1] !== "\\") inString = !inString;
+		if (inString) continue;
+		if (ch === ")" || ch === "]" || ch === "}") depth++;
+		else if (ch === "(" || ch === "[" || ch === "{") {
+			if (depth > 0) { depth--; continue; }
+			if (ch !== "(") return false;
+			const callee = line.slice(0, i).match(/([A-Za-z_$][\w$]*)\s*$/)?.[1];
+			return !!callee && !COMPARES.test(callee) && !/^(if|while|for|switch|return|of|List|Arrays|asList|Set|Map)$/.test(callee);
+		}
+	}
+	return false;
+}
+
 /** An assertion line: an expectation, not test data. Data rows and comments do not count. */
 const ASSERTION = /\b(assert\w*|expect\w*|should\w*|contains|equals|toBe|toEqual|isEqualTo)\b|Expected:/i;
 
@@ -248,7 +272,7 @@ export function unitPrecisionConflicts(root: string, cap = 3): PrecisionConflict
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
-				if (isAssertionMessage(line, q.index!)) continue;
+				if (isAssertionMessage(line, q.index!) || isCallInput(line, q.index!)) continue;
 				for (const m of q[1]!.matchAll(SIZE)) {
 					const decimals = (m[1]!.split(".")[1] ?? "").length;
 					const unit = m[2]!;

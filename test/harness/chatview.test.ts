@@ -136,4 +136,24 @@ describe("chat webview smoke", () => {
 		expect([...chatCall.querySelectorAll("button.perm-copy")].map((b) => (b as HTMLElement).title)).toEqual(["Copy request", "Copy response"]);
 		expect(titles(".tool")).toContain("Copy tool response");
 	});
+
+	it("the plan shows as a table each time it changes; the newest stays open", async () => {
+		const { post, timeline } = bootChat();
+		post({ type: "run-started" });
+		const task = (id: string, by: string, extra: Record<string, unknown> = {}) => ({ id, title: `Task ${id}`, status: "pending", by, covers: ["r1"], dependsOn: [], steps: [{ id: "s1", text: `Write ${id}`, status: "pending" }], checks: ["`java x.T a.csv` succeeds showing \"row\""], ...extra });
+		post({ type: "plan-table", version: 1, tasks: [task("t1", "plan", { status: "in_progress" })], superseded: 0 });
+		post({ type: "plan-table", version: 2, tasks: [task("t1", "plan"), task("example", "harness", { dependsOn: ["t1"], acceptance: "mvn -q test" })], superseded: 1 });
+		await flush();
+		const cards = timeline.querySelectorAll("details.plan-table");
+		expect(cards).toHaveLength(2);
+		expect((cards[0] as HTMLDetailsElement).open).toBe(false);
+		expect((cards[1] as HTMLDetailsElement).open).toBe(true);
+		expect(cards[1]!.querySelector("summary")!.textContent).toContain("Plan v2 — 2 tasks (1 added by the harness) · 1 superseded");
+		const rows = cards[1]!.querySelectorAll("tbody tr");
+		expect(rows).toHaveLength(2);
+		expect(rows[1]!.textContent).toContain("added by harness");
+		expect(rows[1]!.querySelector(".plan-after")!.textContent).toBe("t1");
+		expect(rows[1]!.textContent).toContain("acceptance: mvn -q test");
+		expect(cards[1]!.textContent).not.toContain("{");
+	});
 });

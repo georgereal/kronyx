@@ -15,7 +15,7 @@ const DELIBERATION = /^(?:actually\b|hmm+\b|wait\b|let me\b|let's\b|i think\b|i 
 export interface Leftover {
 	line: number;
 	text: string;
-	kind: "placeholder" | "deliberation" | "filler" | "noop";
+	kind: "placeholder" | "deliberation" | "filler" | "noop" | "debug";
 	/** For filler: what each default literal stands in for (`0 for lineNumber`). */
 	detail?: string;
 }
@@ -121,6 +121,10 @@ function noopCode(text: string, before: ReadonlySet<string>): Leftover[] {
 	return out;
 }
 
+/** A print the run added to look at a value: its text starts with DEBUG/DBG/TRACE (nemotron adv-v10-plan-r29 T25 left
+ *  `System.err.println("DEBUG: ext=" + ext)` in the program, printed on every run). */
+const DEBUG_PRINT = /\b(?:System\.(?:out|err)\.print\w*|console\.(?:log|debug|error|warn)|printf?|fmt\.(?:Print|Fprint)\w*|eprintln!|println!)\s*\(\s*(?:[\w.]+\s*,\s*)?f?"\s*\[?(?:DEBUG|DBG|TRACE)\b/i;
+
 /** Marker lines of a source file. `original`, the file's text before the run, excludes markers it already had. */
 export function leftoversIn(path: string, text: string, original?: string): Leftover[] {
 	if (!SOURCE.test(path)) return [];
@@ -129,6 +133,10 @@ export function leftoversIn(path: string, text: string, original?: string): Left
 	text.split(/\r?\n/).forEach((raw, i) => {
 		const line = raw.trim();
 		if (!line || before.has(line)) return;
+		if (DEBUG_PRINT.test(raw)) {
+			out.push({ line: i + 1, text: line, kind: "debug" });
+			return;
+		}
 		const comment = COMMENT.exec(raw)?.[1] ?? TRAILING.exec(raw)?.[1];
 		if (comment === undefined) return;
 		const body = comment.replace(/\*\/\s*$/, "").trim();
@@ -144,19 +152,22 @@ export function leftoversNote(path: string, found: readonly Leftover[]): string 
 	const thinking = found.filter((f) => f.kind === "deliberation");
 	const filler = found.filter((f) => f.kind === "filler");
 	const noop = found.filter((f) => f.kind === "noop");
+	const debug = found.filter((f) => f.kind === "debug");
 	const quote = (f: Leftover) => `  ${f.line}: ${f.text.length > 140 ? `${f.text.slice(0, 137)}…` : f.text}${f.detail ? `  — ${f.kind === "filler" ? "passes " : ""}${f.detail}` : ""}`;
-	const shown = [...noop, ...filler, ...placeholders, ...thinking].slice(0, 8);
+	const shown = [...noop, ...filler, ...placeholders, ...debug, ...thinking].slice(0, 8);
 	const more = found.length - shown.length;
 	const parts = [
 		noop.length ? `${noop.length} line${noop.length === 1 ? "" : "s"} of code that compute${noop.length === 1 ? "s" : ""} nothing` : "",
 		filler.length ? `${filler.length} call${filler.length === 1 ? "" : "s"} filling constructor parameters with default values (0, "", null) instead of the real ones` : "",
 		placeholders.length ? `${placeholders.length} placeholder${placeholders.length === 1 ? "" : "s"} (code that stands in for the work)` : "",
+		debug.length ? `${debug.length} debug print${debug.length === 1 ? "" : "s"} (printed on every run, and not part of the output the request asks for)` : "",
 		thinking.length ? `${thinking.length} comment line${thinking.length === 1 ? "" : "s"} of working-out (reasoning written into the file)` : "",
 	].filter(Boolean).join(" and ");
 	const fix = [
 		noop.length ? "write what each of those lines should compute (a build that passes on them is not the behaviour)" : "",
 		filler.length ? "pass the real value for each named parameter (the build passing does not make 0 or \"\" the value)" : "",
 		placeholders.length ? "replace each placeholder with the real code" : "",
+		debug.length ? "delete the debug prints" : "",
 		thinking.length ? "delete the working-out comments; decide the open question in your reply or the plan, not in the file" : "",
 	].filter(Boolean).join("; ");
 	return `${path} now has ${parts}:\n${shown.map(quote).join("\n")}${more > 0 ? `\n  … ${more} more` : ""}\n${fix[0]!.toUpperCase()}${fix.slice(1)}. The board step for ${path} stays open while these lines are there.`;

@@ -11,6 +11,9 @@ import { dueTestRecheck } from "../../src/harness/tools/testRecheck";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { resolveBehaviorProfile } from "../../src/harness/behaviors";
+
+/** force.edit-only is off by default since r26; these tests turn it on to keep the mechanism covered. */
+const withEditLock = (d: Parameters<typeof resolveBehaviorProfile>[0]) => ({ ...resolveBehaviorProfile(d), ruleSet: { id: "test", version: 1, hash: "test", modes: new Map([["force.edit-only", "enforce" as const]]) } });
 import { asksForTests, forbiddenHits, isTestPath, reintroducedForbidden, unmetRequirements } from "../../src/harness/tools/requirementCheck";
 
 const TASK = "Rework the reader. Done means the production read path no longer constructs a full XSSFWorkbook, and add tests covering formulas.";
@@ -87,7 +90,7 @@ function run(root: string, script: ToolCall[][], autonomy: "l1-scaffolded" | "l2
 		specs: () => ["read_file", "edit_file", "write_file", "run_command"].map(spec),
 		execute: async (name) => (name === "run_command" ? { ok: true, output: "exit 0\nTests run: 3, Failures: 0\nBUILD SUCCESS" } : { ok: true, output: "ok" }),
 	};
-	const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy, autonomySource: "run" });
+	const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy, autonomySource: "run" });
 	const log = new MemoryEventLog(() => 1);
 	const loop = new HarnessLoop({ runId: "r", log, model, tools, behavior, workspaceRoot: root, writable: true, ...(research ? { research: research as never } : {}) });
 	return { loop, log, requests };
@@ -234,7 +237,7 @@ describe("forcing in the loop", () => {
 			specs: () => ["read_file", "edit_file", "write_file", "run_command", "get_repair_context", "get_type_api", "get_symbol_context"].map(spec),
 			execute: async (name) => (name === "run_command" ? { ok: false, output: "exit 1\n[ERROR] /ws/src/main/java/x/Reader.java:[3,20] cannot find symbol" } : { ok: true, output: "ok" }),
 		};
-		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
+		const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
 		const log = new MemoryEventLog(() => 1);
 		await new HarnessLoop({ runId: "r", log, model, tools, behavior, workspaceRoot: root, writable: true }).run(TASK);
 		const events = await log.read();
@@ -245,7 +248,7 @@ describe("forcing in the loop", () => {
 	const loopWith = (specs: string[], execute: ToolPort["execute"], script: ToolCall[][]) => {
 		const requests: ModelRequest[] = [];
 		const model: ModelPort = { async complete(r) { requests.push(r); const c = script.shift(); return { text: c ? "" : "done", toolCalls: c ?? [] }; } };
-		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
+		const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
 		const log = new MemoryEventLog(() => 1);
 		return { requests, log, run: (root: string) => new HarnessLoop({ runId: "r", log, model, tools: { specs: () => specs.map(spec), execute }, behavior, workspaceRoot: root, writable: true }).run(TASK) };
 	};
@@ -494,7 +497,7 @@ describe("requirements come from the user's own words and real code only", () =>
 	it("editing a build file re-arms verification after a failure (re-runs are not refused)", async () => {
 		const root = workspace("class Reader {}");
 		const fails = { specs: () => ["run_command", "edit_file", "read_file"].map(spec), execute: async (name: string) => (name === "run_command" ? { ok: false, output: "exit 1\n[ERROR] pom.xml dependency missing" } : { ok: true, output: "ok" }) };
-		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
+		const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
 		const script = [[call("v1", "run_command", { command: "mvn test" })], [call("p1", "edit_file", { path: "pom.xml", edits: [{ old_text: "a", new_text: "b" }] })], [call("v2", "run_command", { command: "mvn test" })]];
 		const model: ModelPort = { async complete() { const c = script.shift(); return { text: c ? "" : "done", toolCalls: c ?? [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }; } };
 		const log = new MemoryEventLog(() => 1);
@@ -518,7 +521,7 @@ describe("requirements come from the user's own words and real code only", () =>
 	it("a repeated unresolved-symbol failure suggests documentation lookup instead of a harness web search", async () => {
 		const root = workspace("class Reader {}");
 		const failing = { specs: () => ["run_command", "edit_file", "web_search"].map(spec), execute: async (name: string) => (name === "run_command" ? { ok: false, output: "exit 1\n[ERROR] /ws/src/main/java/x/Reader.java:[71,14] cannot find symbol\n  symbol:   class SheetHandler\n  location: class x.Reader" } : { ok: true, output: "ok" }) };
-		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
+		const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
 		const edit = (i: number) => [call(`e${i}`, "edit_file", { path: "src/main/java/x/Reader.java", edits: [{ old_text: `a${i}`, new_text: `b${i}` }] })];
 		const compile = (i: number) => [call(`v${i}`, "run_command", { command: "mvn compile" })];
 		const script = [compile(1), edit(1), compile(2), edit(2), compile(3)];
@@ -570,7 +573,7 @@ describe("requirements come from the user's own words and real code only", () =>
 		const ran: string[] = [];
 		const base = { specs: () => ["read_file", "edit_file", "write_file", "run_command", "rename_symbol"].map(spec), execute: async (name: string) => (ran.push(name), name === "run_command" ? { ok: false, output: "exit 1\n[ERROR] R.java:[1,1] boom" } : { ok: true, output: "ok" }) };
 		const tools = withDeferred(base as never, FOCUSED_DEFER);
-		const behavior = resolveBehaviorProfile({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
+		const behavior = withEditLock({ providerId: "p", modelId: "m", autonomy: "l1-scaffolded", autonomySource: "run" });
 		const read = (id: string) => [call(id, "read_file", { path: "src/main/java/x/Reader.java", start_line: Number(id.slice(1)) })];
 		const script = [
 			[call("d1", "rename_symbol", { x: "a" })],

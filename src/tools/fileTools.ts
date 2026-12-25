@@ -12,7 +12,7 @@ import { isRunSummaryFact } from "../agent/taskGuard";
 import { bracketDamage, checkCutAtQuote, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
-import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK } from "../harness/tools/verification";
+import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK, PROGRAM_FAILED_MARK, programFailedAfterBuild } from "../harness/tools/verification";
 import { bsdSedInPlaceHint } from "./shellHints";
 import { analyzeShell, reportedExit, type RedirectTarget } from "../harness/tools/shellPlan";
 import { IGNORED_DIRS, isSensitivePath, localIgnoreIndex, secretFileStub, WorkspaceGuard } from "./workspace";
@@ -365,8 +365,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			}
 			await writeText(abs, eol === "\r\n" ? out.replace(/\n/g, "\r\n") : out);
 			const lastNew = start + Math.max(replacement.length, 1) - 1;
+			const dropped = droppedStatements(lines.slice(start - 1, end), replacement);
 			return withCurrentContent(
-				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).`,
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${dropped}`,
 				rel,
 				out,
 				start,
@@ -952,6 +953,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					if (bsdSed) text = `${text}\n${bsdSed}`;
 					const stoppedAt = code !== 0 ? chainStoppedBeforeVerification(input.command, text) : undefined;
 					if (stoppedAt) text = `${text}\n(${CHAIN_STOPPED_MARK} (${stoppedAt} failed), so this result says nothing about the build. Fix that command, or run the build on its own.)`;
+					const program = code !== 0 && !stoppedAt ? programFailedAfterBuild(input.command, text) : undefined;
+					if (program) text = `${text}\n(${PROGRAM_FAILED_MARK} (${program}, exit ${code ?? 1}). The output above is that program's own, not a compile error: the code compiles. Compare it with what the request says the program should print or exit with.)`;
 					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));
 					else resolve(`exit 0\n${text}`);
 				});
@@ -1465,7 +1468,12 @@ function firstDifference(text: string, oldText: string): string {
 		if (pairs.slice(k, e + 1).every(([i]) => !old[i])) pairs.splice(k, e - k + 1);
 		else k = e + 1;
 	}
-	const q = (s: string | undefined) => JSON.stringify((s ?? "<missing>").slice(0, 160));
+	// Text with backslashes is quoted as written: JSON quoting doubles each one, so the message showed `\\([^)]+\\)` beside
+	// the file's raw `\([^)]+\)` (nemotron adv-v10-plan-r28 T35, a regex line).
+	const q = (s: string | undefined) => {
+		const t = (s ?? "<missing>").slice(0, 160);
+		return t.includes("\\") && !t.includes("`") ? `\`${t}\`` : JSON.stringify(t);
+	};
 	const fileLine = (j: number) => from + j + 1;
 	const lineRange = (a: number, b: number) => (a === b ? `line ${a}` : `lines ${a}-${b}`);
 	const quoteFile = (j0: number, j1: number) => {
@@ -1708,4 +1716,36 @@ async function exists(p: string): Promise<boolean> {
 		.stat(p)
 		.then(() => true)
 		.catch(() => false);
+}
+
+/** Statements the replaced lines held that new_text no longer has, said in the result: a range wider than the
+ *  fix deletes code silently (nemotron adv-v10-plan-r29 T33: replace_lines 126-132 for a one-line fix dropped a
+ *  loop and two assertions, and the result said only "Replaced lines 126-132"). Informative, never a refusal. */
+export function droppedStatements(old: string[], replacement: string[]): string {
+	const norm = (l: string) => l.replace(/\/\/.*$/, "").replace(/\s+/g, "").trim();
+	const kept = new Set(replacement.map(norm));
+	const statement = (l: string) => {
+		const t = l.trim();
+		if (!t || t.startsWith("//") || t.startsWith("*") || t.startsWith("/*") || /^[{}()\];,\s]*$/.test(t)) return false;
+		return /;\s*(\/\/.*)?$/.test(t) || /^(for|while|if|try|switch|do)\b/.test(t);
+	};
+	// A changed line is not a dropped one: each new statement accounts for one old statement with its head
+	// (the text before its first `(` or `=`), so `x = foo(a);` → `x = foo(b);` reports nothing.
+	const head = (l: string) => norm(l).split(/[(=]/)[0]!;
+	const oldSet = new Set(old.map(norm));
+	const added = replacement.filter((l) => statement(l) && !oldSet.has(norm(l))).map(head);
+	const gone = old
+		.filter((l) => statement(l) && !kept.has(norm(l)))
+		.filter((l) => {
+			const at = added.indexOf(head(l));
+			if (at < 0) return true;
+			added.splice(at, 1);
+			return false;
+		})
+		.map((l) => l.trim());
+	if (gone.length === 0) return "";
+	const shown = gone.slice(0, 3).map((l) => `\`${l.length > 120 ? `${l.slice(0, 117)}...` : l}\``).join(", ");
+	const more = gone.length > 3 ? ` and ${gone.length - 3} more` : "";
+	const it = gone.length === 1 ? "it" : "them";
+	return ` The replaced lines held ${gone.length === 1 ? "this statement" : `${gone.length} statements`} that your new_text does not: ${shown}${more}. If you did not mean to remove ${it}, put ${it} back.`;
 }

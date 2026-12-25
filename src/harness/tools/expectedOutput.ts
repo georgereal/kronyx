@@ -214,6 +214,16 @@ export function rowPrefixes(
 	return [...out];
 }
 
+/** The expects of a check whose run the harness can compute that it drops: row data the computed output does not
+ *  print, and any other wording the output does not print and neither the request nor the command states. That is
+ *  the plan's own addition, and it could only hold the requirement open (nemotron adv-v10-plan-r28: the T1 plan
+ *  expected "Hello World!" from the no-argument run; the request never asks for it, the rewritten main no longer
+ *  printed it, and r1 read not met on it at T16, T25, T26 and T29). */
+export function unprintedExpects(expect: readonly string[], output: string, request: string, command: string, isData: (e: string) => boolean): string[] {
+	const stated = (e: string) => request.toLowerCase().includes(e.trim().toLowerCase()) || command.split(/\s+/).includes(e.trim());
+	return expect.filter((e) => !output.includes(e) && (isData(e) || !stated(e)));
+}
+
 /** A check that the program fails, held to what the request says rather than to wording the plan made up: an expect
  *  stays when the request states it or it is one of the command's own arguments, and an expect quoting an argument
  *  that names a file becomes that argument (the error names the input it rejects). nemotron adv-v10-plan-r24 expected

@@ -156,7 +156,10 @@ describe("assistant narration is not retained", () => {
 		turns(FULL_TURNS - 1 + FULL_TURNS - 1, 0);
 		// 1 + 18 = 19 model turns: fewer than FULL_TURNS beyond the window, so none compacts yet.
 		let assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
-		expect(assistants.filter((a) => a.text === monologue)).toHaveLength(18);
+		// Inside the window a long reply keeps its conclusion once a later turn exists (r26); the latest stays whole.
+		const concluded = (a: { text: string }) => /^\[\d+ chars of reasoning at seq \d+ left out/.test(a.text);
+		expect(assistants.filter((a) => a.text === monologue)).toHaveLength(1);
+		expect(assistants.filter(concluded)).toHaveLength(17);
 		// The 20th turn completes a step: the oldest FULL_TURNS compact at once, the rest stay whole.
 		turns(1, 100);
 		assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
@@ -164,7 +167,8 @@ describe("assistant narration is not retained", () => {
 		for (const a of assistants.slice(1, FULL_TURNS)) expect(a.text).toBe("I can see the implementation now.");
 		const whole = assistants.slice(FULL_TURNS);
 		expect(whole).toHaveLength(FULL_TURNS);
-		for (const a of whole) expect(a.text).toBe(monologue);
+		for (const a of whole.slice(0, -1)) expect(concluded(a)).toBe(true);
+		expect(whole.at(-1)!.text).toBe(monologue);
 	});
 
 	it("intentLine skips code fences and caps at 120 chars", () => {

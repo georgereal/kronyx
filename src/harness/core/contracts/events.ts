@@ -12,6 +12,24 @@ import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultE
 import { parseRunControl, type RunControl } from "../../control/types";
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
+/** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
+export interface RowProbe {
+	path: string;
+	method: string;
+	declLine: number;
+	loopLine: number;
+	loopText: string;
+	callLine: number;
+	callText: string;
+	gateLine: number;
+	gate: string;
+	gateKind: "keep" | "drop";
+	silent: boolean;
+	/** How many rows the check expected (the rows the reader prints). */
+	expected: number;
+	inputs: Array<{ value: string; returned?: string; kept?: boolean }>;
+}
+
 export interface ExampleSite {
 	path: string;
 	line: number;
@@ -130,6 +148,10 @@ export type EventBody =
 	/** The harness ran a task's `run` completion check (PLAN-026): `ok` is whether its output and exit met the
 	 *  check's expectation, `detail` the output it judged. `check` is the check's index in the task's checks. */
 	| { type: "check.result"; taskId: string; check: number; command: string; ok: boolean; detail: string }
+	/** Where a failing run check's rows were dropped (tools/rowDrop.ts): the loop over the printed rows, the method
+	 *  called on each, the condition deciding `.add(`, and what the harness got calling that method on the real rows
+	 *  (nemotron adv-v10-plan-r29: every row dropped by `parseFormattedSizeBack(line) >= 0`, and nothing said so). */
+	| { type: "probe.result"; taskId: string; check: number; probe: RowProbe }
 	/** The request's own example run by the harness after a passing build that followed a source edit: the program's
 	 *  output as a fact, never a verdict (nemotron adv-v10-plan-r5: sizes printed 0 and --top=3 picked the wrong rows,
 	 *  and nothing showed the model the program's output). */
@@ -182,6 +204,12 @@ export interface WorkspaceChange {
 	content?: string;
 	/** Observed in an editor buffer that is not saved yet: disk still holds the older text. */
 	unsaved?: boolean;
+	/** Lines added and removed against the text last observed for the file (a created file: all its lines);
+	 *  absent when the earlier text was not captured (binary, over the content cap, first sight). */
+	added?: number;
+	removed?: number;
+	/** The calling file tool's own path: the tool reported this change itself, so it is not counted twice. */
+	ownTool?: boolean;
 }
 
 export type SessionEvent = EventBody & EventMeta;
@@ -249,6 +277,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"requirements.set",
 	"requirement.status",
 	"check.result",
+	"probe.result",
 	"example.result",
 	"compile.hints",
 	"shell.plan",
@@ -765,6 +794,34 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				ok: o.ok === true,
 				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
 			};
+		case "probe.result": {
+			const p = (o.probe && typeof o.probe === "object" ? o.probe : {}) as Record<string, unknown>;
+			const num = (k: string) => expectInteger(p[k], `event.probe.${k}`);
+			const str = (k: string) => expectString(p[k], `event.probe.${k}`, { allowEmpty: true });
+			return {
+				type,
+				taskId: expectString(o.taskId, "event.taskId"),
+				check: expectInteger(o.check, "event.check"),
+				probe: {
+					path: str("path"),
+					method: str("method"),
+					declLine: num("declLine"),
+					loopLine: num("loopLine"),
+					loopText: str("loopText"),
+					callLine: num("callLine"),
+					callText: str("callText"),
+					gateLine: num("gateLine"),
+					gate: str("gate"),
+					gateKind: p.gateKind === "drop" ? "drop" : "keep",
+					silent: p.silent === true,
+					expected: num("expected"),
+					inputs: (Array.isArray(p.inputs) ? p.inputs : []).map((x) => {
+						const r = (x ?? {}) as Record<string, unknown>;
+						return { value: String(r.value ?? ""), ...(typeof r.returned === "string" ? { returned: r.returned } : {}), ...(typeof r.kept === "boolean" ? { kept: r.kept } : {}) };
+					}),
+				},
+			};
+		}
 		case "workspace.changed":
 			return {
 				type,
@@ -778,6 +835,9 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 						...(c.hash === undefined ? {} : { hash: expectString(c.hash, `event.changes[${i}].hash`) }),
 						...(c.content === undefined ? {} : { content: expectString(c.content, `event.changes[${i}].content`, { allowEmpty: true }) }),
 						...(c.unsaved === undefined ? {} : { unsaved: expectBoolean(c.unsaved, `event.changes[${i}].unsaved`) }),
+						...(c.added === undefined ? {} : { added: expectInteger(c.added, `event.changes[${i}].added`) }),
+						...(c.removed === undefined ? {} : { removed: expectInteger(c.removed, `event.changes[${i}].removed`) }),
+						...(c.ownTool === undefined ? {} : { ownTool: expectBoolean(c.ownTool, `event.changes[${i}].ownTool`) }),
 					};
 				}),
 			};

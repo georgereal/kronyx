@@ -197,7 +197,7 @@ describe("r15 follow-up: a failure the harness found closes reads after two (T11
 				},
 			};
 			const control = resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" });
-			const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model, tools, workspaceRoot: root, writable: true, postEditCheck: async () => ({ ok: false, command: "mvn -q test-compile", output: "[ERROR] /w/src/T.java:[2,11] illegal start of expression" }), behavior: { ...defaultBehavior(), control } });
+			const loop = new HarnessLoop({ runId: "r", log: new MemoryEventLog(() => 1), model, tools, workspaceRoot: root, writable: true, postEditCheck: async () => ({ ok: false, command: "mvn -q test-compile", output: "[ERROR] /w/src/T.java:[2,11] illegal start of expression" }), behavior: { ...defaultBehavior(), control, ruleSet: { id: "test", version: 1, hash: "test", modes: new Map([["force.edit-only", "enforce" as const]]) } } });
 			await loop.run("Fix T.");
 			const offered = (r: ModelRequest) => (r.tools ?? []).map((t) => t.name);
 			expect(offered(requests[1]!)).toContain("read_file");

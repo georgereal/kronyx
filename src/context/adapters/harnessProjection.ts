@@ -13,7 +13,9 @@
  * execution state rides as its own component.
  */
 
+import { renderRowProbe } from "../../harness/tools/rowDrop";
 import { renderSite } from "../../harness/tools/printSites";
+import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
 import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
 import { isSourceEditPath } from "../../harness/tools/requirements";
 import { provesNothingNew } from "../../harness/planning/planChecks";
@@ -24,9 +26,10 @@ import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
-import { mismatchCause, renderMismatch } from "../../harness/tools/valueMismatch";
+import { mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { renderUnread, unreadCollections } from "../../harness/tools/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
+import { exercisesRequirement } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
 import type { ProjectedContext } from "../../harness/core/policies/context";
@@ -982,8 +985,52 @@ function compactCalls(calls: ToolCall[], seq: number): ToolCall[] {
 	return calls.map((c) => {
 		const size = canonicalJson(c.input).length;
 		if (size <= COMPACT_OVER_CHARS) return c;
-		return { ...c, input: { elided: `${size} chars of arguments at seq ${seq}; log_slice from ${seq} to ${seq} recovers them.` } };
+		const change = callChange(c.name, c.input);
+		const target = pathsOfInput(c.input)[0];
+		return { ...c, input: { ...(target ? { path: target } : {}), ...(change ? { changed: change } : {}), elided: `${size} chars of arguments at seq ${seq}; log_slice from ${seq} to ${seq} recovers them.` } };
 	});
+}
+
+/** What an elided write changed, in one line: each edit's first line that differs, old → new (at most 2 edits), or a
+ *  whole-file write's line count. nemotron adv-v10-plan-r28 T34: six older edits read only "2811 chars of arguments",
+ *  so the model could not see which fixes it had already tried, and T13–T14 flipped `List<String[]>` and back. */
+export function callChange(name: string, input: unknown): string | undefined {
+	const r = asRecord(input);
+	if (!r) return undefined;
+	const clip = (t: string) => (t.length > 100 ? `${t.slice(0, 99)}…` : t);
+	const firstDiff = (a: string, b: string): string => {
+		const x = a.split("\n").map((l) => l.trim());
+		const y = b.split("\n").map((l) => l.trim());
+		let i = 0;
+		while (i < x.length && i < y.length && x[i] === y[i]) i++;
+		// Code before comments: a changed comment says less about the edit than the first changed statement.
+		const pick = (from: string[], other: string[]) => {
+			const changed = from.slice(i).filter((l) => l && !other.includes(l));
+			return changed.find((l) => !/^(?:\/\/|\/?\*)/.test(l)) ?? changed[0];
+		};
+		const before = pick(x, y);
+		const after = pick(y, x);
+		if (before && after) return `\`${clip(before)}\` → \`${clip(after)}\``;
+		if (after) return `added \`${clip(after)}\`${y.filter((l) => l && !x.includes(l)).length > 1 ? ` (+${y.filter((l) => l && !x.includes(l)).length - 1} more lines)` : ""}`;
+		if (before) return `removed \`${clip(before)}\``;
+		return "no change";
+	};
+	if (name === "write_file" && typeof r.content === "string") return `wrote the whole file (${r.content.split("\n").length} lines)`;
+	if (name === "replace_lines" && typeof r.new_text === "string") return `lines ${r.start_line}-${r.end_line} → ${firstDiff("", r.new_text)}`;
+	const edits = Array.isArray(r.edits) ? (r.edits as unknown[]).map(asRecord).filter((e): e is Record<string, unknown> => !!e && typeof e.old_text === "string" && typeof e.new_text === "string") : [];
+	if (!edits.length) return undefined;
+	const shown = edits.slice(0, 2).map((e) => firstDiff(e.old_text as string, e.new_text as string));
+	return `${shown.join("; ")}${edits.length > 2 ? `; ${edits.length - 2} more edit(s)` : ""}`;
+}
+
+/** A superseded build-failure note keeps its errors, by file and message, as the record of what that round of edits
+ *  did. Their line numbers belonged to the text of that time, so they are left out (r24: stale line numbers next to a
+ *  rewritten file). r28 T34: ten markers each read "a later build replaced it", and which error each attempt left was
+ *  gone. */
+export function earlierBuildMarker(text: string, seq: number): string {
+	const errors = text.split("\n").slice(1).filter((l) => /^\S+\.\w+ line \d+:/.test(l)).map((l) => l.replace(/ line \d+:/, ":").replace(/ \(\d+ times, columns [\d, ]+\)$/, ""));
+	const distinct = [...new Set(errors)].slice(0, 3);
+	return `[earlier build failure, seq ${seq}${distinct.length ? `: ${distinct.join("; ")}` : ""} — a later build replaced it; the latest build note and Next say what fails now]`;
 }
 
 const TEXT_EDIT_TOOLS = new Set(["edit_file", "file_editor", "str_replace_editor", "apply_patch", "search_replace"]);
@@ -1078,6 +1125,61 @@ export function pinnedRefusedPlan(messages: readonly Message[], inputs: Map<stri
 	return `Refused plan (seq ${result.seq}), pinned until a plan lands. It is not on the board. Its refusal:\n${result.output.trim()}\n\nThe plan as you sent it:\n${shown}\n\nThe project facts above are still current. Your next call is the plan, corrected for the refusal, not a read of those files.`;
 }
 
+/** A write_file call whose working-out comments the harness left out goes back to the model as the text that was
+ *  written (the observer's read-back after the call), not as sent. Measured nemotron adv-v10-plan-r25: 432 of the T5
+ *  write's 596 lines were comments, the file got 180 lines, and the 596 stayed in every request. `ids` are the calls
+ *  whose arguments are now the file's copy. */
+export function cleanedWriteCalls(messages: readonly Message[], changes: HarnessState["fileChanges"]): { messages: Message[]; ids: Set<string> } {
+	const ids = new Set<string>();
+	if (!changes?.length) return { messages: [...messages], ids };
+	const outputOf = new Map(messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool").map((m) => [m.callId, m.output] as const));
+	const out = messages.map((m) => {
+		if (m.kind !== "assistant" || !m.toolCalls.some((c) => c.name === "write_file")) return m;
+		let touched = false;
+		const toolCalls = m.toolCalls.map((c) => {
+			const input = asRecord(c.input);
+			if (c.name !== "write_file" || typeof input?.content !== "string" || typeof input.path !== "string") return c;
+			if (!/working-out comments? (?:were|was) left out/.test(outputOf.get(c.callId) ?? "")) return c;
+			const p = normPath(input.path);
+			const seen = changes.find((r) => r.callId === c.callId)?.changes.find((ch) => normPath(ch.path) === p && typeof ch.content === "string");
+			if (!seen) return c;
+			ids.add(c.callId);
+			touched = true;
+			return { ...c, input: { ...input, content: seen.content } };
+		});
+		return touched ? { ...m, toolCalls } : m;
+	});
+	return { messages: out, ids };
+}
+
+/** A write_file call's content once a later whole copy of the same file is in the request (a later write_file call,
+ *  or a result showing the whole file: a read, an edit's echo) is a version that is no longer the file: it keeps its
+ *  path and a pointer. Measured nemotron adv-v10-plan-r25: the T5 write (42.7k chars) was replaced by edits whose
+ *  echoes showed the whole file, and was still sent at T14, 35% of the request. */
+export function elideSupersededWrites(messages: readonly Message[]): Message[] {
+	const laterCopy = new Map<string, string>(); // path → where its newer whole copy is
+	const elide = new Map<string, string>(); // callId → pointer text
+	const okCalls = new Set(messages.flatMap((m) => (m.kind === "tool" && m.ok ? [m.callId] : [])));
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i]!;
+		if (m.kind === "tool") {
+			for (const p of fullFileBlocks(m.output).keys()) if (!laterCopy.has(normPath(p))) laterCopy.set(normPath(p), `the ${m.name} result at seq ${m.seq}`);
+			continue;
+		}
+		if (m.kind !== "assistant") continue;
+		for (const c of [...m.toolCalls].reverse()) {
+			const input = asRecord(c.input);
+			if (c.name !== "write_file" || typeof input?.content !== "string" || typeof input.path !== "string" || !okCalls.has(c.callId)) continue;
+			const p = normPath(input.path);
+			const newer = laterCopy.get(p);
+			if (newer) elide.set(c.callId, `${input.content.length} chars of an older version of ${input.path}; its newer whole copy is in ${newer}. log_slice from ${m.seq} to ${m.seq} recovers them.`);
+			else laterCopy.set(p, `your write_file call at seq ${m.seq}`);
+		}
+	}
+	if (!elide.size) return [...messages];
+	return messages.map((m) => (m.kind === "assistant" && m.toolCalls.some((c) => elide.has(c.callId)) ? { ...m, toolCalls: m.toolCalls.map((c) => (elide.has(c.callId) ? { ...c, input: { path: asRecord(c.input)!.path, elided: elide.get(c.callId)! } } : c)) } : m));
+}
+
 export function compactHistory(messages: readonly Message[]): Message[] {
 	// The model's last FULL_TURNS turns stay as it wrote them: its reasoning (solar has no separate reasoning
 	// channel — the text IS its thinking) and its edits in full. Older turns take their replay form. Measured
@@ -1089,10 +1191,12 @@ export function compactHistory(messages: readonly Message[]): Message[] {
 	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
 	const compacted = assistantIdx.length <= FULL_TURNS ? 0 : Math.floor((assistantIdx.length - FULL_TURNS) / FULL_TURNS) * FULL_TURNS;
 	const fullFrom = compacted > 0 ? assistantIdx[compacted]! : 0;
+	const lastAssistant = assistantIdx.at(-1) ?? -1;
 	return messages.map((m, i) => {
 		// A "[earlier: tool …]" line in a reply is the model's own text claiming a call that never ran: replaying it
 		// would keep telling the model an edit happened (solar v21-r1). The harness never writes such lines.
 		if (m.kind === "assistant" && m.text.includes("[earlier: ")) m = { ...m, text: stripFabricatedCallLines(m.text) };
+		if (m.kind === "assistant" && i >= fullFrom && i !== lastAssistant && m.text.length > LONG_REASONING_CHARS) return { ...m, text: conclusionOf(m.text, m.seq) };
 		if (m.kind !== "assistant" || i >= fullFrom) return m;
 		// Older calling turns keep a one-line intent: their decisions live in the calls, the code, the board
 		// and Current state. Measured (qwen 2m-r2): 29k- and 25k-char monologues replayed on every request.
@@ -1102,16 +1206,46 @@ export function compactHistory(messages: readonly Message[]): Message[] {
 	});
 }
 
+/** A model turn's text past this many chars is reasoning aloud: once a later turn exists, it keeps its conclusion. */
+export const LONG_REASONING_CHARS = 3000;
+const CONCLUSION_CHARS = 1200;
+
+/** The last paragraph(s) of a long reply, up to CONCLUSION_CHARS, behind a pointer to the whole text. Measured
+ *  nemotron adv-v10-plan-r26: T10's reply was 11.7k chars of reasoning in circles ("wait no", "Actually wait…") and was
+ *  still sent at T15; only its last paragraph was the decision. The latest turn stays whole. */
+export function conclusionOf(text: string, seq: number): string {
+	const paras = text.trim().split(/\n\s*\n/);
+	const kept: string[] = [];
+	for (let i = paras.length - 1; i >= 0; i--) {
+		const next = [paras[i]!, ...kept].join("\n\n");
+		if (next.length > CONCLUSION_CHARS && kept.length) break;
+		kept.unshift(paras[i]!);
+		if (next.length > CONCLUSION_CHARS) break;
+	}
+	let tail = kept.join("\n\n");
+	if (tail.length > CONCLUSION_CHARS) tail = `…${tail.slice(-CONCLUSION_CHARS)}`;
+	return `[${text.length - tail.length} chars of reasoning at seq ${seq} left out; log_slice from ${seq} to ${seq} recovers them. Its conclusion:]\n${tail}`;
+}
+
 /** Model turns kept whole (text and tool-call inputs) at the end of history. */
 export const FULL_TURNS = 10;
 
 export const INTENT_LINE_CHARS = 120;
+/** An intent line whose first sentence ends in `:` keeps the sentence after it, up to this many chars. */
+export const INTENT_CONTINUED_CHARS = 200;
 
 /** The first sentence of a calling turn's narration, ≤120 chars: what the model meant to do. */
 export function intentLine(text: string): string {
 	const flat = text.replace(/```[\s\S]*?(?:```|$)/g, " ").replace(/\s+/g, " ").trim();
 	if (!flat) return "";
-	const sentence = /^.*?[.!?:](?=\s|$)/.exec(flat)?.[0] ?? flat;
+	let sentence = /^.*?[.!?:](?=\s|$)/.exec(flat)?.[0] ?? flat;
+	// "The issue is clear:" says nothing by itself; what was clear is the next sentence (nemotron adv-v10-plan-r28:
+	// six older turns reached T34 as "The issue is clear:" or "I need to fix two issues:").
+	if (sentence.endsWith(":")) {
+		const rest = /^.*?[.!?](?=\s|$)/.exec(flat.slice(sentence.length).trim())?.[0] ?? flat.slice(sentence.length).trim();
+		if (rest) sentence = `${sentence} ${rest}`;
+		return sentence.length <= INTENT_CONTINUED_CHARS ? sentence : `${sentence.slice(0, INTENT_CONTINUED_CHARS - 1)}…`;
+	}
 	return sentence.length <= INTENT_LINE_CHARS ? sentence : `${sentence.slice(0, INTENT_LINE_CHARS - 1)}…`;
 }
 
@@ -1667,7 +1801,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 				// for NOTE_KEEP_TURNS, then a marker.
 				const kind = noteKind(m.rule);
 				if (kind === "fact") return [];
-				if (m.rule === "implementation.build" && (m.seq < latestBuildNote || (state.harnessBuilds ?? []).some((b) => b.seq > m.seq!))) return [{ ...m, text: `[earlier build failure, seq ${m.seq}: a later build replaced it — the latest build note and Next say what fails now]` }];
+				if (m.rule === "implementation.build" && (m.seq < latestBuildNote || (state.harnessBuilds ?? []).some((b) => b.seq > m.seq!))) return [{ ...m, text: earlierBuildMarker(m.text, m.seq) }];
 				if (kind === "error" && workOpen) return [m];
 				return [turnsAfterIdx[idx]! >= NOTE_KEEP_TURNS ? { ...m, text: noteMarker(m) } : m];
 			}
@@ -1770,7 +1904,8 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			}
 			return { ...m, output: digestFor(m, m.seq, effectiveHead) };
 		}
-		const compacted = compactHistory(collapseRepeatedFailedEdits(digested, tools.map((t) => t.name)));
+		const cleaned = cleanedWriteCalls(digested, state.fileChanges);
+		const compacted = compactHistory(elideSupersededWrites(collapseRepeatedFailedEdits(cleaned.messages, tools.map((t) => t.name))));
 		// Messages covered by a recap are replaced by it; the recap boundary sits on a chunk edge, so the prefix stays stable.
 		// User inputs of the active task are never compacted away (retention matrix: canonical user
 		// requirements always retained) — anything a task-closeout recap covered belongs to a finished
@@ -1807,7 +1942,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 					const input = asRecord(c.input);
 					if (c.name !== "write_file" || typeof input?.content !== "string" || typeof input.path !== "string") continue;
 					const done = resultOf.get(c.callId);
-					if (!done?.ok || !writeCallIsCopy(input.content, done.output)) continue;
+					if (!done?.ok || !(cleaned.ids.has(c.callId) || writeCallIsCopy(input.content, done.output))) continue;
 					const p = normPath(input.path);
 					if ((lastWrite.get(p) ?? -1) <= done.seq && (lastWrite.get(ANY_FILE) ?? -1) <= done.seq) {
 						shownWhole.add(p);
@@ -2135,10 +2270,12 @@ function withOwnDeclaration(state: HarnessState, inputs: Map<string, unknown>, s
  *  targeted (or in its file), stated as the change to make instead (nemotron adv-v10-plan-r22 T11–T14: line 55 sent
  *  back unchanged three times, each answered "Change the lines, or move on"). */
 export function noOpEditFix(state: HarnessState, inputs: Map<string, unknown>, path: string, from?: number, to?: number, texts: readonly string[] = []): string | undefined {
-	const seqs = Object.keys(state.compileHints ?? {}).map(Number);
-	if (!seqs.length) return undefined;
+	// Only while the latest build failed: a hint of an earlier failure is stale once a build has passed (nemotron
+	// adv-v10-plan-r27 T13: "Line 195 as it is fails the build" four builds after it last failed).
+	const last = verificationTimeline(state, inputs).runs.filter((r) => !r.masked).at(-1);
+	if (!last || last.ok) return undefined;
 	const base = path.split("/").pop();
-	const hints = (state.compileHints![Math.max(...seqs)] ?? []).filter((h) => h.path.split("/").pop() === base);
+	const hints = (state.compileHints?.[last.seq] ?? []).filter((h) => h.path.split("/").pop() === base);
 	// The hint for a line the unchanged edit carries (edit_file), else for the lines it targets (replace_lines).
 	const carried = texts.length ? hints.find((x) => x.source && texts.some((t) => t.includes(x.source!.trim()))) : undefined;
 	const h = carried ?? (from !== undefined ? hints.find((x) => x.line >= from && x.line <= (to ?? from)) : undefined) ?? hints[0];
@@ -2172,6 +2309,39 @@ export function clipReasons(reason: string, max = 360): string {
 }
 
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
+	const move = nextMoveCore(state, inputs, runId);
+	const again = repeatedCommand(state, inputs);
+	if (!move || !again) return move;
+	return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same; change the code first. `);
+}
+
+/** The model's latest commands, when it ran the same one 2+ times with the same output and nothing changed a file in
+ *  between (nemotron adv-v10-plan-r29 T11–T13: the same `java … repos.csv` three times, printing no rows each time). */
+export function repeatedCommand(state: HarnessState, inputs: Map<string, unknown>): { command: string; times: number } | undefined {
+	const changed = new Set((state.fileChanges ?? []).filter((r) => r.changes.some((c) => !c.unsaved && !c.ownTool)).map((r) => r.seq));
+	const same = (o: string) => o.replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b/g, "").replace(/\s+/g, " ").trim();
+	let first: { command: string; output: string } | undefined;
+	let times = 0;
+	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
+	for (let i = tools.length - 1; i >= 0; i--) {
+		const m = tools[i]!;
+		const input = inputs.get(m.callId);
+		if (m.ok && isWriteToolCall(m.name, input)) break;
+		if ([...changed].some((seq) => seq >= m.seq && (i === tools.length - 1 || seq < tools[i + 1]!.seq))) break;
+		if (!RUN_COMMAND_TOOLS.test(m.name)) continue;
+		if (/^(Refused by|Blocked:|Refused:)/.test(m.output)) continue;
+		const cmd = asRecord(input)?.command;
+		if (typeof cmd !== "string") break;
+		if (!first) {
+			first = { command: cmd.trim(), output: same(m.output) };
+			times = 1;
+		} else if (cmd.trim() === first.command && same(m.output) === first.output) times++;
+		else break;
+	}
+	return first && times >= 2 ? { command: first.command, times } : undefined;
+}
+
+function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
 	const ids = (runId === undefined ? state.ledger.order : tasksOfRun(state.ledger, runId)).filter((id) => state.ledger.tasks[id]?.origin !== "divergence");
 	const hasFacts = state.messages.some((m) => m.kind === "user" && m.text.startsWith("Project facts"));
 	// No board: a plan owed, or a failed build (its fix is the next move with or without a plan), or nothing.
@@ -2227,11 +2397,16 @@ export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, 
 	if (example) return `${example}${already}`;
 	const unmet = activeUnmet ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet");
 	if (unmet) {
-		const detail = failedCheckDetail(state, tasks.filter((t) => t.covers?.includes(unmet.id)).map((t) => t.id), inputs);
+		// One failure: the first failing check that judges this requirement, its reason, its output and its fix (r25: Next
+		// named r3's "line 3" check, then showed another check's output and the hint for that one).
+		const one = failingCheckOf(state, tasks, unmet);
+		const detail = failedCheckDetail(state, tasks.filter((t) => t.covers?.includes(unmet.id)).map((t) => t.id), inputs, one?.key);
 		// A traced cause already says where to change the code; "change the code so it does what rN says" would send
 		// the model back to the line that prints it.
-		const close = / where `[^`]*` belongs/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
-		return `Next: ${unmet.id} is not met — ${clipReasons(shortenCommands(reqs!.status[unmet.id]!.reason))}.${detail}${close}${already}`;
+		const close = / where `[^`]*` belongs|Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
+		const why = one ? `\`${shortCommand(one.command)}\`: ${one.reason}` : clipReasons(shortenCommands(reqs!.status[unmet.id]!.reason));
+		const more = one && one.others ? ` (${one.others} more of its checks fail; Current state lists them)` : "";
+		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${close}${already}`;
 	}
 	// A step held open by working-out or placeholders left in its file: say so, with the lines (nemotron adv-v10-plan-r8:
 	// Next repeated "t2 s1 Rewrite ThreadEstimator.main…" after a good build, and the model rewrote the whole file).
@@ -2402,10 +2577,27 @@ export function programErrorAt(output: string): string | undefined {
 	return undefined;
 }
 
-/** What the latest failing run check of these tasks printed: the program's own lines (logging setup skipped), its
- *  failure place, and what that means where it is certain. */
-function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inputs?: Map<string, unknown>): string {
-	const results = Object.entries(state.requirements?.checks ?? {}).filter(([k, r]) => taskIds.includes(k.split("#")[0]!) && !r.ok).sort((a, b) => b[1].seq - a[1].seq);
+/** The first failing run check (in plan order) that judges a requirement: a check made for another requirement and a
+ *  check that never uses this requirement's flags or quoted output do not. Its reason is the result's first line. */
+export function failingCheckOf(state: HarnessState, tasks: ReadonlyArray<{ id: string; covers?: string[]; checks?: CompletionCheck[] }>, req: { id: string; text: string }): { key: string; command: string; reason: string; others: number } | undefined {
+	const results = state.requirements?.checks ?? {};
+	const failing: Array<{ key: string; command: string; reason: string }> = [];
+	for (const t of tasks) {
+		if (!t.covers?.includes(req.id)) continue;
+		(t.checks ?? []).forEach((c, i) => {
+			if (c.kind !== "run" || (c.for && c.for !== req.id) || !exercisesRequirement(c, req.text)) return;
+			const r = results[`${t.id}#${i}`];
+			if (r && !r.ok) failing.push({ key: `${t.id}#${i}`, command: c.command, reason: r.detail.split("\n")[0]!.trim() });
+		});
+	}
+	const first = failing[0];
+	return first ? { ...first, others: failing.length - 1 } : undefined;
+}
+
+/** What a failing run check of these tasks printed (the one named by `key`, else the latest): the program's own lines
+ *  (logging setup skipped), its failure place, and what that means where it is certain. */
+function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inputs?: Map<string, unknown>, key?: string): string {
+	const results = Object.entries(state.requirements?.checks ?? {}).filter(([k, r]) => (key ? k === key : taskIds.includes(k.split("#")[0]!)) && !r.ok).sort((a, b) => b[1].seq - a[1].seq);
 	const latest = results[0]?.[1];
 	if (!latest) return "";
 	const body = latest.detail.split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !RUNTIME_NOISE.test(l) && !/^at\s/.test(l));
@@ -2421,7 +2613,58 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	const ex = state.requirements?.example;
 	const exLines = new Set((ex?.output ?? "").split("\n").map((l) => l.trim()).filter(Boolean));
 	const site = ex && !ex.ok && ex.site && body.some((l) => exLines.has(l)) ? renderSite(ex.site) : "";
-	return `${printed}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${unread}${exitOnly(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
+	// Where the rows went, traced and measured by the harness after this check (probe.result).
+	const probe = state.requirements?.probes?.[results[0]![0]];
+	const dropped = probe && probe.seq > latest.seq ? ` ${renderRowProbe(probe)}` : "";
+	return `${printed}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
+}
+
+/** An expected literal with a number that printed with another number (`line 3` expected, `line 4` printed): the
+ *  difference, the print call that builds that text, and the lines that set the counter it prints. nemotron
+ *  adv-v10-plan-r27 T12-T14: Next said only "output lacks "line 3"" while the output read "line 4"; two no-op edits
+ *  and a read went by before the model found `int lineNum = 2` above `lineNum++`. */
+export function numberCause(state: HarnessState, failing: { detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
+	const missing = [...(/^output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	for (const want of missing) {
+		const num = /^(\D*?)(\d+)(\D*)$/.exec(want);
+		if (!num || !num[1]!.trim()) continue;
+		const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const near = new RegExp(`${esc(num[1]!)}(\\d+)${esc(num[3]!)}`);
+		const line = printed.find((l) => near.test(l) && !l.includes(want));
+		const got = line ? near.exec(line)![1]! : undefined;
+		if (!line || got === undefined) continue;
+		const diff = Number(got) - Number(num[2]);
+		const head = ` It printed \`${num[1]}${got}${num[3]}\` where the check expects \`${want}\` (${Math.abs(diff)} ${diff > 0 ? "more" : "less"}): the number is off, the text around it is right.`;
+		if (!inputs) return head;
+		const written = new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)));
+		const own = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path) && [...written].some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)));
+		// The print call: a print line whose string literals (3+ chars) all occur in the printed line, in order.
+		const sites = own.flatMap((f) => f.lines.map((text, i) => ({ path: f.path, n: i + 1, text, lines: f.lines }))).filter((x) => {
+			if (!/\b(?:println|printf|print|format)\s*\(/.test(x.text)) return false;
+			const lits = [...x.text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\(.)/g, "$1")).filter((t) => t.trim().length >= 3);
+			if (!lits.some((t) => t.includes(num[1]!.trim()))) return false;
+			let at = 0;
+			for (const t of lits) {
+				const k = line.indexOf(t.replace(/%[sd]/g, ""), at);
+				if (k < 0) return false;
+				at = k + 1;
+			}
+			return true;
+		});
+		if (sites.length !== 1) return head;
+		const site = sites[0]!;
+		// The value printed after the literal: `", line " + row.lineNumber` → `lineNumber`; the lines that set a variable
+		// sharing its stem (`lineNum`, `lineNumber`) as a counter: set to a number, incremented, or the field itself assigned.
+		const operand = new RegExp(`${esc(num[1]!.trim())}\\s*"\\s*\\+\\s*([\\w.]+)`).exec(site.text)?.[1]?.split(".").pop();
+		const stem = operand?.slice(0, Math.max(4, operand.replace(/(?:Number|Num|No|Count|Index|Idx)$/, "").length));
+		const sets = stem
+			? site.lines.map((text, i) => ({ n: i + 1, text })).filter((x) => new RegExp(`\\b${esc(stem)}\\w*\\s*(?:=\\s*-?\\d|\\+\\+|--|\\+=|-=)|(?:\\+\\+|--)\\s*${esc(stem)}\\w*|\\b${esc(operand!)}\\s*=(?!=)`).test(x.text)).slice(0, 5)
+			: [];
+		const name = site.path.split("/").pop();
+		const setText = sets.length ? ` \`${operand}\` comes from these lines:\n${sets.map((x) => `${name} ${String(x.n).padStart(4)}| ${x.text.trim()}`).join("\n")}\nChange where the count starts or when it is incremented so the printed number is the one the check expects.` : "";
+		return `${head} It is printed at ${name} line ${site.n}: \`${site.text.trim()}\`.${setText}`;
+	}
+	return "";
 }
 
 /** A check that failed on its exit code alone, after printing rows: where the program sets its exit code (r25: the
@@ -2457,7 +2700,59 @@ function valueCause(state: HarnessState, failing: { command: string; detail: str
 	const word = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /excel|xlsx|sheet|workbook/i : cause.wrongExt ? new RegExp(cause.wrongExt, "i") : undefined;
 	const written = inputs ? [...new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)).filter(isSourceEditPath))] : [];
 	const readers = word ? written.filter((p) => word.test(p.split("/").pop() ?? "")) : [];
-	return renderMismatch(cause, readers);
+	const held: Array<{ path: string; lines: readonly string[] }> = inputs ? collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path)) : [];
+	// Files the run never wrote are whole in the project facts (ExcelReader, which prints its own rows).
+	if (facts && "text" in facts) for (const [p, lines] of fullFileBlocks(facts.text)) if (/\.java$/.test(p) && !held.some((h) => normPath(h.path) === p)) held.push({ path: p, lines });
+	// When the run's code captures System.out around the unchanged reader, that reader's rows reach the output through
+	// the run's own print call (adv-solar-v10-plan-r1), so only the run's printers count.
+	const ownFile = (path: string) => written.some((w) => w === normPath(path) || w.endsWith(`/${normPath(path)}`) || normPath(path).endsWith(`/${w}`));
+	const captures = held.some((f) => ownFile(f.path) && f.lines.some((l) => /System\.setOut\s*\(/.test(l)));
+	const printers = rowPrinters(cause.want, held.filter((f) => !captures || ownFile(f.path)).map((f) => ({ path: f.path, lines: f.lines, own: written.some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)) })));
+	return renderMismatch(cause, readers, printers, captures, valueTraceOf(state, cause, failing, printed, printers, held, facts && "text" in facts ? facts.text : undefined));
+}
+
+/** Where the wrong value of a row is made: the path from the run's own print call back to the method that made it,
+ *  the row's input value, and the input values that printed right through the same lines (nemotron adv-v10-plan-r28:
+ *  `512KB` printed `0 B` while `700 KB` printed `700.00 KB`, and Next named only the print line). */
+function valueTraceOf(state: HarnessState, cause: NonNullable<ReturnType<typeof mismatchCause>>, failing: { command: string }, printed: readonly string[], printers: readonly RowPrinter[], held: ReadonlyArray<{ path: string; lines: readonly string[] }>, factsText?: string): string | undefined {
+	const own = printers.filter((p) => p.own);
+	const d = cause.diffs[0];
+	if (own.length !== 1 || !d) return undefined;
+	const file = held.find((f) => normPath(f.path) === normPath(own[0]!.file) || normPath(f.path).endsWith(`/${normPath(own[0]!.file)}`) || normPath(own[0]!.file).endsWith(`/${normPath(f.path)}`));
+	if (!file) return undefined;
+	const t = traceValue(file.lines, own[0]!.line, cause.got, d.got);
+	if (!t || (!t.steps.length && !t.source)) return undefined;
+	// Input rows, by the check's input files, from the project facts' whole copies.
+	const blocks = factsText ? fullFileBlocks(factsText) : new Map<string, string[]>();
+	const inputs = inputsOf(failing.command);
+	const field = (row: string) => row.split(",").findIndex((x) => x.includes(d.got));
+	const urlOf = (row: string) => /\]\(([^)]+)\)/.exec(row)?.[1] ?? row.split(",")[0];
+	const rawOf = (row: string, value: string): { value: string; where: string } | undefined => {
+		const url = urlOf(row);
+		const at = row.split(",").findIndex((x) => x.includes(value));
+		if (!url || at < 0) return undefined;
+		for (const input of inputs) {
+			const lines = [...blocks.entries()].find(([p]) => p === input || p.endsWith(`/${input}`))?.[1];
+			const i = lines?.findIndex((l) => l.split(",").includes(url)) ?? -1;
+			if (!lines || i < 0) continue;
+			const cells = lines[i]!.split(",");
+			if (cells.length !== row.split(",").length) return undefined;
+			return { value: cells[at]!.trim(), where: `${input} line ${i + 1}` };
+		}
+		return undefined;
+	};
+	if (field(cause.got) < 0) return undefined;
+	const raw = rawOf(cause.got, d.got);
+	// Rows the same check expects and the output printed exactly: they came through the same print line.
+	const task = Object.values(state.ledger.tasks).find((x) => x.checks?.some((c) => c.kind === "run" && c.command === failing.command));
+	const check = task?.checks?.find((c) => c.kind === "run" && c.command === failing.command) as { lines?: string[]; expect?: string[] } | undefined;
+	const expected = new Set([...(check?.lines ?? []), ...(check?.expect ?? [])]);
+	const right = printed.filter((l) => expected.has(l) && l !== cause.got && field(l) < 0).flatMap((l) => {
+		const cell = l.split(",")[field(cause.got)];
+		const r = cell ? rawOf(l, cell) : undefined;
+		return r && cell ? [{ raw: r.value, printed: cell.trim() }] : [];
+	});
+	return renderTrace(file.path, t, d.got, d.want, raw, right);
 }
 
 /** After the request's own example failed and nothing has been edited since: its first real error line, and what it
@@ -2546,7 +2841,14 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 			const sameFile = (x: { path: string }) => x.path.split("/").pop() === e.path.split("/").pop();
 			const covered = h ? -1 : fixes.findIndex((x) => sameFile(x) && x.also?.includes(e.line)) >= 0 ? fixes.findIndex((x) => sameFile(x) && x.also?.includes(e.line)) : sym ? fixes.findIndex((x) => x.fix.includes(`\`${sym}\``)) : -1;
 			if (covered >= 0) {
-				const n = distinct.findIndex((x) => x.line === fixes[covered]!.line && x.path === fixes[covered]!.path);
+				// The error that fix is about, not the first error on its line (nemotron adv-v10-plan-r29 T30: line 25 had a `Row`
+				// error then a `readInputFile` one, and a later `readInputFile` error read "fixed by the same change as 1", the
+				// `Row` one).
+				const target = fixes[covered]!;
+				const onFixLine = (x: (typeof distinct)[number]) => x.line === target.line && sameFile(x) && x.path.split("/").pop() === target.path.split("/").pop();
+				const bare = (x: (typeof distinct)[number]) => (x.detail.symbol ? /(\w+)(?:\(.*\))?\s*$/.exec(x.detail.symbol)?.[1] : undefined);
+				const bySymbol = distinct.findIndex((x) => onFixLine(x) && !!bare(x) && bare(x) === sym);
+				const n = bySymbol >= 0 ? bySymbol : distinct.findIndex(onFixLine);
 				return `${i + 1}. ${where}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""} — fixed by the same change as ${n >= 0 ? n + 1 : "above"}.`;
 			}
 			if (!h) return `${i + 1}. ${where}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""}${e.detail.cause ? ` — ${e.detail.cause}` : ""}. No hint for this one: that is javac's message as-is${excerpt ? `; line ${e.line} is in the numbered lines below` : ""}.`;
@@ -2665,6 +2967,16 @@ function stuckErrorMove(
 		// back four times). Only an error inside the line is fixed by replacing it.
 		const missing = /^(method|variable|class|package)\s+([\w.]+)/.exec(e.detail.symbol ?? "") ?? (/package ([\w.]+) does not exist/.exec(e.message) ? ["", "package", /package ([\w.]+)/.exec(e.message)![1]!] : null);
 		if (missing || /cannot find symbol|does not exist/.test(e.message)) {
+			// The hint gives this line as it should read (`ThreadEstimator.Row`, `ThreadEstimator.parseFilesize(…)`): then
+			// the line IS what changes (nemotron adv-v10-plan-r29 T31–T32: "the line is not what is wrong… add the import
+			// or the class" beside a hint saying line 26 becomes `List<ThreadEstimator.Row> rows = …`).
+			const bareSym = missing?.[2]?.split(".").pop();
+			const hinted = (state.compileHints?.[last.seq] ?? []).find((h) => h.line === e.line && h.path.split("/").pop() === name && (!bareSym || h.fix.includes(bareSym)));
+			const becomes = hinted ? /[Ll]ine \d+ becomes `([^`]+)`/.exec(hinted.fix)?.[1] : undefined;
+			if (becomes) {
+				out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits. The fix above gives the line as it must read: replace line ${e.line} with \`${becomes}\`.`);
+				continue;
+			}
 			const what = missing ? `${missing[1]} \`${missing[2]}\`` : "the name it uses";
 			out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits. The line is not what is wrong, so do not send it again: ${what} does not exist where line ${e.line} can see it. Add ${missing?.[1] === "package" || missing?.[1] === "class" ? "the import or the class" : "the declaration"} as the fix for this error above says.`);
 			continue;

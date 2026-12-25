@@ -147,3 +147,34 @@ export function revertHunk(after: string, hunk: Hunk): string {
 	lines.splice(start, hunk.newLines.length, ...hunk.oldLines);
 	return lines.join("\n");
 }
+
+/** Lines added and removed between two texts (whole-line diff). */
+export function lineStats(before: string, after: string): { added: number; removed: number } {
+	let added = 0;
+	let removed = 0;
+	for (const hunk of computeHunks(before, after)) {
+		added += hunk.newLines.length;
+		removed += hunk.oldLines.length;
+	}
+	return { added, removed };
+}
+
+/** The net change per file from its text before the run (`null`: it did not exist) to its text now (`null`: gone).
+ *  A file back to its original text is listed with 0/0: across the run it did not change. */
+export function netFileChanges(
+	baseline: ReadonlyMap<string, string | null>,
+	readNow: (path: string) => string | null,
+): Array<{ path: string; kind: "created" | "modified" | "deleted"; added: number; removed: number }> {
+	const out: Array<{ path: string; kind: "created" | "modified" | "deleted"; added: number; removed: number }> = [];
+	for (const [path, before] of baseline) {
+		const now = readNow(path);
+		// Back to its original text: listed with no lines changed, so the card does not fall back to the edits' sum.
+		if (before === now) {
+			if (before !== null) out.push({ path, kind: "modified", added: 0, removed: 0 });
+			continue;
+		}
+		const kind = before === null ? "created" : now === null ? "deleted" : "modified";
+		out.push({ path, kind, ...lineStats(before ?? "", now ?? "") });
+	}
+	return out;
+}

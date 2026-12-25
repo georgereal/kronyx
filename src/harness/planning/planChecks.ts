@@ -243,6 +243,11 @@ export interface PlanSplit<T extends PlanTask> {
  * requirements no other task took). A covered requirement that asks for tests while no step of the task writes tests
  * gets a task of its own, after the code tasks. The model's steps, signals and checks are kept, never rewritten.
  */
+/** A step that only runs a check ("Verify mvn -q test passes"): neither code nor tests. */
+function isVerifyOnly(text: string): boolean {
+	return /^\s*(verify|run|check|confirm|ensure)\b/i.test(text) && !/\b(write|add|implement|create|rewrite|modify|edit|update|fix)\b/i.test(text);
+}
+
 export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 	requirements: ReadonlyArray<{ id: string; text: string }>,
 	tasks: readonly T[],
@@ -257,7 +262,11 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 	let out: T[] = [...tasks];
 	for (const task of tasks) {
 		const covered = (task.covers ?? []).map((id) => byId.get(id)).filter((r): r is { id: string; text: string } => !!r && r.id !== "done");
-		if (covered.length < 3) continue;
+		// A task whose steps write both the code and its tests splits too: the tests wait for the code's checks
+		// (nemotron adv-v10-plan-r29: t1 covered r1–r8 with a tests step, was never split, and the model started
+		// the tests at T26 while r1's check still printed nothing).
+		const mixed = task.steps.some((st) => isTestStep(st.text)) && task.steps.some((st) => !isTestStep(st.text) && !isVerifyOnly(st.text));
+		if (covered.length < 3 && !(mixed && covered.length >= 2 && covered.some((r) => isTestsRequirement(r.text)))) continue;
 		const groups = new Map<string, number[]>();
 		task.steps.forEach((st, i) => {
 			let best: { id: string; score: number } | undefined;
@@ -270,11 +279,18 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 			}
 			if (best) groups.set(best.id, [...(groups.get(best.id) ?? []), i]);
 		});
-		const testsReq = covered.find((r) => isTestsRequirement(r.text) && !groups.has(r.id) && !task.steps.some((st) => isTestStep(st.text)));
+		// In a task that also writes code, the tests requirement's steps (scored to it, or test steps no requirement
+		// took) go to the tests task, which gets the test file's check and waits for the code.
+		const mixedTests = mixed ? covered.find((r) => isTestsRequirement(r.text)) : undefined;
+		const fromGroup = mixedTests ? groups.get(mixedTests.id) ?? [] : [];
+		if (mixedTests) groups.delete(mixedTests.id);
+		const grouped = new Set([...groups.values()].flat());
+		const testIdx = mixedTests ? [...new Set([...fromGroup, ...task.steps.map((st, i) => (isTestStep(st.text) && !grouped.has(i) ? i : -1)).filter((i) => i >= 0)])].sort((a, b) => a - b) : [];
+		const testsReq = mixedTests && testIdx.length ? mixedTests : covered.find((r) => isTestsRequirement(r.text) && !groups.has(r.id) && !task.steps.some((st) => isTestStep(st.text)));
 		// The first requirement's steps stay with the original task (usually the entry point the rest builds on).
 		const moving = [...groups.entries()].slice(1);
 		if (!moving.length && !testsReq) continue;
-		const movedSteps = new Set(moving.flatMap(([, idx]) => idx));
+		const movedSteps = new Set([...moving.flatMap(([, idx]) => idx), ...(testsReq ? testIdx : [])]);
 		const movedReqs = new Set(moving.map(([id]) => id));
 		if (testsReq) movedReqs.add(testsReq.id);
 		// Test checks belong to the tests task: the task that keeps the code writes no test file, so they could
@@ -289,12 +305,14 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 			// The test file: one the task's test checks name, else beside the production file any step names
 			// (whatever tool its signal names: r13 signalled `replace_function`, r18 `task_replace`), else the main class's.
 			const testFile = testChecks.map((c) => (c as { file?: string }).file).find((f): f is string => !!f)
+				?? testIdx.map((i) => task.steps[i]!.signal?.path).find((p): p is string => !!p && isTestPath(p))
 				?? testFileFor(writePaths(task).find((p) => !isTestPath(p)) ?? task.steps.map((st) => st.signal?.path).find((p): p is string => !!p && /\.[a-z0-9]+$/i.test(p) && !isTestPath(p)) ?? codeFallback);
-			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [task.id, ...added.map((a) => a.id)], acceptance: { kind: "none" } } as unknown as T);
+			const ownSteps = testIdx.map((i) => task.steps[i]!).map((st) => (st.signal || !testFile ? st : { ...st, signal: { tool: "write_file", path: testFile } }));
+			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: ownSteps.length ? ownSteps : [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [task.id, ...added.map((a) => a.id)], acceptance: { kind: "none" } } as unknown as T);
 		}
 		// Whatever waited for the original task now waits for its parts too.
 		out = out.flatMap((t) => (t.id === task.id ? [keep, ...added] : [t.dependsOn.includes(task.id) ? ({ ...t, dependsOn: [...t.dependsOn, ...added.map((a) => a.id)] } as T) : t]));
-		repairs.push(`${task.id} covered ${covered.length} requirements, so the harness split it into one task per requirement: ${added.map((a) => `${a.id} (${a.covers!.join(", ")}${a.steps.length && !a.steps[0]!.text.startsWith("Write the tests:") ? `, ${a.steps.length} step${a.steps.length === 1 ? "" : "s"}` : ""})`).join(", ")}; ${task.id} keeps ${keep.covers!.join(", ") || "its remaining steps"}. Each closes when its own requirement's check passes.${testsReq ? ` No step wrote the tests ${testsReq.id} asks for, so ${added.at(-1)!.id} does.` : ""}`);
+		repairs.push(`${task.id} covered ${covered.length} requirements, so the harness split it into one task per requirement: ${added.map((a) => `${a.id} (${a.covers!.join(", ")}${a.steps.length && !a.steps[0]!.text.startsWith("Write the tests:") ? `, ${a.steps.length} step${a.steps.length === 1 ? "" : "s"}` : ""})`).join(", ")}; ${task.id} keeps ${keep.covers!.join(", ") || "its remaining steps"}. Each closes when its own requirement's check passes.${testsReq ? testIdx.length ? ` The tests step moved to ${added.at(-1)!.id}, which starts once the code's checks pass.` : ` No step wrote the tests ${testsReq.id} asks for, so ${added.at(-1)!.id} does.` : ""}`);
 	}
 	return { tasks: out, repairs };
 }
