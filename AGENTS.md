@@ -621,7 +621,7 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - **When adding a note:** state the fact. If the model must act on it, make it a case in `nextMoveCore`; an order in the note will not reach the model.
 
 **An edit is settled before it is written** (2026-12-27; `src/tools/settleEdit.ts`, `src/tools/javaSyntax.ts`, tests `test/harness/settleEdit.test.ts`). Replay-score: 66 of 2189 recorded edits left a Java file broken (37) or with a block in it twice (29). For `edit_file`, `replace_lines` and `insert_lines` on `.java` files:
-- **Corrected, and said in the result:** a copy of the lines right beside the edit (one copy is kept, when the parser finds the file no worse), and a regex escape Java does not have (`"\\["` in a regex call). Equal lines that are both in the model's new text stay.
+- **Corrected, and said in the result:** a copy of the lines right beside the edit (one copy is kept, when the parser finds the file no worse), and a regex escape Java does not have (`"\["` in a regex call). Equal lines that are both in the model's new text stay.
 - **Held back:** an edit after which a file that parses would not. The message and Next name the line and javac's error. The third refusal in a row for a file lets the edit through, so a refusal cannot become a loop.
 - **A file that is already broken takes any edit.** Refusing the way back traps a run.
 - The parser is the JDK's, reading text only. Without a JDK, edits are written as sent. `stepReplay` and `hintCorpus` leave `javaSyntax` out on purpose: they rebuild the files a recorded run had.
