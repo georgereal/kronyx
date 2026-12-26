@@ -606,6 +606,12 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - **The oversized-reply rule covers replies with calls too** (r42 seq 241: 99k characters with a `run_command` call went unnoted). The note says so when the reply had no call.
 - **Not done:** a pause on a long same-check streak (a guide-versus-gate decision, left to the user).
 
+**A failure that is back gets another approach** (2026-12-26; `tools/repeatLadder.ts`, `repeatedFailureMove` in `harnessProjection.ts`, tests `test/harness/repeatLadder.test.ts`). Replay-score: 38 of 51 repeated failures got the same Next with a new counter. A round is a result with the same failure after at least one source edit. From round 3:
+- `block`: the code behind the result, shown with its lines, to be replaced as one block. The line comes from the trace Next already names, else from `lineFor` (the code that uses the option or prints the text, not the loop that reads the arguments). It is worded as likely, because it can be wrong.
+- `aside`: leave the check for one round and work on another failing one. Only when there is another.
+- `core`: what Next says anyway. "Replace only that line" and "send the whole file once" count as new approaches in the round they first appear.
+- A new move in `nextMoveCore` that names a failing check or build joins the ladder by itself.
+
 **One voice** (2026-12-26; `src/context/ingest/oneVoice.ts`, tests `test/harness/oneVoice.test.ts`). Replay-score over 260 logs: 71% of requests held an instruction beside Next. Now, in a request that has a Next line, Next is the only instruction.
 - Applied once, where the request is assembled (`buildHarnessContextProjection`). Notes and refusals keep their facts and lose their orders. The event log is unchanged, so traces still show the note as written.
 - **A computed fix stays** ("Send the same new_text with start_line 103…"), worded as how to do that one thing: `To fix this edit: …`.

@@ -92,7 +92,9 @@ export function splitOrders(text: string, keep?: (order: string) => string | und
 			if (!isOrder(s)) {
 				// "r4 has no check with --sort: add a run check that passes it." states, then orders.
 				const at = orderAfterColon(s);
-				if (at < 0) return [s];
+				// "…returns no data: add a step that says how the code gets them: capture System.out …" is a plan order around
+				// a way to do it; the way stays (402 of the 430 instructions left beside Next after one voice, 260 logs).
+				if (at < 0) return [s.replace(/: add a step that says how the code gets them: /, ". The code gets them this way: ")];
 				orders.push(s.slice(at + 1).trim());
 				return [`${s.slice(0, at)}.${/\s$/.test(s) ? " " : ""}`];
 			}

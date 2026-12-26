@@ -13,6 +13,7 @@
  * execution state rides as its own component.
  */
 
+import { blockAround, lineFor, renderBlock, roundsOf, rungFor, wordsOf } from "../../harness/tools/repeatLadder";
 import { oneVoice } from "../ingest/oneVoice";
 import { renderRowProbe } from "../../harness/tools/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
@@ -2319,9 +2320,71 @@ export function clipReasons(reason: string, max = 360): string {
 	return `${out.join("; ")}${rest ? `; and ${rest} more (Current state lists ${rest === 1 ? "it" : "them"})` : ""}`;
 }
 
+const buildFailure = (output: string): string | undefined => {
+	const errors = compileErrors(output).map((e) => `${e.path.split("/").pop()} ${e.message} ${e.detail.symbol ?? ""}`.replace(/\d+/g, "#"));
+	return errors.length ? [...new Set(errors)].sort().join(" | ") : undefined;
+};
+
+/** The failure Next is about, back again after further edits: another approach than last round (repeatLadder.ts).
+ *  Undefined when the failure is new, or when this round's approach is what Next says already. */
+export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unknown>, core: string): string | undefined {
+	const { runs, writes } = verificationTimeline(state, inputs);
+	const edits = writes.filter((w) => isSourceEditPath(w.path)).map((w) => w.seq);
+	const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path));
+	const shown = (file: (typeof held)[number], line: number) => {
+		const source = file.lines.join("\n");
+		const b = blockAround(source, line);
+		return b ? { b, name: file.path.split("/").pop()!, text: renderBlock(source, b) } : undefined;
+	};
+
+	// A build. The wording is failedBuildMove's; a refused edit or a planned class says something else, and stays.
+	const lastRun = runs.filter((x) => !x.masked).at(-1);
+	if (/^Next: `[^`]+` (?:has )?failed/.test(core)) {
+		if (!lastRun || lastRun.ok) return undefined;
+		const builds = runs.filter((x) => !x.masked);
+		const rounds = roundsOf(builds.map((x) => ({ seq: x.seq, failure: x.ok ? undefined : buildFailure(x.output) })), edits);
+		// Two of failedBuildMove's own approaches first appear at the third failed build ("replace only the line the
+		// error names", "send the whole file once"). There they are the new approach, and the block comes a round later.
+		const green = builds.map((x) => x.ok).lastIndexOf(true);
+		const newAtThree = / has stayed through /.test(core) || (/ builds in a row, and range edits/.test(core) && roundsOf(builds.slice(green + 1).map((x) => ({ seq: x.seq, failure: "red" })), edits) === rounds);
+		if (rungFor(rounds - (newAtThree ? 1 : 0), false) !== "block") return undefined;
+		const first = compileErrors(lastRun.output)[0]!;
+		const file = held.find((f) => f.path.split("/").pop() === first.path.split("/").pop());
+		const at = file && shown(file, first.line);
+		if (!at) return undefined;
+		const hint = (state.compileHints?.[lastRun.seq] ?? []).find((h) => h.line === first.line && h.path.split("/").pop() === at.name);
+		return `Next: the same build error is back after ${rounds} rounds of edits: ${at.name} line ${first.line}, ${first.message}${first.detail.symbol ? ` (${first.detail.symbol})` : ""}.${hint ? ` ${hint.fix}` : ""} Fix only this one, by replacing the block it is in: replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
+	}
+
+	// A program check: the failing one Next names.
+	const editSeq = Math.max(-1, ...edits);
+	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command));
+	const named = failing.find(([, c]) => core.includes(shortCommand(c.command)));
+	if (!named) return undefined;
+	const reasonOf = (c: { detail: string }) => c.detail.split("\n")[0]!.trim();
+	const roundsFor = (command: string) => roundsOf((state.requirements?.checkHistory ?? []).filter((h) => h.command === command).map((h) => ({ seq: h.seq, failure: h.ok ? undefined : reasonOf(h).replace(/\d+/g, "#") })), edits);
+	const [, mine] = named;
+	const rounds = roundsFor(mine.command);
+	const others = failing.filter(([, c]) => c.command !== mine.command).sort((a, b) => roundsFor(a[1].command) - roundsFor(b[1].command));
+	const rung = rungFor(rounds, others.length > 0);
+	if (rung === "core") return undefined;
+	if (rung === "aside") {
+		const [key, other] = others[0]!;
+		return `Next: leave \`${shortCommand(mine.command)}\` for now; ${rounds} rounds of edits have not changed it, and the harness will check it again. Work on \`${shortCommand(other.command)}\` instead: ${reasonOf(other).slice(0, 300)}.${failedCheckDetail(state, [], inputs, key)}`;
+	}
+	const words = wordsOf(mine.command, reasonOf(mine));
+	const places = held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => { const traced = new RegExp(`\\b${f.path.split("/").pop()!.replace(/\./g, "\\.")} line (\\d+)`).exec(core)?.[1]; const line = traced && Number(traced) <= f.lines.length ? Number(traced) : lineFor(f.lines.join("\n"), words); const at = line ? shown(f, line) : undefined; return at ? [{ ...at, line: line! }] : []; });
+	const at = places.find((x) => core.includes(x.name)) ?? places[0];
+	if (!at) return undefined;
+	const printed = mine.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+	const lacks = [...(/(?:^|; )output lacks (.*)$/.exec(reasonOf(mine))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	return `Next: ${rounds} rounds of small edits have not changed this result, so replace the code behind it as one block. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${rowGapFacts(lacks, printed)}${numberCause(state, mine, printed, inputs)} The likely place is ${at.name} line ${at.line}; if it is not, say which line it is. Send replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
+}
+
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
-	const move = nextMoveCore(state, inputs, runId);
-	if (!move) return move;
+	const core = nextMoveCore(state, inputs, runId);
+	if (!core) return core;
+	const move = repeatedFailureMove(state, inputs, core) ?? core;
 	const again = repeatedCommand(state, inputs);
 	const elsewhere = testedElsewhere(state, inputs);
 	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
