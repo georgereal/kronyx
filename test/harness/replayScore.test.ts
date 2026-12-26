@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FailureTrack, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, projectFor, render, repeatedBlocks, scoreRun, type Report } from "../../eval/replayScore";
+import { FailureTrack, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, projectFor, render, repeatedBlocks, scoreEdits, scoreRun, type Report } from "../../eval/replayScore";
 import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort } from "../../src/harness/core/contracts";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
@@ -18,22 +18,22 @@ const attempt = (before: string, input: Range, accepted: boolean) => {
 	const plain = plainResult(before, "replace_lines", input as never)!;
 	return { id: "r@1", path: "A.java", before, plain, after: accepted ? plain : before, accepted, message: accepted ? "Replaced" : "tool error: refused" };
 };
-const verdict = (before: string, input: Range, accepted: boolean) => gradeEdits([attempt(before, input, accepted)]).cases[0]!;
+const verdict = (before: string, input: Range, accepted: boolean) => gradeEdits([attempt(before, input, accepted)]).then((s) => s.cases[0]!);
 
 describe("edits", () => {
-	it("allowing the two edits that repeated their neighbours fails; refusing them passes", () => {
-		expect(verdict(r40.before24, r40.edit24, true)).toMatchObject({ pass: false, why: "allowed an edit that leaves a repeated block" });
-		expect(verdict(r40.before27, r40.edit27, true)).toMatchObject({ pass: false, why: "allowed an edit that breaks the file" });
-		expect(verdict(r40.before24, r40.edit24, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
-		expect(verdict(r40.before27, r40.edit27, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
+	it("allowing the two edits that repeated their neighbours fails; refusing them passes", async () => {
+		expect(await verdict(r40.before24, r40.edit24, true)).toMatchObject({ pass: false, why: "allowed an edit that leaves a repeated block" });
+		expect(await verdict(r40.before27, r40.edit27, true)).toMatchObject({ pass: false, why: "allowed an edit that breaks the file" });
+		expect(await verdict(r40.before24, r40.edit24, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
+		expect(await verdict(r40.before27, r40.edit27, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
 	}, 60_000);
 
-	it("refusing the edit that repairs a broken file fails", () => {
+	it("refusing the edit that repairs a broken file fails", async () => {
 		const lines = r40.end.split("\n");
 		// Lines 91-98 without the stray `}` that closes main and the second loop header.
 		const repair = { start_line: 91, end_line: 98, new_text: lines.slice(91, 97).join("\n") };
-		expect(verdict(r40.end, repair, false)).toMatchObject({ pass: false, why: "refused an edit that repairs the file" });
-		expect(verdict(r40.end, repair, true)).toMatchObject({ pass: true });
+		expect(await verdict(r40.end, repair, false)).toMatchObject({ pass: false, why: "refused an edit that repairs the file" });
+		expect(await verdict(r40.end, repair, true)).toMatchObject({ pass: true });
 	}, 60_000);
 
 	it("a repeat is a block with real text, not two closing braces", () => {
@@ -120,7 +120,7 @@ describe("a log walked end to end", () => {
 		await new HarnessLoop({ runId: "r", log, model, tools, workspaceRoot: root, writable: true, behavior: { ...defaultBehavior(), planner: { plan: async () => ({ tasks: [], continueIds: [] }) } } }).run("Fix A.");
 		const events = (await log.read()) as SessionEvent[];
 		const s = await scoreRun("m/r", events);
-		const edits = gradeEdits(s.attempts);
+		const edits = await scoreEdits(s.sent);
 		expect(edits.cases.map((c) => c.why)).toEqual(["allowed a sound edit", "refused a harmful edit"]);
 		expect(s.cases.filter((c) => c.rule === "voice").length).toBeGreaterThanOrEqual(3);
 

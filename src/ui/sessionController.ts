@@ -20,6 +20,7 @@ import { E2bSandbox, sandboxBackend, sandboxEnabled } from "./e2b";
 import { appendFact, createIdeRecallScorer, embedTexts, embeddingModel, indexFile, loadMemoryContext, logEpisode } from "./memory";
 import { buildRunIndex, indexRunDigests, searchRunDigests } from "./runMemory";
 import { createFileTools } from "../tools/fileTools";
+import { javaSyntax } from "../tools/javaSyntax";
 import { FileEventLog } from "../harness/core/eventLog";
 import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";
@@ -683,6 +684,7 @@ export class SessionController {
 						onBeforeWrite: (abs, before) => this.noteBefore(abs, before),
 						execCommand: (command) => this.execCommand(command),
 						planDir: planDir() ? () => planDir()! : undefined,
+						javaSyntax,
 						onMemoryFact: (fact) => appendFact(root, fact),
 					}),
 					...createIdeTools({

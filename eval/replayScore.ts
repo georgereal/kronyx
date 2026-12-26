@@ -16,14 +16,14 @@
  *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
  *  - checks  a requirement has a check of its own (made for it, or on a task that covers it alone), and every check runs
  *            a class the project has. Checks worked out from the input rows need the project the run worked on: a copy of
- *            KRONYX_EVAL_PROJECT_REPO (.env.eval, or --project=<dir>) with the scenario's input files. The plan is the model's recorded one, put through today's plan repair (step-replay); when
- *            that replay cannot run, the repaired plan in the recording is read instead, and counted.
+ *            KRONYX_EVAL_PROJECT_REPO (.env.eval, or --project=<dir>) with the scenario's input files.
+ *            The plan is the model's recorded one, put through today's plan repair (step-replay); when that replay
+ *            cannot run, the log is not graded for this rule, and counted with the reason.
  *
  * What it cannot show: what the model would have done with a better answer. It judges the harness's side only, and
  * `voice` reads notes as they were recorded, through today's request builder. Whether Next names the real cause is
  * scored by cause-coverage, not here.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -34,6 +34,7 @@ import { inputBudgetForWindow } from "../src/context/budget/allocate";
 import { compileErrors } from "../src/harness/tools/compileHints";
 import { runsTests } from "../src/harness/tools/requirementCheck";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
+import { javaSyntax, type JavaSyntax, type JavaSyntaxCheck } from "../src/tools/javaSyntax";
 import { workspaceCopy } from "./engine";
 import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
 import { replayRun, turnsOf } from "./stepReplay";
@@ -100,14 +101,14 @@ const newRepeat = (before: string, after: string): string | undefined => {
 interface EditAttempt { id: string; path: string; before: string; after?: string; plain?: string; accepted: boolean; message: string }
 
 /** Today's tool, run for real on a copy of the file as it was. */
-async function attemptEdit(id: string, file: string, before: string, name: string, input: Record<string, unknown>): Promise<EditAttempt> {
+async function attemptEdit({ id, path: file, before, name, input }: SentEdit, check: JavaSyntaxCheck): Promise<EditAttempt> {
 	const root = mkdtempSync(path.join(tmpdir(), "kronyx-replay-score-"));
 	try {
 		const abs = path.join(root, file);
 		mkdirSync(path.dirname(abs), { recursive: true });
 		writeFileSync(abs, before);
 		noteShownLines(root, file, 1, before.split("\n").length);
-		const tool = createFileTools({ root } as never).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
+		const tool = createFileTools({ root, javaSyntax: check }).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
 		let accepted = true, message = "";
 		try {
 			message = String(await tool.execute({ ...input, path: file }, {}));
@@ -123,59 +124,36 @@ async function attemptEdit(id: string, file: string, before: string, name: strin
 	}
 }
 
-const PARSER = String.raw`import com.sun.source.util.JavacTask;
-import java.net.URI;
-import java.nio.file.*;
-import java.util.*;
-import javax.tools.*;
-
-public class KronyxReplayParse {
-  public static void main(String[] a) throws Exception {
-    JavaCompiler c = ToolProvider.getSystemJavaCompiler();
-    StandardJavaFileManager fm = c.getStandardFileManager(d -> {}, null, null);
-    try (DirectoryStream<Path> ds = Files.newDirectoryStream(Paths.get(a[0]), "*.txt")) {
-      for (Path p : ds) {
-        String text = Files.readString(p);
-        List<Diagnostic<?>> errors = new ArrayList<>();
-        JavaFileObject f = new SimpleJavaFileObject(URI.create("string:///X.java"), JavaFileObject.Kind.SOURCE) {
-          @Override public CharSequence getCharContent(boolean i) { return text; }
-        };
-        ((JavacTask) c.getTask(null, fm, d -> { if (d.getKind() == Diagnostic.Kind.ERROR) errors.add(d); }, List.of("-proc:none"), null, List.of(f))).parse();
-        String first = errors.isEmpty() ? "" : "line " + errors.get(0).getLineNumber() + ": " + errors.get(0).getMessage(null).split("\n")[0];
-        System.out.println(p.getFileName() + "\t" + errors.size() + "\t" + first);
-      }
-    }
-  }
-}
-`;
-
-/** Syntax errors per text, from the JDK's own parser; undefined when there is no JDK to ask. */
-export function syntaxErrors(texts: readonly string[]): Map<string, { count: number; first: string }> | undefined {
-	const unique = [...new Set(texts)];
-	if (!unique.length) return new Map();
-	const dir = mkdtempSync(path.join(tmpdir(), "kronyx-replay-parse-"));
-	try {
-		mkdirSync(path.join(dir, "in"));
-		writeFileSync(path.join(dir, "KronyxReplayParse.java"), PARSER);
-		unique.forEach((t, i) => writeFileSync(path.join(dir, "in", `${i}.txt`), t));
-		const out = execFileSync("java", [path.join(dir, "KronyxReplayParse.java"), path.join(dir, "in")], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
-		const found = new Map<string, { count: number; first: string }>();
-		for (const l of out.split("\n")) {
-			const [name, count, first] = l.split("\t");
-			const text = unique[Number.parseInt(name ?? "", 10)];
-			if (text !== undefined && count !== undefined) found.set(text, { count: Number(count), first: first ?? "" });
+/** The JDK parser with its answers kept, so a batch asked once is not asked again edit by edit. */
+export function keptSyntax(check: JavaSyntaxCheck = javaSyntax): JavaSyntaxCheck {
+	const kept = new Map<string, JavaSyntax>();
+	return async (texts) => {
+		const missing = [...new Set(texts)].filter((t) => !kept.has(t));
+		if (missing.length) {
+			const found = await check(missing);
+			if (!found) return undefined;
+			missing.forEach((t, i) => kept.set(t, found[i]!));
 		}
-		return found.size === unique.length ? found : undefined;
-	} catch {
-		return undefined;
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+		return texts.map((t) => kept.get(t)!);
+	};
+}
+
+/** An edit a run sent, to be tried with today's tool. */
+export interface SentEdit { id: string; path: string; before: string; name: string; input: Record<string, unknown> }
+
+/** Today's tool on every sent edit, and one verdict each. */
+export async function scoreEdits(sent: readonly SentEdit[], check: JavaSyntaxCheck = keptSyntax()): Promise<Scored> {
+	await check(sent.flatMap((s) => { const plain = plainResult(s.before, s.name, s.input); return [s.before, ...(plain === undefined ? [] : [plain])]; }));
+	const attempts: EditAttempt[] = [];
+	for (const s of sent) attempts.push(await attemptEdit(s, check));
+	return gradeEdits(attempts, check);
 }
 
 /** One verdict per attempted edit. A refused edit that matches no text was rightly refused; there is nothing to apply. */
-export function gradeEdits(attempts: readonly EditAttempt[]): Scored {
-	const errors = syntaxErrors(attempts.flatMap((a) => [a.before, ...(a.accepted ? [a.after!] : a.plain !== undefined ? [a.plain] : [])]));
+export async function gradeEdits(attempts: readonly EditAttempt[], check: JavaSyntaxCheck = keptSyntax()): Promise<Scored> {
+	const texts = [...new Set(attempts.flatMap((a) => [a.before, ...(a.accepted ? [a.after!] : a.plain !== undefined ? [a.plain] : [])]))];
+	const found = await check(texts);
+	const errors = found && new Map(texts.map((t, i) => [t, found[i]!] as const));
 	if (!errors) return { cases: [], ungraded: attempts.length ? { "edits: no JDK to parse with": attempts.length } : {} };
 	const cases = attempts.map((a): Case => {
 		const of = (t: string) => errors.get(t)!;
@@ -185,7 +163,7 @@ export function gradeEdits(attempts: readonly EditAttempt[]): Scored {
 		const repeat = newRepeat(a.before, result);
 		const broke = of(result).count > of(a.before).count;
 		if (a.accepted) {
-			if (broke) return verdict(false, "allowed an edit that breaks the file", `${of(result).first}\ntool said: ${clip(a.message, 300)}`);
+			if (broke) return verdict(false, "allowed an edit that breaks the file", `line ${of(result).line}: ${of(result).error}\ntool said: ${clip(a.message, 300)}`);
 			if (repeat) return verdict(false, "allowed an edit that leaves a repeated block", repeat);
 			return verdict(true, "allowed a sound edit");
 		}
@@ -290,17 +268,17 @@ export function projectFor(task: string, project: string | undefined, made: Map<
 	return copy;
 }
 
-async function planToday(events: readonly SessionEvent[], runId: string | undefined, fixture: string | undefined): Promise<HarnessState | undefined> {
+async function planToday(events: readonly SessionEvent[], runId: string | undefined, fixture: string | undefined): Promise<HarnessState | string> {
 	try {
 		const mine = events.filter((e) => e.runId === runId) as never[];
 		const to = turnsOf(mine).findIndex((t) => (t.response.toolCalls ?? []).some((c) => WRITES.test(c.name)));
-		if (to < 1) return undefined;
+		if (to < 1) return "the model changed a file before it sent a plan";
 		const r = await replayRun(events as never, { ...(runId ? { runId } : {}), ...(fixture ? { fixture } : {}), mode: "trajectory", to });
 		if (r.workspace) rmSync(r.workspace, { recursive: true, force: true });
 		const state = project(r.replayEvents);
-		return Object.values(state.ledger.tasks).some((t) => t.checks?.length) ? state : undefined;
-	} catch {
-		return undefined;
+		return Object.keys(state.ledger.tasks).length ? state : "no plan in the replay";
+	} catch (err) {
+		return `the replay failed (${clip(err instanceof Error ? err.message : String(err), 90)})`;
 	}
 }
 
@@ -345,9 +323,9 @@ function logsUnder(root: string): Array<{ file: string; run: string }> {
 
 export const readLog = (file: string): SessionEvent[] => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as SessionEvent);
 
-export async function scoreRun(run: string, events: readonly SessionEvent[], fixtureOf: (task: string) => string | undefined = () => undefined): Promise<Scored & { attempts: EditAttempt[] }> {
+export async function scoreRun(run: string, events: readonly SessionEvent[], fixtureOf: (task: string) => string | undefined = () => undefined): Promise<Scored & { sent: SentEdit[] }> {
 	const cases: Case[] = [];
-	const attempts: EditAttempt[] = [];
+	const sent: SentEdit[] = [];
 	const ungraded: Record<string, number> = {};
 	const skip = (why: string) => { ungraded[why] = (ungraded[why] ?? 0) + 1; };
 	const track = new FailureTrack();
@@ -378,7 +356,7 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 				else if (path.isAbsolute(file) || file.startsWith("..")) skip("edits: a file outside the workspace");
 				else if (typeof call.input.script === "string") skip("edits: a script edit");
 				else if (!held || doubtful.has(file)) skip("edits: the file's exact text is not in the log at that point");
-				else attempts.push(await attemptEdit(`${run}@${e.seq}`, file, held.lines.join("\n"), call.name, call.input));
+				else sent.push({ id: `${run}@${e.seq}`, path: file, before: held.lines.join("\n"), name: call.name, input: call.input });
 			}
 			if (call?.name === "write_file" && file && e.ok) {
 				written.set(file, String(call.input.content ?? ""));
@@ -395,12 +373,13 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 			checked = true;
 			const fixture = fixtureOf(task);
 			const today = await planToday(events, e.runId, fixture);
-			if (today && !fixture) skip("checks: repaired without the project's files, so checks worked out from the input rows are missing");
-			if (!today) skip("checks: read from the recorded plan, not today's repair of it");
-			cases.push(...gradeChecks(run, today ?? state, `${task}\n${[...written.keys()].join("\n")}`));
+			// The recorded plan was repaired by the harness of its day: grading it says nothing about today's.
+			if (typeof today === "string") skip(`checks: not graded, ${today}`);
+			else if (!fixture) skip("checks: repaired without the project's files, so checks worked out from the input rows are missing");
+			if (typeof today !== "string") cases.push(...gradeChecks(run, today, `${task}\n${[...written.keys()].join("\n")}`));
 		}
 	}
-	return { cases, ungraded, attempts };
+	return { cases, ungraded, sent };
 }
 
 export interface Report { at: string; logs: number; skipped: string[]; ungraded: Record<string, number>; cases: Case[] }
@@ -437,7 +416,7 @@ async function main(): Promise<void> {
 	logs = logs.map((l) => ({ ...l, t: statSync(l.file).mtimeMs })).sort((a, b) => b.t - a.t).slice(0, Number(arg("last") ?? Number.POSITIVE_INFINITY)).reverse();
 	if (!logs.length) throw new Error(`No session.jsonl found under ${root}${only ? ` with "${only}" in its folder name` : ""}.`);
 	const report: Report = { at: new Date().toISOString(), logs: 0, skipped: [], ungraded: {}, cases: [] };
-	const attempts: EditAttempt[] = [];
+	const sent: SentEdit[] = [];
 	const project = arg("project") ?? loadProjectRepo();
 	if (project && !existsSync(project)) throw new Error(`The project ${project} does not exist (--project, or KRONYX_EVAL_PROJECT_REPO in .env.eval).`);
 	const made = new Map<string, string>();
@@ -447,7 +426,7 @@ async function main(): Promise<void> {
 		try {
 			const s = await scoreRun(l.run, readLog(l.file), (task) => projectFor(task, project, made));
 			report.cases.push(...s.cases);
-			attempts.push(...s.attempts);
+			sent.push(...s.sent);
 			add(s.ungraded);
 			report.logs++;
 		} catch (err) {
@@ -456,7 +435,7 @@ async function main(): Promise<void> {
 	}
 	if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
 	for (const dir of made.values()) rmSync(dir, { recursive: true, force: true });
-	const edits = gradeEdits(attempts);
+	const edits = await scoreEdits(sent);
 	report.cases.push(...edits.cases);
 	add(edits.ungraded);
 

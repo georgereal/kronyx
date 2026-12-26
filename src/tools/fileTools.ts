@@ -10,6 +10,8 @@ import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
 import { bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import type { JavaSyntaxCheck } from "./javaSyntax";
+import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
 import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK, PROGRAM_FAILED_MARK, programFailedAfterBuild } from "../harness/tools/verification";
@@ -30,6 +32,9 @@ export interface FileToolOptions {
 	execCommand?: (command: string) => Promise<string | null>;
 	planDir?: () => string;
 	maxReadLines?: number;
+	/** Parses Java text. With it, an edit is settled before it is written (settleEdit.ts). Absent in a replay that must
+	 *  write what the recorded run wrote. */
+	javaSyntax?: JavaSyntaxCheck;
 	/** Persist a durable fact (memory_write). Absent outside the extension. */
 	onMemoryFact?: (fact: string) => Promise<void>;
 }
@@ -222,6 +227,21 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		return `${output}\n\n${numberedRegion(rel, lines, start, end)}`;
 	};
 
+	// Refusals in a row per file. The third time the edit is written as it came: two explanations did not change it, so
+	// holding it back again would only repeat the turn, and the build names what is wrong.
+	const heldBack = new Map<string, number>();
+	const settle = async (rel: string, before: string, after: string): Promise<{ text: string; notes: string[] }> => {
+		if (!options.javaSyntax) return { text: after, notes: [] };
+		const s = await settleEdit(rel, before, after, options.javaSyntax);
+		const times = heldBack.get(rel) ?? 0;
+		if (!s.refusal || times >= 2) {
+			heldBack.delete(rel);
+			return s.refusal ? { text: after, notes: [] } : s;
+		}
+		heldBack.set(rel, times + 1);
+		throw new Error(s.refusal);
+	};
+
 	const writeText = async (abs: string, text: string) => {
 		const existed = await exists(abs);
 		let before: string | null = null;
@@ -366,7 +386,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const prefixed = raw.length > 0 && raw.every((l) => /^\s*\d+\| ?/.test(l) || l.trim() === "");
 			const replacement = prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw;
 			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
-			const out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
+			let out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
 			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
 			// New text that begins or ends with a line already just outside the range puts that line in the file twice; the
 			// brackets still balance, so the bracket check passes it (nemotron adv-pkg-r40 T24/T27). Refused with the line.
@@ -384,11 +404,13 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				noteView(views, rel, text, from, to);
 				throw new Error(`${damage} Lines ${from}-${to} of ${rel} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
 			}
+			const settled = await settle(rel, text, out);
+			out = settled.text;
 			await writeText(abs, eol === "\r\n" ? out.replace(/\n/g, "\r\n") : out);
 			const lastNew = start + Math.max(replacement.length, 1) - 1;
 			const dropped = droppedStatements(lines.slice(start - 1, end), replacement);
 			return withCurrentContent(
-				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${dropped}`,
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
 				rel,
 				out,
 				start,
@@ -565,8 +587,10 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(input.edits));
 			if (damage) throw new Error(damage);
 
+			const settled = await settle(guard.relative(abs), normalizeEol(original), text);
+			text = settled.text;
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-			const syntax = syntaxFactsFor(guard.relative(abs), text);
+			const syntax = [...settled.notes, ...syntaxFactsFor(guard.relative(abs), text)];
 			const tail = (skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
 			return withCurrentContent(
 				`Edited ${guard.relative(abs)}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
@@ -635,10 +659,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			}
 			const inserted = normalizeEol(input.content).replace(/\n$/, "").split("\n");
 			lines.splice(input.line - 1, 0, ...inserted);
-			const text = lines.join("\n") + (trailingNewline ? "\n" : "");
+			const settled = await settle(guard.relative(abs), normalizeEol(original), lines.join("\n") + (trailingNewline ? "\n" : ""));
+			const text = settled.text;
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			return withCurrentContent(
-				`Inserted ${inserted.length} line(s) at line ${input.line} of ${guard.relative(abs)}.`,
+				`Inserted ${inserted.length} line(s) at line ${input.line} of ${guard.relative(abs)}.${settled.notes.map((n) => `\n${n}`).join("")}`,
 				guard.relative(abs),
 				text,
 				input.line,

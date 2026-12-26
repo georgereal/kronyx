@@ -25,6 +25,7 @@ import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint"
 import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 import { createFsWorkspaceObserver } from "../src/harness/tools/workspaceObserver";
 import { createFileTools } from "../src/tools/fileTools";
+import { javaSyntax } from "../src/tools/javaSyntax";
 import { READ_ONLY_HIDDEN } from "../src/agent/toolSet";
 import { buildSystemPrompt } from "../src/agent/systemPrompt";
 import type { ToolSchemaSpec } from "../src/harness/report/schemaVariation";
@@ -293,7 +294,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		...(opts.compaction === false ? { recapEnabled: false } : {}) };
 
 	const hidden = new Set(mode === "plan" ? [...READ_ONLY_HIDDEN] : []);
-	const tools = createFileTools({ root, onFileChanged: () => {} });
+	const tools = createFileTools({ root, onFileChanged: () => {}, javaSyntax });
 	const run = shellExec(root);
 	const approvals: { name: string; input: unknown; decision: string }[] = [];
 	const toolPort = createHarnessToolPort({

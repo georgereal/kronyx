@@ -2732,6 +2732,13 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 				return `Next: your last replace_lines was refused for unbalanced brackets, and the file is unchanged. Make the call with start_line ${from} and end_line ${to} and the same new_text: replace_lines is line-numbered, so the lines outside ${from}-${to} stay as they are.`;
 			}
 		}
+		// Held back because the file would stop parsing: Next names the line and the error, not old_text, which matched.
+		const wouldBreak = /Nothing was written: with this edit (\S+) would no longer parse, and it does now\. (Line \S+ would be [^\n]*)/.exec(original?.output ?? m.output);
+		if (wouldBreak) {
+			const target = wouldBreak[1]!;
+			if ([...lastWriteSeqs(state).entries()].some(([q, seq]) => seq > m.seq && (q === target || q.endsWith(`/${target}`) || target.endsWith(`/${q}`) || q === ANY_FILE))) return undefined;
+			return `Next: your edit to ${target.split("/").pop()} was not written, and the file is unchanged: it would no longer parse. ${wouldBreak[2]} Send the same edit again with that line corrected.`;
+		}
 		const region = failedEditRegion(m.name, inputs.get(m.callId), original?.output ?? m.output);
 		if (!region) continue;
 		// Nothing else changed the file after the failed call (a later edit in the same turn, an observed change).
