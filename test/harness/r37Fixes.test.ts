@@ -50,9 +50,9 @@ describe("r37: the open test step is named once the program compiles", () => {
 		expect(next).toMatch(/ThreadEstimatorTest\.java/);
 	});
 
-	it("r37 condition: a requirement is unmet and the program compiles: the test step is still named", () => {
+	it("r37 condition: a requirement is unmet and the program compiles: the unmet requirement comes first (review of r39)", () => {
 		const next = build({ greenBuild: true, testStepOpen: true, requirementUnmet: true });
-		expect(next).toMatch(/^Next: t1_r8 s2 /);
+		expect(next).toMatch(/^Next: r1 is not met/);
 	});
 
 	it("a failed build still leads with the build fix, not the tests", () => {

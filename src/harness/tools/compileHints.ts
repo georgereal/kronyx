@@ -12,6 +12,7 @@ import { bracketBalance as bracketBalanceOf } from "../../tools/matching";
 import { jdkClassFq, missingJdkImports, nearJdkClass } from "./jdkImports";
 import { packageUsedAsClass } from "../../context/ingest/failureDigest";
 import { blankStringsAndComments } from "./requirementCheck";
+import { jdkMembers, resolveJdkType } from "./jdkMembers";
 
 export interface CompileHint {
 	/** Workspace-relative path the error names. */
@@ -1079,6 +1080,25 @@ function hintFor(e: CompileError, text: string | undefined, all: CompileError[],
 			const place = close ? ` Put it before the class's closing \`}\` at line ${close} (replace_lines ${close}-${close} with the method followed by \`}\`).` : "";
 			return `This file declares no method \`${method[1]}\`: declare it as \`${decl}\`${returns ? "" : " with the type line " + e.line + " needs"}.${place} Or call one that exists${fit.length ? ` — with ${arity} parameter${arity === 1 ? "" : "s"}: ${fit.slice(0, 5).map((m) => `\`${m.name}(${m.params})\` (line ${m.line})`).join(", ")}` : ""}.`;
 		}
+		// A method a JDK class does not have (review of r39: `pb.args(args)`, `proc.exitCode()`): name the real ones.
+		const jdkCall = /^method (\w+)\((.*)\)$/.exec(sym);
+		const onJdk = /^variable (\w+) of type ([\w.$]+)$/.exec(loc);
+		if (jdkCall && onJdk && text) {
+			const simple = onJdk[2]!.replace(/^.*\./, "");
+			const imports = (lines ?? []).filter((l) => /^\s*import\s/.test(l));
+			const fqn = resolveJdkType(simple, imports);
+			const methods = fqn ? jdkMembers(fqn) : undefined;
+			if (fqn && methods && !all.some((x) => x.path === e.path && /^class \w+/.test(x.message) && x.detail.symbol === simple)) {
+				const wanted = jdkCall[2]!.trim() ? jdkCall[2]!.split(",").length : 0;
+				const names = [...new Set(methods.map((m) => m.name))];
+				const near = names.filter((n) => n !== jdkCall[1] && (levenshtein(n, jdkCall[1]!) <= 3 || (n.length >= 4 && jdkCall[1]!.length >= 4 && n.slice(0, 4) === jdkCall[1]!.slice(0, 4))));
+				const sameArity = [...new Set(methods.filter((m) => m.params === wanted).map((m) => m.name))];
+				const sig = (n: string) => { const ps = methods.find((m) => m.name === n && m.params === wanted) ?? methods.find((m) => m.name === n); return `${n}(${ps && ps.params > 0 ? "…" : ""})`; };
+				const list = (sameArity.length ? sameArity : names).slice(0, 8);
+				const closest = near[0] ? ` Closest: \`${sig(near[0])}\`.` : "";
+				return `${at(e.line)}: ${simple} has no method \`${jdkCall[1]}\`.${closest} Its public methods${sameArity.length ? ` taking ${wanted} argument${wanted === 1 ? "" : "s"}` : ""}: ${list.map((n) => `\`${sig(n)}\``).join(", ")}.`;
+			}
+		}
 		const variable = /^variable (\w+)$/.exec(sym);
 		// `row.lineNumber` where `row` is a String: javac's location names the variable and its type (nemotron
 		// adv-v10-plan-r22: the hint said `lineNumber` was out of scope; the fix is that `row` is the wrong variable).
@@ -1291,4 +1311,14 @@ function classCloseLine(text: string, path: string): number | undefined {
 		}
 	}
 	return undefined;
+}
+
+function levenshtein(a: string, b: string): number {
+	let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const cur = [i];
+		for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+		prev = cur;
+	}
+	return prev[b.length]!;
 }

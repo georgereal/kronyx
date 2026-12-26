@@ -28,7 +28,7 @@ import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
-import { renderUnread, unreadCollections } from "../../harness/tools/unreadRows";
+import { renderUnread, unreadCollections, unreadLocals } from "../../harness/tools/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
 import { exercisesRequirement, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -1594,7 +1594,8 @@ function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{
  *  why — so the plan's `covers` can name them and the model sees which ones its checks have not shown. */
 export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
-import { isTestWritingStep } from "../../harness/tools/requirementCheck";
+import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
+import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { missingJdkImports } from "../../harness/tools/jdkImports";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
@@ -2425,8 +2426,15 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	const buildCmd = lastRun?.command ?? acceptance;
 	const cmd = buildCmd ? `\`${shortCommand(buildCmd)}\`` : "the build";
 	// An edit that did not apply is the model's latest move, newer than the build it was fixing.
+	// A red test run is named before the build moves: failedBuildMove reads any failing run as a build (r39 T16–T26).
+	const redFirst = redTestMove(state, inputs, since);
+	if (redFirst) return redFirst;
 	const failed = editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, since, buildCmd));
 	if (failed) return failed;
+	// A test-file edit that no test run has seen: the results above are from before it (review of r39; the old run was
+	// chased for six edits). Only after a build that compiles, since a failing build leads above.
+	const stale = staleTestMove(state, inputs, since);
+	if (stale) return stale;
 	if (lastWrite && (!lastRun || lastWrite.seq > lastRun.seq)) return `Next: build — run ${cmd}; your change to ${normPath(lastWrite.path)} has not been built yet.`;
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
 	// What the harness already ran on the current code, so the model does not run it again (r13 T13-14: it rebuilt
@@ -2473,11 +2481,22 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// (in progress from T1) never got a turn and ThreadEstimatorTest.java was never written. A failed build still
 	// leads, above this.
 	const compiles = !!lastRun?.ok && (!lastWrite || lastRun.seq > lastWrite.seq);
-	if (compiles) {
+	// A requirement check that fails on the current code comes first: its requirement is the move (r39 T21–T26: the
+	// sort, csv and duplicate-count checks failed while Next named the test step).
+	// A requirement still unmet by its last evidence, even when that check ran before the last edit, comes first too
+	// (review of r39: the three program fixes sat behind the test step while their checks were stale).
+	const checkFailsNow = Object.values(state.requirements?.checks ?? {}).some((r) => !r.ok && r.seq > editSeq) || Object.values(state.requirements?.status ?? {}).some((r) => r.status === "unmet");
+	if (compiles && !checkFailsNow) {
 		for (const t of tasks) {
 			if (t.status === "done" || t.status === "stale") continue;
 			const step = (t.steps ?? []).find((st) => (st.status === "in_progress" || st.status === "pending") && (isTestWritingStep(st.text) || /Test\.java$/.test(st.signal?.path ?? "")));
-			if (step) return `${stepMove(t, step)} The program compiles, so write the tests now; the checks that still fail are fixed after.`;
+			if (step) {
+				// "Write the tests" only while the file does not exist (review of r39: the move said it after the file was written).
+				const exists = writes.some((w) => /Test\.java$/.test(normPath(w.path)));
+				return exists
+					? `${stepMove(t, step)} The test file exists: run the tests and fix the first failing test.`
+					: `${stepMove(t, step)} The program compiles, so write the tests now; the checks that still fail are fixed after.`;
+			}
 		}
 	}
 	// A requirement that was met and is not since a later edit: that edit took it away (nemotron adv-v10-plan-r31 T29:
@@ -2500,7 +2519,10 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const close = / where `[^`]*` belongs|Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
 		const why = one ? `\`${shortCommand(one.command)}\`: ${one.reason}` : clipReasons(shortenCommands(reqs!.status[unmet.id]!.reason));
 		const more = one && one.others ? ` (${one.others} more of its checks fail; Current state lists them)` : "";
-		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${close}${already}`;
+		// A sort the request says is case-insensitive, with a case-sensitive String key (nemotron adv-pkg-r39: the
+		// tie-breaker was case-insensitive, the key was not, and the check failed for 10+ turns).
+		const caseNote = /case-insensitive/i.test(unmet.text) ? caseOrderNote(latestJavaSource(state, inputs)) : "";
+		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${close}${already}`;
 	}
 	// A step held open by working-out or placeholders left in its file: say so, with the lines (nemotron adv-v10-plan-r8:
 	// Next repeated "t2 s1 Rewrite ThreadEstimator.main…" after a good build, and the model rewrote the whole file).
@@ -2648,7 +2670,60 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 const RUNTIME_NOISE = /StatusLogger|SLF4J|log4j|Picked up JAVA_TOOL_OPTIONS|WARNING: (?:An illegal|A terminally deprecated)/i;
 
 /** What a runtime error line means, where it is unambiguous. */
+/** A test-file write after the last test run: the run's results predate it, so Next asks for a run. */
+function staleTestMove(state: HarnessState, inputs: Map<string, unknown>, since: number): string | undefined {
+	const { runs, writes } = verificationTimeline(state, inputs);
+	const testWrite = writes.filter((w) => w.seq >= since && /Test\.java$/.test(normPath(w.path))).at(-1);
+	if (!testWrite) return undefined;
+	const lastTest = runs.filter((r) => r.seq >= since && !r.harness && runsTests(r.command)).at(-1);
+	if (lastTest && lastTest.seq > testWrite.seq) return undefined;
+	const cmd = lastTest ? shortCommand(lastTest.command) : "mvn -q test";
+	return `Next: run \`${cmd}\`: your edit to ${normPath(testWrite.path)} at seq ${testWrite.seq} has not been run since your edit, so the results above are from before it.`;
+}
+
+/** The newest Java file the run wrote, as the model sent it. */
+function latestJavaSource(state: HarnessState, inputs: Map<string, unknown>, file: RegExp = /\.java$/): string | undefined {
+	let text: string | undefined;
+	for (const m of state.messages) {
+		if (m.kind !== "tool" || !m.ok || !/write_file/.test(m.name)) continue;
+		const input = asRecord(inputs.get(m.callId));
+		if (typeof input?.content === "string" && typeof input.path === "string" && file.test(input.path)) text = input.content;
+	}
+	return text;
+}
+
+function caseOrderNote(source: string | undefined): string {
+	const found = source ? caseSensitiveKeyLines(source) : [];
+	if (!found.length) return "";
+	return ` Line ${found[0]!.line} orders \`${found[0]!.key}\` case-sensitively: ${found[0]!.fix}.`;
+}
+
+/** A red test run is named with every failing test, its project frame and what each exception means. It is never
+ *  shadowed by the test-step move (nemotron adv-pkg-r39 T16–T26: Next said "reqr8 s1" while the cause sat in Current
+ *  state, and the model edited the stream handling for ten turns). */
+function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: number): string | undefined {
+	const { runs, writes } = verificationTimeline(state, inputs);
+	const lastWrite = writes.filter((w) => w.seq >= since && isSourceEditPath(w.path)).at(-1);
+	const red = runs.filter((r) => r.seq >= since && !r.ok && !r.masked && !r.harness && runsTests(r.command)).at(-1);
+	if (!red || (lastWrite && lastWrite.seq > red.seq)) return undefined;
+	const failing = (red.output.match(/<<< (?:ERROR|FAILURE)!/g) ?? []).length;
+	const digest = renderFailureDigest(red.output, 80);
+	const hints = [...new Set(digest.split("\n").map((l) => runtimeErrorHint(l)).filter((h): h is string => !!h))];
+	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
+	// to ProcessBuilder, so the test ran with no arguments).
+	const unread = unreadLocals(latestJavaSource(state, inputs, /Test\.java$/) ?? "");
+	for (const u of unread) hints.push(`\`${u.name}\` (line ${u.declared}) is filled at lines ${u.filled.join(", ")} and never read: nothing it holds reaches the test's run.`);
+	const count = failing ? `${failing} test${failing === 1 ? "" : "s"} fail` : "the run failed";
+	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
+}
+
 export function runtimeErrorHint(line: string): string | undefined {
+	// exitValue() asked before the process ended (nemotron adv-pkg-r39: `capture` read the exit code straight after
+	// starting the program; nine tests failed on it for 10 turns). The frame that made the call is the last `name:line`.
+	if (/process hasn't exited/.test(line)) {
+		const frame = [...line.matchAll(/(\w+):(\d+)/g)].at(-1);
+		return `${frame ? `${frame[1]} line ${frame[2]} calls` : "This code calls"} \`exitValue()\` before the process has ended, which throws "process hasn't exited". Call \`waitFor()\` on the process first, then read \`exitValue()\` and its output.`;
+	}
 	// POI reading a text file: the path went to the .xlsx reader.
 	const text = /([\w./-]+\.(?:csv|tsv|txt))\b/i.exec(line)?.[1];
 	if (text && /OOXML|Office Open XML|NotOfficeXml|not a valid (?:xlsx|zip)|ZipException|invalid (?:header|CEN)/i.test(line)) return `${text} was opened by the .xlsx reader (Apache POI): the code chose the Excel path for a ${text.split(".").pop()} file. Check how it picks the reader from the file's extension.`;

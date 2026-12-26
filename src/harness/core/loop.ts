@@ -102,6 +102,7 @@ import { missingImportHint } from "../tools/jdkImports";
 import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { restorePackageLine } from "../tools/packageLine";
+import { failingProjectFile } from "../tools/failingFile";
 import { workspaceFiles } from "../tools/pathResolve";
 import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../tools/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
@@ -3845,7 +3846,7 @@ export class HarnessLoop {
 		let failing: string | undefined;
 		for (let i = this.state.messages.length - 1; i >= 0 && !failing; i--) {
 			const m = this.state.messages[i]!;
-			if (m.kind === "tool" && !m.ok && /^(run_command|start_process)$/.test(m.name)) failing = /([\w/.-]+\.(?:java|kt))/.exec(m.output)?.[1];
+			if (m.kind === "tool" && !m.ok && /^(run_command|start_process)$/.test(m.name)) failing = failingProjectFile(m.output);
 		}
 		if (!failing) return;
 		const failingBase = failing.split("/").pop()!;
@@ -5606,13 +5607,19 @@ export class HarnessLoop {
 	private signaturesSeen = new Map<string, Map<string, string[]>>();
 
 	/** Signature changes that existing tests pin get one decision note per method per run (capped). */
+	/** Files this run created: their own text is not the shape any existing test was written against. */
+	private createdInRun = new Set<string>();
 	private async noteSignatureConflicts(file: string, before: string, after: string): Promise<void> {
 		if (!this.deps.workspaceRoot) return;
+		if (!before.trim()) this.createdInRun.add(file);
+		if (this.createdInRun.has(file)) return;
 		let known = this.signaturesSeen.get(file);
 		if (!known) {
-			// First sight of the file: its pre-write text is the shape the existing tests were written against.
+			// First sight of the file: its pre-write text is the shape the existing tests were written against. A file the
+			// run created has no such text, so nothing in it is pinned (review of r39: the model's own first test file
+			// became "existing tests" whose expectations it had to keep).
 			known = new Map<string, string[]>();
-			rememberSignatures(known, before);
+			if (before.trim()) rememberSignatures(known, before);
 			this.signaturesSeen.set(file, known);
 		}
 		const changes = signatureChanges(known, after);

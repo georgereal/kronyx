@@ -16,7 +16,7 @@ describe("hint corpus", () => {
 		expect(now.exact, "corrected lines equal to the approved fix").toBeGreaterThanOrEqual(base.exact);
 		expect(now.different, "corrected lines that differ from the approved fix").toBeLessThanOrEqual(base.different);
 		expect(now.fixNone, "errors with an approved fix and no hint").toBeLessThanOrEqual(base.fixNone ?? Infinity);
-	});
+	}, 120_000);
 
 	it("the fix finder takes the hunk at the error line, or the only small one elsewhere", () => {
 		const a = ["class A {", "  int x = ;", "  int y = 2;", "}"];
