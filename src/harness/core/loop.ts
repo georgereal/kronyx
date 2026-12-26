@@ -9,6 +9,9 @@
  * and the loop controller decide what runs; the model cannot skip StopCheck or Verify.
  */
 
+/** See LoopRunner.rollbackOn: the rollback to the last passing build is switched off. */
+const ROLLBACK_ENABLED = false;
+
 export { isBehaviorFailure } from "../tools/failureKind";
 import { failingAssertionSites } from "../tools/assertionSource";
 import { clearJvmClassOutputs } from "../../tools/staleBuild";
@@ -77,7 +80,7 @@ import { classesInCompileErrors, classpathIndex } from "../tools/classpathFacts"
 const LIBRARY_INDEX_WAIT_MS = 5000;
 import { missingClassOf, withDependencyClasspath } from "../tools/runClasspath";
 import * as path from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { ruleOffInArm } from "./arms";
 import { libraryContractFacts } from "../tools/contractFacts";
 import { missingPathFacts } from "../tools/pathFacts";
@@ -98,6 +101,7 @@ import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../tools/jdkImports";
 import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
+import { restorePackageLine } from "../tools/packageLine";
 import { workspaceFiles } from "../tools/pathResolve";
 import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../tools/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
@@ -707,7 +711,7 @@ export class HarnessLoop {
 		await this.emit({ type: "run.status", status: "running" });
 		if (this.behavior.control) {
 			const rs = this.behavior.ruleSet;
-			await this.emit({ type: "harness.control", control: { ...this.behavior.control, ...(rs ? { ruleSet: { id: rs.id, version: rs.version, hash: rs.hash, overrides: rs.modes.size } } : {}) } });
+			await this.emit({ type: "harness.control", control: { ...this.behavior.control, ...(rs ? { ruleSet: { id: rs.id, version: rs.version, hash: rs.hash, overrides: rs.modes.size } } : {}), ...(this.behavior.experimentArm ? { arm: this.behavior.experimentArm } : {}) } });
 		}
 		await this.emit({ type: "run.system", text: this.system });
 		// Internal steps the harness performed before the loop (reading AGENTS.md,
@@ -2022,7 +2026,7 @@ export class HarnessLoop {
 					// Expect the extension, which the path and any message about it both carry: the request asks for "a
 					// clear error", not for the path (nemotron adv-v10-plan-r31 T12–T17: `Unknown file extension: .txt`
 					// read as lacking "input.txt", and the model rewrote a right message three times).
-					made.push({ kind: "run", command: `${run} ${bad}`, expect: [bad.slice(bad.lastIndexOf("."))], exit: "nonzero" });
+					made.push({ kind: "run", command: `${run} ${bad}`, expect: [bad.slice(bad.lastIndexOf(".") + 1)], exit: "nonzero" }); // the bare extension: the request asks for "a clear error", and r31 (".txt") and r32 (the program printed "txt") both failed correct messages
 				}
 			}
 			const checks = made.filter((c): c is CompletionCheck => !!c).map((c) => (c.kind === "run" ? { ...c, for: req.id } : c));
@@ -4392,6 +4396,9 @@ export class HarnessLoop {
 		if (ok && WRITE_ISH.has(call.name)) {
 			this.greenSinceLastWrite = false;
 			this.lastWriteSource = pathsOfInput(call.input).some((p) => SOURCE_STEP_PATH.test(p));
+			// Source files this run wrote: a passing build does not finish a write step while one of them still holds
+			// a placeholder or working-out comment (nemotron r34: ReportGenerator's `// TODO` read empty; the step closed).
+			for (const p of pathsOfInput(call.input)) if (SOURCE_STEP_PATH.test(p)) this.writtenSourcePaths.add(normWorkspacePath(p, this.deps.workspaceRoot));
 		} else if (ok && SHELL_TOOL_NAMES.has(call.name)) {
 			const cmd = String(((call.input ?? {}) as { command?: unknown }).command ?? "");
 			if (isCheckCommand(cmd, this.deps.workspaceRoot) && !verificationExitCanBeMasked(cmd)) this.greenSinceLastWrite = true;
@@ -4401,7 +4408,7 @@ export class HarnessLoop {
 		if (WRITE_ISH.has(call.name) && /leaves the file exactly as it is|are identical, so this edit changes nothing/.test(output)) {
 			const input = (call.input ?? {}) as { path?: unknown; start_line?: unknown; end_line?: unknown };
 			const same = (Array.isArray((input as { edits?: unknown }).edits) ? ((input as { edits: Array<{ old_text?: unknown; new_text?: unknown }> }).edits) : []).filter((e) => typeof e?.old_text === "string" && e.old_text === e.new_text).map((e) => e.old_text as string);
-			const fix = typeof input.path === "string" ? noOpEditFix(this.state, toolInputsByCallId(this.state), input.path, Number(input.start_line) || undefined, Number(input.end_line) || undefined, same) : undefined;
+			const fix = typeof input.path === "string" ? noOpEditFix(this.state, toolInputsByCallId(this.state), input.path, Number(input.start_line) || undefined, Number(input.end_line) || undefined, same, this.deps.runId) : undefined;
 			if (fix) output = `${output}\n${fix}`;
 		}
 		const envelope = normalizeToolResult({ toolExecutionId: call.callId, toolName: call.name, input: call.input, output, ok });
@@ -5059,11 +5066,19 @@ export class HarnessLoop {
 	 *  write signal waits when the latest write was source code (nemotron adv-v10-plan-r7: "Rewrite
 	 *  ThreadEstimator.java…" had a pathless write_file signal, and closed on a write that did not compile). */
 	private awaitingGreen(step: Task["steps"][number]): boolean {
-		if (this.forcingMode !== "enforce" || this.greenSinceLastWrite) return false;
 		const signal = step.signal;
+		if (signal && WRITE_ISH.has(signal.tool)) {
+			// Placeholders or working-out left in the step's file (or in any source file the run wrote, for a pathless
+			// signal) hold the step whatever the build says: a passing build is not a finished step while `// TODO` is there.
+			const held = signal.path ? [normWorkspacePath(signal.path, this.deps.workspaceRoot)] : [...this.writtenSourcePaths];
+			if (held.some((p) => this.leftoversOf(p).length)) return true;
+		}
+		if (this.forcingMode !== "enforce" || this.greenSinceLastWrite) return false;
 		if (!signal || !WRITE_ISH.has(signal.tool)) return false;
 		return signal.path ? SOURCE_STEP_PATH.test(signal.path) : this.lastWriteSource;
 	}
+	/** Source paths (workspace-relative) this run has written, for the leftovers hold on pathless write steps. */
+	private writtenSourcePaths = new Set<string>();
 	/** Whether the latest successful write touched a source file (see awaitingGreen). */
 	private lastWriteSource = false;
 	/** The board's next open step — the reason every forced intervention names. */
@@ -5762,8 +5777,12 @@ export class HarnessLoop {
 	/** build.rollback: after two failed post-edit builds in a row, the files go back to their text at the last green build
 	 *  (l0/l1, and the A/B minimal arm). nemotron adv-v10-plan-r18: the build was green with the top-3 right at T4, then
 	 *  red from T5 to the end with the file further from green each turn. */
+	/** Rollback to the last passing build is OFF (2026-12-26, nemotron r34). A rollback that fires when a change
+	 *  spans two files restores both files while the build still needs the second one; the model then rebuilds
+	 *  the same change in a loop (r34 turns 31-37). The code stays so it can return under a stated condition
+	 *  (same errors after 3 edits, never mid-change across files). Flip ROLLBACK_ENABLED to bring it back. */
 	private get rollbackOn(): boolean {
-		return this.behavior.experimentArm === "minimal" || this.behavior.control?.steering.forcing === "enforce";
+		return ROLLBACK_ENABLED && (this.behavior.experimentArm === "minimal" || this.behavior.control?.steering.forcing === "enforce");
 	}
 
 	private conflictsNoted = new Set<string>();
@@ -6724,6 +6743,28 @@ export class HarnessLoop {
 		return r.removed ? r : none;
 	}
 
+	private diskText(rel: string): string | undefined {
+		if (!this.deps.workspaceRoot) return undefined;
+		try {
+			return readFileSync(path.join(this.deps.workspaceRoot, rel), "utf8");
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** The write_file input with the Java package line restored when the text has none (`restorePackageLine`). */
+	private withPackageLine(input: unknown): { input: unknown; restored?: string } {
+		if (!input || typeof input !== "object") return { input };
+		const rec = input as Record<string, unknown>;
+		const p = typeof rec.path === "string" ? normWorkspacePath(rec.path, this.deps.workspaceRoot) : undefined;
+		if (!p || typeof rec.content !== "string") return { input };
+		// The file as it is on disk before this write when the run has no copy of it (a file it never read): its own
+		// package line decides, and only a file that does not exist yet takes its package from the path.
+		const original = this.originalText(p) ?? this.diskText(p);
+		const r = restorePackageLine(rec.content, p, original);
+		return r.restored ? { input: { ...rec, content: r.content }, restored: r.restored } : { input };
+	}
+
 	private async runExternal(call: ToolCall): Promise<ToolResult> {
 		// Board-mirroring interception, BEFORE the write hits disk: a mirrored
 		// document is defective as a deliverable, and letting it land means the
@@ -6744,8 +6785,12 @@ export class HarnessLoop {
 		}
 		this.snapshotForStructure(call);
 		const cleaned = this.withoutWorkingOut(call);
+		// A whole-file write that drops the Java package line gets the file's own (or its path's) back: a project fact the
+		// model need not know (nemotron adv-tdd-r37 seq 34). The log keeps the call as sent.
+		const pkg = call.name === "write_file" ? this.withPackageLine(cleaned.input) : { input: cleaned.input };
 		try {
-			const result = await this.deps.tools.execute(call.name, cleaned.input, call.callId, { signal: this.abort.signal });
+			const result = await this.deps.tools.execute(call.name, pkg.input, call.callId, { signal: this.abort.signal });
+			if (pkg.restored && result.ok) return { ...result, output: `${result.output}\n[harness: the package line \`package ${pkg.restored};\` was missing from what was written and has been put back, as the file's package.]` };
 			return cleaned.removed && result.ok
 				? { ...result, output: `${result.output}\n[harness: ${cleaned.removed} line${cleaned.removed === 1 ? "" : "s"} of working-out comments were left out of what was written (${cleaned.sample.map((l) => `\`${l.length > 60 ? `${l.slice(0, 57)}…` : l}\``).join(", ")}${cleaned.removed > cleaned.sample.length ? ", …" : ""}). Think in your reply, not in the file.]` }
 				: result;

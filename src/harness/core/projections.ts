@@ -132,10 +132,14 @@ export interface RequirementsState {
 	runId?: string;
 	items: import("./contracts").RequirementRecord[];
 	status: Record<string, { status: "open" | "met" | "unmet"; reason: string; seq: number }>;
+	/** The seq of each requirement's latest "met" status: a requirement met there and unmet now went back. */
+	metAt?: Record<string, number>;
 	/** Judged by covering tasks' checks (PLAN-026): every requirement is shown with its id and status. */
 	keyed?: boolean;
 	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
 	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string }>;
+	/** Each run check's last results in order (capped): the same failing output over several edits is the loop Next names. */
+	checkHistory?: Array<{ seq: number; ok: boolean; detail: string; command: string }>;
 	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
 	probes?: Record<string, { seq: number } & RowProbe>;
 	/** The harness's calls of value-trace methods on the right value, keyed `command|path|method` (value.probe). */
@@ -445,7 +449,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			requirements = { runId: event.runId, items: event.requirements, status: {}, ...(event.keyed ? { keyed: true } : {}) };
 			break;
 		case "requirement.status":
-			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } } };
+			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } }, ...(event.status === "met" ? { metAt: { ...(requirements.metAt ?? {}), [event.id]: event.seq } } : {}) };
 			break;
 		case "compile.hints": {
 			const kept = Object.entries(compileHints ?? {}).slice(-19);
@@ -457,7 +461,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.site ? { site: event.site } : {}) } };
 			break;
 		case "check.result":
-			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } } };
+			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } }, checkHistory: [...(requirements.checkHistory ?? []), { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }].slice(-60) };
 			break;
 		case "value.probe":
 			if (requirements) {

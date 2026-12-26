@@ -351,6 +351,15 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 				return { ok: v!.ok, detail: v!.detail };
 			},
 		};
+		// The harness's own post-edit build (`harness.check`) is answered from the recording, in order, like the
+		// verifier. Without it a green build that closed a step in the recording never happens in replay (nemotron
+		// r36-b T10: t1.s1 closed at seq 109 on the harness's passing build, and the replay reopened it).
+		const buildQueue = events.filter((e) => e.type === "harness.check" && e.seq >= prefixEnd) as unknown as { check?: string; ok: boolean; command?: string; output?: string }[];
+		const postEditCheck = async () => {
+			const b = buildQueue.shift();
+			if (!b || b.check !== "build") return undefined;
+			return { ok: b.ok, output: b.output ?? "", ...(b.command ? { command: b.command } : {}) };
+		};
 		const researchQueue = events.filter((e) => e.type === "research.facts" && e.seq >= prefixEnd) as unknown as { facts: string; citations: string[]; source: "web" | "none" }[];
 		const research: ResearchProvider = { async research() { const r = researchQueue.shift(); return r ? { facts: r.facts, citations: r.citations, source: r.source } : undefined; } };
 		// Workspace observations are answered from the recording: a virtual tree of the recorded
@@ -442,7 +451,7 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 			},
 		};
 		const loop = new HarnessLoop({
-			runId, log, model, tools, verifier, research,
+			runId, log, model, tools, verifier, research, postEditCheck,
 			behavior: behaviorFor(),
 			workspaceRoot: root,
 			writable: true,

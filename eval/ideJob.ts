@@ -71,6 +71,22 @@ interface Args {
 	noBuild?: boolean;
 }
 
+
+/** One value from .env.eval (or .env), without the KRONYX_EVAL_ filter loadEvalEnv applies. */
+function readEnvFileValue(name: string): string | undefined {
+	for (const file of [".env.eval", ".env"]) {
+		try {
+			for (const line of readFileSync(path.join(process.cwd(), file), "utf8").split("\n")) {
+				const m = new RegExp(`^\\s*${name}\\s*=\\s*(.*?)\\s*$`).exec(line);
+				if (m && m[1]) return m[1].replace(/\s+#.*$/, "").replace(/^["']|["']$/g, "").trim() || undefined;
+			}
+		} catch {
+			/* file absent */
+		}
+	}
+	return undefined;
+}
+
 function parseArgs(argv: string[]): Args {
 	const args: Args = { timeout: Number(process.env.KRONYX_EVAL_TIMEOUT_MS ?? 60 * 60 * 1000), lsWait: 90_000, extensions: [] };
 	for (const a of argv) {
@@ -298,6 +314,9 @@ async function main(): Promise<void> {
 				}
 			: undefined;
 
+	// The Kronyx account key the rule-set sync uses (.env.eval KRONYX_RULES_TOKEN). It travels in the workspace job
+	// file the extension reads, like the provider key, and is kept out of the results copy (job.json).
+	const ruleToken = readEnvFileValue("KRONYX_RULES_TOKEN");
 	const job = {
 		task: sc.task,
 		...(modelId && !provider ? { modelId } : {}),
@@ -318,10 +337,14 @@ async function main(): Promise<void> {
 		build: driverBuildProvenance(),
 		resultsDir,
 		closeWhenDone: args.close === true,
+		...(ruleToken ? { ruleToken } : {}),
 	};
 	writeFileSync(path.join(root, ".kronyx", "eval-job.json"), JSON.stringify(job, null, 2));
 	disableJavaAutobuild(root);
-	writeFileSync(path.join(resultsDir, "job.json"), JSON.stringify(redactArtifact({ ...job, root }, env.KRONYX_EVAL_API_KEY ? [env.KRONYX_EVAL_API_KEY] : []), null, 2));
+	const { ruleToken: _ruleToken, ...artifactJob } = job;
+	void _ruleToken;
+	const secrets = [env.KRONYX_EVAL_API_KEY, ruleToken].filter((v): v is string => !!v);
+	writeFileSync(path.join(resultsDir, "job.json"), JSON.stringify(redactArtifact({ ...artifactJob, root }, secrets), null, 2));
 
 	const cli = editorCli();
 	// Extra CLI args for nonstandard launches — e.g.

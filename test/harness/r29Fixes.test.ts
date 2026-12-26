@@ -86,7 +86,7 @@ describe("r29: a task that writes code and tests splits", () => {
 		expect(t1.covers).not.toContain("r8");
 		expect(t1.steps.some((s) => /JUnit/.test(s.text))).toBe(false);
 		expect(tests.steps[0]!.text).toMatch(/JUnit/);
-		expect(tests.dependsOn).toContain("t1");
+		expect(tests.dependsOn).not.toContain("t1"); // r36: the tests task starts with the code and closes on its own check
 		expect(tests.checks).toEqual([{ kind: "test", file: "src/test/java/com/x/ThreadEstimatorTest.java", name: "*" }]);
 		expect(out.repairs.join(" ")).toMatch(/tests step moved/);
 	});
@@ -214,7 +214,7 @@ describe("r29: split runs again after repair", () => {
 		expect(repaired.tasks[0]!.covers).toContain("r8");
 		const again = splitPlan(reqs, repaired.tasks, (b) => b, tests.isTestsRequirement, isTestWritingStep);
 		const own = again.tasks.find((t) => t.id !== "t1" && t.covers?.includes("r8"))!;
-		expect(own.dependsOn).toContain("t1");
+		expect(own.dependsOn).not.toContain("t1"); // r36
 		expect(again.tasks.find((t) => t.id === "t1")!.covers).not.toContain("r8");
 	});
 });

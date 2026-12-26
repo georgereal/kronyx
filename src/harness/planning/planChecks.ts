@@ -82,25 +82,6 @@ export function planGaps(requirements: readonly RequirementRecord[], tasks: read
 		}
 	}
 
-	// Tests come after the code they test: a task that writes only test files depends (directly or through
-	// other tasks) on a task that writes production code, when the plan has one.
-	const writesCode = new Set(tasks.filter((t) => writePaths(t).some((p) => !isTestPath(p))).map((t) => t.id));
-	if (writesCode.size) {
-		const byId = new Map(tasks.map((t) => [t.id, t] as const));
-		const reaches = (id: string, seen = new Set<string>()): boolean => {
-			for (const d of byId.get(id)?.dependsOn ?? []) {
-				if (seen.has(d)) continue;
-				seen.add(d);
-				if (writesCode.has(d) || reaches(d, seen)) return true;
-			}
-			return false;
-		};
-		for (const t of tasks) {
-			const paths = writePaths(t);
-			if (!paths.length || !paths.every(isTestPath) || writesCode.has(t.id) || reaches(t.id)) continue;
-			gaps.push(`${t.id} "${words(t.title, 60)}" writes tests but depends on none of the tasks that write the code they test (${[...writesCode].join(", ")}): add those to its dependsOn.`);
-		}
-	}
 	return gaps;
 }
 
@@ -168,27 +149,6 @@ export function repairPlan<T extends PlanTask>(requirements: readonly Requiremen
 	const covered = new Set(out.flatMap((t) => t.covers ?? []));
 	const uncovered = requirements.filter((r) => r.id !== "done" && !covered.has(r.id));
 
-	const writesCode = new Set(out.filter((t) => writePaths(t).some((p) => !isTestPath(p))).map((t) => t.id));
-	if (writesCode.size) {
-		const byId = new Map(out.map((t) => [t.id, t] as const));
-		const reaches = (from: string, to: string, seen = new Set<string>()): boolean => {
-			for (const d of byId.get(from)?.dependsOn ?? []) {
-				if (d === to) return true;
-				if (seen.has(d)) continue;
-				seen.add(d);
-				if (reaches(d, to, seen)) return true;
-			}
-			return false;
-		};
-		out = out.map((t) => {
-			const paths = writePaths(t);
-			if (!paths.length || !paths.every(isTestPath) || writesCode.has(t.id)) return t;
-			const deps = [...writesCode].filter((c) => c !== t.id && !t.dependsOn.includes(c) && !reaches(c, t.id));
-			if (!deps.length) return t;
-			repairs.push(`${t.id} writes tests, so it now depends on ${deps.join(", ")}, the tasks that write the code it tests.`);
-			return { ...t, dependsOn: [...t.dependsOn, ...deps] };
-		});
-	}
 	return { tasks: out, uncovered, repairs };
 }
 
@@ -308,7 +268,7 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 				?? testIdx.map((i) => task.steps[i]!.signal?.path).find((p): p is string => !!p && isTestPath(p))
 				?? testFileFor(writePaths(task).find((p) => !isTestPath(p)) ?? task.steps.map((st) => st.signal?.path).find((p): p is string => !!p && /\.[a-z0-9]+$/i.test(p) && !isTestPath(p)) ?? codeFallback);
 			const ownSteps = testIdx.map((i) => task.steps[i]!).map((st) => (st.signal || !testFile ? st : { ...st, signal: { tool: "write_file", path: testFile } }));
-			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: ownSteps.length ? ownSteps : [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [task.id, ...added.map((a) => a.id)], acceptance: { kind: "none" } } as unknown as T);
+			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: ownSteps.length ? ownSteps : [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [], acceptance: { kind: "none" } } as unknown as T);
 		}
 		// Whatever waited for the original task now waits for its parts too.
 		out = out.flatMap((t) => (t.id === task.id ? [keep, ...added] : [t.dependsOn.includes(task.id) ? ({ ...t, dependsOn: [...t.dependsOn, ...added.map((a) => a.id)] } as T) : t]));

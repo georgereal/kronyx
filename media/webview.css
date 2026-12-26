@@ -2377,3 +2377,9 @@ textarea::placeholder {
 .plan-grid .plan-accept {
 	opacity: 0.75;
 }
+
+/* Run summary: requirements first, run metadata behind one small toggle (2026-12-26). */
+.result-requirements { margin: 6px 0; }
+.result-details-toggle { margin-top: 6px; background: none; border: none; padding: 2px 0; font-size: 0.85em; color: var(--vscode-descriptionForeground); cursor: pointer; text-align: left; }
+.result-details-toggle:hover { color: var(--vscode-foreground); text-decoration: underline; }
+.result-details { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--vscode-panel-border, #444); }

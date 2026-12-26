@@ -115,6 +115,16 @@ mkdirSync(matrixDir, { recursive: true });
 import { preflight } from "./evalPreflight.mjs";
 if (!(await preflight())) process.exit(3);
 
+// The rule set the runs will load must be the one the file says (docs/rule-sets.md): a drifted or unpublished set
+// would make these runs' rules differ from rules/default.json. --skip-rule-check is for a deliberate A/B on a drafted set.
+if (!process.argv.includes("--skip-rule-check")) {
+	const rs = spawnSync("node", ["scripts/check-rule-set.mjs"], { stdio: "inherit" });
+	if (rs.status !== 0) {
+		console.error("[matrix] rule set is not current with the backend: fix it (docs/rule-sets.md) or pass --skip-rule-check.");
+		process.exit(4);
+	}
+}
+
 // One verified build for the whole matrix.
 console.log("[matrix] building extension once for the whole matrix");
 const build = spawnSync("npm", ["run", "build"], { stdio: "inherit" });

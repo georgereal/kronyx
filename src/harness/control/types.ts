@@ -37,6 +37,8 @@ export interface RunControl {
 	ruleSet?: { id: string; version: number; hash: string; overrides: number };
 	/** Behavior profile the run used (rule-set document), or absent when no profile matched. */
 	behaviorProfile?: string;
+	/** A/B experiment arm the run used ("minimal": the rules named in src/harness/core/arms.ts are off). Absent = default. */
+	arm?: "minimal";
 	autonomy: AutonomyTier;
 	autonomySource: AutonomySource;
 	/** requirementChecks (PLAN-026): "enforce" judges each requirement from the checks of the tasks that cover it

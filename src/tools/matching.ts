@@ -588,26 +588,86 @@ export function lineRangeDamage(file: string, before: string, after: string, old
 	}
 	if (has.openStrings !== had.openStrings) diffs.push("your new_text leaves a string literal unclosed");
 	const what = diffs.length ? diffs.join("; ") : `${range} and your new_text open and close different brackets`;
-	// A narrower range inside the one sent whose lines leave the same brackets open as new_text, and after which the
-	// file balances: the lines outside it are the ones the model meant to keep.
-	let narrower = "";
+	// The range new_text was meant for: one that balances the file, whose unmatched brackets are the same blocks
+	// new_text's are (the same indentation), and that new_text's own first and last lines anchor. Wider ranges are
+	// tried as well as narrower ones: a new_text that ends with the method's own `}` needs the range to reach it
+	// (nemotron adv-v10-plan-r31 T32–T34: 95-103 was answered with 97-103, which balanced by keeping `if (duplicateCount
+	// > 0) {` and dropping its body; 95-109 was the range). No anchored range: no suggestion, only the lines.
 	const lines = before.split("\n");
-	const same = (t: string) => { const x = net(t); return x.brace === has.brace && x.paren === has.paren && x.square === has.square && x.openStrings === has.openStrings; };
-	search: for (let width = end - start; width >= 1; width--) {
-		for (let s = end - width + 1; s >= start; s--) {
-			const e = s + width - 1;
-			if (!same(lines.slice(s - 1, e).join("\n"))) continue;
-			const out = [...lines.slice(0, s - 1), ...newText.split("\n"), ...lines.slice(e)].join("\n");
-			const o = net(out);
-			if (o.brace || o.paren || o.square || o.openStrings) continue;
-			const kept = [start < s ? (s - 1 === start ? `line ${start}` : `lines ${start}-${s - 1}`) : "", e < end ? (e + 1 === end ? `line ${end}` : `lines ${e + 1}-${end}`) : ""].filter(Boolean).join(" and ");
-			const closed = [...Array.from({ length: s - start }, (_, j) => start + j), ...Array.from({ length: end - e }, (_, j) => e + 1 + j)]
-				.map((n) => closesBlock(lines, n)).filter((x): x is string => !!x);
-			narrower = ` Send the same new_text with start_line ${s} and end_line ${e} instead: that keeps ${kept}${closed.length ? ` (${closed.length === 1 ? "it closes" : "they close"} ${closed.join(" and ")})` : ""}, and the file balances.`;
-			break search;
+	const fit = rangeFor(lines, newText, start, end);
+	let narrower = "";
+	if (fit) {
+		const { s, e } = fit;
+		const kept = [start < s ? (s - 1 === start ? `line ${start}` : `lines ${start}-${s - 1}`) : "", e < end ? (e + 1 === end ? `line ${end}` : `lines ${e + 1}-${end}`) : ""].filter(Boolean).join(" and ");
+		const closed = [...Array.from({ length: Math.max(0, s - start) }, (_, j) => start + j), ...Array.from({ length: Math.max(0, end - e) }, (_, j) => e + 1 + j)]
+			.map((n) => closesBlock(lines, n)).filter((x): x is string => !!x);
+		const added = e > end ? ` (line${e - end === 1 ? "" : "s"} ${end + 1}${e - end > 1 ? `-${e}` : ""}, which your new_text already holds)` : s < start ? ` (line${start - s === 1 ? "" : "s"} ${s}${start - s > 1 ? `-${start - 1}` : ""}, which your new_text already holds)` : "";
+		narrower = ` Send the same new_text with start_line ${s} and end_line ${e} instead${kept ? `: that keeps ${kept}${closed.length ? ` (${closed.length === 1 ? "it closes" : "they close"} ${closed.join(" and ")})` : ""}` : `: that also replaces${added}`}, and the file balances with every block where it was.`;
+	}
+	return `${what}. The file would no longer balance (it was balanced before), so nothing was written.${narrower || " No range of the file fits this new_text with every block kept whole, so none is suggested: every line in start_line..end_line is replaced, so pick the range whose first and last lines your new_text starts and ends with, or change new_text to open and close the same blocks as those lines."}`;
+}
+
+/** A bracket string reduced to what it leaves unmatched: the closes of blocks opened before it and the opens it leaves
+ *  open, each with the indentation of its line (comments and strings blanked). */
+function unmatched(lines: readonly string[], firstIndent?: number): { closes: number[]; opens: number[] } {
+	const closes: number[] = [];
+	const opens: number[] = [];
+	lines.forEach((raw, i) => {
+		const l = blankForCount(raw);
+		const indent = i === 0 && firstIndent !== undefined && !/^\s/.test(raw) ? firstIndent : raw.length - raw.trimStart().length;
+		for (const c of l) {
+			if (c === "{") opens.push(indent);
+			else if (c === "}") { if (opens.length) opens.pop(); else closes.push(indent); }
+		}
+	});
+	return { closes, opens };
+}
+
+/** The range of `lines` (1-based, inclusive) a replace_lines new_text fits. A range fits when replacing it balances
+ *  the file, its unmatched braces are new_text's (same count and indentation, so no block loses its opener or its body),
+ *  it drops no declaration new_text lacks, and new_text repeats none of the code kept outside it. First choice: the one
+ *  range new_text's own first and last non-blank lines anchor, wider than the range sent or not (r31: 95-109, holding
+ *  the method's own `}`). Else the widest fitting range inside the one sent (r19, r24: the `}` lines the range
+ *  swallowed). Else undefined: no suggestion. */
+export function rangeFor(lines: readonly string[], newText: string, start: number, end: number): { s: number; e: number } | undefined {
+	const nl = newText.split("\n");
+	const first = nl.find((l) => l.trim())?.trim();
+	const last = [...nl].reverse().find((l) => l.trim())?.trim();
+	if (!first || !last) return undefined;
+	const same = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+	const declares = (l: string) => { const d = /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)*(?:class|record|interface|enum)\s+(\w+)|^\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+[\w<>[\], ]+\s+(\w+)\s*\(/.exec(blankForCount(l)); return d?.[1] ?? d?.[2]; };
+	const newNames = new Set(nl.map(declares).filter(Boolean));
+	const fits = (s: number, e: number): boolean => {
+		const lead = lines[s - 1]!.length - lines[s - 1]!.trimStart().length;
+		const want = unmatched(nl, lead);
+		const span = unmatched(lines.slice(s - 1, e));
+		if (!same(span.closes, want.closes) || !same(span.opens, want.opens)) return false;
+		const out = bracketBalance([...lines.slice(0, s - 1), ...nl, ...lines.slice(e)].join("\n"));
+		if (out.brace || out.paren || out.square || out.openStrings) return false;
+		// A declaration the range holds and new_text does not would be deleted with it (a whole next method).
+		if (lines.slice(s - 1, e).some((l) => { const n = declares(l); return !!n && !newNames.has(n); })) return false;
+		// new_text repeating code kept outside the range would put that code in the file twice (r31 T14: a new_text
+		// holding lines 23-41 again, answered with 41-44, which compiles to duplicate variables).
+		const inside = new Set(lines.slice(s - 1, e).map((l) => l.trim()));
+		const outside = new Set([...lines.slice(0, s - 1), ...lines.slice(e)].map((l) => l.trim()));
+		return nl.filter((l) => { const t = l.trim(); return t.length >= 8 && /\w/.test(t) && !inside.has(t) && outside.has(t); }).length < 2;
+	};
+	const anchored: Array<{ s: number; e: number }> = [];
+	for (let s = Math.max(1, start - 15); s <= Math.min(lines.length, start + 15); s++) {
+		if (lines[s - 1]!.trim() !== first) continue;
+		for (let e = Math.max(s, end - 15); e <= Math.min(lines.length, end + 15); e++) {
+			if (lines[e - 1]!.trim() === last && fits(s, e)) anchored.push({ s, e });
 		}
 	}
-	return `${what}. The file would no longer balance (it was balanced before), so nothing was written.${narrower || " Every line in start_line..end_line is replaced: if you meant to keep one of them, narrow the range or include that line in new_text."}`;
+	// Two anchored ranges mean new_text's own lines do not say which: neither is offered.
+	if (anchored.length === 1) return anchored[0];
+	if (anchored.length > 1) return undefined;
+	for (let width = end - start; width >= 1; width--) {
+		for (let s = end - width + 1; s >= start; s--) {
+			if (fits(s, s + width - 1)) return { s, e: s + width - 1 };
+		}
+	}
+	return undefined;
 }
 
 /** What the `}` on 1-based line n closes, from the line that opened it: `class Row`, `the Row constructor`, `method

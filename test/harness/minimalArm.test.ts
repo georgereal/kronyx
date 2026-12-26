@@ -20,7 +20,7 @@ describe("arm membership", () => {
 });
 
 describe("arm minimal: rollback after two failing builds", () => {
-	it("restores the text the last passing build saw, and says so", async () => {
+	it("does not roll back after two failing builds (rollback is off, nemotron r34)", async () => {
 		const root = mkdtempSync(path.join(tmpdir(), "arm-rollback-"));
 		mkdirSync(path.join(root, "src"), { recursive: true });
 		const good = "public class T {\n  static int f() { return 1; }\n}\n";
@@ -34,10 +34,11 @@ describe("arm minimal: rollback after two failing builds", () => {
 			},
 		};
 		const write = (id: string, content: string): ToolCall => ({ callId: id, name: "write_file", input: { path: "src/T.java", content } });
+		const last = "public class T {\n  static int f() { return 1 }\n}\n";
 		const script = [
 			{ text: "", calls: [write("w1", good)] },
 			{ text: "", calls: [write("w2", "public class T {\n  static int f() { return ; }\n}\n")] },
-			{ text: "", calls: [write("w3", "public class T {\n  static int f() { return 1 }\n}\n")] },
+			{ text: "", calls: [write("w3", last)] },
 			{ text: "done", calls: [] },
 		];
 		const requests: ModelRequest[] = [];
@@ -49,7 +50,6 @@ describe("arm minimal: rollback after two failing builds", () => {
 				return { text: next.text, toolCalls: next.calls, usage: { inputTokens: 100, outputTokens: 10, cachedTokens: 0 } } as ModelResponse;
 			},
 		};
-		// Builds: the good text passes; both later texts fail.
 		const verdicts = [true, false, false];
 		const behavior = { ...defaultBehavior(), experimentArm: "minimal" as const };
 		const loop = new HarnessLoop({
@@ -65,14 +65,9 @@ describe("arm minimal: rollback after two failing builds", () => {
 			},
 		});
 		await loop.run("make T return one");
-		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe(good);
-		expect(JSON.stringify(requests.at(-1)!.messages)).toContain("back to the text they had when the build last passed");
-		// The failing edits' error without the workspace path or a line number of text that is gone (r28).
-		const sent = JSON.stringify(requests.at(-1)!.messages);
-		expect(sent).toMatch(/Make the next change against that text, as a smaller step\. (?:What failed in those edits|Their first error: illegal start of expression in T\.java)/);
-		expect(sent).not.toContain("/w/src/T.java:[2,35]");
-		// The restore is logged as the harness's own change and the build runs again on the restored text.
-		expect(JSON.stringify(requests.at(-1)!.messages)).toContain("The build was run again on it and passes.");
+		// The failing text stays in the file; the harness does not restore the last passing build.
+		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe(last);
+		expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain("back to the text they had when the build last passed");
 	});
 
 	it("does not roll back in the default arm", async () => {

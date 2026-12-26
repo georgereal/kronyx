@@ -1211,10 +1211,23 @@
 		refreshPhase();
 	};
 
+	/** What a failed call means. Only a TOOL ERROR is a failure of the run: a tool that threw or could not do
+	 *  its job. A build or test that fails is the work in progress (the model reads it and corrects itself),
+	 *  and an edit that does not match is iteration too. Refusals are harness policy, counted on their own. */
+	const BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
+	const EDIT_TOOLS_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+	const callKind = (/** @type {string} */ name = "", /** @type {any} */ input = undefined) => {
+		if (EDIT_TOOLS_RE.test(name)) return "edit";
+		if (name === "run_command" || name === "bash" || name === "shell") {
+			const cmd = String(input?.command ?? "");
+			return BUILD_TEST_RE.test(cmd) ? "buildtest" : "tool";
+		}
+		return "tool";
+	};
 	/** Per-run counters for the summary card — reset on run-started. */
 	/** `edits`: every file change of the run in order, with the turn it happened in — the card's per-turn list. */
-	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map(), edits: /** @type {any[]} */ ([]) };
-	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, files: new Map(), edits: [] }; runOutcomes.length = 0; };
+	let runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, buildRuns: 0, buildRed: 0, files: new Map(), edits: /** @type {any[]} */ ([]) };
+	const resetRunStats = () => { runStats = { toolsFailed: 0, checksPassed: 0, checksFailed: 0, refused: 0, buildRuns: 0, buildRed: 0, files: new Map(), edits: [] }; runOutcomes.length = 0; };
 	/** Ordered (key, ok) outcome log for resolution-aware failure accounting —
 	 *  iteration failures resolve when the same target later succeeds. */
 	const runOutcomes = /** @type {{key: string, ok: boolean, label: string}[]} */ ([]);
@@ -1275,23 +1288,28 @@
 		return box;
 	};
 	/** What the run accomplished, from the harness: each requirement of the request with its verdict, then the plan's tasks. */
-	const renderOutcome = (/** @type {any} */ outcome = undefined) => {
-		const box = el("div", "result-outcome");
-		const mark = (/** @type {string} */ s = "") => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
-		const reqs = Array.isArray(outcome.requirements) ? outcome.requirements : [];
-		if (reqs.length) {
-			const met = reqs.filter((/** @type {any} */ r = undefined) => r.status === "met").length;
-			box.appendChild(el("div", "outcome-head", `Requirements — ${met} of ${reqs.length} met`));
-			const list = el("ul", "outcome-list");
-			for (const r of reqs) {
-				const li = el("li", `outcome-item ${r.status}`);
-				li.appendChild(el("span", "outcome-mark", mark(r.status)));
-				li.appendChild(el("span", "outcome-text", r.text));
-				if (r.status !== "met" && r.reason) li.appendChild(el("div", "outcome-reason muted", r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason));
-				list.appendChild(li);
-			}
-			box.appendChild(list);
+	const outcomeMark = (/** @type {string} */ s = "") => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
+	/** The run's requirements, met or not, with the reason for each one not met. */
+	const renderRequirements = (/** @type {any[]} */ reqs = []) => {
+		const box = el("div", "result-outcome result-requirements");
+		const met = reqs.filter((/** @type {any} */ r = undefined) => r.status === "met").length;
+		box.appendChild(el("div", "outcome-head", `Requirements — ${met} of ${reqs.length} met`));
+		const list = el("ul", "outcome-list");
+		for (const r of reqs) {
+			const li = el("li", `outcome-item ${r.status}`);
+			li.appendChild(el("span", "outcome-mark", outcomeMark(r.status)));
+			li.appendChild(el("span", "outcome-text", r.text));
+			if (r.status !== "met" && r.reason) li.appendChild(el("div", "outcome-reason muted", r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason));
+			list.appendChild(li);
 		}
+		box.appendChild(list);
+		return box;
+	};
+	const renderOutcome = (/** @type {any} */ outcome = undefined, /** @type {{requirements?: boolean}} */ opts = {}) => {
+		const box = el("div", "result-outcome");
+		const mark = outcomeMark;
+		const reqs = Array.isArray(outcome.requirements) ? outcome.requirements : [];
+		if (reqs.length && opts.requirements !== false) box.appendChild(renderRequirements(reqs));
 		const tasks = Array.isArray(outcome.tasks) ? outcome.tasks : [];
 		if (tasks.length) {
 			const done = tasks.filter((/** @type {any} */ t = undefined) => t.status === "done").length;
@@ -2259,8 +2277,14 @@
 				if (msg.refused) runStats.refused++;
 				else {
 					const info = callInfo.get(msg.id);
-					const k = outcomeKey(info?.name ?? msg.name, info?.input);
-					runOutcomes.push({ key: k.key, ok: !!msg.ok, label: k.label });
+					const kind = callKind(info?.name ?? msg.name, info?.input);
+					if (kind === "buildtest") {
+						runStats.buildRuns++;
+						if (!msg.ok) runStats.buildRed++;
+					} else if (kind === "tool") {
+						const k = outcomeKey(info?.name ?? msg.name, info?.input);
+						runOutcomes.push({ key: k.key, ok: !!msg.ok, label: k.label });
+					}
 				}
 				const info = callInfo.get(msg.id);
 				if (info) info.ok = msg.ok;
@@ -2636,7 +2660,6 @@
 				ensureSegment();
 				if (msg.ok) runStats.checksPassed++;
 				else runStats.checksFailed++;
-				runOutcomes.push({ key: `check:${String(msg.command ?? msg.name ?? "acceptance")}`, ok: !!msg.ok, label: "acceptance check" });
 				const card = el("details", `step tool ${msg.ok ? "ok" : "error"}`);
 				card.open = !msg.ok;
 				const summary = el("summary");
@@ -2853,7 +2876,7 @@
 				closeGroup(stopped ? "Stopped · worked for" : "Finished · worked for");
 				const secs = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
 				const resolution = resolutionSummary();
-				const issues = resolution.unresolvedFails;
+				const issues = resolution.unresolvedFails; // tool errors still unresolved at the end (builds and tests are not failures)
 				settlePending("Interrupted");
 				// Zero-diff churn (binary/.pyc) isn't a meaningful change.
 				// Per file: the host's net change since the run started where it has one (file-tool writes); for a file
@@ -2875,11 +2898,10 @@
 				pill.style.marginLeft = "auto";
 				title.appendChild(pill);
 				card.appendChild(title);
-				if (issues) card.appendChild(el("div", "result-issues", `${issues} failure${issues > 1 ? "s" : ""} never resolved: ${resolution.unresolvedKeys.slice(0, 5).join(", ")}${resolution.unresolvedKeys.length > 5 ? "…" : ""} — expand the cards above to inspect.`));
-				if (!issues && resolution.resolvedFails) card.appendChild(el("div", "result-resolved", `${resolution.resolvedFails} failure${resolution.resolvedFails > 1 ? "s" : ""} during the run — all later resolved (normal compile-test iteration).`));
-				if (runStats.refused) card.appendChild(el("div", "result-resolved", `${runStats.refused} call${runStats.refused > 1 ? "s" : ""} refused by harness policy — the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement.`));
-				const blocked = boardActive ? [...boardTasks.values()].filter((t) => t.status === "blocked").length : 0;
-				if (blocked) card.appendChild(el("div", "result-issues blocked", `${blocked} plan task${blocked > 1 ? "s" : ""} could not be completed this run — see the plan card above.`));
+				// What the run accomplished comes first: each requirement met or not, and why not. Everything else
+				// (counts, issues, timings, changes by turn) sits in the details button below.
+				const reqsMet = Array.isArray(msg.outcome?.requirements) ? msg.outcome.requirements : [];
+				if (reqsMet.length) card.appendChild(renderRequirements(reqsMet));
 				if (msg.text) {
 					const rs = el("div", "result-summary");
 					const md = renderMd(msg.text);
@@ -2888,7 +2910,23 @@
 					rs.appendChild(md);
 					card.appendChild(rs);
 				}
-				if (msg.outcome) card.appendChild(renderOutcome(msg.outcome));
+				// Details: one small button, collapsed by default.
+				const steps = iterMax ? iterMax - iterMin + 1 : msg.iterations;
+				const bits = [secs ? `${secs}s` : "", `${steps} step${steps === 1 ? "" : "s"}`, files.length ? `${files.length} file${files.length > 1 ? "s" : ""} changed` : "", issues ? `${issues} tool error${issues > 1 ? "s" : ""}` : "", runStats.refused ? `${runStats.refused} refused` : ""].filter(Boolean);
+				const detailsBox = el("div", "result-details");
+				detailsBox.hidden = true;
+				const toggle = el("button", "result-details-toggle", `▸ Run details · ${bits.join(" · ")}`);
+				toggle.addEventListener("click", () => {
+					detailsBox.hidden = !detailsBox.hidden;
+					toggle.textContent = `${detailsBox.hidden ? "▸" : "▾"} Run details · ${bits.join(" · ")}`;
+				});
+				card.appendChild(toggle);
+				if (issues) detailsBox.appendChild(el("div", "result-issues", `${issues} tool error${issues > 1 ? "s" : ""} still unresolved: ${resolution.unresolvedKeys.slice(0, 5).join(", ")}${resolution.unresolvedKeys.length > 5 ? "…" : ""} — expand the cards above to inspect.`));
+				if (runStats.buildRuns) detailsBox.appendChild(el("div", "result-resolved", `${runStats.buildRuns} build/test run${runStats.buildRuns > 1 ? "s" : ""}, ${runStats.buildRed} red along the way — the work in progress, not failures. Requirements above show what is met at the end.`));
+				if (runStats.refused) detailsBox.appendChild(el("div", "result-resolved", `${runStats.refused} call${runStats.refused > 1 ? "s" : ""} refused by harness policy — the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement.`));
+				const blocked = boardActive ? [...boardTasks.values()].filter((t) => t.status === "blocked").length : 0;
+				if (blocked) detailsBox.appendChild(el("div", "result-issues blocked", `${blocked} plan task${blocked > 1 ? "s" : ""} could not be completed this run — see the plan card above.`));
+				if (msg.outcome) detailsBox.appendChild(renderOutcome(msg.outcome, { requirements: false }));
 				const stats = el("div", "result-stats");
 				const stat = (/** @type {any} */ val = undefined, /** @type {any} */ cls = undefined, /** @type {any} */ label = undefined) => {
 					const d = el("div", "result-stat");
@@ -2905,11 +2943,10 @@
 					stats.appendChild(stat(`−${removed}`, "stat-del", "Lines removed"));
 				}
 				if (runStats.checksPassed) stats.appendChild(stat(runStats.checksPassed, "", "Checks passed"));
-				if (issues) stats.appendChild(stat(issues, "stat-del", "Failed"));
-				card.appendChild(stats);
-				if (showDiff && runStats.edits.length) card.appendChild(renderEditsByTurn(runStats.edits));
+				if (issues) stats.appendChild(stat(issues, "stat-del", "Tool errors"));
+				detailsBox.appendChild(stats);
+				if (showDiff && runStats.edits.length) detailsBox.appendChild(renderEditsByTurn(runStats.edits));
 				const foot = el("div", "result-foot muted");
-				const steps = iterMax ? iterMax - iterMin + 1 : msg.iterations;
 				foot.textContent = `${secs ? `${secs}s · ` : ""}${steps} step(s)`;
 				if (lastPlanPath) {
 					const link = el("button", "plan-link", `plan · ${lastPlanPath.split("/").pop()}`);
@@ -2918,7 +2955,8 @@
 					foot.appendChild(document.createTextNode(" · "));
 					foot.appendChild(link);
 				}
-				card.appendChild(foot);
+				detailsBox.appendChild(foot);
+				card.appendChild(detailsBox);
 				// User feedback — the semantic judgement behavioral signals cannot
 				// measure. Thumbs post back keyed by the run's own identity (stamped
 				// at finish time); the rated state restores on replay via run-rated.

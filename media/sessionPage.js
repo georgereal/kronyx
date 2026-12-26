@@ -27280,6 +27280,13 @@ Please report this to https://github.com/markedjs/marked.`, e) {
 
   // web/components/Timeline.tsx
   var import_jsx_runtime7 = __toESM(require_jsx_runtime());
+  var BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
+  var EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+  var isBuildTestCall = (ev, started) => {
+    const input = ev.input ?? started?.get(ev.id) ?? {};
+    return (ev.name === "run_command" || ev.name === "bash" || ev.name === "shell") && BUILD_TEST_RE.test(String(input.command ?? ""));
+  };
+  var isVerdictCall = (ev, started) => isBuildTestCall(ev, started) || EDIT_TOOL_RE.test(String(ev.name ?? ""));
   var isRefusal = (ev) => ev.refused === true || ev.ok === false && /^(Refused by|Blocked:)/.test(String(ev.output ?? ""));
   var KIND = {
     "run-started": "Task",
@@ -28084,7 +28091,10 @@ Please report this to https://github.com/markedjs/marked.`, e) {
       const outcome = finish?.outcome;
       const checks = events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === true);
       const toolEvents = events.filter((x2) => x2.runId === e.runId && x2.event.type === "tool-finished");
-      const issues = toolEvents.filter((x2) => x2.event.ok === false && !isRefusal(x2.event)).length + events.filter((x2) => x2.runId === e.runId && x2.event.type === "check" && x2.event.ok === false).length;
+      const startedInput = new Map(events.filter((x2) => x2.runId === e.runId && x2.event.type === "tool-started").map((x2) => [x2.event.id, x2.event.input]));
+      const issues = toolEvents.filter((x2) => x2.event.ok === false && !isRefusal(x2.event) && !isVerdictCall(x2.event, startedInput)).length;
+      const buildRuns = toolEvents.filter((x2) => isBuildTestCall(x2.event, startedInput)).length;
+      const buildRed = toolEvents.filter((x2) => isBuildTestCall(x2.event, startedInput) && x2.event.ok === false).length;
       const refused = toolEvents.filter((x2) => x2.event.ok === false && isRefusal(x2.event)).length;
       const added = files.reduce((a3, f) => a3 + f.added, 0);
       const removed = files.reduce((a3, f) => a3 + f.removed, 0);
@@ -28113,60 +28123,73 @@ Please report this to https://github.com/markedjs/marked.`, e) {
             issues > 1 ? "s" : ""
           ] }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "status-pill completed", style: { marginLeft: "auto" }, children: run?.status === "completed" ? "Completed" : "Summary" })
         ] }),
-        issues > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-issues muted", children: [
-          issues,
-          " command",
-          issues > 1 ? "s" : "",
-          " or check",
-          issues > 1 ? "s" : "",
-          " failed during this run \u2014",
-          " ",
-          onShowFailures && e.runId ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "btn ghost sm", style: { padding: "1px 8px", fontSize: 11 }, onClick: () => onShowFailures(e.runId), children: "view failures \u2193" }) : "expand the cards above to inspect."
-        ] }),
-        refused > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-issues muted", children: [
-          refused,
-          " call",
-          refused > 1 ? "s" : "",
-          " refused by harness policy \u2014 the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement."
-        ] }),
-        summary && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Md, { text: summary }) }),
         outcome && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(OutcomeList, { outcome }),
-        rollup.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary muted", style: { fontSize: 12 }, children: rollup.join(" \xB7 ") }),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stats", children: [
-          files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: files.length }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Files changed" })
+        summary && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary", children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Md, { text: summary }) }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("details", { className: "result-details-box", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("summary", { className: "btn ghost sm", style: { display: "inline-block", fontSize: 11, cursor: "pointer", margin: "6px 0" }, children: [
+            "Run details \xB7 ",
+            [dur, files.length ? `${files.length} file(s) changed` : "", issues ? `${issues} tool error(s)` : "", refused ? `${refused} refused` : ""].filter(Boolean).join(" \xB7 ")
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("b", { className: "fd-add", children: [
-              "+",
-              added
+          issues > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-issues muted", children: [
+            issues,
+            " command",
+            issues > 1 ? "s" : "",
+            " or check",
+            issues > 1 ? "s" : "",
+            " failed during this run \u2014",
+            " ",
+            onShowFailures && e.runId ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("button", { className: "btn ghost sm", style: { padding: "1px 8px", fontSize: 11 }, onClick: () => onShowFailures(e.runId), children: "view failures \u2193" }) : "expand the cards above to inspect."
+          ] }),
+          refused > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-issues muted", children: [
+            refused,
+            " call",
+            refused > 1 ? "s" : "",
+            " refused by harness policy \u2014 the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement."
+          ] }),
+          rollup.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "result-summary muted", style: { fontSize: 12 }, children: rollup.join(" \xB7 ") }),
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stats", children: [
+            files.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: files.length }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Files changed" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Lines added" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("b", { className: "fd-del", children: [
-              "\u2212",
-              removed
+            buildRuns > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: buildRuns }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "muted", children: [
+                "Build/test runs",
+                buildRed ? `, ${buildRed} red along the way` : ""
+              ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Lines removed" })
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("b", { className: "fd-add", children: [
+                "+",
+                added
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Lines added" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("b", { className: "fd-del", children: [
+                "\u2212",
+                removed
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Lines removed" })
+            ] }),
+            checks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: checks.length }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Checks passed" })
+            ] }),
+            issues > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { className: "fd-del", children: issues }),
+              /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Tool errors" })
+            ] })
           ] }),
-          checks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { children: checks.length }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Checks passed" })
-          ] }),
-          issues > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-stat", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("b", { className: "fd-del", children: issues }),
-            /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { className: "muted", children: "Failed" })
+          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-foot", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "muted", children: [
+              "\u2601 Executed in cloud",
+              dur ? ` \xB7 ${dur}` : "",
+              ts ? ` \xB7 ${ts}` : ""
+            ] }),
+            githubUrl && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("a", { href: githubUrl, target: "_blank", rel: "noreferrer", className: "btn sm", style: { marginLeft: "auto" }, children: "View on GitHub \u2197" })
           ] })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "result-foot", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("span", { className: "muted", children: [
-            "\u2601 Executed in cloud",
-            dur ? ` \xB7 ${dur}` : "",
-            ts ? ` \xB7 ${ts}` : ""
-          ] }),
-          githubUrl && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("a", { href: githubUrl, target: "_blank", rel: "noreferrer", className: "btn sm", style: { marginLeft: "auto" }, children: "View on GitHub \u2197" })
         ] })
       ] });
     }

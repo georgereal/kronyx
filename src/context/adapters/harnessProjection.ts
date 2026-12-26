@@ -27,10 +27,10 @@ import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
-import { mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
+import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { renderUnread, unreadCollections } from "../../harness/tools/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
-import { exercisesRequirement, PATH_REJECTED } from "../../harness/tools/completionChecks";
+import { exercisesRequirement, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
 import type { ProjectedContext } from "../../harness/core/policies/context";
@@ -1594,6 +1594,7 @@ function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{
  *  why — so the plan's `covers` can name them and the model sees which ones its checks have not shown. */
 export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
+import { isTestWritingStep } from "../../harness/tools/requirementCheck";
 import { missingJdkImports } from "../../harness/tools/jdkImports";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
@@ -2270,11 +2271,17 @@ function withOwnDeclaration(state: HarnessState, inputs: Map<string, unknown>, s
 /** For an edit refused because it changes nothing: the fix of the latest failing build's error on the lines it
  *  targeted (or in its file), stated as the change to make instead (nemotron adv-v10-plan-r22 T11–T14: line 55 sent
  *  back unchanged three times, each answered "Change the lines, or move on"). */
-export function noOpEditFix(state: HarnessState, inputs: Map<string, unknown>, path: string, from?: number, to?: number, texts: readonly string[] = []): string | undefined {
-	// Only while the latest build failed: a hint of an earlier failure is stale once a build has passed (nemotron
-	// adv-v10-plan-r27 T13: "Line 195 as it is fails the build" four builds after it last failed).
+export function noOpEditFix(state: HarnessState, inputs: Map<string, unknown>, path: string, from?: number, to?: number, texts: readonly string[] = [], runId?: string): string | undefined {
 	const last = verificationTimeline(state, inputs).runs.filter((r) => !r.masked).at(-1);
-	if (!last || last.ok) return undefined;
+	if (!last) return undefined;
+	// The build passed: a fix for an old failure is stale (nemotron adv-v10-plan-r27 T13: "Line 195 as it is fails the build"
+	// four builds after it last failed). The refusal names what the run needs instead: the same Next line the model
+	// reads in its request, which names the failing check and its output (nemotron adv-r36 full-c: five refused re-sends
+	// of lines 21-44 answered only "Change the lines, or move on" while the failing check was --badopt).
+	if (last.ok) {
+		const next = nextMoveLine(state, inputs, runId);
+		return next ? `The build passed, so these lines are not what fails. ${next}` : undefined;
+	}
 	const base = path.split("/").pop();
 	const hints = (state.compileHints?.[last.seq] ?? []).filter((h) => h.path.split("/").pop() === base);
 	// The hint for a line the unchanged edit carries (edit_file), else for the lines it targets (replace_lines).
@@ -2365,6 +2372,8 @@ export function optionMisreadMove(state: HarnessState, inputs: Map<string, unkno
 
 /** The model's latest commands, when it ran the same one 2+ times with the same output and nothing changed a file in
  *  between (nemotron adv-v10-plan-r29 T11–T13: the same `java … repos.csv` three times, printing no rows each time). */
+const NOT_RERUN = "\u0000not-rerun";
+
 export function repeatedCommand(state: HarnessState, inputs: Map<string, unknown>): { command: string; times: number } | undefined {
 	const changed = new Set((state.fileChanges ?? []).filter((r) => r.changes.some((c) => !c.unsaved && !c.ownTool)).map((r) => r.seq));
 	const same = (o: string) => o.replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b/g, "").replace(/\s+/g, " ").trim();
@@ -2380,10 +2389,21 @@ export function repeatedCommand(state: HarnessState, inputs: Map<string, unknown
 		if (/^(Refused by|Blocked:|Refused:)/.test(m.output)) continue;
 		const cmd = asRecord(input)?.command;
 		if (typeof cmd !== "string") break;
+		// The harness's own answer to an identical re-send ("Not re-run: … identical earlier call") is a repeat of that
+		// command, not a different output: counting it by its text broke the streak after every answer (nemotron adv-r36
+		// minimal-c: seven re-sends of one check, the repeat note only in the last request).
+		if (/^Not re-run:/.test(m.output)) {
+			if (!first) {
+				first = { command: cmd.trim(), output: NOT_RERUN };
+				times = 1;
+			} else if (cmd.trim() === first.command) times++;
+			else break;
+			continue;
+		}
 		if (!first) {
 			first = { command: cmd.trim(), output: same(m.output) };
 			times = 1;
-		} else if (cmd.trim() === first.command && same(m.output) === first.output) times++;
+		} else if (cmd.trim() === first.command && (first.output === NOT_RERUN || same(m.output) === first.output)) times++;
 		else break;
 	}
 	return first && times >= 2 ? { command: first.command, times } : undefined;
@@ -2448,6 +2468,24 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// Next named r1's check every turn).
 	const misread = optionMisreadMove(state, inputs, editSeq);
 	if (misread) return `${misread}${already}`;
+	// Option 1 (nemotron adv-tdd-r37): once the program compiles, the open step that writes the tests is named even
+	// while a functional check fails. Every Next in r37 from T2 to T34 pointed at the main class, so the tests task
+	// (in progress from T1) never got a turn and ThreadEstimatorTest.java was never written. A failed build still
+	// leads, above this.
+	const compiles = !!lastRun?.ok && (!lastWrite || lastRun.seq > lastWrite.seq);
+	if (compiles) {
+		for (const t of tasks) {
+			if (t.status === "done" || t.status === "stale") continue;
+			const step = (t.steps ?? []).find((st) => (st.status === "in_progress" || st.status === "pending") && (isTestWritingStep(st.text) || /Test\.java$/.test(st.signal?.path ?? "")));
+			if (step) return `${stepMove(t, step)} The program compiles, so write the tests now; the checks that still fail are fixed after.`;
+		}
+	}
+	// A requirement that was met and is not since a later edit: that edit took it away (nemotron adv-v10-plan-r31 T29:
+	// the edit at seq 488 removed the summary's print, r6 went from met to not met, and Next said only "r6 is not met").
+	const back = regressionMove(state, inputs);
+	if (back) return `${back}${already}`;
+	const same = sameFailureMove(state, inputs);
+	if (same) return `${same}${already}`;
 	const activeUnmet = act && reqs ? reqs.items.find((r) => r.id !== "done" && act.covers?.includes(r.id) && reqs.status[r.id]?.status === "unmet") : undefined;
 	const example = activeUnmet ? undefined : exampleFailedMove(state, lastWrite?.seq ?? -1, inputs);
 	if (example) return `${example}${already}`;
@@ -2883,6 +2921,72 @@ function valueTraceData(state: HarnessState, cause: NonNullable<ReturnType<typeo
 	return { file, t, d, ...(raw ? { raw } : {}), right, printLine: own[0]!.line, row: cause.got, ...(prefer ? { prefer: prefer.source } : {}), wantRow: cause.want };
 }
 
+/** A test run whose failure is an assertion (surefire's `expected: <…> but was: <…>`, JUnit's AssertionError). */
+export function isAssertionFailure(output: string): boolean {
+	return /\bexpected: <.*> but was: <|AssertionError|ComparisonFailure|AssertionFailedError/.test(output) && !/\.java:\[\d+,\d+\]/.test(output);
+}
+
+/** The loop the stuck run showed (nemotron adv-v10-plan-r32 T17–T26: every edit changed the file, the failing check
+ *  printed the same line each time). When a run check failed the same way on its last results and source files were
+ *  written between them (2 or more edits), Next says so and shows the printed line next to the expected one. Counted
+ *  from check results, not from file changes: the file changes every turn in such a loop. */
+export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	const hist = state.requirements?.checkHistory ?? [];
+	const last = [...hist].reverse().find((h) => !h.ok);
+	if (!last) return undefined;
+	const first = (d: string) => d.split("\n")[0]!.trim();
+	const runs = hist.filter((h) => h.command === last.command);
+	// The streak: the failing results of this check since its last pass, all with the same first line.
+	let k = runs.length - 1;
+	while (k > 0 && !runs[k - 1]!.ok && first(runs[k - 1]!.detail) === first(last.detail)) k--;
+	const streak = runs.slice(k);
+	if (streak.length < 2) return undefined;
+	const from = streak[0]!.seq;
+	const writes = verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path) && w.seq > from && w.seq < last.seq);
+	if (writes.length < 2) return undefined;
+	const lacks = [...(/^output lacks (.*)$/.exec(first(last.detail))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const printed = last.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+	const want = lacks[0];
+	const near = want ? closestLine(want, printed) : undefined;
+	const value = near && want ? ` It prints \`${near}\` where \`${want}\` belongs.` : "";
+	return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${first(last.detail).slice(0, 200)}.${value} The file changed each time, but the output did not: the change is not reaching the line that makes this output. Change the line that prints it, or say what you think the value comes from.`;
+}
+
+/** The latest requirement that was met and is unmet now, with a source edit between: what that edit removed, quoted
+ *  from its own call (old_text lines its new_text dropped, the requirement's own words first). */
+export function regressionMove(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	const reqs = state.requirements;
+	if (!reqs?.metAt) return undefined;
+	const writes = verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path));
+	const hits = reqs.items.flatMap((r) => {
+		const now = reqs.status[r.id];
+		const met = reqs.metAt?.[r.id];
+		if (r.id === "done" || !now || now.status !== "unmet" || met === undefined || met >= now.seq) return [];
+		const between = writes.filter((w) => w.seq > met && w.seq < now.seq);
+		return between.length ? [{ r, met, now, edits: between }] : [];
+	}).sort((a, b) => b.now.seq - a.now.seq);
+	const hit = hits[0];
+	if (!hit) return undefined;
+	const { literals } = requirementFeatures(hit.r.text);
+	const words = literals.map((l: string) => l.split("<")[0]!.trim()).filter((l: string) => l.length >= 3);
+	const removed: string[] = [];
+	const calls = state.messages.filter((m): m is Extract<typeof m, { kind: "tool" }> => m.kind === "tool" && m.ok && /^(?:edit_file|file_editor|replace_lines|write_file)$/.test(m.name) && m.seq > hit.met && m.seq < hit.now.seq);
+	for (const w of calls) {
+		const input = inputs.get(w.callId) as { edits?: Array<{ old_text?: string; new_text?: string }>; old_text?: string; new_text?: string } | undefined;
+		const pairs = input?.edits ?? (input?.old_text !== undefined ? [{ old_text: input.old_text, new_text: input.new_text }] : []);
+		for (const e of pairs) {
+			const kept = new Set((e.new_text ?? "").split("\n").map((l) => l.trim()));
+			for (const l of (e.old_text ?? "").split("\n")) { const t = l.trim(); if (t && /\w/.test(t) && !kept.has(t) && !t.startsWith("//")) removed.push(t); }
+		}
+	}
+	const own = removed.filter((l) => words.some((x) => l.toLowerCase().includes(x.toLowerCase())));
+	const quote = (own.length ? own : removed).slice(0, 4);
+	const last = hit.edits.at(-1)!;
+	const which = hit.edits.length === 1 ? `your edit of ${normPath(last.path).split("/").pop()} at seq ${last.seq}` : `your ${hit.edits.length} edits since seq ${hit.met} (the last at seq ${last.seq})`;
+	const what = quote.length ? ` It removed ${quote.map((l) => `\`${l.length > 140 ? `${l.slice(0, 137)}…` : l}\``).join(", ")}${own.length ? "" : " among other lines"}.` : "";
+	return `Next: ${which} took away ${hit.r.id}: it was met before (seq ${hit.met}) and is not met after it: ${clipReasons(hit.now.reason.replace(/`([^`]+)`/, (_, c: string) => `\`${shortCommand(c)}\``))}.${what} Put back what ${hit.r.id} needs from it, and keep the rest of the edit.`;
+}
+
 /** After the request's own example failed and nothing has been edited since: its first real error line, and what it
  *  means where that is known (nemotron adv-v10-plan-r13: `Error reading file: repos.csv: … not a valid OOXML` sat in
  *  Current state while Next kept repeating the plan's step text). */
@@ -3003,7 +3107,11 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 	const imports = missingJdkImports(lastRun.output);
 	return imports.length
 		? `Next: ${cmd} failed: missing import${imports.length === 1 ? "" : "s"} — add ${imports.map((i) => `\`${i}\``).join(", ")} with the other imports (one edit), then build again.${excerpt}`
-		: `Next: ${cmd} failed${at ? ` at ${at[1]!.split("/").pop()} line ${at[2]}` : ""}${first ? ` — ${first}` : ""}. No hint for this error: that is javac's message as-is. Fix it with the smallest edit (replace_lines for one line), then build again.${stuck}${excerpt}`;
+		: isAssertionFailure(lastRun.output)
+			// A test assertion, not a compile error (nemotron adv-v10-plan-r33 T22–T32: "No hint … javac's message as-is" for
+			// `expected: <true> but was: <false>`, which is the test's expectation against the program's output).
+			? `Next: ${cmd} failed${first ? ` — ${first}` : ""}. This is a failed assertion, not a compile error: the test expects one value and the code gave another. Read the test and the lines it calls, decide which one is wrong, and change that one, then run the test again.${stuck}${excerpt}`
+			: `Next: ${cmd} failed${at ? ` at ${at[1]!.split("/").pop()} line ${at[2]}` : ""}${first ? ` — ${first}` : ""}. No hint for this error: that is javac's message as-is. Fix it with the smallest edit (replace_lines for one line), then build again.${stuck}${excerpt}`;
 }
 
 /** Every error is a class no file and no dependency declares yet, and an open step of the plan creates it: the build
@@ -3020,9 +3128,13 @@ export function plannedClassMove(
 	if (!errors.length) return undefined;
 	const names = new Set<string>();
 	for (const e of errors) {
-		const name = /^class\s+(\w+)\s*$/.exec(e.detail.symbol ?? "")?.[1];
-		if (!name) return undefined;
-		const undeclared = fixes.some((x) => x.line === e.line && x.fix.includes(`no file of this project declares a class \`${name}\``));
+		// `ReportGenerator.generate(…)` is javac's `symbol: variable ReportGenerator`: a class used as a receiver (r34).
+		const sym = /^(class|variable)\s+([A-Z]\w*)\s*$/.exec(e.detail.symbol ?? "");
+		if (!sym) return undefined;
+		const name = sym[2]!;
+		// Two wordings for "no declaration of this name": the complete-index one, and the local fallback
+		// ("Nothing in this file declares X") that javac's receiver errors get when no dependency index is at hand.
+		const undeclared = fixes.some((x) => x.line === e.line && (x.fix.includes(`no file of this project declares a class \`${name}\``) || x.fix.includes(`Nothing in this file declares \`${name}\``)));
 		if (!undeclared) return undefined;
 		names.add(name);
 	}

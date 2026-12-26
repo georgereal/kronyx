@@ -232,7 +232,7 @@ describe("plan validation (PLAN-026 phase 3)", () => {
 		expect(planGaps(REQS, [code, tests], () => false)).toEqual([]);
 	});
 
-	it("names each gap: uncovered, build-only, unknown id, missing test file, echo-only run check, tests before code", () => {
+	it("names each gap: uncovered, build-only, unknown id, missing test file, echo-only run check (tests need no code dependency, r36)", () => {
 		const gaps = planGaps(REQS, [
 			{ ...code, covers: ["r1", "r9"], checks: [{ kind: "build", command: "mvn test" }] },
 			{ ...tests, dependsOn: [], covers: [], checks: [{ kind: "test", file: "src/test/java/x/OtherTest.java", name: "x" }, { kind: "run", command: "java x.Main bad.csv", expect: ["bad.csv"] }] },
@@ -243,7 +243,6 @@ describe("plan validation (PLAN-026 phase 3)", () => {
 			'r3 "Add JUnit tests for the malformed-row skip." — no task covers it: add its id to covers of the task that delivers it, with a run or test check.',
 			"t2's test check names src/test/java/x/OtherTest.java, which does not exist and no step writes it: name the test file a step creates, or add that step.",
 			't2\'s run check `java x.Main bad.csv` expects only text that is already in its own command ("bad.csv"): expect what the program prints — a message, a value, a count.',
-			't2 "Tests" writes tests but depends on none of the tasks that write the code they test (t1): add those to its dependsOn.',
 		]);
 	});
 
@@ -327,7 +326,7 @@ describe("plan validation (PLAN-026 phase 3)", () => {
 			{ text: "Implement --format=csv with a header line and plain-byte sizes" },
 		] };
 		const out = splitPlan(reqs, [t1], (b) => b, (x) => asksForTests(x) || isTestWritingStep(x), isTestWritingStep);
-		expect(out.tasks.map((t) => [t.id, t.covers, t.dependsOn])).toEqual([["t1", ["r1"], []], ["t1_r2", ["r2"], ["t1"]], ["t1_r5", ["r5"], ["t1"]], ["t1_r8", ["r8"], ["t1", "t1_r2", "t1_r5"]]]);
+		expect(out.tasks.map((t) => [t.id, t.covers, t.dependsOn])).toEqual([["t1", ["r1"], []], ["t1_r2", ["r2"], ["t1"]], ["t1_r5", ["r5"], ["t1"]], ["t1_r8", ["r8"], []]]);
 		expect(out.tasks[3]!.steps[0]!.text).toMatch(/^Write the tests: /);
 		expect(out.repairs[0]).toContain("split it into one task per requirement");
 	});

@@ -672,13 +672,15 @@
 		"eval:ide": "node scripts/eval-live.mjs --ide",
 		"eval:ide-job": "node scripts/eval-ide-job.mjs",
 		"eval:reference": "node scripts/eval-reference.mjs",
+		"eval:check-control": "node scripts/check-control.mjs",
 		"trace": "node scripts/eval-trace.mjs",
 		"context-replay": "node scripts/context-replay.mjs",
 		"step-replay": "node scripts/step-replay.mjs",
 		"hint-corpus": "node scripts/hint-corpus.mjs",
 		"trace-corpus": "node scripts/trace-corpus.mjs",
 		"shell-fixture": "tsx scripts/gen-real-shell-fixture.mts",
-		"post-run": "node scripts/post-run.mjs"
+		"post-run": "node scripts/post-run.mjs",
+		"check-rule-set": "node scripts/check-rule-set.mjs"
 	},
 	"devDependencies": {
 		"@types/jsdom": "^30.0.0",

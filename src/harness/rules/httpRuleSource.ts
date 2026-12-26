@@ -5,7 +5,15 @@
  */
 import { parseRuleSet, type RuleSet, type RuleSetSource } from "./ruleSet";
 
-export function httpRuleSetSource(baseUrl: string, token: string, id = "default", timeoutMs = 3000, fetchImpl: typeof fetch = fetch): RuleSetSource {
+export function httpRuleSetSource(
+	baseUrl: string,
+	token: string,
+	id = "default",
+	timeoutMs = 3000,
+	fetchImpl: typeof fetch = fetch,
+	/** Why a pull gave no set: "HTTP 401", "HTTP 404" (not published), "timeout", … (the caller logs it). */
+	report: (reason: string) => void = () => {},
+): RuleSetSource {
 	return {
 		load: async (): Promise<RuleSet | undefined> => {
 			try {
@@ -13,9 +21,13 @@ export function httpRuleSetSource(baseUrl: string, token: string, id = "default"
 					headers: { Authorization: `Bearer ${token}` },
 					signal: AbortSignal.timeout(timeoutMs),
 				});
-				if (!res.ok) return undefined;
+				if (!res.ok) {
+					report(`HTTP ${res.status}`);
+					return undefined;
+				}
 				return parseRuleSet(await res.json());
-			} catch {
+			} catch (err) {
+				report(err instanceof Error ? err.message : String(err));
 				return undefined;
 			}
 		},

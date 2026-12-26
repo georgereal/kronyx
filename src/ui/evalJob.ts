@@ -31,6 +31,8 @@ import type { AutonomyTier } from "../harness/control/types";
 export interface EvalJob {
 	/** The task prompt, verbatim — same text a user would type. */
 	task: string;
+	/** The Kronyx account key for the rule-set sync (.env.eval KRONYX_RULES_TOKEN). Never written to the results copy. */
+	ruleToken?: string;
 	/** Optional model pick; absent → the window's current selection. */
 	modelId?: string;
 	profile?: string;
@@ -216,13 +218,14 @@ export async function maybeRunEvalJob(openSession: () => Promise<SessionControll
 			...(job.wireCapture ? { wireCapture: true } : {}),
 			...(job.contextScope ? { contextScope: job.contextScope } : {}),
 			...(job.arm ? { arm: job.arm } : {}),
+			...(job.ruleToken ? { ruleToken: job.ruleToken } : {}),
 		});
 		clearInterval(watchdog);
 		// Copy the durable session log out of the workspace and build the same
 		// report the dashboard renders, scoped to this run.
 		let sessionCopy: string | undefined;
 		let reportPath: string | undefined;
-		const knownSecrets = job.provider?.apiKey ? [job.provider.apiKey] : [];
+		const knownSecrets = [job.provider?.apiKey, job.ruleToken].filter((v): v is string => !!v);
 		if (result.sessionLog) {
 			try {
 				const events = await (await FileEventLog.open(result.sessionLog)).read();

@@ -45,10 +45,35 @@ Two ways have been used:
 The web app does not call this API. The extension reads the set through the backend (`httpRuleSource.ts`).
 Each run records the set id and content hash, and a run keeps the set it started with.
 
+
+## Process for every rule-set change
+
+Do these steps in order. The file in the repo and the published set must always be the same version.
+
+1. Edit `rules/default.json`. Every behavior profile change carries a `reason` that names the run or the measurement behind it.
+2. Bump `version` by one. Never change the content without bumping the version: a published set with the same version can't be replaced, and an unbumped file hides the drift (v9 drifted this way until 2026-12-26).
+3. Check it parses and see its hash: `npx tsx -e 'import {readFileSync} from "node:fs"; import {parseRuleSet, ruleSetHash} from "./src/harness/rules/ruleSet.ts"; console.log(ruleSetHash(parseRuleSet(JSON.parse(readFileSync("rules/default.json","utf8")))))'`
+4. Publish with an **admin** key. Its user id must be in `KRONYX_RULE_ADMINS` in `backend/.env` (the backend reads it at start, so restart after changing it). A non-admin key gets `403 forbidden`. Load the key from `.env.eval` in a subshell so it isn't printed:
+   `(set -a; . ./.env.eval; set +a; node scripts/publish-rule-set.mjs rules/default.json --url=http://localhost:3000)`
+5. Read back with the same key and compare `version` and `hash` with step 3. The published hash must equal the local one. Note the `publishedBy` label.
+6. Add a History entry below: the version, the hash, and what changed.
+7. Local evals then load the same set through the extension's sync. Check the `rule set:` line in the output channel, and `harness.control` in the run's log.
+
+**Enforced before evals:** `npm run check-rule-set` compares `rules/default.json` with the published set (same
+version, same hash) and exits 1 on drift, 2 if it cannot check. The eval matrix runner runs it before any
+model call and stops with exit 4 on drift. Pass `--skip-rule-check` only for a deliberate A/B on a drafted set.
+The check reads `KRONYX_RULES_TOKEN` from `.env.eval`. The eval job sends the same key for its rule-set pull
+(the job file, never the results copy), so the runs load the set the check compared.
+
+A publish may only raise the version (`publishRuleSet` refuses anything lower or equal).
+
 ## History
 
 - **v8:** the set with the seven `shellPatterns`, including the `role.read`, `role.search` and `role.echo`
   command-role entries.
+- **v10 (2026-12-26):** published with hash `d470ef56b0fd66cf`, by an admin key. Adds the nemotron-3.5
+  thinking and output-reserve settings that v9 lacked. The publish needed `KRONYX_RULE_ADMINS` (the admin
+  uid) in `backend/.env`; it was unset until 2026-12-26.
 - **v9:** the three unix role entries removed; read, search and echo now come from the capability table.
   The set still has `role.program-run` and the redirect, `tee` and exit-echo patterns. Published hash
   `42bc36fe2eace150`.

@@ -28,6 +28,15 @@ import { agentVitals, sliceIcon, sliceStatus, sliceSummary, sliceTitle, type Age
 /** A refused call never executed — the refusal IS the resolution, so it is not
  *  a failure awaiting one. New events carry the structured marker; legacy ones
  *  are recognized by the harness-authored output prefix. */
+const BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
+const EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+/** A build or test command. */
+const isBuildTestCall = (ev: Record<string, unknown>, started?: Map<unknown, unknown>): boolean => {
+	const input = (ev.input ?? started?.get(ev.id) ?? {}) as { command?: unknown };
+	return (ev.name === "run_command" || ev.name === "bash" || ev.name === "shell") && BUILD_TEST_RE.test(String(input.command ?? ""));
+};
+/** Builds, tests and edits: their failures are iteration, not run failures. */
+const isVerdictCall = (ev: Record<string, unknown>, started?: Map<unknown, unknown>): boolean => isBuildTestCall(ev, started) || EDIT_TOOL_RE.test(String(ev.name ?? ""));
 const isRefusal = (ev: Record<string, unknown>): boolean =>
 	ev.refused === true || (ev.ok === false && /^(Refused by|Blocked:)/.test(String(ev.output ?? "")));
 
@@ -942,9 +951,13 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 		// Bubble up problems: failed tool calls + failed checks shouldn't hide
 		// behind a "Task completed" banner.
 		const toolEvents = events.filter((x) => x.runId === e.runId && x.event.type === "tool-finished");
-		const issues =
-			toolEvents.filter((x) => x.event.ok === false && !isRefusal(x.event as Record<string, unknown>)).length +
-			events.filter((x) => x.runId === e.runId && x.event.type === "check" && x.event.ok === false).length;
+		// A failure is a TOOL ERROR: a tool call that failed and is not a build/test run or an edit
+		// (those are the work in progress; the model corrects itself). Checks are judged by the requirements.
+		// The command comes from the matching tool-started event (tool-finished carries only the name).
+		const startedInput = new Map<unknown, unknown>(events.filter((x) => x.runId === e.runId && x.event.type === "tool-started").map((x) => [x.event.id, x.event.input]));
+		const issues = toolEvents.filter((x) => x.event.ok === false && !isRefusal(x.event as Record<string, unknown>) && !isVerdictCall(x.event as Record<string, unknown>, startedInput)).length;
+		const buildRuns = toolEvents.filter((x) => isBuildTestCall(x.event as Record<string, unknown>, startedInput)).length;
+		const buildRed = toolEvents.filter((x) => isBuildTestCall(x.event as Record<string, unknown>, startedInput) && x.event.ok === false).length;
 		const refused = toolEvents.filter((x) => x.event.ok === false && isRefusal(x.event as Record<string, unknown>)).length;
 		const added = files.reduce((a, f) => a + f.added, 0);
 		const removed = files.reduce((a, f) => a + f.removed, 0);
@@ -976,6 +989,12 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 						<span className="status-pill completed" style={{ marginLeft: "auto" }}>{run?.status === "completed" ? "Completed" : "Summary"}</span>
 					)}
 				</div>
+				{outcome && <OutcomeList outcome={outcome} />}
+				{summary && <div className="result-summary"><Md text={summary} /></div>}
+				<details className="result-details-box">
+					<summary className="btn ghost sm" style={{ display: "inline-block", fontSize: 11, cursor: "pointer", margin: "6px 0" }}>
+						Run details · {[dur, files.length ? `${files.length} file(s) changed` : "", issues ? `${issues} tool error(s)` : "", refused ? `${refused} refused` : ""].filter(Boolean).join(" · ")}
+					</summary>
 				{issues > 0 && (
 					<div className="result-issues muted">
 						{issues} command{issues > 1 ? "s" : ""} or check{issues > 1 ? "s" : ""} failed during this run —{" "}
@@ -993,15 +1012,14 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 						{refused} call{refused > 1 ? "s" : ""} refused by harness policy — the calls never executed, so there is nothing to resolve; the refusals themselves are the enforcement.
 					</div>
 				)}
-				{summary && <div className="result-summary"><Md text={summary} /></div>}
-				{outcome && <OutcomeList outcome={outcome} />}
 				{rollup.length > 0 && <div className="result-summary muted" style={{ fontSize: 12 }}>{rollup.join(" · ")}</div>}
 				<div className="result-stats">
 					{files.length > 0 && <div className="result-stat"><b>{files.length}</b><span className="muted">Files changed</span></div>}
+					{buildRuns > 0 && <div className="result-stat"><b>{buildRuns}</b><span className="muted">Build/test runs{buildRed ? `, ${buildRed} red along the way` : ""}</span></div>}
 					<div className="result-stat"><b className="fd-add">+{added}</b><span className="muted">Lines added</span></div>
 					<div className="result-stat"><b className="fd-del">−{removed}</b><span className="muted">Lines removed</span></div>
 					{checks.length > 0 && <div className="result-stat"><b>{checks.length}</b><span className="muted">Checks passed</span></div>}
-					{issues > 0 && <div className="result-stat"><b className="fd-del">{issues}</b><span className="muted">Failed</span></div>}
+					{issues > 0 && <div className="result-stat"><b className="fd-del">{issues}</b><span className="muted">Tool errors</span></div>}
 				</div>
 				<div className="result-foot">
 					<span className="muted">☁ Executed in cloud{dur ? ` · ${dur}` : ""}{ts ? ` · ${ts}` : ""}</span>
@@ -1011,6 +1029,7 @@ function Event({ user, sessionId, e, events, runs, githubUrl, onShowFailures, co
 						</a>
 					)}
 				</div>
+				</details>
 			</div>
 		);
 	}

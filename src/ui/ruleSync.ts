@@ -20,18 +20,35 @@ export function ideRuleSetSource(
 	db: Database | undefined,
 	target: () => Promise<RuleSyncTarget | undefined>,
 	now: () => number = Date.now,
+	/** Says, once per sync attempt, why a run has or has not got the published set (the eval job reads this log). */
+	log: (line: string) => void = () => {},
 ): RuleSetSource {
 	let lastSync = 0;
 	return {
 		load: async () => {
-			if (!db) return undefined;
+			if (!db) {
+				log("rule set: none — no workspace database to cache it in");
+				return undefined;
+			}
 			ensureRuleCacheSchema(db);
 			if (now() - lastSync >= SYNC_INTERVAL_MS) {
 				lastSync = now();
 				const t = await target().catch(() => undefined);
-				if (t) await syncRuleSets(db, httpRuleSetSource(t.baseUrl, t.token)).catch(() => undefined);
+				if (!t) {
+					log("rule set: sync skipped — no backend target (set kronyx.sync.endpoint and sign in)");
+				} else {
+					try {
+						let reason = "";
+						const result = await syncRuleSets(db, httpRuleSetSource(t.baseUrl, t.token, "default", undefined, undefined, (r) => (reason = r)));
+						log(`rule set: sync ${result} from ${t.baseUrl}${reason ? ` — ${reason}` : ""}`);
+					} catch (err) {
+						log(`rule set: sync failed — ${err instanceof Error ? err.message : String(err)}`);
+					}
+				}
 			}
-			return cachedRuleSetSource(db).load();
+			const cached = await cachedRuleSetSource(db).load();
+			if (!cached) log("rule set: none cached — every rule runs as coded");
+			return cached;
 		},
 	};
 }

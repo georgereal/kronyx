@@ -242,6 +242,8 @@ export class SessionController {
 	private evalArm: "minimal" | undefined;
 	/** Per-run provider wire capture override while an eval job is active. */
 	private evalWireCapture = false;
+	/** The Kronyx account key for the rule-set sync while an eval job runs (.env.eval KRONYX_RULES_TOKEN, passed in the job file). */
+	private evalRuleToken: string | undefined;
 	/** True when the last harness run paused (Continue resumes it from its log). */
 	private harnessPaused = false;
 	/** The harness loop of the run in flight, for compact-now. */
@@ -1084,6 +1086,8 @@ export class SessionController {
 		contextScope?: "task";
 		/** A/B experiment arm for this run. */
 		arm?: "minimal";
+		/** The Kronyx account key the rule-set sync uses for this job (the eval driver's .env.eval value). */
+		ruleToken?: string;
 	}): Promise<{ runId: string; status?: string; reason?: string; sessionLog?: string }> {
 		const prev = currentSelection();
 		const prevApproveAll = this.approveAll;
@@ -1107,6 +1111,7 @@ export class SessionController {
 		this.evalInputTokenCeiling = job.inputTokenCeiling;
 		this.evalRecapEnabled = job.compaction === false ? false : undefined;
 		this.evalWireCapture = job.wireCapture === true;
+		this.evalRuleToken = job.ruleToken;
 		this.evalContextScope = job.contextScope;
 		this.evalArm = job.arm;
 		this.lastRunStatus = undefined;
@@ -1118,6 +1123,7 @@ export class SessionController {
 			this.evalInputTokenCeiling = undefined;
 			this.evalRecapEnabled = undefined;
 			this.evalWireCapture = false;
+			this.evalRuleToken = undefined;
 			this.evalContextScope = undefined;
 			this.evalArm = undefined;
 			this.approveAll = prevApproveAll;
@@ -1359,9 +1365,10 @@ export class SessionController {
 		// Steering rule set: the shared SQLite cache, pulled through the web app endpoint the way UsageSync uploads.
 		const ruleSets = ideRuleSetSource(await openStore(root).catch(() => undefined), async () => {
 			const baseUrl = webAppUrl();
-			const token = await apiKey(this.deps.context);
+			// An eval job's own key wins; otherwise the signed-in user's key, as in production.
+			const token = this.evalRuleToken ?? (await apiKey(this.deps.context));
 			return baseUrl && token ? { baseUrl, token } : undefined;
-		});
+		}, Date.now, (line) => this.deps.output.appendLine(`[${this.name}] ${line}`));
 		let assembly;
 		try {
 			if (!assembled) throw new Error("tool assembly unavailable — engine host missing");

@@ -85,7 +85,7 @@ describe("r28: escape repair and rollback", () => {
 		expect(rolledBackFailure("[ERROR] /private/var/x/P.java:[205,75] illegal escape character", [])).toBe(" Their first error: illegal escape character in P.java, on a line of the text that failed.");
 	});
 
-	it("a repair that leaves fewer errors is not a second failure; one that does not is", async () => {
+	it("with rollback off, a failing repair stays in the file and no restore note is sent", async () => {
 		const root = mkdtempSync(path.join(tmpdir(), "r28-rollback-"));
 		mkdirSync(path.join(root, "src"), { recursive: true });
 		const good = "public class T {}\n";
@@ -132,11 +132,10 @@ describe("r28: escape repair and rollback", () => {
 		});
 		await loop.run("make T compile");
 		const sent = requests.map((r) => JSON.stringify(r.messages));
-		// After w3 (4 -> 2 errors) the file keeps w3's text: no rollback note in the request that follows it.
+		// Rollback is off (nemotron r34): no request says the file went back, and the last edit stays in the file.
 		expect(sent[3]).not.toContain("back to the text they had");
-		// w4 left as many errors as w3: two failures in a row, so the file goes back to the green text.
-		expect(sent[4]).toContain("back to the text they had");
-		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe(good);
+		expect(sent[4]).not.toContain("back to the text they had");
+		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe("public class T { /* still 2 */ }\n");
 	});
 });
 
