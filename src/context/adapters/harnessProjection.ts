@@ -13,6 +13,7 @@
  * execution state rides as its own component.
  */
 
+import { oneVoice } from "../ingest/oneVoice";
 import { renderRowProbe } from "../../harness/tools/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
 import { renderSite } from "../../harness/tools/printSites";
@@ -1997,9 +1998,9 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		// Last: the most recent thing the model reads is what is true now about its latest change.
 		if (currentNote) messages.push({ kind: "system", text: currentNote });
 		// Task scope closes the request with one explicit instruction for the next call.
-		const next = scope ? nextStepLine(state, inputs, runId) : nextMoveLine(state, inputs, runId);
-		if (next) messages.push({ kind: "system", text: next });
-		return messages;
+		// It is also the only one: the notes and refusals above it keep their facts (context/ingest/oneVoice.ts).
+		const voiced = oneVoice(messages, scope ? nextStepLine(state, inputs, runId) : nextMoveLine(state, inputs, runId));
+		return voiced.next ? [...voiced.messages, { kind: "system", text: voiced.next }] : voiced.messages;
 	};
 
 	let reductionLevel = 0;

@@ -196,13 +196,16 @@ export function gradeEdits(attempts: readonly EditAttempt[]): Scored {
 
 // ── One voice ────────────────────────────────────────────────────────────────────────
 
-const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\b/i;
+// Written apart from the harness's own rule (context/ingest/oneVoice.ts), so that rule is not graded by itself.
+const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|never|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\s+(?!\d|NOT\b|memory\b|failed\b|passed\b|—|\()\S/i;
 /** State the request always carries. It lists facts and quotes the task, whose own wording is not an instruction from the harness. */
 const STATE = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Project facts|IDE state|\[earlier )/;
 
 /** Sentences that tell the model what to do. Quoted code and output are left out first. */
 export function orders(text: string): string[] {
 	return text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, "‹code›").replace(/"[^"\n]*"/g, "‹text›")
+		// "To fix this edit: send …" says how to do one thing; it does not say to do it now.
+		.replace(/\bTo (?:fix it|fix this edit|get past this): [^\n]*?(?=[.;](?:\s|$)|$)/gm, " ")
 		.split(/(?<=[.:;!?])\s+|\n+/).map((s) => s.replace(/^[\s\-*•\d.)]+/, "").trim()).filter((s) => ORDER.test(s));
 }
 
@@ -213,7 +216,7 @@ export function gradeVoice(id: string, messages: readonly Message[], next: strin
 	const extra = messages.slice(last + 1).flatMap((m) => {
 		if (m.kind === "system") return STATE.test(m.text) || /^Next\b/.test(m.text) ? [] : orders(m.text).map((o) => `note: ${o}`);
 		// A refusal is new to the model; a result that worked is program output or file text.
-		if (m.kind === "tool" && !m.ok) return orders(m.output.split("Current content of ")[0]!).map((o) => `refused ${m.name}: ${o}`);
+		if (m.kind === "tool" && !m.ok) return !/^(?:edit_file|replace_lines|write_file)$/.test(m.name) && !/^(?:Refused|Blocked|Not re-run)/.test(m.output) ? [] : orders(m.output.split(/Current content of |<<<|\[original command output/)[0]!).map((o) => `refused ${m.name}: ${o}`);
 		return [];
 	});
 	if (!extra.length) return { id, rule: "voice", pass: true, why: next ? "Next is the only instruction" : "no instruction" };

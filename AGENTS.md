@@ -606,6 +606,14 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - **The oversized-reply rule covers replies with calls too** (r42 seq 241: 99k characters with a `run_command` call went unnoted). The note says so when the reply had no call.
 - **Not done:** a pause on a long same-check streak (a guide-versus-gate decision, left to the user).
 
+**One voice** (2026-12-26; `src/context/ingest/oneVoice.ts`, tests `test/harness/oneVoice.test.ts`). Replay-score over 260 logs: 71% of requests held an instruction beside Next. Now, in a request that has a Next line, Next is the only instruction.
+- Applied once, where the request is assembled (`buildHarnessContextProjection`). Notes and refusals keep their facts and lose their orders. The event log is unchanged, so traces still show the note as written.
+- **A computed fix stays** ("Send the same new_text with start_line 103…"), worded as how to do that one thing: `To fix this edit: …`.
+- **A gate leads Next**: while `Refused by <rule>` is the latest answer, its order opens Next and the work's own Next follows it.
+- **Reply-form notes** (cut-off reply, no call made; `REPLY_FORM_RULES`) add `How to send it: …` to Next while they are new.
+- No Next line, no change: the notes are then the only guidance.
+- **When adding a note:** state the fact. If the model must act on it, make it a case in `nextMoveCore`; an order in the note will not reach the model.
+
 **Replay score** (2026-12-26; `npm run replay-score`, `eval/replayScore.ts`, tests `test/harness/replayScore.test.ts`). Three live runs of one model vary more than most changes do, so a harness change is judged on every recorded run instead: each log is walked turn by turn and today's code answers what the model did. No model, no Maven; `java` is used to parse edits.
 - `edits`: today's tool, run on the file as it was. Allowing an edit that adds syntax errors or a repeated block fails; so does refusing one that adds neither.
 - `voice`: Next is the only instruction. A note or a refused call beside it that also says what to do fails. Notes are read as recorded, through today's request builder, so a change to a note's wording at emit time does not move this score; a change in the projection does.
