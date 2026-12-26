@@ -88,7 +88,7 @@ describe("several compile errors are fixed in one edit", () => {
 			ev({ type: "compile.hints", forSeq: 5, hints: [{ path: MAIN, line: 108, error: "incompatible types: possible lossy conversion from double to int", fix: "Use `Double.compare` there.", source: "a.sort((x, y) -> Integer.compare(y.size, x.size));" }] }),
 		].reduce(reduce, initialState());
 		const move = nextMoveLine(st, toolInputsByCallId(st), "r") ?? "";
-		expect(move).toContain("failed with 2 errors. Fix them all in one edit_file call");
+		expect(move).toContain("failed with 2 errors. Fix them all in one edit call");
 		expect(move).toContain("1. Main.java line 108 (incompatible types: possible lossy conversion from double to int). Line 108 is `a.sort((x, y) -> Integer.compare(y.size, x.size));`. Use `Double.compare` there.");
 		expect(move).toContain("2. Main.java line 199: invalid case label combination");
 	});

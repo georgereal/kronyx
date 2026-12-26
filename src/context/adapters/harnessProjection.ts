@@ -2654,6 +2654,20 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 		// and the file has not changed since (that is when a repeat is held).
 		const same = m.output.startsWith("Not re-run:") ? JSON.stringify(inputs.get(m.callId)) : undefined;
 		const original = same ? [...msgs].reverse().find((x): x is Extract<Message, { kind: "tool" }> => x.kind === "tool" && x.seq < m.seq && x.name === m.name && !x.output.startsWith("Not re-run:") && JSON.stringify(inputs.get(x.callId)) === same) : undefined;
+		// A range refused for unbalanced brackets names the range that keeps the file balanced (the refusal's own text,
+		// from the file as it is). Quote that call while nothing has changed since (nemotron adv-pkg-r40: the model was
+		// told "start_line 93 and end_line 97" and sent 93-98 instead, three times).
+		const suggested = m.name === "replace_lines" ? /Send the same new_text with start_line (\d+) and end_line (\d+) instead/.exec(m.output) : null;
+		if (suggested) {
+			const lastWriteAny = lastWriteSeqs(state);
+			const input = inputs.get(m.callId) as { path?: string; new_text?: string } | undefined;
+			const path = input?.path;
+			const changedSince = !!path && [...lastWriteAny.entries()].some(([q, seq]) => seq > m.seq && (q === path || q.endsWith(`/${path}`) || path.endsWith(`/${q}`) || q === ANY_FILE));
+			if (path && !changedSince) {
+				const from = suggested[1], to = suggested[2];
+				return `Next: your last replace_lines was refused for unbalanced brackets, and the file is unchanged. Make the call with start_line ${from} and end_line ${to} and the same new_text: replace_lines is line-numbered, so the lines outside ${from}-${to} stay as they are.`;
+			}
+		}
 		const region = failedEditRegion(m.name, inputs.get(m.callId), original?.output ?? m.output);
 		if (!region) continue;
 		// Nothing else changed the file after the failed call (a later edit in the same turn, an observed change).
@@ -2839,7 +2853,7 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
  *  adv-v10-plan-r27 T12-T14: Next said only "output lacks "line 3"" while the output read "line 4"; two no-op edits
  *  and a read went by before the model found `int lineNum = 2` above `lineNum++`. */
 export function numberCause(state: HarnessState, failing: { detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
-	const missing = [...(/^output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const missing = [...(/(?:^|; )output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	// A message check ("one line naming "not-a-size" and "repos_dupes.csv" and line number 3"): the program's own
 	// message line with its one other number put right is the line the check wants, in the program's wording.
 	const lineNo = /\bline number (\d+)\b/.exec(failing.detail.split("\n")[0] ?? "")?.[1];
@@ -2927,7 +2941,7 @@ export function valueTraceForCheck(state: HarnessState, inputs: Map<string, unkn
 }
 
 function valueAnalysis(state: HarnessState, failing: { command: string; detail: string }, printed: readonly string[], inputs?: Map<string, unknown>) {
-	const missing = [...(/^output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const missing = [...(/(?:^|; )output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	if (!missing.length) return undefined;
 	const checks = Object.values(state.requirements?.checks ?? {});
 	const ex = state.requirements?.example;
@@ -3057,12 +3071,21 @@ export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown
 	const from = streak[0]!.seq;
 	const writes = verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path) && w.seq > from && w.seq < last.seq);
 	if (writes.length < 2) return undefined;
-	const lacks = [...(/^output lacks (.*)$/.exec(first(last.detail))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const lacks = [...(/(?:^|; )output lacks (.*)$/.exec(first(last.detail))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	const printed = last.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
-	const want = lacks[0];
-	const near = want ? closestLine(want, printed) : undefined;
-	const value = near && want ? ` It prints \`${near}\` where \`${want}\` belongs.` : "";
-	return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${first(last.detail).slice(0, 200)}.${value} The file changed each time, but the output did not: the change is not reaching the line that makes this output. Change the line that prints it, or say what you think the value comes from.`;
+	const value = rowGapFacts(lacks, printed);
+	return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${first(last.detail).slice(0, 200)}.${value}${numberCause(state, last, printed, inputs)} The file changed each time, but the output did not: the change is not reaching the line that makes this output. Change the line that prints it, or say what you think the value comes from.`;
+}
+
+/** One computed fact per row the check wants and the output lacks (up to 3): the line the program printed where it
+ *  belongs, or that no printed line matches it. Cause coverage (eval/causeCoverage.ts) found these notes naming only
+ *  the advice: 76 of 112 failing checks in the recorded runs. */
+export function rowGapFacts(lacks: readonly string[], printed: readonly string[]): string {
+	const facts = lacks.slice(0, 3).map((want) => {
+		const near = closestLine(want, printed);
+		return near && near !== want ? `It prints \`${near}\` where \`${want}\` belongs.` : `No printed line matches \`${want}\`.`;
+	});
+	return facts.length ? ` ${facts.join(" ")}` : "";
 }
 
 /** The latest requirement that was met and is unmet now, with a source edit between: what that edit removed, quoted
@@ -3202,7 +3225,15 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 			return misleads(h) ? `${i + 1}. ${where}: ${fix}` : `${i + 1}. ${where} (${h.error}).${src} ${fix}`;
 		});
 		const more = distinct.length > 6 ? `\n…and ${distinct.length - 6} more in the build output.` : "";
-		return `Next: ${cmd} failed with ${distinct.length} errors. Fix them all in one edit_file call (it takes several edits; each the smallest change), then build again:\n${shown.join("\n")}${more}${stuck}${excerpt}`;
+		// A file that has failed several builds in a row is rebuilt whole, not patched again: range edits on a file whose
+		// brackets are already off keep breaking them (nemotron adv-pkg-r40: 13 refused range edits, then a duplicated block).
+		let streak = 0;
+		for (let i = runs.length - 1; i >= 0 && !runs[i]!.ok && !runs[i]!.masked; i--) streak++;
+		const wholeFile = streak >= 3 ? distinct[0]!.path.split("/").pop() : undefined;
+		const head = wholeFile
+			? `Next: ${cmd} has failed ${streak} builds in a row, and range edits keep breaking ${wholeFile}. Send the whole file once with write_file, with every fix below applied, then build again:`
+			: `Next: ${cmd} failed with ${distinct.length} errors. Fix them all in one edit call (edit_file takes several edits; replace_lines takes a line range; each the smallest change), then build again:`;
+		return `${head}\n${shown.join("\n")}${more}${stuck}${excerpt}`;
 	}
 	if (fixes.length) {
 		const [h, ...rest] = fixes;
@@ -3367,7 +3398,7 @@ export function nextStepLine(state: HarnessState, inputs: Map<string, unknown>, 
 		const first = (failureDigest(lastRun.output, 1).lines[0] ?? renderFailureDigest(lastRun.output).split("\n")[0])?.trim().slice(0, 220);
 		const fix = state.compileHints?.[lastRun.seq]?.[0];
 		const many = compileErrors(lastRun.output).length;
-		if (many > 1) return `Next step: fix the ${many} errors from ${cmd} in one edit_file call (it takes several edits), starting with: ${first ?? ""}.${fix ? ` ${fix.fix}` : ""} Then run ${cmd} again.`;
+		if (many > 1) return `Next step: fix the ${many} errors from ${cmd} in one edit call (edit_file takes several edits; replace_lines takes a line range), starting with: ${first ?? ""}.${fix ? ` ${fix.fix}` : ""} Then run ${cmd} again.`;
 		return `Next step: fix the first error from ${cmd}${first ? `: ${first}` : ""}.${fix ? ` ${fix.fix}` : ""} Change only what it names, then run ${cmd} again.`;
 	}
 	if (openStep) return `Next step: ${openStep.text}`;

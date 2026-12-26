@@ -368,6 +368,15 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
 			const out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
 			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
+			// New text that begins or ends with a line already just outside the range puts that line in the file twice; the
+			// brackets still balance, so the bracket check passes it (nemotron adv-pkg-r40 T24/T27). Refused with the line.
+			const dupe = repeatedEdgeLine(lines, replacement, start, end);
+			if (dupe) {
+				const from = Math.max(1, start - 3);
+				const to = Math.min(lines.length, end + 3);
+				noteView(views, rel, text, from, to);
+				throw new Error(`Nothing was written: new_text ${dupe.where === "first" ? "begins" : "ends"} with \`${dupe.line.trim()}\`, which is already line ${dupe.at} of ${rel}, just ${dupe.where === "first" ? "above" : "below"} lines ${start}-${end}. The file would hold it twice. Remove that line from new_text, or start the range at line ${dupe.at}${dupe.where === "first" ? "" : " / end it at that line"} if you mean to replace it. Lines ${from}-${to} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
+			}
 			const damage = lineRangeDamage(rel, text, out, lines.slice(start - 1, end).join("\n"), replacement.join("\n"), start, end);
 			if (damage) {
 				const from = Math.max(1, start - 3);
@@ -1760,4 +1769,16 @@ export function droppedStatements(old: string[], replacement: string[]): string 
 	const more = gone.length > 3 ? ` and ${gone.length - 3} more` : "";
 	const it = gone.length === 1 ? "it" : "them";
 	return ` The replaced lines held ${gone.length === 1 ? "this statement" : `${gone.length} statements`} that your new_text does not: ${shown}${more}. If you did not mean to remove ${it}, put ${it} back.`;
+}
+
+/** The first or last non-blank line of new_text that repeats the line just outside the range (a line the range also
+ *  replaces is a move, not a copy). Short lines (`}`, `});`, `else {`) are too common to count as a copy. */
+function repeatedEdgeLine(lines: readonly string[], replacement: readonly string[], start: number, end: number): { line: string; at: number; where: "first" | "last" } | undefined {
+	const same = (a: string, b: string) => a.trim().length >= 12 && a.trim() === b.trim();
+	const inside = new Set(lines.slice(start - 1, end).map((l) => l.trim()));
+	const first = replacement.find((l) => l.trim());
+	const last = [...replacement].reverse().find((l) => l.trim());
+	if (first && start >= 2 && same(first, lines[start - 2]!) && !inside.has(first.trim())) return { line: first, at: start - 1, where: "first" };
+	if (last && end < lines.length && same(last, lines[end]!) && !inside.has(last.trim())) return { line: last, at: end + 1, where: "last" };
+	return undefined;
 }

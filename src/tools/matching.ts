@@ -648,6 +648,8 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 		if (lines.slice(s - 1, e).some((l) => { const n = declares(l); return !!n && !newNames.has(n); })) return false;
 		// new_text repeating code kept outside the range would put that code in the file twice (r31 T14: a new_text
 		// holding lines 23-41 again, answered with 41-44, which compiles to duplicate variables).
+		// A range whose lines the new_text would leave exactly as they are changes nothing: never suggested.
+		if (nl.join("\n") === lines.slice(s - 1, e).join("\n")) return false;
 		const inside = new Set(lines.slice(s - 1, e).map((l) => l.trim()));
 		const outside = new Set([...lines.slice(0, s - 1), ...lines.slice(e)].map((l) => l.trim()));
 		return nl.filter((l) => { const t = l.trim(); return t.length >= 8 && /\w/.test(t) && !inside.has(t) && outside.has(t); }).length < 2;

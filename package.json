@@ -678,6 +678,7 @@
 		"step-replay": "node scripts/step-replay.mjs",
 		"hint-corpus": "node scripts/hint-corpus.mjs",
 		"trace-corpus": "node scripts/trace-corpus.mjs",
+		"cause-coverage": "node scripts/cause-coverage.mjs",
 		"shell-fixture": "tsx scripts/gen-real-shell-fixture.mts",
 		"post-run": "node scripts/post-run.mjs",
 		"check-rule-set": "node scripts/check-rule-set.mjs"

@@ -891,7 +891,18 @@ function hintFor(e: CompileError, text: string | undefined, all: CompileError[],
 		return `The call on ${at(e.line)} can throw ${ex}: add \`throws ${ex}\` to the enclosing method's signature, or wrap the call in \`try { … } catch (${ex} e) { … }\`.`;
 	}
 	const uninit = /^variable (\w+) might not have been initialized$/.exec(msg);
-	if (uninit) return `\`${uninit[1]}\` has no value on every path to ${at(e.line)}: give it one where it is declared (\`= null\`, \`= 0\`), or assign it on every branch before this line.`;
+	if (uninit) {
+		// The declaration above the use, named with its corrected line (nemotron adv-pkg-r40: "give it one where it is
+		// declared" sent the model to add a second `rows` instead of giving the first one a value).
+		const name = uninit[1]!;
+		const decl = lines ? declarationOf(lines, name, e.line) : undefined;
+		if (decl) {
+			const value = /^(int|long|short|byte|double|float)$/.test(decl.type) ? "0" : decl.type === "boolean" ? "false" : decl.type === "char" ? "'\\0'" : "null";
+			const fixed = decl.text.replace(new RegExp(`\\b${name}\\s*;`), `${name} = ${value};`);
+			return `\`${name}\` has no value on every path to ${at(e.line)}. Line ${decl.line} declares it: change that line to ${quote(fixed, 200)} (give it a value there, not a second declaration).`;
+		}
+		return `\`${name}\` has no value on every path to ${at(e.line)}: give it one where it is declared (\`= null\`, \`= 0\`), or assign it on every branch before this line.`;
+	}
 	const twice = /^variable (\w+) is already defined in (.+)$/.exec(msg);
 	if (twice) return `\`${twice[1]}\` is declared twice in ${twice[2]}: on ${at(e.line)} drop the type to reuse the existing variable, or give the new one another name.`;
 	const nonStatic = /^non-static (method|variable) (\S+?)(?:\(.*\))? cannot be referenced from a static context$/.exec(msg);
@@ -1321,4 +1332,17 @@ function levenshtein(a: string, b: string): number {
 		prev = cur;
 	}
 	return prev[b.length]!;
+}
+
+/** The declaration of a local `name` above line `useLine`, as its line text and type (`List<RowData> rows;` → List<RowData>). */
+function declarationOf(lines: readonly string[], name: string, useLine: number): { line: number; text: string; type: string } | undefined {
+	const re = new RegExp(`^\\s*((?:final\\s+)?[\\w.<>\\[\\], ?]+?)\\s+${name}\\s*;\\s*$`);
+	// Above the use line, never the use itself; a statement such as `return rows;` is not a declaration.
+	const STATEMENT = /^(?:return|throw|yield|else|case|new|break|continue|assert)$/;
+	for (let i = Math.min(useLine, lines.length) - 2; i >= 0; i--) {
+		const m = re.exec(lines[i]!);
+		const type = m?.[1]!.replace(/^final\s+/, "").trim();
+		if (m && type && !STATEMENT.test(type)) return { line: i + 1, text: lines[i]!.trim(), type };
+	}
+	return undefined;
 }

@@ -593,6 +593,13 @@ const STATUS_ASKS_PER_RUN = 3;
  *  permission or access, the network, credentials, or the user's decision. */
 const OUTSIDE_CAUSE = /\b(?:permission|denied|not permitted|access|credential|api key|token|network|offline|cannot (?:download|install|reach|connect)|not installed|unavailable|missing (?:dependency|library|jar|tool|file|credentials?)|(?:file|dependency|library) (?:is )?(?:missing|not found)|user (?:must|has to|needs to|decides?)|needs? (?:the user|approval|a decision)|out of scope)\b/i;
 
+/** Replies over this many characters with no tool call are noted (nemotron adv-pkg-r41: one reply of 126k characters). */
+const OVERSIZED_REPLY_CHARS = 20_000;
+/** Replies shorter than this are not compared: a one-line "Next" is naturally alike. */
+const REPEAT_MIN_CHARS = 200;
+/** Word-set similarity (Jaccard) at which two replies count as the same reply. */
+const REPEAT_SIMILARITY = 0.8;
+
 export class HarnessLoop {
 	private phase: LoopPhase = "Idle";
 	private state: HarnessState = initialState();
@@ -657,6 +664,12 @@ export class HarnessLoop {
 	private lastAnswer = "";
 	/** Consecutive responses that consumed the whole output reserve without visible text or calls. */
 	private outputTruncations = 0;
+	/** Word sets of the last replies that carried text (repeated-reply detection). */
+	private replyWords: Set<string>[] = [];
+	private repeatedReplies = 0;
+	/** The first build error of the last failed build, and how many failed builds in a row showed it. */
+	private errorSig?: string;
+	private errorStreak = 0;
 	/** Resolved provider/model policies. The kernel holds all invariants; these hold the per-model judgment. */
 	private readonly behavior: HarnessBehavior;
 	/** Request lifecycle for this model — the port's own strategy, or the stateless projection default. */
@@ -1664,6 +1677,8 @@ export class HarnessLoop {
 		if (!this.requirementChecksOn || !reqs || this.runIntent === "answer") return { tasks: [...tasks], add: [] };
 		const root = this.deps.workspaceRoot;
 		const fileExists = (rel: string) => !!root && readWorkspaceFile(root, rel) !== undefined;
+		// The classes the workspace declares, by file name (a run check naming another one can never pass).
+		const declared = new Set(root ? listWorkspaceFiles(root).filter((f) => f.endsWith(".java")).map((f) => f.split("/").pop()!.replace(/\.java$/, "")) : []);
 		const taken = new Set([...Object.keys(this.state.ledger.tasks), ...tasks.map((t) => t.id)]);
 		const mint = (base: string): string => {
 			let n = 1;
@@ -1681,7 +1696,7 @@ export class HarnessLoop {
 		split.repairs.push(...factual.repairs);
 		const unsaid = [...this.unchangedDataUnplanned(reqs.items, splitTasks), ...(await this.baselineOnlyChecks(reqs.items, splitTasks))];
 		const testsMisplaced = reqs.items.some((r) => r.id !== "done" && (asksForTests(r.text) || isTestWritingStep(r.text)) && splitTasks.some((t) => t.covers?.includes(r.id)) && !splitTasks.some((t) => t.covers?.includes(r.id) && (t.steps.some((s) => isTestWritingStep(s.text) || (!!s.signal?.path && isTestPath(s.signal.path))) || (t.checks ?? []).some((c) => c.kind === "test"))));
-		if (!testsMisplaced && !planGaps(reqs.items, splitTasks, fileExists).length) {
+		if (!testsMisplaced && !planGaps(reqs.items, splitTasks, fileExists, declared).length) {
 			const said = [split.repairs.length ? `The harness repaired the plan:\n${split.repairs.map((d) => `- ${d}`).join("\n")}` : "", unsaid.length ? `Not said yet:\n${unsaid.map((u) => `- ${u}`).join("\n")}` : ""].filter(Boolean);
 			return { tasks: dependencyOrder(splitTasks), add: [], accepted: `Your plan is on the board. ${[...said, this.planNextMove(splitTasks)].join("\n")}` };
 		}
@@ -1757,7 +1772,7 @@ export class HarnessLoop {
 		const repairedTasks = repaired.tasks.map((t) => fresh.get(t.id) ?? t);
 		add.splice(0, add.length, ...add.map((t) => fresh.get(t.id) ?? t));
 		const all = [...repairedTasks, ...add];
-		const remaining = planGaps(reqs.items, all, fileExists);
+		const remaining = planGaps(reqs.items, all, fileExists, declared);
 		const done = [...split.repairs, ...repaired.repairs, ...added, ...checked];
 		const lines = [
 			done.length ? `The harness repaired the plan:\n${done.map((d) => `- ${d}`).join("\n")}` : "",
@@ -3104,6 +3119,7 @@ export class HarnessLoop {
 			return;
 		}
 		if (!silentAtCap) this.outputTruncations = 0;
+		if (await this.checkReplyRepetition(response)) return;
 		const unexecuted = textToolCall(response.text, this.tools);
 		this.lastAnswer = unexecuted || isIntentOnly(response.text) ? "" : response.text.trim();
 		if (!unexecuted) this.textToolStrikes = 0;
@@ -5658,6 +5674,51 @@ export class HarnessLoop {
 
 	private redErrors?: number;
 
+	/**
+	 * Repeated replies and oversized replies (nemotron adv-pkg-r41: the same "the errors are at lines 103, 106, 107" reply in
+	 * turns 324–339, and one 126k-character reply with no call). Text is compared by its words, so the wording can change
+	 * and still count. Returns true when the run paused.
+	 */
+	private async checkReplyRepetition(response: { text: string; toolCalls: readonly unknown[] }): Promise<boolean> {
+		const text = response.text.trim();
+		// Any reply, with or without a call: the output tokens are spent either way (nemotron adv-pkg-r42 seq 241: 99k
+		// characters with a run_command call went unnoted).
+		if (text.length > OVERSIZED_REPLY_CHARS) {
+			await this.emit({
+				type: "steer.note",
+				rule: "provider.oversized-reply",
+				text: `Your last reply was ${text.length.toLocaleString("en-US")} characters${response.toolCalls.length ? "" : " with no tool call"}. The build output and the Next line already hold the facts: make the call that Next names.`,
+			});
+		}
+		if (text.length < REPEAT_MIN_CHARS) return false;
+		const words = new Set(text.toLowerCase().match(/[a-z_]{3,}/g) ?? []);
+		const similar = (a: Set<string>, b: Set<string>) => {
+			let both = 0;
+			for (const w of a) if (b.has(w)) both++;
+			const union = a.size + b.size - both;
+			return union > 0 && both / union >= REPEAT_SIMILARITY;
+		};
+		const alike = this.replyWords.filter((prev) => similar(prev, words)).length;
+		this.replyWords = [...this.replyWords, words].slice(-3);
+		if (alike < 2) {
+			this.repeatedReplies = 0;
+			return false;
+		}
+		this.repeatedReplies++;
+		if (this.repeatedReplies === 2) {
+			await this.emit({
+				type: "steer.note",
+				rule: "loop.repeated-reply",
+				text: "Your last replies say the same thing. Stop restating the errors: the build output and the Next line already hold them. Make the edit or the check that Next names.",
+			});
+		}
+		if (this.repeatedReplies >= 4) {
+			await this.pause("repeated replies: no new call in several turns");
+			return true;
+		}
+		return false;
+	}
+
 	private async rollbackAfterBuild(files: readonly string[], verdict: { ok: boolean; output: string }, fixes: ReadonlyArray<{ path: string; line: number; error: string; fix: string; source?: string }> = []): Promise<void> {
 		const root = this.deps.workspaceRoot;
 		if (!root) return;
@@ -5763,6 +5824,10 @@ export class HarnessLoop {
 			if (this.requirementChecksOn) await this.runRequirementRunChecks();
 		}
 		// Not capped: a failing build is the current state of the project, one note per failing batch.
+		if (verdict?.ok) {
+			this.errorSig = undefined;
+			this.errorStreak = 0;
+		}
 		if (!verdict || verdict.ok) return;
 		this.armEditLock(verdict.output);
 		const parsed = compileErrors(verdict.output);
@@ -5777,7 +5842,25 @@ export class HarnessLoop {
 		// means" and Next both listed line 219, worded differently, and the model's replies repeated both).
 		const rest = fixes.length
 			? `\nNext, at the end of this request, gives the fix for ${errorCount > 1 ? "each" : "it"}.`
-			: `${hint ? `\nWhat it means: ${hint}` : ""}\n${errorCount > 1 ? `Fix all ${errorCount} errors in one edit_file call (it takes several edits; each the smallest change), then the build will be rerun.` : "Fix that error with the smallest change, then the build will be rerun."}${missingImportHint(verdict.output)}`;
+			: `${hint ? `\nWhat it means: ${hint}` : ""}\n${errorCount > 1 ? `Fix all ${errorCount} errors in one edit call (edit_file takes several edits; replace_lines takes a line range; each the smallest change), then the build will be rerun.` : "Fix that error with the smallest change, then the build will be rerun."}${missingImportHint(verdict.output)}`;
+		// The same first error after failed builds with edits between (nemotron adv-pkg-r41: "bytes and reponame are not in
+		// scope" over 10+ turns, each reply and edit different). Noted at 4, the run paused at 6.
+		const first = parsed[0];
+		// The symbol is part of the error: "cannot find symbol" for `bytes` and for `size` are different errors.
+		const sig = first ? `${first.path.split("/").pop()}: ${first.message.replace(/\d+/g, "")}${first.detail.symbol ? ` (${first.detail.symbol.replace(/\d+/g, "")})` : ""}` : undefined;
+		this.errorStreak = sig && sig === this.errorSig ? this.errorStreak + 1 : sig ? 1 : 0;
+		this.errorSig = sig;
+		if (sig && this.errorStreak === 4) {
+			await this.emit({
+				type: "steer.note",
+				rule: "implementation.stuck-error",
+				text: `The same build error has come back after ${this.errorStreak} builds, with edits between them: ${sig}. Stop changing other lines. Replace only the line the error names, with the corrected line its hint gives, then build again.`,
+			});
+		}
+		if (sig && this.errorStreak >= 6) {
+			await this.pause(`stuck: the same build error after ${this.errorStreak} builds (${sig})`);
+			return;
+		}
 		await this.emit({
 			type: "steer.note",
 			rule: "implementation.build",

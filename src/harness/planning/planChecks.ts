@@ -37,8 +37,50 @@ function writePaths(task: PlanTask): string[] {
 const basename = (p: string) => p.replace(/\\/g, "/").replace(/^.*\//, "");
 
 /** The gaps that keep a plan from showing the request's requirements. Empty = the plan is accepted. */
-export function planGaps(requirements: readonly RequirementRecord[], tasks: readonly PlanTask[], fileExists: (rel: string) => boolean): string[] {
-	const gaps: string[] = [];
+/** Edit distance, for naming the class a typo was meant to be. */
+function editDistance(a: string, b: string): number {
+	let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+	for (let i = 1; i <= a.length; i++) {
+		const cur = [i];
+		for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+		prev = cur;
+	}
+	return prev[b.length]!;
+}
+
+/** The class a `java` command starts, past its options (`-cp target/classes` takes the next word too). */
+export function javaMainClass(command: string): string | undefined {
+	const words = command.split(/\s+/);
+	const at = words.findIndex((w) => w === "java");
+	if (at < 0) return undefined;
+	for (let i = at + 1; i < words.length; i++) {
+		const w = words[i]!;
+		if (w === "-cp" || w === "-classpath" || w === "--class-path") { i++; continue; }
+		if (w.startsWith("-")) continue;
+		const m = /^([A-Za-z_][\w.$]*)$/.exec(w);
+		return m ? m[1]!.split(".").pop()! : undefined;
+	}
+	return undefined;
+}
+
+/** A run check that starts a class no source file declares can never pass (nemotron adv-pkg-r40 plan: `ThreadEstimater`
+ *  for `ThreadEstimator`). Named at plan time, with the class the workspace does declare when one is close. */
+export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlySet<string>): string[] {
+	if (!declared.size) return [];
+	const out: string[] = [];
+	for (const t of tasks) for (const c of t.checks ?? []) {
+		if (c.kind !== "run") continue;
+		const simple = javaMainClass(c.command);
+		if (!simple) continue;
+		if (declared.has(simple)) continue;
+		const near = [...declared].filter((d) => editDistance(d, simple) <= 2).sort((x, y) => editDistance(x, simple) - editDistance(y, simple))[0];
+		out.push(`${t.id} runs \`${simple}\`, which no source file declares${near ? `: the class is \`${near}\`` : ""}. Its check can never pass.`);
+	}
+	return out;
+}
+
+export function planGaps(requirements: readonly RequirementRecord[], tasks: readonly PlanTask[], fileExists: (rel: string) => boolean, declared?: ReadonlySet<string>): string[] {
+	const gaps: string[] = declared ? unknownClassGaps(tasks, declared) : [];
 	const ids = new Set(requirements.map((r) => r.id));
 	const range = requirements.filter((r) => r.id !== "done").map((r) => r.id);
 	const named = range.length > 1 ? `${range[0]}–${range.at(-1)}` : range.join("");

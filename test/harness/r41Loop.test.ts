@@ -1,0 +1,116 @@
+/**
+ * nemotron adv-pkg-r41 (2026-12-26): the run repeated the same reply for 15 turns and spent one reply on 126k characters.
+ * Three loop rules: repeated replies (the words, not the exact text), oversized replies with no call, and the same build
+ * error after failed builds with edits between (noted at 4, paused at 6).
+ */
+import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import { HarnessLoop } from "../../src/harness/core/loop";
+import { MemoryEventLog } from "../../src/harness/core/eventLog";
+import type { ModelPort, ToolCall, ToolPort, ToolSpec } from "../../src/harness/core/contracts";
+
+const call = (callId: string, name: string, input: unknown): ToolCall => ({ callId, name, input });
+const tools: ToolPort = {
+	specs: () => ["write_file", "read_file"].map((name) => ({ name, description: "", inputSchema: {} }) as ToolSpec),
+	execute: async () => ({ ok: true, output: "ok" }),
+};
+const usage = { inputTokens: 1, outputTokens: 1, cachedTokens: 0 };
+const SAME = "The errors are clear: at lines 103, 106 and 107, the variables bytes and reponame are not in scope, because they are declared inside the loop body and the summary code reads them after it ends. The fix is to declare them before the loop.";
+
+/** Replies in order; after the last one the model says it is done. */
+function model(replies: Array<{ text: string; calls: ToolCall[] }>): ModelPort {
+	let i = 0;
+	return {
+		async complete() {
+			const r = i < replies.length ? replies[i]! : { text: "Done.", calls: [] as ToolCall[] };
+			i++;
+			return { text: r.text, toolCalls: r.calls, usage };
+		},
+	};
+}
+
+/** A workspace on disk: the write tool writes there, so the harness can read the file back and build it. */
+function workspace(): string {
+	const root = mkdtempSync(path.join(tmpdir(), "kronyx-r41-"));
+	mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
+	writeFileSync(path.join(root, "src/main/java/x/T.java"), "class T {}\n");
+	return root;
+}
+const writeTools = (root: string): ToolPort => ({
+	specs: () => ["write_file", "read_file"].map((name) => ({ name, description: "", inputSchema: {} }) as ToolSpec),
+	execute: async (name: string, input: unknown) => {
+		const i = input as { path?: string; content?: string };
+		if (name === "write_file" && i.path && i.content !== undefined) writeFileSync(path.join(root, i.path), i.content);
+		return { ok: true, output: "ok" };
+	},
+});
+
+describe("r41: repeated replies", () => {
+	it("notes the repeat, then pauses after the repeats continue", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const replies = Array.from({ length: 10 }, (_, i) => ({ text: i % 2 ? SAME.replace("bytes", "bytes and") : SAME, calls: [call(`r${i}`, "read_file", { path: `f${i}.txt` })] }));
+		const loop = new HarnessLoop({ runId: "r1", log, model: model(replies), tools, writable: true, workspaceRoot: "/ws", verifier: { check: async () => ({ ok: true, detail: "" }) } } as never);
+		await loop.run("fix it").catch(() => undefined);
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "loop.repeated-reply")).toBe(true);
+		const paused = events.find((e) => e.type === "run.status" && (e as { status?: string }).status === "paused") as { reason?: string } | undefined;
+		expect(paused?.reason ?? "").toMatch(/repeated replies/);
+	});
+});
+
+describe("r41: oversized replies", () => {
+	it("notes a reply of more than 20k characters with no call", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const loop = new HarnessLoop({ runId: "r1", log, model: model([{ text: "x ".repeat(10_500), calls: [] }, { text: "Done.", calls: [] }]), tools, writable: true, workspaceRoot: "/ws", verifier: { check: async () => ({ ok: true, detail: "" }) } } as never);
+		await loop.run("go").catch(() => undefined);
+		const note = (await log.read()).find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "provider.oversized-reply") as { text?: string } | undefined;
+		expect(note?.text).toMatch(/Your last reply was 20,999 characters/);
+	});
+});
+
+describe("r41: the same build error after failed builds with edits between", () => {
+	it("notes it at 4 and pauses at 6", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const writes = Array.from({ length: 8 }, (_, i) => ({ text: "", calls: [call(`w${i}`, "write_file", { path: "src/main/java/x/T.java", content: `class T { int v${i}; }` })] }));
+		const failing = "[ERROR] /ws/src/main/java/x/T.java:[10,5] cannot find symbol";
+		const root = workspace();
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model(writes),
+			tools: writeTools(root),
+			workspaceRoot: root,
+			verifier: { check: async () => ({ ok: true, detail: "" }) },
+			postEditCheck: async () => ({ ok: false, output: failing }),
+		});
+		await loop.run("fix the build").catch(() => undefined);
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.stuck-error")).toBe(true);
+		const paused = events.find((e) => e.type === "run.status" && (e as { status?: string }).status === "paused") as { reason?: string } | undefined;
+		expect(paused?.reason ?? "").toMatch(/stuck: the same build error after 6 builds/);
+	});
+});
+
+describe("r41: stuck-error counts the same error, not the same message", () => {
+	it("different missing symbols are not one stuck error", async () => {
+		const log = new MemoryEventLog(() => 1);
+		const root = workspace();
+		const writes = Array.from({ length: 8 }, (_, i) => ({ text: "", calls: [call(`w${i}`, "write_file", { path: "src/main/java/x/T.java", content: `class T { int v${i}; }` })] }));
+		const names = ["bytes", "size", "name", "count", "total", "reponame", "rows", "path"];
+		let n = 0;
+		const loop = new HarnessLoop({
+			runId: "r1",
+			log,
+			model: model(writes),
+			tools: writeTools(root),
+			workspaceRoot: root,
+			verifier: { check: async () => ({ ok: true, detail: "" }) },
+			postEditCheck: async () => ({ ok: false, output: `[ERROR] /ws/src/main/java/x/T.java:[10,5] cannot find symbol\n  symbol:   variable ${names[n++ % names.length]}\n  location: class T` }),
+		});
+		await loop.run("fix the build").catch(() => undefined);
+		const events = await log.read();
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.stuck-error")).toBe(false);
+	});
+});
