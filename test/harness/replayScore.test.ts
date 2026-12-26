@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FailureTrack, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, render, repeatedBlocks, scoreRun, type Report } from "../../eval/replayScore";
+import { FailureTrack, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, projectFor, render, repeatedBlocks, scoreRun, type Report } from "../../eval/replayScore";
 import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort } from "../../src/harness/core/contracts";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
@@ -80,6 +80,21 @@ describe("checks", () => {
 	});
 	it("a check per requirement passes", () => {
 		expect(gradeChecks("r", state(["r1", "r2"].map((r) => ({ covers: [r], checks: [{ kind: "run", command: "java com.t.Estimator a.csv", expect: [] }] }))), "com.t.Estimator").every((c) => c.pass)).toBe(true);
+	});
+	it("a check made for one requirement is its own, on a task that covers several", () => {
+		const cs = gradeChecks("r", state([{ covers: ["r1", "r2"], checks: [{ kind: "run", command: "java com.t.Estimator a.csv", expect: [] }, { kind: "run", command: "java com.t.Estimator b.csv", expect: [], for: "r2" }] }]), "com.t.Estimator");
+		expect(cs.map((c) => [c.id, c.pass])).toEqual([["r@r1", false], ["r@r2", true], ["r@class:Estimator", true]]);
+	});
+	it("the replay gets the scenario's input files, and only for a run of that project", () => {
+		const repo = mkdtempSync(path.join(tmpdir(), "kronyx-project-"));
+		writeFileSync(path.join(repo, "pom.xml"), "<project/>");
+		const made = new Map<string, string>();
+		expect(projectFor("Add a multiply function", repo, made)).toBeUndefined();
+		expect(projectFor("Extend ThreadEstimator", undefined, made)).toBeUndefined();
+		const copy = projectFor("Extend ThreadEstimator: run it on repos.csv, repos_dupes.csv", repo, made)!;
+		expect(readFileSync(path.join(copy, "repos_dupes.csv"), "utf8")).toContain("not-a-size");
+		expect(projectFor("Extend ThreadEstimator: repos_dupes.csv again", repo, made)).toBe(copy);
+		expect(copy).not.toBe(repo);
 	});
 });
 

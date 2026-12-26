@@ -14,8 +14,9 @@
  *            does neither. The file is the run's own text just before the edit. Java files only.
  *  - voice   the request holds one instruction: Next. A note or a refused call beside it that also says what to do fails.
  *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
- *  - checks  a requirement has a check of its own, not one shared with other requirements, and every check runs a class
- *            the project has. The plan is the model's recorded one, put through today's plan repair (step-replay); when
+ *  - checks  a requirement has a check of its own (made for it, or on a task that covers it alone), and every check runs
+ *            a class the project has. Checks worked out from the input rows need the project the run worked on: a copy of
+ *            KRONYX_EVAL_PROJECT_REPO (.env.eval, or --project=<dir>) with the scenario's input files. The plan is the model's recorded one, put through today's plan repair (step-replay); when
  *            that replay cannot run, the repaired plan in the recording is read instead, and counted.
  *
  * What it cannot show: what the model would have done with a better answer. It judges the harness's side only, and
@@ -33,6 +34,8 @@ import { inputBudgetForWindow } from "../src/context/budget/allocate";
 import { compileErrors } from "../src/harness/tools/compileHints";
 import { runsTests } from "../src/harness/tools/requirementCheck";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
+import { workspaceCopy } from "./engine";
+import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
 import { replayRun, turnsOf } from "./stepReplay";
 
 export type Rule = "edits" | "voice" | "loops" | "checks";
@@ -274,12 +277,26 @@ export class FailureTrack {
 const mainClass = (command: string) => /\bjava\s+(?:-(?:cp|classpath)\s+(?:"[^"]*"|\S+)\s+|-\S+\s+)*([A-Za-z_][\w.]*)/.exec(command.split("&&").at(-1)!)?.[1]?.split(".").pop();
 
 /** The board today's harness makes of the recorded plan, up to the turn before the first file change. */
-async function planToday(events: readonly SessionEvent[], runId: string | undefined): Promise<HarnessState | undefined> {
+/** The starting project of a recorded ThreadEstimator run, as the scenario prepared it; undefined for other tasks. */
+export function projectFor(task: string, project: string | undefined, made: Map<string, string>): string | undefined {
+	if (!project || !/ThreadEstimator/.test(task)) return undefined;
+	const kind = /repos_dupes\.csv/.test(task) ? "advanced" : "csv";
+	const held = made.get(kind);
+	if (held) return held;
+	const copy = workspaceCopy(project);
+	csvFixtures(copy);
+	if (kind === "advanced") advancedCsvFixtures(copy);
+	made.set(kind, copy);
+	return copy;
+}
+
+async function planToday(events: readonly SessionEvent[], runId: string | undefined, fixture: string | undefined): Promise<HarnessState | undefined> {
 	try {
 		const mine = events.filter((e) => e.runId === runId) as never[];
 		const to = turnsOf(mine).findIndex((t) => (t.response.toolCalls ?? []).some((c) => WRITES.test(c.name)));
 		if (to < 1) return undefined;
-		const r = await replayRun(events as never, { ...(runId ? { runId } : {}), mode: "trajectory", to });
+		const r = await replayRun(events as never, { ...(runId ? { runId } : {}), ...(fixture ? { fixture } : {}), mode: "trajectory", to });
+		if (r.workspace) rmSync(r.workspace, { recursive: true, force: true });
 		const state = project(r.replayEvents);
 		return Object.values(state.ledger.tasks).some((t) => t.checks?.length) ? state : undefined;
 	} catch {
@@ -298,7 +315,7 @@ export function gradeChecks(run: string, state: HarnessState, source: string): C
 			const mine = tasks.filter((t) => covers(t).includes(r.id) && t.checks?.length);
 			// "mvn test passes" is judged by the build itself; it needs no check of its own.
 			if (/\bmvn\b.*\b(?:compile|test)\b/.test(r.text)) continue;
-			const own = mine.some((t) => covers(t).length === 1);
+			const own = mine.some((t) => covers(t).length === 1 || t.checks!.some((c) => c.kind === "run" && c.for === r.id));
 			cases.push({ id: `${run}@${r.id}`, rule: "checks", pass: own, why: own ? "has its own check" : mine.length ? "shares its checks with other requirements" : "has no check", ...(own ? {} : { detail: clip(r.text, 200) }) });
 		}
 	}
@@ -328,7 +345,7 @@ function logsUnder(root: string): Array<{ file: string; run: string }> {
 
 export const readLog = (file: string): SessionEvent[] => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as SessionEvent);
 
-export async function scoreRun(run: string, events: readonly SessionEvent[]): Promise<Scored & { attempts: EditAttempt[] }> {
+export async function scoreRun(run: string, events: readonly SessionEvent[], fixtureOf: (task: string) => string | undefined = () => undefined): Promise<Scored & { attempts: EditAttempt[] }> {
 	const cases: Case[] = [];
 	const attempts: EditAttempt[] = [];
 	const ungraded: Record<string, number> = {};
@@ -376,7 +393,9 @@ export async function scoreRun(run: string, events: readonly SessionEvent[]): Pr
 		// The plan is judged once the model has moved on from it to its first file change.
 		if (!checked && e.type === "tool.finished" && e.ok && WRITES.test(inputs.get(e.callId)?.name ?? "")) {
 			checked = true;
-			const today = await planToday(events, e.runId);
+			const fixture = fixtureOf(task);
+			const today = await planToday(events, e.runId, fixture);
+			if (today && !fixture) skip("checks: repaired without the project's files, so checks worked out from the input rows are missing");
 			if (!today) skip("checks: read from the recorded plan, not today's repair of it");
 			cases.push(...gradeChecks(run, today ?? state, `${task}\n${[...written.keys()].join("\n")}`));
 		}
@@ -419,11 +438,14 @@ async function main(): Promise<void> {
 	if (!logs.length) throw new Error(`No session.jsonl found under ${root}${only ? ` with "${only}" in its folder name` : ""}.`);
 	const report: Report = { at: new Date().toISOString(), logs: 0, skipped: [], ungraded: {}, cases: [] };
 	const attempts: EditAttempt[] = [];
+	const project = arg("project") ?? loadProjectRepo();
+	if (project && !existsSync(project)) throw new Error(`The project ${project} does not exist (--project, or KRONYX_EVAL_PROJECT_REPO in .env.eval).`);
+	const made = new Map<string, string>();
 	const add = (u: Record<string, number>) => { for (const [k, n] of Object.entries(u)) report.ungraded[k] = (report.ungraded[k] ?? 0) + n; };
 	for (const [i, l] of logs.entries()) {
 		if (process.stderr.isTTY) process.stderr.write(`\r${i + 1}/${logs.length} logs`);
 		try {
-			const s = await scoreRun(l.run, readLog(l.file));
+			const s = await scoreRun(l.run, readLog(l.file), (task) => projectFor(task, project, made));
 			report.cases.push(...s.cases);
 			attempts.push(...s.attempts);
 			add(s.ungraded);
@@ -433,6 +455,7 @@ async function main(): Promise<void> {
 		}
 	}
 	if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
+	for (const dir of made.values()) rmSync(dir, { recursive: true, force: true });
 	const edits = gradeEdits(attempts);
 	report.cases.push(...edits.cases);
 	add(edits.ungraded);
