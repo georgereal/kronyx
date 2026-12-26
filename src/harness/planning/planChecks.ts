@@ -79,6 +79,30 @@ export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlyS
 	return out;
 }
 
+/** The same checks with a misspelt class replaced by the one the workspace declares, when exactly one is close and no
+ *  step of the plan writes a class of that name. The harness knows the right name, so the model is not asked for it. */
+export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declared: ReadonlySet<string>): { tasks: T[]; repairs: string[] } {
+	const written = new Set(tasks.flatMap(writePaths).map((p) => basename(p).replace(/\.java$/, "")));
+	const stepText = tasks.flatMap((t) => t.steps.map((s) => s.text)).join("\n");
+	const fixed = new Map<string, string>();
+	const out = tasks.map((t) => {
+		if (!t.checks?.some((c) => c.kind === "run")) return t;
+		let changed = false;
+		const checks = t.checks.map((c) => {
+			if (c.kind !== "run") return c;
+			const simple = javaMainClass(c.command);
+			if (!simple || declared.has(simple) || written.has(simple) || new RegExp(`\\b${simple}\\.java\\b`).test(stepText)) return c;
+			const near = [...declared].filter((d) => editDistance(d, simple) <= 2);
+			if (near.length !== 1) return c;
+			changed = true;
+			fixed.set(simple, near[0]!);
+			return { ...c, command: c.command.replace(new RegExp(`\\b${simple}\\b`), near[0]!) };
+		});
+		return changed ? { ...t, checks } : t;
+	});
+	return { tasks: out, repairs: [...fixed].map(([from, to]) => `The checks ran \`${from}\`, which no source file declares; the class is \`${to}\`, so the harness changed them to run it.`) };
+}
+
 export function planGaps(requirements: readonly RequirementRecord[], tasks: readonly PlanTask[], fileExists: (rel: string) => boolean, declared?: ReadonlySet<string>): string[] {
 	const gaps: string[] = declared ? unknownClassGaps(tasks, declared) : [];
 	const ids = new Set(requirements.map((r) => r.id));

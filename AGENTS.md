@@ -620,6 +620,12 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - No Next line, no change: the notes are then the only guidance.
 - **When adding a note:** state the fact. If the model must act on it, make it a case in `nextMoveCore`; an order in the note will not reach the model.
 
+**Every requirement has its own check** (2026-12-26; `ownChecks`, `tagChecks`, `requirementRunChecks` in `loop.ts`, `repairClassNames` in `planChecks.ts`, `hasOwnCheck` in `completionChecks.ts`, tests `test/harness/ownChecks.test.ts`). The harness's own checks were added only when a plan had a gap, so a plan of one task with three checks went through as it was: nothing checked the duplicate count, and a wrong sort was the reason given for five requirements (adv-pkg-r42).
+- The harness adds its checks to every plan, then tags each run check with the one requirement it judges (`for`). A requirement with a tagged check is judged by tagged checks only; untagged ones still judge the requirements that have none.
+- The summary line is expected only by its own requirement's check and the request's example. The bad-row check runs the bad file alone.
+- A run check naming a class the workspace lacks is corrected when exactly one declared class is within two letters and the plan does not write a class of that name.
+- **Not covered:** the exact exit code. A check knows zero and nonzero, so "2 if none did" is not judged, and neither is a rule `programRules` does not recognise.
+
 **Replay score** (2026-12-26; `npm run replay-score`, `eval/replayScore.ts`, tests `test/harness/replayScore.test.ts`). Three live runs of one model vary more than most changes do, so a harness change is judged on every recorded run instead: each log is walked turn by turn and today's code answers what the model did. No model, no Maven; `java` is used to parse edits.
 - `edits`: today's tool, run on the file as it was. Allowing an edit that adds syntax errors or a repeated block fails; so does refusing one that adds neither.
 - `voice`: Next is the only instruction. A note or a refused call beside it that also says what to do fails. Notes are read as recorded, through today's request builder, so a change to a note's wording at emit time does not move this score; a change in the projection does.

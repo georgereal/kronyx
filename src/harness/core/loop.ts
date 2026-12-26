@@ -95,8 +95,8 @@ import { isTestSourcePath } from "../tools/verification";
 import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
-import { checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
-import { collapseGaps, planGaps, provesNothingNew, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
+import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
+import { collapseGaps, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../tools/jdkImports";
 import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compileHints";
@@ -1692,11 +1692,17 @@ export class HarnessLoop {
 		const normalized = split.tasks.map((t) => ({ ...t, steps: t.steps.map((st, i) => (st.id ? st : { id: `s${i + 1}`, text: st.text, status: "pending" as const, callIds: [] })) })) as Task[];
 		// Facts the harness can supply itself: expected output as the existing code prints it, and the request's own example as a check.
 		const factual = this.factualCheckRepairs(reqs.items, normalized, mint);
-		const splitTasks = factual.tasks;
+		const named = repairClassNames(factual.tasks, declared);
+		const splitTasks = named.tasks;
+		split.repairs.push(...named.repairs);
 		split.repairs.push(...factual.repairs);
 		const unsaid = [...this.unchangedDataUnplanned(reqs.items, splitTasks), ...(await this.baselineOnlyChecks(reqs.items, splitTasks))];
 		const testsMisplaced = reqs.items.some((r) => r.id !== "done" && (asksForTests(r.text) || isTestWritingStep(r.text)) && splitTasks.some((t) => t.covers?.includes(r.id)) && !splitTasks.some((t) => t.covers?.includes(r.id) && (t.steps.some((s) => isTestWritingStep(s.text) || (!!s.signal?.path && isTestPath(s.signal.path))) || (t.checks ?? []).some((c) => c.kind === "test"))));
 		if (!testsMisplaced && !planGaps(reqs.items, splitTasks, fileExists, declared).length) {
+			// A plan with no gap still gets the harness's own checks: which requirements have one must not depend on how the
+			// model wrote its plan (nemotron adv-pkg-r42: one task claimed r1-r7 with three checks, so nothing checked the
+			// duplicate count, and the sort's failure was the reason given for r1, r2, r3, r4 and r6).
+			splitTasks.splice(0, splitTasks.length, ...this.ownChecks(reqs.items, splitTasks, split.repairs));
 			const said = [split.repairs.length ? `The harness repaired the plan:\n${split.repairs.map((d) => `- ${d}`).join("\n")}` : "", unsaid.length ? `Not said yet:\n${unsaid.map((u) => `- ${u}`).join("\n")}` : ""].filter(Boolean);
 			return { tasks: dependencyOrder(splitTasks), add: [], accepted: `Your plan is on the board. ${[...said, this.planNextMove(splitTasks)].join("\n")}` };
 		}
@@ -1757,7 +1763,7 @@ export class HarnessLoop {
 		const added = add.map((t) => t.checks?.some((c) => c.kind === "test") ? `${t.id} writes the tests ${t.covers![0]} asks for in ${(t.checks[0] as { file: string }).file}, after ${t.dependsOn.join(", ") || "the code"}; it is met when that file's tests pass.` : `${t.id} delivers ${t.covers![0]} from the request's own text.`);
 		// Checks the harness can give from the rows, now that every requirement has a task.
 		const checked: string[] = [];
-		const withRunChecks = this.requirementRunChecks(reqs.items, [...repaired.tasks, ...add], checked);
+		const withRunChecks = this.ownChecks(reqs.items, [...repaired.tasks, ...add], checked);
 		// A tests requirement on a task that writes a test file: the file's tests must exist and pass (r15: t5 wrote
 		// ThreadEstimatorTest.java and carried no check, so r8 could never be shown).
 		const testsReqs = new Set(reqs.items.filter((r) => r.id !== "done" && asksForTests(r.text)).map((r) => r.id));
@@ -1907,8 +1913,29 @@ export class HarnessLoop {
 		}
 		out = this.noArgumentChecks(out, root, files, data, repairs);
 		out = this.badRowCheck(requirements, out, root, files, fmt, data, repairs, sim);
-		// Each run check judges one requirement: the plan's own checks get the one they show.
-		out = out.map((t) => {
+		out = this.tagChecks(requirements, out);
+		out = dependencyOrder(this.mainProgramOrder(out, root, files, repairs));
+		return { tasks: out, repairs };
+	}
+
+	/** The harness's own check for each requirement that has none, then every check tagged with the one it judges: once
+	 *  each requirement has its own, no plan check is needed by several. */
+	private ownChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[]): Task[] {
+		const out = this.tagChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs));
+		// The summary line belongs to its own requirement's check: on the sort's check too, a wrong total read as a wrong sort.
+		const head = this.simulation(requirements)?.rules.summary?.split("<")[0]?.trim();
+		const owner = head ? requirements.find((r) => r.id !== "done" && r.text.includes(head))?.id : undefined;
+		if (!head || !owner || !hasOwnCheck(out, owner)) return out;
+		return out.map((t) => ({ ...t, ...(t.checks ? { checks: t.checks.map((c) => {
+			if (c.kind !== "run" || !c.for || c.for === owner) return c;
+			const expect = c.expect.filter((e) => !e.startsWith(head));
+			return expect.length && expect.length < c.expect.length ? { ...c, expect } : c;
+		}) } : {}) }));
+	}
+
+	/** Each run check judges one requirement: the plan's own checks get the one they show. */
+	private tagChecks(requirements: ReadonlyArray<{ id: string; text: string }>, tasks: Task[]): Task[] {
+		return tasks.map((t) => {
 			const covered = requirements.filter((r) => t.covers?.includes(r.id)).map((r) => ({ id: r.id, text: r.text, checks: (r as { checks?: readonly string[] }).checks ?? [] }));
 			if (!t.checks?.some((c) => c.kind === "run" && !c.for) || covered.length < 2) return t;
 			const checks = t.checks.map((c) => (c.kind === "run" && !c.for ? (((id) => (id ? { ...c, for: id } : c))(checkRequirement(c, covered))) : c));
@@ -1916,8 +1943,6 @@ export class HarnessLoop {
 			const judged = (id: string) => checks.some((c) => c.kind !== "run" || !c.for || c.for === id);
 			return covered.every((r) => r.id === "done" || !isBehaviorRequirement(r) || judged(r.id)) ? { ...t, checks } : t;
 		});
-		out = dependencyOrder(this.mainProgramOrder(out, root, files, repairs));
-		return { tasks: out, repairs };
 	}
 
 	/** What the harness needs to work out a run's output: the request's rules, the existing row format, the input
@@ -2017,7 +2042,9 @@ export class HarnessLoop {
 			if (!covering.length) continue;
 			// Per feature, not per requirement: one check on --sort=size left --sort=name unchecked (r14), so each flag
 			// the requirement names, and each count it says is reported, needs a check of its own.
-			const runs = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run"));
+			// A check made for another requirement does not judge this one, whatever its output also holds: the summary line
+			// was only on the sort's check, so nothing judged the summary's own requirement.
+			const runs = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run" && (!c.for || c.for === req.id)));
 			const uses = (flag: string) => runs.some((c) => c.command.includes(flag));
 			const made: Array<CompletionCheck | undefined> = [];
 			if (/--sort=size/.test(req.text) && sim.rules.sortSize && sim.rules.top && !uses("--sort=size")) made.push(check([...inputs, "--sort=size", "--top=1"], rowsOnly));
@@ -2127,7 +2154,12 @@ export class HarnessLoop {
 		const message = { has: [bad.value, path.basename(bad.file)], number: bad.line };
 		const said = `one line naming the file, the bad value \`${bad.value}\` and its line number ${bad.line}, in any wording`;
 		const literalLine = (e: string) => new RegExp(`^line\\s*${bad.line}$`, "i").test(e.trim());
-		const existing = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run" && c.expect.includes(bad.value)).map((c) => ({ t, c })))[0];
+		// Only a check that runs this file alone: one that runs every input also fails on the sort, the summary and the rows
+		// of other files (nemotron adv-pkg-r42).
+		const others = data.map((d) => path.basename(d.file)).filter((f) => f !== path.basename(bad.file));
+		const shared = covering.flatMap((t) => t.covers ?? []).filter((c) => c !== "done").length > 1;
+		const readsOnly = (command: string) => !shared || !others.some((f) => command.includes(f));
+		const existing = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run" && c.expect.includes(bad.value) && readsOnly(c.command)).map((c) => ({ t, c })))[0];
 		if (existing) {
 			const missing = rows.filter((w) => !existing.c.expect.some((e) => e.toLowerCase() === w.toLowerCase()));
 			if (!missing.length && existing.c.message) return tasks;

@@ -214,10 +214,12 @@ export function judgeRequirement(
 	// A task's checks prove every requirement it covers, except that a build requirement is about the build:
 	// only build checks judge it (a task covering r1 and r7 must not fail r7 on r1's run check).
 	const behavior = isBehaviorRequirement(req);
+	const own = hasOwnCheck(covering, req.id);
 	for (const t of covering) (t.checks ?? []).forEach((check, i) => {
 		if (!behavior && req.id !== "done" && check.kind !== "build") return;
 		// A check made for another requirement judges that one only.
 		if (check.kind === "run" && check.for && check.for !== req.id && req.id !== "done") return;
+		if (check.kind === "run" && !check.for && own && req.id !== "done") return;
 		if (check.kind === "build" && checks.some((c) => c.check.kind === "build" && c.check.command === check.command)) return;
 		// A run check that never uses this requirement's flags or quoted output does not show it.
 		if (behavior && req.text && !exercisesRequirement(check, req.text)) return;
@@ -254,6 +256,12 @@ export function readWorkspaceFile(root: string, rel: string): string | undefined
 	} catch {
 		return undefined;
 	}
+}
+
+/** Whether a check was made for this requirement. Then a check shared by several no longer judges it: a wrong sort in
+ *  the shared one said nothing about its duplicate count. `done` is still judged by the request's own example. */
+export function hasOwnCheck(tasks: ReadonlyArray<{ checks?: readonly CompletionCheck[] }>, id: string): boolean {
+	return tasks.some((t) => (t.checks ?? []).some((c) => c.kind === "run" && c.for === id));
 }
 
 /** The one requirement a run check shows, among the behavior requirements its task covers: the one whose flags its

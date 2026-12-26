@@ -32,7 +32,7 @@ import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { renderUnread, unreadCollections, unreadLocals } from "../../harness/tools/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
-import { exercisesRequirement, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
+import { exercisesRequirement, hasOwnCheck, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
 import type { ProjectedContext } from "../../harness/core/policies/context";
@@ -2867,10 +2867,11 @@ export function programErrorAt(output: string): string | undefined {
 export function failingCheckOf(state: HarnessState, tasks: ReadonlyArray<{ id: string; covers?: string[]; checks?: CompletionCheck[] }>, req: { id: string; text: string }): { key: string; command: string; reason: string; others: number } | undefined {
 	const results = state.requirements?.checks ?? {};
 	const failing: Array<{ key: string; command: string; reason: string }> = [];
+	const own = hasOwnCheck(tasks.filter((t) => t.covers?.includes(req.id)), req.id);
 	for (const t of tasks) {
 		if (!t.covers?.includes(req.id)) continue;
 		(t.checks ?? []).forEach((c, i) => {
-			if (c.kind !== "run" || (c.for && c.for !== req.id) || !exercisesRequirement(c, req.text)) return;
+			if (c.kind !== "run" || (c.for ? c.for !== req.id : own) || !exercisesRequirement(c, req.text)) return;
 			const r = results[`${t.id}#${i}`];
 			if (r && !r.ok) failing.push({ key: `${t.id}#${i}`, command: c.command, reason: r.detail.split("\n")[0]!.trim() });
 		});
