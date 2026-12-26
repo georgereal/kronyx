@@ -10,6 +10,7 @@ import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
+import type { JavaFinding } from "../../tools/javaCheck";
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
 /** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
@@ -163,6 +164,9 @@ export type EventBody =
 	/** What a failed build's compile errors mean, read from the source (tools/compileHints.ts). `forSeq` is the failing
 	 *  build: the model's tool.finished or the harness's harness.check. */
 	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
+	/** What the JDK's compiler API says about the run's Java files after an edit (tools/javaCheck.ts): methods a type does
+	 *  not have, and variables filled or updated and never read. Each event replaces the one before it; `files` is what was read. */
+	| { type: "java.findings"; files: string[]; findings: JavaFinding[]; durationMs?: number }
 	/** What a shell command's segments are for: one role per segment (verify, write, scratch, run, read, search, echo, other),
 	 *  with the workspace files and outside paths each writes. Recorded for every shell call so runs can be analysed by purpose. */
 	| { type: "shell.plan"; callId: string; command: string; roles: Array<{ text: string; role: string; writes: string[]; scratch: string[] }> }
@@ -285,6 +289,7 @@ const EVENT_TYPES: readonly EventType[] = [
 	"value.probe",
 	"example.result",
 	"compile.hints",
+	"java.findings",
 	"shell.plan",
 	"harness.check",
 	"run.status",
@@ -772,6 +777,26 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 							}),
 						}
 					: {}),
+			};
+		case "java.findings":
+			return {
+				type,
+				files: (Array.isArray(o.files) ? o.files : []).filter((f): f is string => typeof f === "string"),
+				findings: (Array.isArray(o.findings) ? (o.findings as unknown[]) : []).map((f, i) => {
+					const x = (f ?? {}) as Record<string, unknown>;
+					const kind = expectString(x.kind, `event.findings[${i}].kind`);
+					if (kind !== "filled-unread" && kind !== "updated-unread" && kind !== "no-method") throw new SchemaError(`event.findings[${i}].kind: unknown kind`);
+					return {
+						path: expectString(x.path, `event.findings[${i}].path`),
+						line: expectInteger(x.line, `event.findings[${i}].line`, 1),
+						kind,
+						name: expectString(x.name, `event.findings[${i}].name`),
+						...(typeof x.type === "string" ? { type: x.type } : {}),
+						...(Array.isArray(x.members) ? { members: x.members.filter((m): m is string => typeof m === "string") } : {}),
+						...(Array.isArray(x.lines) ? { lines: x.lines.filter((n): n is number => typeof n === "number" && Number.isInteger(n)) } : {}),
+					};
+				}),
+				...(typeof o.durationMs === "number" ? { durationMs: o.durationMs } : {}),
 			};
 		case "example.result":
 			return {

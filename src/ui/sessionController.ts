@@ -1498,6 +1498,7 @@ export class SessionController {
 					tools: toolPort,
 					verifier,
 					...(assembly.postEditCheck ? { postEditCheck: assembly.postEditCheck } : {}),
+					...(assembly.javaCheck ? { javaCheck: assembly.javaCheck } : {}),
 					emit: (e) => this.onEvent(e),
 					signal: abort.signal,
 					system,

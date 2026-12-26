@@ -1,0 +1,302 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Properties;
+import java.util.StringTokenizer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Integration-style tests for ThreadEstimator main method.
+ * These tests exercise the CLI argument handling, dedupe, sorting, --top,
+ * and malformed-row skip behavior by invoking the program via ProcessBuilder
+ * and capturing stdout/stderr.
+ */
+class ThreadEstimatorTest {
+
+    // ---------- helpers ----------
+
+    /** Write a CSV file to disk and return its absolute path. */
+    private static String writeCsv(String content) throws IOException {
+        File tmp = File.createTempFile("threadestimator-", ".csv");
+        tmp.deleteOnExit();
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            fos.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return tmp.getAbsolutePath();
+    }
+
+    /** Run ThreadEstimator with given args and capture stdout+stderr. */
+    private static String[] runThreadEstimator(String... args) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder("java", "-cp", System.getProperty("java.class.path"), "com.threadestimator.ThreadEstimator")
+                .redirectErrorStream(true);
+        List<String> cmd = new ArrayList<>();
+        cmd.add("java");
+        cmd.add("-cp");
+        cmd.add(System.getProperty("java.class.path"));
+        cmd.add("com.threadestimator.ThreadEstimator");
+        cmd.addAll(Arrays.asList(args));
+        Process proc = pb.start();
+        try (var is = proc.getInputStream(); var os = proc.getErrorStream()) { }
+        proc.waitFor();
+        int exitCode = proc.exitValue();
+        String output = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        return new String[]{String.valueOf(exitCode), output};
+    }
+
+    /** Run ThreadEstimator with given args and capture stdout and stderr separately. */
+    private static int runThreadEstimatorRedirect(String[] args) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder(
+                "java", "-cp", System.getProperty("java.class.path"), "com.threadestimator.ThreadEstimator")
+                .redirectOutput(ProcessBuilder.Redirect.PIPE)
+                .redirectError(ProcessBuilder.Redirect.PIPE);
+        Process proc = pb.start();
+        proc.getOutputStream().close();
+        byte[] stdout = proc.getInputStream().readAllBytes();
+        byte[] stderr = proc.getErrorStream().readAllBytes();
+        proc.waitFor();
+        String stdOut = new String(stdout, java.nio.charset.StandardCharsets.UTF_8);
+        String stdErr = new String(stderr, java.nio.charset.StandardCharsets.UTF_8);
+        // Print for debug
+        System.out.printf("TRACE: args=%s exit=%d stdout=%s stderr=%s%n", args, proc.waitFor(), stdOut, stdErr);
+        return proc.waitFor();
+    }
+
+    // We'll use a simpler approach: use capture-like pattern via ProcessBuilder
+    // but let's just call the program and parse results.
+
+/** Capture program output for given args. */
+    private static Output capture(String... args) throws Exception {
+        ProcessBuilder pb = new ProcessBuilder(
+                "java", "-cp", System.getProperty("java.class.path"), "com.threadestimator.ThreadEstimator")
+                .redirectErrorStream(true);
+        List<String> cmd = new ArrayList<>();
+        cmd.add("java");
+        cmd.add("-cp");
+        cmd.add(System.getProperty("java.class.path"));
+        cmd.add("com.threadestimator.ThreadEstimator");
+        cmd.addAll(Arrays.asList(args));
+        Process proc = pb.start();
+        // Read output before waiting, so the input stream is still available
+        String text = new String(proc.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        proc.waitFor();
+        int exitCode = proc.exitValue();
+        return new Output(exitCode, text);
+    }
+
+    private static class Output {
+        int exitCode;
+        String text;
+        Output(int ec, String t) { exitCode = ec; text = t; }
+    }
+
+    // ---------- tests ----------
+
+    @Test
+    void testDedupe_keepsFirstAndReportsDuplicate() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/gamma,gamma,2 GB\n";
+        String csv2 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/eta,eta,700 KB\n";
+
+        String path1 = writeCsv(csv1);
+        String path2 = writeCsv(csv2);
+
+        Output out = capture(path1, path2);
+        assertEquals(0, out.exitCode, "should exit 0 when rows printed");
+        assertTrue(out.text.contains("Duplicate githuburl 'https://github.com/acme/alpha'"),
+                "should report duplicate on stderr");
+        // First occurrence kept, second dropped
+        assertTrue(out.text.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                "first alpha should appear");
+        assertTrue(out.text.contains("[gamma](https://github.com/acme/gamma),gamma,2.00 GB"),
+                "gamma should appear");
+        assertFalse(out.text.contains("[eta](https://github.com/acme/eta)"),
+                "eta should be dropped as duplicate of alpha? No - alpha is the dup, eta is new");
+        assertTrue(out.text.contains("[eta](https://github.com/acme/eta),eta,700.00 KB"),
+                "eta should appear (new url)");
+        assertTrue(out.text.contains("[theta](https://github.com/acme/theta),theta,700.00 KB"),
+                "theta should appear");
+    }
+
+    @Test
+    void testSortBySize_descending() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n"
+                + "https://github.com/acme/gamma,gamma,2 GB\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1, "--sort=size");
+        assertEquals(0, out.exitCode);
+
+        // Should be sorted descending by size: 2 GB, 1.5 MB, 512 KB
+        String[] lines = out.text.lines().filter(l -> l.startsWith("[") || l.contains("githuburl")).toArray(String[]::new);
+        // The output lines should be in size desc order
+        // 2.00 GB comes first, then 1.50 MB, then 512.00 KB
+        assertTrue(out.text.contains("2.00 GB"), "2 GB should be first after size sort desc");
+        boolean gammaFirst = out.text.indexOf("[gamma](") < out.text.indexOf("[beta](");
+        boolean betaFirst = out.text.indexOf("[beta](") < out.text.indexOf("[alpha](");
+        // Since 2GB > 1.5MB > 512KB, gamma should be first, then beta, then alpha
+        assertTrue(gammaFirst, "Gamma Utils (2 GB) should appear before beta");
+        assertTrue(betaFirst, "Beta (1.5 MB) should appear before alpha");
+    }
+
+    @Test
+    void testSortByName_caseInsensitive() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n"
+                + "https://github.com/acme/gamma,gamma,2 GB\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1, "--sort=name");
+        assertEquals(0, out.exitCode);
+
+        // Sorted case-insensitively by reponame: alpha, beta, gamma
+        // Check order: alpha should come before beta, beta before gamma
+        int alphaIdx = out.text.indexOf("[alpha](");
+        int betaIdx = out.text.indexOf("[beta](");
+        int gammaIdx = out.text.indexOf("[gamma](");
+        assertTrue(alphaIdx < betaIdx, "alpha should come before beta in name sort");
+        assertTrue(betaIdx < gammaIdx, "beta should come before gamma in name sort");
+    }
+
+    @Test
+    void testTopN_keepsOnlyFirstN() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n"
+                + "https://github.com/acme/gamma,gamma,2 GB\n"
+                + "https://github.com/acme/delta,delta,1024\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1, "--top=2");
+        assertEquals(0, out.exitCode);
+
+        // Should only have 2 rows after top-2
+        // Count the repo lines
+        int alphaCount = countMatches(out.text, "[alpha]\\(");
+        int betaCount = countMatches(out.text, "[beta](");
+        assertTrue(alphaCount + betaCount <= 2, "should have at most 2 rows with --top=2");
+        // With no sort, input order: alpha, beta, gamma, delta; top=2 => alpha, beta
+    }
+
+    @Test
+    void testMalformedRowSkip() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,not-a-size\n"
+                + "https://github.com/acme/gamma,gamma,1.5 MB\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1);
+        assertEquals(0, out.exitCode, "should continue and exit 0 since some rows printed");
+
+        // beta should be skipped, but alpha and gamma should appear
+        assertTrue(out.text.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                "alpha should appear despite bad row below");
+        assertTrue(out.text.contains("[gamma](https://github.com/acme/gamma),gamma,1.50 MB"),
+                "gamma should appear");
+        // Check stderr message about bad size
+        // Since we redirect stderr to stdout, check the text
+        assertTrue(out.text.contains("not-a-size is not a size"),
+                "should report malformed size on stderr");
+    }
+
+    @Test
+    void testNoArguments_usesDefault() throws Exception {
+        Output out = capture();
+        assertEquals(0, out.exitCode);
+        // Default is tech_debt.xlsx with 4 rows
+        assertTrue(out.text.contains("[alpha](https://github.com/acme/alpha),alpha,512.00 KB"),
+                "should print alpha from default xlsx");
+        assertTrue(out.text.contains("[beta](https://github.com/acme/beta),beta,1.50 MB"),
+                "should print beta from default xlsx");
+        assertTrue(out.text.contains("[Gamma Utils](https://github.com/acme/gamma),Gamma Utils,2.00 GB"),
+                "should print Gamma Utils from default xlsx");
+        assertTrue(out.text.contains("[delta](https://github.com/acme/delta),delta,1.00 KB"),
+                "should print delta from default xlsx");
+    }
+
+    @Test
+    void testUnknownExtension_error() throws Exception {
+        String path = writeCsv("githuburl,reponame,filesize\nfoo,bar,baz");
+        Output out = capture(path);
+        assertTrue(out.exitCode != 0, "unknown extension should non-zero exit");
+        assertTrue(out.text.contains("txt") || out.text.contains("unrecognized"),
+                "should report unrecognized extension");
+    }
+
+    @Test
+    void testFormatCsv_headerAndPlainBytes() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1, "--format=csv");
+        assertEquals(0, out.exitCode);
+
+        // Should have header line
+        assertTrue(out.text.contains("githuburl,reponame,filesize"),
+                "csv format should have header line");
+        // Should have plain byte sizes
+        assertTrue(out.text.contains("524288") || out.text.contains("512"),
+                "csv format should show plain byte sizes");
+    }
+
+    @Test
+    void testSummaryLine_countsOnlyPrintedRows() throws Exception {
+        String csv1 = "githuburl,reponame,filesize\n"
+                + "https://github.com/acme/alpha,alpha,512KB\n"
+                + "https://github.com/acme/beta,beta,1.5 MB\n";
+
+        String path1 = writeCsv(csv1);
+
+        Output out = capture(path1);
+        assertEquals(0, out.exitCode);
+
+        // Should have summary line with counted rows
+        assertTrue(out.text.contains("Processed 2 repos, total size"),
+                "should have summary line with counted repos and total size");
+    }
+
+    // Helper methods
+
+    private static int countMatches(String text, String regex) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(text);
+        int count = 0;
+        while (m.find()) count++;
+        return count;
+    }
+
+    /** Count occurrences of a pattern (e.g. "[repo]\(") in text. */
+    private static int occurrencesOf(String text, String pattern) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(pattern).matcher(text);
+        int count = 0;
+        while (m.find()) count++;
+        return count;
+    }
+}

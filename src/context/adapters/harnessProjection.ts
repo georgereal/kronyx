@@ -1597,6 +1597,7 @@ import { shortCommand } from "../../harness/tools/commandText";
 import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { missingJdkImports } from "../../harness/tools/jdkImports";
+import { findingsForRequirement, renderJavaFinding, type JavaFinding } from "../../harness/tools/javaCheck";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
 
@@ -2427,13 +2428,16 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	const cmd = buildCmd ? `\`${shortCommand(buildCmd)}\`` : "the build";
 	// An edit that did not apply is the model's latest move, newer than the build it was fixing.
 	// A red test run is named before the build moves: failedBuildMove reads any failing run as a build (r39 T16–T26).
-	const redFirst = redTestMove(state, inputs, since);
+	// A program check that fails on the current code comes before both: the tests judge the program, and are fixed after it.
+	const programFails = failingProgramRequirement(state, tasks, lastWrite?.seq ?? -1);
+	const redFirst = programFails ? undefined : redTestMove(state, inputs, since);
 	if (redFirst) return redFirst;
-	const failed = editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, since, buildCmd));
+	const redTestsLast = !!programFails && !!lastRun && !lastRun.ok && !lastRun.harness && runsTests(lastRun.command);
+	const failed = editThenBuild(failedEditMove(state, inputs), redTestsLast ? undefined : failedBuildMove(state, inputs, since, buildCmd));
 	if (failed) return failed;
 	// A test-file edit that no test run has seen: the results above are from before it (review of r39; the old run was
 	// chased for six edits). Only after a build that compiles, since a failing build leads above.
-	const stale = staleTestMove(state, inputs, since);
+	const stale = programFails ? undefined : staleTestMove(state, inputs, since);
 	if (stale) return stale;
 	if (lastWrite && (!lastRun || lastWrite.seq > lastRun.seq)) return `Next: build — run ${cmd}; your change to ${normPath(lastWrite.path)} has not been built yet.`;
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
@@ -2508,7 +2512,8 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	const activeUnmet = act && reqs ? reqs.items.find((r) => r.id !== "done" && act.covers?.includes(r.id) && reqs.status[r.id]?.status === "unmet") : undefined;
 	const example = activeUnmet ? undefined : exampleFailedMove(state, lastWrite?.seq ?? -1, inputs);
 	if (example) return `${example}${already}`;
-	const unmet = activeUnmet ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet");
+	const activeProgram = activeUnmet && failingCheckOf(state, tasks, activeUnmet);
+	const unmet = (programFails && !activeProgram ? programFails : activeUnmet) ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet");
 	if (unmet) {
 		// One failure: the first failing check that judges this requirement, its reason, its output and its fix (r25: Next
 		// named r3's "line 3" check, then showed another check's output and the hint for that one).
@@ -2521,8 +2526,11 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const more = one && one.others ? ` (${one.others} more of its checks fail; Current state lists them)` : "";
 		// A sort the request says is case-insensitive, with a case-sensitive String key (nemotron adv-pkg-r39: the
 		// tie-breaker was case-insensitive, the key was not, and the check failed for 10+ turns).
-		const caseNote = /case-insensitive/i.test(unmet.text) ? caseOrderNote(latestJavaSource(state, inputs)) : "";
-		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${close}${already}`;
+		const caseNote = /case-insensitive/i.test(unmet.text) ? caseOrderNote(state, inputs) : "";
+		// A counter or list the program keeps for this requirement and never reads: the likely cause, not only the symptom
+		// ("output lacks "1 duplicate"" while `duplicateCount` is counted and never printed).
+		const cause = findingsForRequirement(freshJavaFindings(state, inputs).filter((f) => !isTestSourcePath(f.path)), unmet.text).slice(0, 2).map((f) => ` Likely cause: ${renderJavaFinding(f)}`).join("");
+		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${cause}${close}${already}`;
 	}
 	// A step held open by working-out or placeholders left in its file: say so, with the lines (nemotron adv-v10-plan-r8:
 	// Next repeated "t2 s1 Rewrite ThreadEstimator.main…" after a good build, and the model rewrote the whole file).
@@ -2681,21 +2689,52 @@ function staleTestMove(state: HarnessState, inputs: Map<string, unknown>, since:
 	return `Next: run \`${cmd}\`: your edit to ${normPath(testWrite.path)} at seq ${testWrite.seq} has not been run since your edit, so the results above are from before it.`;
 }
 
-/** The newest Java file the run wrote, as the model sent it. */
-function latestJavaSource(state: HarnessState, inputs: Map<string, unknown>, file: RegExp = /\.java$/): string | undefined {
-	let text: string | undefined;
-	for (const m of state.messages) {
-		if (m.kind !== "tool" || !m.ok || !/write_file/.test(m.name)) continue;
-		const input = asRecord(inputs.get(m.callId));
-		if (typeof input?.content === "string" && typeof input.path === "string" && file.test(input.path)) text = input.content;
-	}
-	return text;
+/** The compiler API's findings that still describe the files: none of a file written after the check read it. */
+export function freshJavaFindings(state: HarnessState, inputs: Map<string, unknown>): JavaFinding[] {
+	const found = state.javaFindings;
+	if (!found?.findings.length) return [];
+	const { writes } = verificationTimeline(state, inputs);
+	return found.findings.filter((f) => !writes.some((w) => w.seq > found.seq && samePath(w.path, f.path)));
 }
 
-function caseOrderNote(source: string | undefined): string {
-	const found = source ? caseSensitiveKeyLines(source) : [];
-	if (!found.length) return "";
-	return ` Line ${found[0]!.line} orders \`${found[0]!.key}\` case-sensitively: ${found[0]!.fix}.`;
+/** One path may be absolute, the other workspace-relative. */
+const samePath = (a: string, b: string): boolean => {
+	const [x, y] = [normPath(a), normPath(b)];
+	return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`);
+};
+
+/** Lists and counters the file changes and never reads. From the compiler API's check when it read this version of the
+ *  file, else from the file's current text; never from an older copy (`cmd` stayed "never read" after the edit that
+ *  passed it on, because the text came from the last write_file). */
+function unreadNotes(state: HarnessState, inputs: Map<string, unknown>, test: boolean): string[] {
+	const checked = state.javaFindings;
+	const { writes } = verificationTimeline(state, inputs);
+	return collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path) && isTestSourcePath(f.path) === test).flatMap((f) => {
+		if (checked && !writes.some((w) => w.seq > checked.seq && samePath(w.path, f.path))) return checked.findings.filter((x) => x.kind !== "no-method" && samePath(x.path, f.path)).map(renderJavaFinding);
+		return unreadLocals(f.lines.join("\n")).map((u) => `\`${u.name}\` (line ${u.declared}) is filled at lines ${u.filled.join(", ")} and never read: nothing it holds reaches ${test ? "the test's run" : "the output"}.`);
+	}).slice(0, 4);
+}
+
+/** The case-sensitive sort key in the program's current text. */
+function caseOrderNote(state: HarnessState, inputs: Map<string, unknown>): string {
+	for (const f of collectWorkingFiles(state, inputs, HELD_FILES)) {
+		if (!/\.java$/.test(f.path) || isTestSourcePath(f.path)) continue;
+		const found = caseSensitiveKeyLines(f.lines.join("\n"))[0];
+		if (found) return ` Line ${found.line} orders \`${found.key}\` case-sensitively: ${found.fix}.`;
+	}
+	return "";
+}
+
+/** The requirement whose own program check fails on the current code. It comes before the tests: a red or unrun test
+ *  file kept Next off three one-line program fixes for 24 turns (nemotron, 2026-12-26). `mvn test` is not such a
+ *  check: r7 and r8 are judged by the tests themselves. */
+function failingProgramRequirement(state: HarnessState, tasks: ReadonlyArray<Task>, editSeq: number): { id: string; text: string } | undefined {
+	const reqs = state.requirements?.keyed ? state.requirements : undefined;
+	return reqs?.items.find((r) => {
+		if (r.id === "done" || reqs.status[r.id]?.status !== "unmet") return false;
+		const one = failingCheckOf(state, tasks, r);
+		return !!one && !runsTests(one.command) && (reqs.checks?.[one.key]?.seq ?? -1) > editSeq;
+	});
 }
 
 /** A red test run is named with every failing test, its project frame and what each exception means. It is never
@@ -2711,8 +2750,7 @@ function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: n
 	const hints = [...new Set(digest.split("\n").map((l) => runtimeErrorHint(l)).filter((h): h is string => !!h))];
 	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
 	// to ProcessBuilder, so the test ran with no arguments).
-	const unread = unreadLocals(latestJavaSource(state, inputs, /Test\.java$/) ?? "");
-	for (const u of unread) hints.push(`\`${u.name}\` (line ${u.declared}) is filled at lines ${u.filled.join(", ")} and never read: nothing it holds reaches the test's run.`);
+	hints.push(...unreadNotes(state, inputs, true));
 	const count = failing ? `${failing} test${failing === 1 ? "" : "s"} fail` : "the run failed";
 	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
 }

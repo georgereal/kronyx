@@ -9,6 +9,7 @@ import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
+import type { JavaFinding } from "../tools/javaCheck";
 
 export type Message =
 	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */
@@ -120,6 +121,8 @@ export interface HarnessState {
 	/** compile.hints excerpts (numbered source lines the errors touch) by the failing build's seq (the last 20). */
 	compileExcerpts?: Record<number, Array<{ path: string; from: number; lines: string[] }>>;
 	/** compile.hints by the failing build's seq (the last 20). */
+	/** The latest java.findings: what the compiler API said about the run's Java files, and when. */
+	javaFindings?: { seq: number; findings: JavaFinding[] };
 	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>>;
 	/** Progress from checks (`progress.checked`), for the run that recorded them. */
 	progress?: ProgressState;
@@ -246,6 +249,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let fileChanges = state.fileChanges;
 	let harnessBuilds = state.harnessBuilds;
 	let compileHints = state.compileHints;
+	let javaFindings = state.javaFindings;
 	let compileExcerpts = state.compileExcerpts;
 	let progress = state.progress;
 	let requirements = state.requirements;
@@ -451,6 +455,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "requirement.status":
 			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } }, ...(event.status === "met" ? { metAt: { ...(requirements.metAt ?? {}), [event.id]: event.seq } } : {}) };
 			break;
+		case "java.findings":
+			javaFindings = { seq: event.seq, findings: event.findings };
+			break;
 		case "compile.hints": {
 			const kept = Object.entries(compileHints ?? {}).slice(-19);
 			compileHints = { ...Object.fromEntries(kept), [event.forSeq]: event.hints };
@@ -488,6 +495,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			fileChanges = undefined;
 			harnessBuilds = undefined;
 			compileHints = undefined;
+			javaFindings = undefined;
 			compileExcerpts = undefined;
 			messages = [];
 			recap = undefined;
@@ -511,7 +519,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			conversation = undefined;
 			break;
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(javaFindings ? { javaFindings } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), lastSeq: event.seq };
 }
 
 /** Paths a call was observed to create or modify on disk (`workspace.changed` attributed to it).

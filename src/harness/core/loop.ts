@@ -57,7 +57,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { collectWorkingFiles, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -103,6 +103,7 @@ import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compil
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { restorePackageLine } from "../tools/packageLine";
 import { failingProjectFile } from "../tools/failingFile";
+import { renderJavaFinding, type JavaFinding } from "../tools/javaCheck";
 import { workspaceFiles } from "../tools/pathResolve";
 import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../tools/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
@@ -445,6 +446,9 @@ export interface HarnessDeps {
 	 *  and returns the verdict with its output. It never emits a verifier result and never refuses a write;
 	 *  the loop turns a failure into a steer note naming the first errors. Absent = no build check. */
 	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
+	/** Reads the run's Java files with the JDK's compiler API after each post-edit build (tools/javaCheck.ts). Logged as
+	 *  java.findings; undefined = it could not run. Absent = no check. */
+	javaCheck?: (files: readonly string[]) => Promise<JavaFinding[] | undefined>;
 	/** Optional pause before each model turn, so a person watching the run can read what just happened
 	 *  (tool results painted, the board updated) before the next action. Hosts set it for interactive
 	 *  runs only; unattended evals leave it unset. */
@@ -5746,6 +5750,7 @@ export class HarnessLoop {
 			durationMs: Date.now() - started,
 			...(verdict && !verdict.ok ? { output: verdict.output.slice(0, 2000) } : {}),
 		});
+		await this.checkJava(files);
 		// Every build is the rollback's record of the last green text; a red one may restore it (after its note, below).
 		if (verdict?.ok && this.rollbackOn) await this.rollbackAfterBuild(files, verdict);
 		// A passing build closes the write steps that were waiting on it.
@@ -5781,6 +5786,16 @@ export class HarnessLoop {
 		if (this.rollbackOn) await this.rollbackAfterBuild(files, verdict, fixes);
 	}
 
+	/** Every Java file the run wrote, read after its build: a finding in one file can come from an edit to another. */
+	private async checkJava(files: readonly string[]): Promise<void> {
+		if (!this.deps.javaCheck || !files.some((f) => f.endsWith(".java"))) return;
+		const root = this.deps.workspaceRoot;
+		const all = [...new Set([...files, ...this.writtenSourcePaths].map((f) => (root ? normWorkspacePath(f, root) : f)).filter((f) => f.endsWith(".java")))];
+		const started = Date.now();
+		const findings = await this.deps.javaCheck(all).catch(() => undefined);
+		if (findings) await this.emit({ type: "java.findings", files: all, findings, durationMs: Date.now() - started });
+	}
+
 	/** build.rollback: after two failed post-edit builds in a row, the files go back to their text at the last green build
 	 *  (l0/l1, and the A/B minimal arm). nemotron adv-v10-plan-r18: the build was green with the top-3 right at T4, then
 	 *  red from T5 to the end with the file further from green each turn. */
@@ -5808,6 +5823,15 @@ export class HarnessLoop {
 		if (!root || !/\.java:(?:\[\d+,\d+\]|\d+: error:)/.test(output)) return [];
 		const read = (p: string) => readWorkspaceText(root, p);
 		const hints = compileFixHints(output, read, 6, workspaceFiles(root), await this.libraryClassesFor(root, output));
+		// A call no text rule explained, whose receiver the compiler API resolved (a chained or static call, a project
+		// type): the type's real methods. An error that already has a hint keeps it.
+		for (const f of freshJavaFindings(this.state, toolInputsByCallId(this.state))) {
+			if (f.kind !== "no-method" || !f.members?.length || hints.length >= 6) continue;
+			const e = compileErrors(output).find((x) => x.line === f.line && x.path === f.path && /cannot find symbol/.test(x.message));
+			if (!e || hints.some((h) => h.path === f.path && (h.line === f.line || h.also?.includes(f.line)))) continue;
+			const source = read(f.path)?.split(/\r?\n/)[f.line - 1]?.trim().slice(0, 160);
+			hints.push({ path: f.path, line: f.line, error: e.message, fix: renderJavaFinding(f), ...(source ? { source } : {}) });
+		}
 		// The numbered lines those errors touch, and the leftover lines the board waits on in the same files.
 		const extra: Record<string, number[]> = {};
 		for (const e of compileErrors(output)) if (!extra[e.path]) extra[e.path] = this.leftoversOf(e.path).map((l) => l.line);

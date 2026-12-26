@@ -31,6 +31,8 @@ import { FOCUSED_DEFER, withDeferred } from "./tools/deferredTools";
 import { withRecall, type RecallScorer, type RunSearch } from "./tools/recall";
 import { CommandVerifier } from "./defaults/verifier";
 import { detectProjectCompileCommand } from "./tools/projectTest";
+import { runJavaCheck, type JavaFinding } from "./tools/javaCheck";
+import { classpathIndex } from "./tools/classpathFacts";
 import { clearJvmClassOutputs, confirmJvmPass, purgeIdeStubClasses } from "../tools/staleBuild";
 import { buildSystemPrompt } from "../agent/systemPrompt";
 import { isConversationalTask } from "../agent/taskGuard";
@@ -77,6 +79,7 @@ export interface RunAssembly {
 	verifier: CommandVerifier;
 	/** Compile check run after Java edits (undefined when the project has no JVM build file). */
 	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
+	javaCheck?: (files: readonly string[]) => Promise<JavaFinding[] | undefined>;
 	hidden: Set<string>;
 	nudgeWrites: boolean;
 	plan: boolean;
@@ -221,6 +224,15 @@ export async function assembleHarnessRun(args: {
 			}
 		: undefined;
 
+	// What the compiler API says about the Java files after an edit: a fact read locally, like the build above. A
+	// dependency classpath that is slow to resolve only means a library's own types stay unresolved this time.
+	const javaCheck = postEditCheck
+		? async (files: readonly string[]) => {
+				const index = await Promise.race([classpathIndex(root).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 5000).unref?.())]);
+				return runJavaCheck(root, files, index?.classpath);
+			}
+		: undefined;
+
 	const conversational = isConversationalTask(task);
 	const traits = (await seams.traits?.().catch(() => [] as string[])) ?? [];
 
@@ -231,6 +243,7 @@ export async function assembleHarnessRun(args: {
 		toolPort,
 		verifier,
 		...(postEditCheck ? { postEditCheck } : {}),
+		...(javaCheck ? { javaCheck } : {}),
 		hidden,
 		// Conversational tasks never nudge writes — a question is not an
 		// implementation ask, and the finish challenge would heckle a correct answer.
