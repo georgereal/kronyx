@@ -606,6 +606,15 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - **The oversized-reply rule covers replies with calls too** (r42 seq 241: 99k characters with a `run_command` call went unnoted). The note says so when the reply had no call.
 - **Not done:** a pause on a long same-check streak (a guide-versus-gate decision, left to the user).
 
+**Replay score** (2026-12-26; `npm run replay-score`, `eval/replayScore.ts`, tests `test/harness/replayScore.test.ts`). Three live runs of one model vary more than most changes do, so a harness change is judged on every recorded run instead: each log is walked turn by turn and today's code answers what the model did. No model, no Maven; `java` is used to parse edits.
+- `edits`: today's tool, run on the file as it was. Allowing an edit that adds syntax errors or a repeated block fails; so does refusing one that adds neither.
+- `voice`: Next is the only instruction. A note or a refused call beside it that also says what to do fails. Notes are read as recorded, through today's request builder, so a change to a note's wording at emit time does not move this score; a change in the projection does.
+- `loops`: from the third build with the same failure, Next must say something it did not say last time (digits are ignored, so a new counter is not a new instruction).
+- `checks`: each functional requirement has a check no other requirement shares, and every check runs a class that exists. The recorded plan goes through today's repair (step-replay, trajectory).
+- `--save` stores `results/replay-score/baseline.json`; later runs list what was fixed and what broke. `report.md` beside it holds examples with evidence.
+- **Use it for every harness change:** score before, change, score after. Keep the change only if its rule goes up and nothing is listed as BROKEN without a reason.
+- **Limits:** it judges the harness's side of a turn, not what the model would have done next. The edit and voice graders are heuristics; read the examples before trusting a number.
+
 **Cause coverage across all recorded runs** (2026-12-26; `npm run cause-coverage -- harvest|score`, `eval/causeCoverage.ts`, tests `test/harness/causeCoverage.test.ts`). Built because each audit surfaced one new gap: the question is now asked of every recorded log at once.
 - For each failing functional check, the Next line of the next request is classed: `cause` (a computed value, line or symbol), `generic` (advice only), `absent`, or `other`. A streak of the same failure counts once.
 - Results are stored in `eval/profiles.sqlite` (tables `cause_coverage_scans`, `cause_coverage_events`, `cause_gap_shapes`). Each harvest appends a scan, so the score compares the latest with the one before. The store is the cross-run database for eval learning; the run-memory knowledge store is not used for this.

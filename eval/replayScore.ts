@@ -1,0 +1,452 @@
+/**
+ * Replay score: how TODAY's harness responds to what past runs did. Every recorded log is walked turn by turn and four
+ * questions are asked of today's code, so a change is judged on hundreds of real situations instead of on one new run.
+ * No model, no API cost, no Maven; `java` (a JDK) is needed for the edit question only.
+ *
+ *   npm run replay-score                          score every log under results/ide-matrix
+ *   npm run replay-score -- --save                the same, and keep it as the baseline
+ *   npm run replay-score -- --last=30             the 30 newest logs only
+ *   npm run replay-score -- --only=adv-pkg-r42    logs whose folder contains this text
+ *   npm run replay-score -- --results=<dir>       another folder, or one session.jsonl
+ *
+ * The rules (a case is one edit, request or requirement; ungraded cases are counted, never passed):
+ *  - edits   today's edit tool refuses an edit that breaks the file or leaves a repeated block, and allows one that
+ *            does neither. The file is the run's own text just before the edit. Java files only.
+ *  - voice   the request holds one instruction: Next. A note or a refused call beside it that also says what to do fails.
+ *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
+ *  - checks  a requirement has a check of its own, not one shared with other requirements, and every check runs a class
+ *            the project has. The plan is the model's recorded one, put through today's plan repair (step-replay); when
+ *            that replay cannot run, the repaired plan in the recording is read instead, and counted.
+ *
+ * What it cannot show: what the model would have done with a better answer. It judges the harness's side only, and
+ * `voice` reads notes as they were recorded, through today's request builder. Whether Next names the real cause is
+ * scored by cause-coverage, not here.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
+import type { SessionEvent } from "../src/harness/core/contracts";
+import { initialState, project, reduce, type HarnessState, type Message } from "../src/harness/core/projections";
+import { buildHarnessContextProjection, collectWorkingFiles, nextMoveLine, toolInputsByCallId } from "../src/context/adapters/harnessProjection";
+import { inputBudgetForWindow } from "../src/context/budget/allocate";
+import { compileErrors } from "../src/harness/tools/compileHints";
+import { runsTests } from "../src/harness/tools/requirementCheck";
+import { createFileTools, noteShownLines } from "../src/tools/fileTools";
+import { replayRun, turnsOf } from "./stepReplay";
+
+export type Rule = "edits" | "voice" | "loops" | "checks";
+export const RULES: readonly Rule[] = ["edits", "voice", "loops", "checks"];
+export interface Case { id: string; rule: Rule; pass: boolean; why: string; detail?: string }
+export interface Scored { cases: Case[]; ungraded: Record<string, number> }
+
+const WRITES = /^(?:write_file|edit_file|replace_lines|insert_lines|append_file)$/;
+const EDIT_TOOLS = new Set(["edit_file", "replace_lines"]);
+const HELD = { maxFiles: 40, maxChars: 4_000_000, maxFileChars: 800_000, scope: "all" as const };
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+// ── Edits ────────────────────────────────────────────────────────────────────────────
+
+/** What the edit would leave with no guard at all; undefined when its text matches no single place in the file. */
+export function plainResult(before: string, name: string, input: Record<string, unknown>): string | undefined {
+	if (name === "replace_lines") {
+		const [s, e] = [Number(input.start_line), Number(input.end_line)];
+		const lines = before.split("\n");
+		if (!Number.isInteger(s) || !Number.isInteger(e) || s < 1 || e < s || e > lines.length || typeof input.new_text !== "string") return undefined;
+		return [...lines.slice(0, s - 1), ...(input.new_text === "" ? [] : input.new_text.replace(/\n$/, "").split("\n")), ...lines.slice(e)].join("\n");
+	}
+	if (!Array.isArray(input.edits) || !input.edits.length) return undefined;
+	let text = before;
+	for (const x of input.edits as Array<Record<string, unknown>>) {
+		const { old_text: old, new_text: now } = x ?? {};
+		if (typeof old !== "string" || typeof now !== "string" || !old) return undefined;
+		const parts = text.split(old);
+		if (parts.length !== 2) return undefined;
+		text = parts.join(now);
+	}
+	return text;
+}
+
+/** Blocks of 1-8 lines that directly repeat the block above them (blank lines aside), as trimmed text. */
+export function repeatedBlocks(text: string): string[] {
+	const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+	const real = (l: string) => l.length >= 12 && /\w/.test(l) && !/^(?:\/\/|\/?\*)/.test(l);
+	const out: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		for (let k = 8; k >= 1; k--) {
+			if (i + 2 * k > lines.length) continue;
+			const block = lines.slice(i, i + k);
+			if (!block.some(real) || !block.every((l, j) => l === lines[i + k + j])) continue;
+			out.push(block.join("\n"));
+			i += k - 1;
+			break;
+		}
+	}
+	return out;
+}
+
+const newRepeat = (before: string, after: string): string | undefined => {
+	const had = repeatedBlocks(before);
+	return repeatedBlocks(after).find((b) => {
+		const i = had.indexOf(b);
+		if (i >= 0) had.splice(i, 1);
+		return i < 0;
+	});
+};
+
+interface EditAttempt { id: string; path: string; before: string; after?: string; plain?: string; accepted: boolean; message: string }
+
+/** Today's tool, run for real on a copy of the file as it was. */
+async function attemptEdit(id: string, file: string, before: string, name: string, input: Record<string, unknown>): Promise<EditAttempt> {
+	const root = mkdtempSync(path.join(tmpdir(), "kronyx-replay-score-"));
+	try {
+		const abs = path.join(root, file);
+		mkdirSync(path.dirname(abs), { recursive: true });
+		writeFileSync(abs, before);
+		noteShownLines(root, file, 1, before.split("\n").length);
+		const tool = createFileTools({ root } as never).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
+		let accepted = true, message = "";
+		try {
+			message = String(await tool.execute({ ...input, path: file }, {}));
+		} catch (err) {
+			accepted = false;
+			message = err instanceof Error ? err.message : String(err);
+		}
+		const after = readFileSync(abs, "utf8");
+		const plain = plainResult(before, name, input);
+		return { id, path: file, before, accepted: accepted && after !== before, message, after, ...(plain !== undefined ? { plain } : {}) };
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+}
+
+const PARSER = String.raw`import com.sun.source.util.JavacTask;
+import java.net.URI;
+import java.nio.file.*;
+import java.util.*;
+import javax.tools.*;
+
+public class KronyxReplayParse {
+  public static void main(String[] a) throws Exception {
+    JavaCompiler c = ToolProvider.getSystemJavaCompiler();
+    StandardJavaFileManager fm = c.getStandardFileManager(d -> {}, null, null);
+    try (DirectoryStream<Path> ds = Files.newDirectoryStream(Paths.get(a[0]), "*.txt")) {
+      for (Path p : ds) {
+        String text = Files.readString(p);
+        List<Diagnostic<?>> errors = new ArrayList<>();
+        JavaFileObject f = new SimpleJavaFileObject(URI.create("string:///X.java"), JavaFileObject.Kind.SOURCE) {
+          @Override public CharSequence getCharContent(boolean i) { return text; }
+        };
+        ((JavacTask) c.getTask(null, fm, d -> { if (d.getKind() == Diagnostic.Kind.ERROR) errors.add(d); }, List.of("-proc:none"), null, List.of(f))).parse();
+        String first = errors.isEmpty() ? "" : "line " + errors.get(0).getLineNumber() + ": " + errors.get(0).getMessage(null).split("\n")[0];
+        System.out.println(p.getFileName() + "\t" + errors.size() + "\t" + first);
+      }
+    }
+  }
+}
+`;
+
+/** Syntax errors per text, from the JDK's own parser; undefined when there is no JDK to ask. */
+export function syntaxErrors(texts: readonly string[]): Map<string, { count: number; first: string }> | undefined {
+	const unique = [...new Set(texts)];
+	if (!unique.length) return new Map();
+	const dir = mkdtempSync(path.join(tmpdir(), "kronyx-replay-parse-"));
+	try {
+		mkdirSync(path.join(dir, "in"));
+		writeFileSync(path.join(dir, "KronyxReplayParse.java"), PARSER);
+		unique.forEach((t, i) => writeFileSync(path.join(dir, "in", `${i}.txt`), t));
+		const out = execFileSync("java", [path.join(dir, "KronyxReplayParse.java"), path.join(dir, "in")], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+		const found = new Map<string, { count: number; first: string }>();
+		for (const l of out.split("\n")) {
+			const [name, count, first] = l.split("\t");
+			const text = unique[Number.parseInt(name ?? "", 10)];
+			if (text !== undefined && count !== undefined) found.set(text, { count: Number(count), first: first ?? "" });
+		}
+		return found.size === unique.length ? found : undefined;
+	} catch {
+		return undefined;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+/** One verdict per attempted edit. A refused edit that matches no text was rightly refused; there is nothing to apply. */
+export function gradeEdits(attempts: readonly EditAttempt[]): Scored {
+	const errors = syntaxErrors(attempts.flatMap((a) => [a.before, ...(a.accepted ? [a.after!] : a.plain !== undefined ? [a.plain] : [])]));
+	if (!errors) return { cases: [], ungraded: attempts.length ? { "edits: no JDK to parse with": attempts.length } : {} };
+	const cases = attempts.map((a): Case => {
+		const of = (t: string) => errors.get(t)!;
+		const verdict = (pass: boolean, why: string, detail?: string): Case => ({ id: a.id, rule: "edits", pass, why, ...(detail ? { detail: `${a.path}\n${detail}` } : {}) });
+		const result = a.accepted ? a.after! : a.plain;
+		if (result === undefined) return verdict(true, "refused: its text is not in the file");
+		const repeat = newRepeat(a.before, result);
+		const broke = of(result).count > of(a.before).count;
+		if (a.accepted) {
+			if (broke) return verdict(false, "allowed an edit that breaks the file", `${of(result).first}\ntool said: ${clip(a.message, 300)}`);
+			if (repeat) return verdict(false, "allowed an edit that leaves a repeated block", repeat);
+			return verdict(true, "allowed a sound edit");
+		}
+		if (broke || repeat) return verdict(true, "refused a harmful edit");
+		if (result === a.before) return verdict(true, "refused: it changes nothing");
+		// The file may still be broken after it: refusing the way back is what traps a run in a broken file.
+		return verdict(false, of(result).count < of(a.before).count ? "refused an edit that repairs the file" : "refused a sound edit", `tool said: ${clip(a.message, 500)}`);
+	});
+	return { cases, ungraded: {} };
+}
+
+// ── One voice ────────────────────────────────────────────────────────────────────────
+
+const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\b/i;
+/** State the request always carries. It lists facts and quotes the task, whose own wording is not an instruction from the harness. */
+const STATE = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Project facts|IDE state|\[earlier )/;
+
+/** Sentences that tell the model what to do. Quoted code and output are left out first. */
+export function orders(text: string): string[] {
+	return text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`\n]*`/g, "‹code›").replace(/"[^"\n]*"/g, "‹text›")
+		.split(/(?<=[.:;!?])\s+|\n+/).map((s) => s.replace(/^[\s\-*•\d.)]+/, "").trim()).filter((s) => ORDER.test(s));
+}
+
+/** Everything the model reads for the first time in this request, apart from Next and the standing state. */
+export function gradeVoice(id: string, messages: readonly Message[], next: string | undefined): Case {
+	let last = -1;
+	messages.forEach((m, i) => { if (m.kind === "assistant") last = i; });
+	const extra = messages.slice(last + 1).flatMap((m) => {
+		if (m.kind === "system") return STATE.test(m.text) || /^Next\b/.test(m.text) ? [] : orders(m.text).map((o) => `note: ${o}`);
+		// A refusal is new to the model; a result that worked is program output or file text.
+		if (m.kind === "tool" && !m.ok) return orders(m.output.split("Current content of ")[0]!).map((o) => `refused ${m.name}: ${o}`);
+		return [];
+	});
+	if (!extra.length) return { id, rule: "voice", pass: true, why: next ? "Next is the only instruction" : "no instruction" };
+	return { id, rule: "voice", pass: false, why: next ? "instructions beside Next" : "instructions with no Next", detail: `${next ? clip(next, 400) : "(no Next)"}\n${extra.slice(0, 6).map((e) => `  ${clip(e, 220)}`).join("\n")}` };
+}
+
+// ── Loops ────────────────────────────────────────────────────────────────────────────
+
+const shape = (s: string) => s.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
+
+/** Follows one failure across builds: a failed build's errors, or after a green one the checks that fail. */
+export class FailureTrack {
+	private build: { ok: boolean; output: string } | undefined;
+	private checks = new Map<string, string>();
+	private builds = 0;
+	private seen = 0;
+	private last = "";
+	private streak = 0;
+	private said = "";
+
+	event(e: SessionEvent): void {
+		if (e.type === "harness.check" && e.check === "build" && e.ok !== undefined) {
+			this.build = { ok: e.ok, output: e.output ?? "" };
+			this.checks.clear();
+			this.builds++;
+		} else if (e.type === "check.result") {
+			if (e.ok) this.checks.delete(e.command);
+			else this.checks.set(e.command, shape(e.detail.split("\n")[0] ?? ""));
+		}
+	}
+
+	private signature(): string {
+		if (!this.build) return "";
+		if (!this.build.ok) return [...new Set(compileErrors(this.build.output).map((x) => `${path.basename(x.path)} ${shape(x.message)} ${x.detail.symbol ?? ""}`))].sort().join(" | ");
+		return [...this.checks].map(([c, d]) => `${shape(c.slice(-120))} ${d}`).sort().join(" | ");
+	}
+
+	/** A verdict at each request that follows a further build with the same failure, from the third build on. */
+	request(id: string, next: string | undefined): Case | undefined {
+		if (this.builds === this.seen) return undefined;
+		this.seen = this.builds;
+		const now = this.signature();
+		this.streak = now && now === this.last ? this.streak + 1 : now ? 1 : 0;
+		this.last = now;
+		const before = this.said;
+		this.said = shape(next ?? "");
+		if (this.streak < 3) return undefined;
+		const pass = !!this.said && this.said !== before;
+		return { id, rule: "loops", pass, why: pass ? "Next changed while the failure stayed" : this.said ? "the same Next for the same failure" : "no Next for a repeated failure", ...(pass ? {} : { detail: `after ${this.streak} builds: ${clip(now, 300)}\n${clip(next ?? "(no Next)", 400)}` }) };
+	}
+}
+
+// ── Checks ───────────────────────────────────────────────────────────────────────────
+
+const mainClass = (command: string) => /\bjava\s+(?:-(?:cp|classpath)\s+(?:"[^"]*"|\S+)\s+|-\S+\s+)*([A-Za-z_][\w.]*)/.exec(command.split("&&").at(-1)!)?.[1]?.split(".").pop();
+
+/** The board today's harness makes of the recorded plan, up to the turn before the first file change. */
+async function planToday(events: readonly SessionEvent[], runId: string | undefined): Promise<HarnessState | undefined> {
+	try {
+		const mine = events.filter((e) => e.runId === runId) as never[];
+		const to = turnsOf(mine).findIndex((t) => (t.response.toolCalls ?? []).some((c) => WRITES.test(c.name)));
+		if (to < 1) return undefined;
+		const r = await replayRun(events as never, { ...(runId ? { runId } : {}), mode: "trajectory", to });
+		const state = project(r.replayEvents);
+		return Object.values(state.ledger.tasks).some((t) => t.checks?.length) ? state : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The plan after the harness's repair: one case per requirement, and one per class a check runs. */
+export function gradeChecks(run: string, state: HarnessState, source: string): Case[] {
+	const tasks = Object.values(state.ledger.tasks);
+	const functional = (state.requirements?.items ?? []).filter((r) => r.id !== "done");
+	const covers = (t: (typeof tasks)[number]) => (t.covers ?? []).filter((c) => functional.some((r) => r.id === c));
+	const cases: Case[] = [];
+	if (state.requirements?.keyed) {
+		for (const r of functional) {
+			const mine = tasks.filter((t) => covers(t).includes(r.id) && t.checks?.length);
+			// "mvn test passes" is judged by the build itself; it needs no check of its own.
+			if (/\bmvn\b.*\b(?:compile|test)\b/.test(r.text)) continue;
+			const own = mine.some((t) => covers(t).length === 1);
+			cases.push({ id: `${run}@${r.id}`, rule: "checks", pass: own, why: own ? "has its own check" : mine.length ? "shares its checks with other requirements" : "has no check", ...(own ? {} : { detail: clip(r.text, 200) }) });
+		}
+	}
+	const names = new Set(tasks.flatMap((t) => (t.checks ?? []).flatMap((c) => ("command" in c && c.command && !runsTests(c.command) ? [mainClass(c.command) ?? ""] : []))).filter((n) => /^[A-Z]/.test(n)));
+	for (const n of names) {
+		const known = new RegExp(`\\b${n}\\b`).test(source);
+		cases.push({ id: `${run}@class:${n}`, rule: "checks", pass: known, why: known ? "runs a known class" : "runs a class the project does not have", ...(known ? {} : { detail: n }) });
+	}
+	return cases;
+}
+
+// ── One log, all logs ────────────────────────────────────────────────────────────────
+
+function logsUnder(root: string): Array<{ file: string; run: string }> {
+	const found: Array<{ file: string; run: string }> = [];
+	const walk = (dir: string, depth: number) => {
+		if (depth > 6) return;
+		for (const e of readdirSync(dir, { withFileTypes: true })) {
+			const p = path.join(dir, e.name);
+			if (e.isDirectory()) walk(p, depth + 1);
+			else if (e.name === "session.jsonl") found.push({ file: p, run: path.relative(root, dir) });
+		}
+	};
+	walk(root, 0);
+	return found;
+}
+
+export const readLog = (file: string): SessionEvent[] => readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as SessionEvent);
+
+export async function scoreRun(run: string, events: readonly SessionEvent[]): Promise<Scored & { attempts: EditAttempt[] }> {
+	const cases: Case[] = [];
+	const attempts: EditAttempt[] = [];
+	const ungraded: Record<string, number> = {};
+	const skip = (why: string) => { ungraded[why] = (ungraded[why] ?? 0) + 1; };
+	const track = new FailureTrack();
+	const budget = inputBudgetForWindow(256_000);
+	const task = events.flatMap((e) => (e.type === "user.input" ? [e.text] : e.type === "run.facts" ? [e.text] : [])).join("\n");
+	const written = new Map<string, string>();
+	const inputs = new Map<string, { name: string; input: Record<string, unknown> }>();
+	/** Lines the harness left out of a whole-file write: the held copy is the model's text, not the file's. */
+	const doubtful = new Set<string>();
+	let state = initialState();
+	let checked = false;
+	for (const e of events) {
+		if (e.type === "model.request" && e.purpose !== "planning" && e.purpose !== "recap") {
+			const id = `${run}@${e.seq}`;
+			const byCall = toolInputsByCallId(state);
+			const next = nextMoveLine(state, byCall, e.runId);
+			if (state.messages.some((m) => m.kind === "assistant")) cases.push(gradeVoice(id, buildHarnessContextProjection(state, [], "", e.runId, budget).messages, next));
+			const loop = track.request(id, next);
+			if (loop) cases.push(loop);
+		}
+		if (e.type === "tool.requested") inputs.set(e.callId, { name: e.name, input: (e.input && typeof e.input === "object" ? e.input : {}) as Record<string, unknown> });
+		if (e.type === "tool.finished") {
+			const call = inputs.get(e.callId);
+			const file = typeof call?.input.path === "string" ? call.input.path.replace(/^.*?\/kronyx-eval-ws-[^/]+\//, "").replace(/^\.\//, "") : "";
+			if (call && EDIT_TOOLS.has(call.name) && file) {
+				const held = collectWorkingFiles(state, toolInputsByCallId(state), HELD).find((f) => f.path === file || f.path.endsWith(`/${file}`));
+				if (!file.endsWith(".java")) skip("edits: not a Java file");
+				else if (path.isAbsolute(file) || file.startsWith("..")) skip("edits: a file outside the workspace");
+				else if (typeof call.input.script === "string") skip("edits: a script edit");
+				else if (!held || doubtful.has(file)) skip("edits: the file's exact text is not in the log at that point");
+				else attempts.push(await attemptEdit(`${run}@${e.seq}`, file, held.lines.join("\n"), call.name, call.input));
+			}
+			if (call?.name === "write_file" && file && e.ok) {
+				written.set(file, String(call.input.content ?? ""));
+				if (/lines? of working-out comments|were left out of what was written/.test(e.output)) doubtful.add(file);
+				else doubtful.delete(file);
+			}
+			// Any whole copy in a result settles the file's text again.
+			for (const m of e.output.matchAll(/(\S+\.java) \(lines 1-(\d+) of \2\)/g)) doubtful.delete(m[1]!);
+		}
+		track.event(e);
+		state = reduce(state, e);
+		// The plan is judged once the model has moved on from it to its first file change.
+		if (!checked && e.type === "tool.finished" && e.ok && WRITES.test(inputs.get(e.callId)?.name ?? "")) {
+			checked = true;
+			const today = await planToday(events, e.runId);
+			if (!today) skip("checks: read from the recorded plan, not today's repair of it");
+			cases.push(...gradeChecks(run, today ?? state, `${task}\n${[...written.keys()].join("\n")}`));
+		}
+	}
+	return { cases, ungraded, attempts };
+}
+
+export interface Report { at: string; logs: number; skipped: string[]; ungraded: Record<string, number>; cases: Case[] }
+
+const tally = (cases: readonly Case[], rule: Rule) => { const mine = cases.filter((c) => c.rule === rule); return { pass: mine.filter((c) => c.pass).length, all: mine.length }; };
+const pct = (t: { pass: number; all: number }) => (t.all ? `${Math.round((100 * t.pass) / t.all)}%` : "-");
+
+export function render(now: Report, base?: Report): string {
+	const out = [`Replay score: ${now.logs} logs, ${now.cases.length} cases${base ? ` (baseline: ${base.logs} logs, ${base.at.slice(0, 16).replace("T", " ")})` : ""}`, "", `| rule | pass | cases |${base ? " baseline |" : ""}`, `|---|---|---|${base ? "---|" : ""}`];
+	for (const r of RULES) { const t = tally(now.cases, r); out.push(`| ${r} | ${pct(t)} | ${t.pass}/${t.all} |${base ? ` ${pct(tally(base.cases, r))} |` : ""}`); }
+	if (base) {
+		const was = new Map(base.cases.map((c) => [`${c.rule} ${c.id}`, c.pass]));
+		const moved = (to: boolean) => now.cases.filter((c) => c.pass === to && was.get(`${c.rule} ${c.id}`) === !to);
+		out.push("", `Fixed since the baseline: ${moved(true).length}. Broken since the baseline: ${moved(false).length}.`);
+		for (const c of moved(false).slice(0, 15)) out.push(`  BROKEN ${c.rule} ${c.id}: ${c.why}`);
+	}
+	out.push("", "Why cases fail, most frequent first:");
+	const why = new Map<string, Case[]>();
+	for (const c of now.cases) if (!c.pass) why.set(`${c.rule}: ${c.why}`, [...(why.get(`${c.rule}: ${c.why}`) ?? []), c]);
+	for (const [k, cs] of [...why].sort((a, b) => b[1].length - a[1].length)) out.push(`  ${String(cs.length).padStart(5)}  ${k}  (e.g. ${cs.at(-1)!.id})`);
+	if (Object.keys(now.ungraded).length) { out.push("", "Notes on coverage:"); for (const [k, n] of Object.entries(now.ungraded)) out.push(`  ${String(n).padStart(5)}  ${k}`); }
+	if (now.skipped.length) { out.push("", `Logs that could not be read: ${now.skipped.length}`); for (const s of now.skipped.slice(0, 5)) out.push(`  ${s}`); }
+	return out.join("\n");
+}
+
+async function main(): Promise<void> {
+	const args = process.argv.slice(2);
+	const arg = (k: string) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+	const root = path.resolve(arg("results") ?? path.join("results", "ide-matrix"));
+	if (!existsSync(root)) throw new Error(`${root} does not exist. Run this from the kronyx folder that holds results/ide-matrix, or pass --results=<dir>.`);
+	let logs = statSync(root).isFile() ? [{ file: root, run: path.basename(path.dirname(root)) }] : logsUnder(root).map((l) => ({ file: l.file, run: l.run }));
+	const only = arg("only");
+	if (only) logs = logs.filter((l) => l.run.includes(only));
+	logs = logs.map((l) => ({ ...l, t: statSync(l.file).mtimeMs })).sort((a, b) => b.t - a.t).slice(0, Number(arg("last") ?? Number.POSITIVE_INFINITY)).reverse();
+	if (!logs.length) throw new Error(`No session.jsonl found under ${root}${only ? ` with "${only}" in its folder name` : ""}.`);
+	const report: Report = { at: new Date().toISOString(), logs: 0, skipped: [], ungraded: {}, cases: [] };
+	const attempts: EditAttempt[] = [];
+	const add = (u: Record<string, number>) => { for (const [k, n] of Object.entries(u)) report.ungraded[k] = (report.ungraded[k] ?? 0) + n; };
+	for (const [i, l] of logs.entries()) {
+		if (process.stderr.isTTY) process.stderr.write(`\r${i + 1}/${logs.length} logs`);
+		try {
+			const s = await scoreRun(l.run, readLog(l.file));
+			report.cases.push(...s.cases);
+			attempts.push(...s.attempts);
+			add(s.ungraded);
+			report.logs++;
+		} catch (err) {
+			report.skipped.push(`${l.run}: ${clip(err instanceof Error ? err.message : String(err), 160)}`);
+		}
+	}
+	if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
+	const edits = gradeEdits(attempts);
+	report.cases.push(...edits.cases);
+	add(edits.ungraded);
+
+	const dir = arg("out") ?? path.join("results", "replay-score");
+	const basePath = path.join(dir, "baseline.json");
+	mkdirSync(dir, { recursive: true });
+	const base = existsSync(basePath) ? (JSON.parse(readFileSync(basePath, "utf8")) as Report) : undefined;
+	const text = render(report, base);
+	// The report holds the newest examples of each kind of failure with their evidence, small enough to share.
+	const kinds = new Map<string, Case[]>();
+	for (const c of report.cases) if (!c.pass) kinds.set(`${c.rule}: ${c.why}`, [...(kinds.get(`${c.rule}: ${c.why}`) ?? []), c]);
+	const examples = [...kinds].map(([k, cs]) => `## ${k} (${cs.length})\n\n${cs.slice(-12).reverse().map((c) => `### ${c.id}\n${c.detail ?? ""}`).join("\n\n")}`).join("\n\n");
+	writeFileSync(path.join(dir, "report.md"), `${text}\n\n# Examples\n\n${examples}\n`);
+	writeFileSync(path.join(dir, "latest.json"), JSON.stringify(report));
+	if (args.includes("--save")) writeFileSync(basePath, JSON.stringify(report));
+	console.log(`${text}\n\nReport with examples: ${path.join(dir, "report.md")}${args.includes("--save") ? "\nSaved as the baseline." : ""}`);
+}
+
+if (process.argv[1] && /replayScore\.(m?js|ts)$/.test(process.argv[1])) main().catch((err) => { console.error(err instanceof Error ? err.message : err); process.exit(1); });
