@@ -49,8 +49,17 @@ export function projectFiles(root: string): string[] {
 /** An attachment has to fit in a chat. */
 const MAX_ZIP = 20 * 1024 * 1024;
 
-/** A copy of each request as it went over the wire: more than half of a log, and nothing replays it. */
-const withoutWire = (log: string): string => log.split("\n").filter((l) => !/^\{"type":"model\.wire"|"type":"model\.wire",/.test(l.slice(0, 200))).join("\n");
+/** The copy of each request as it went over the wire is more than half of a log, and nothing replays it. The event stays,
+ *  emptied: a reader checks that the event numbers have no gap. */
+const withoutWire = (log: string): string => log.split("\n").map((l) => {
+	if (!/"type":"model\.wire"/.test(l.slice(0, 200))) return l;
+	try {
+		const e = JSON.parse(l) as Record<string, unknown>;
+		return e.type === "model.wire" ? JSON.stringify({ ...e, wire: {} }) : l;
+	} catch {
+		return l;
+	}
+}).join("\n");
 
 export interface Packed { file: string; logs: number; of: number; bytes: number; projectFiles: number }
 
@@ -74,7 +83,7 @@ export function packLogs(o: { out: string; report: string; kinds: ReadonlyMap<st
 			copyFileSync(o.report, path.join(dir, "report.md"));
 			// Each request repeats the one before it. zip looks 32 KB back and cannot see that; xz can (51 MB of logs: 10.7 MB as
 			// a zip, 0.35 MB as tar.xz). The zip around it is what a chat accepts.
-			execFileSync("tar", ["-cJf", "logs.tar.xz", "logs"], { cwd: dir, env: { ...process.env, XZ_OPT: "-6 -T0" } });
+			execFileSync("tar", ["-cJf", "logs.tar.xz", "logs"], { cwd: dir, env: { ...process.env, XZ_OPT: "-6 -T0", COPYFILE_DISABLE: "1" } });
 			rmSync(path.join(dir, "logs"), { recursive: true, force: true });
 			const zip = path.resolve(o.out);
 			rmSync(zip, { force: true });

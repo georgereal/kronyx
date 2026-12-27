@@ -214,6 +214,19 @@ export function rowPrefixes(
 	return [...out];
 }
 
+/** The extension of an argument the request says to refuse ("any other extension … exits non-zero"): one it does not
+ *  name as supported. Undefined when the requirement has no such rule, or the argument is a supported file or an option. */
+export function refusedExtension(requirement: string, arg: string): string | undefined {
+	if (!/\bother extension\b/i.test(requirement) || !/non-?zero exit|\bexits? (?:with )?(?:a )?non-?zero/i.test(requirement)) return undefined;
+	const ext = arg.startsWith("-") ? undefined : /\.([a-z0-9]+)$/i.exec(arg)?.[1]?.toLowerCase();
+	return ext && ![...requirement.matchAll(/\.([a-z0-9]{2,5})\b/gi)].some((m) => m[1]!.toLowerCase() === ext) ? ext : undefined;
+}
+
+/** A requirement about rows with a blank cell ("Rows with missing required values are skipped"), not about a value that
+ *  is there and cannot be read. */
+export const skipsBlankRows = (requirement: string): boolean =>
+	/\b(?:missing|blank|empty)\b[^.]*\b(?:skipped|ignored|dropped)\b|\b(?:skip|ignore|drop)s?\b[^.]*\b(?:missing|blank|empty)\b/i.test(requirement) && !/cannot be parsed|malformed/i.test(requirement);
+
 /** The expects of a check whose run the harness can compute that it drops: row data the computed output does not
  *  print, and any other wording the output does not print and neither the request nor the command states. That is
  *  the plan's own addition, and it could only hold the requirement open (nemotron adv-v10-plan-r28: the T1 plan

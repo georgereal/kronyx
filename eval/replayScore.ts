@@ -281,7 +281,7 @@ async function planToday(events: readonly SessionEvent[], runId: string | undefi
 		const tasks = Object.values(state.ledger.tasks);
 		// A run from before the facts-first start began on a planner's reading list (tasks inv…). Today's harness asks the
 		// model for the plan instead, so that board says nothing about how a plan is repaired.
-		if (tasks.length && tasks.every((t) => t.id.startsWith("inv"))) return "the run began on a reading list, which today's harness no longer makes";
+		if (tasks.length && tasks.every((t) => t.id.startsWith("inv") || t.origin === "divergence")) return "the run began on a reading list, which today's harness no longer makes";
 		return tasks.length ? state : "no plan in the replay";
 	} catch (err) {
 		return `the replay failed (${clip(err instanceof Error ? err.message : String(err), 90)})`;

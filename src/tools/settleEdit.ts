@@ -30,8 +30,8 @@ function changed(a: readonly string[], b: readonly string[]): Changed {
 /** A line long enough to be code rather than a brace, a comment or a lone `else {`. */
 const isCode = (l: string) => l.trim().length >= 12 && /\w/.test(l) && !/^\s*(?:\/\/|\/?\*)/.test(l);
 
-/** A copy of a neighbouring block that this edit made: `at` and `size` of the copy in `b`. One of the two was in the
- *  file before; both inside the new text are the model's own words and stay. */
+/** A block this edit left twice in a row: `at` and `size` of the second one in `b`. The file held it before; two equal
+ *  blocks it did not hold are the model's own words and stay. */
 export function copiedBlock(a: readonly string[], b: readonly string[]): { at: number; size: number } | undefined {
 	const pairs = (lines: readonly string[]) => {
 		const found: Array<{ at: number; size: number; key: string }> = [];
@@ -45,11 +45,11 @@ export function copiedBlock(a: readonly string[], b: readonly string[]): { at: n
 		return found;
 	};
 	const had = pairs(a).map((p) => p.key);
-	const c = changed(a, b);
+	const old = `\n${a.map((l) => l.trim()).join("\n")}\n`;
 	return pairs(b).find((p) => {
 		const i = had.indexOf(p.key);
 		if (i >= 0) { had.splice(i, 1); return false; }
-		return p.at - p.size < c.from || p.at + p.size > c.to;
+		return old.includes(`\n${p.key}\n`);
 	});
 }
 
@@ -70,21 +70,22 @@ export async function settleEdit(rel: string, before: string, after: string, syn
 		return fix.line;
 	});
 
-	const dropped = (() => {
+	// One copy at a time, each judged by the parser: an edit script can leave several (nemotron adv-v10-plan-r32: two).
+	let counts = await syntax([before, b.join("\n")]);
+	const found = counts;
+	for (let round = 0; counts && round < 6; round++) {
 		const copy = copiedBlock(a, b);
-		return copy ? { copy, lines: [...b.slice(0, copy.at), ...b.slice(copy.at + copy.size)] } : undefined;
-	})();
-	const texts = [before, b.join("\n"), ...(dropped ? [dropped.lines.join("\n")] : [])];
-	const found = await syntax(texts);
-	let now = found?.[1];
-	// The copy goes only when the parser agrees the file is no worse without it.
-	if (dropped && found && found[2]!.count <= found[1]!.count) {
-		if (texts[2] === before) return { text: before, notes, refusal: `Nothing was written: the lines this edit adds are already in ${rel}, right beside it (\`${cut(a.slice(dropped.copy.at - dropped.copy.size).find(isCode) ?? "")}\`).` };
-		const { copy } = dropped;
+		if (!copy) break;
+		const without = [...b.slice(0, copy.at), ...b.slice(copy.at + copy.size)];
+		const next = await syntax([before, without.join("\n")]);
+		// The copy goes only when the parser agrees the file is no worse without it.
+		if (!next || next[1]!.count > counts[1]!.count) break;
+		if (without.join("\n") === before) return { text: before, notes, refusal: `Nothing was written: the lines this edit adds are already in ${rel}, right beside it (\`${cut(a.slice(copy.at - copy.size).find(isCode) ?? "")}\`).` };
 		notes.push(`The edit left ${copy.size === 1 ? "a line" : `${copy.size} lines`} in the file twice (\`${cut(b.slice(copy.at, copy.at + copy.size).find(isCode) ?? b[copy.at]!)}\`); the harness kept one copy.`);
-		b = dropped.lines;
-		now = found[2];
+		b = without;
+		counts = next;
 	}
+	const now = counts?.[1];
 	const text = b.join("\n");
 	// Only a file that parses is protected. A broken one takes any edit: refusing the way back is what traps a run.
 	if (found && now && found[0]!.count === 0 && now.count > 0) {

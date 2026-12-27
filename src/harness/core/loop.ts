@@ -78,7 +78,7 @@ import { resolveStepPaths, workspaceFiles as listWorkspaceFiles } from "../tools
 import { classesInCompileErrors, classpathIndex } from "../../languages/java/classpathFacts";
 import { missingClassOf, withDependencyClasspath } from "../../languages/java/runClasspath";
 import * as path from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ruleOffInArm } from "./arms";
 import { libraryContractFacts } from "../tools/contractFacts";
 import { missingPathFacts } from "../tools/pathFacts";
@@ -112,7 +112,7 @@ import { detectProjectTestCommand } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
 import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, type InitialFacts } from "../tools/initialFacts";
 import { correctExpects, csvRows, parseSize, projectRowFormat, renderRow, xlsxRows, type DataRows, type RowFormat } from "../tools/outputFormat";
-import { expectedRun, programArgs, programRules, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
+import { expectedRun, programArgs, programRules, refusedExtension, skipsBlankRows, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
 import { acceptanceProblem, repairAcceptanceCommand,
 	applyLedgerEvent,
 	checkCreate,
@@ -1829,6 +1829,31 @@ export class HarnessLoop {
 			}) };
 		});
 		if (filtered.length) repairs.push(`The harness runs ${filtered.join(", ")} without ${filtered.length === 1 ? "its" : "their"} output filter (\`| head\`, \`| tail\`, \`| grep\`, \`2>/dev/null\`): a check reads the program's whole output for its expected lines and its own exit code, so the filter could only hide them.`);
+		// A check on an input that is not there, that the request does not name and no step writes, can only fail
+		// (ab2-minimal-r2 ran repos_weird.csv; the plan never made one).
+		const written = [request, ...out.flatMap((t) => t.steps.flatMap((st) => [st.text, st.signal?.path ?? ""]))].join("\n");
+		const absent: string[] = [];
+		const mainName = mainClass(root, files);
+		out = out.map((t) => {
+			const checks = t.checks?.filter((c) => {
+				const missing = c.kind === "run" && mainName ? (programArgs(c.command, mainName) ?? []).find((a) => /\.(?:csv|tsv|xlsx|xls|json|txt)$/i.test(a) && !existsSync(path.resolve(root, a)) && !c.command.includes(`> ${a}`) && !written.includes(path.basename(a)) && !requirements.some((r) => refusedExtension(r.text, a))) : undefined;
+				if (missing && c.kind === "run" && c.exit !== "nonzero") absent.push(`\`${shortCommand(c.command)}\` (${missing})`);
+				return !missing || (c.kind === "run" && c.exit === "nonzero");
+			});
+			return checks && checks.length !== t.checks!.length ? { ...t, checks } : t;
+		});
+		if (absent.length) repairs.push(`The harness removed ${absent.join(", ")}: that input is not in the workspace, and neither the request nor a step of the plan names it.`);
+		// A run on a file the request says to refuse must fail, whether the plan said so or not, and its message is the
+		// program's own (ab2-minimal-r2 expected ".xyz is not supported. Please use .csv or .xlsx.").
+		const refusing = requirements.filter((r) => r.id !== "done").map((r) => r.text);
+		const prog = mainClass(root, files);
+		out = out.map((t) => ({ ...t, ...(t.checks ? { checks: t.checks.map((c): CompletionCheck => {
+			if (c.kind !== "run" || !prog) return c;
+			const ext = (programArgs(c.command, prog) ?? []).flatMap((a) => refusing.flatMap((x) => refusedExtension(x, a) ?? []))[0];
+			if (!ext) return c;
+			const stated = c.expect.filter((e) => request.toLowerCase().includes(e.toLowerCase().trim()) || e.trim().replace(/^\./, "") === ext);
+			return { ...c, exit: "nonzero", expect: stated.length ? stated : [ext] };
+		}) } : {}) }));
 		// A failure check is held to what the request says, not to wording the plan made up (withoutInventedWording).
 		const invented: string[] = [];
 		out = out.map((t) => {
@@ -1933,11 +1958,36 @@ export class HarnessLoop {
 			// The path its write step signals, or the one a step names in words.
 			const file = [...t.steps.map((st) => st.signal?.path), ...t.steps.flatMap((st) => st.text.match(/[\w./-]+\.\w+\b/g) ?? [])].find((p): p is string => !!p && isTestSourcePath(p) && !!languageOf(p)?.tests)
 				// None named: the test file beside the program, where the harness's own tests task puts it.
-				?? (t.steps.some((st) => isTestWritingStep(st.text)) ? testFileFor(this.mainClassFile()) : undefined);
+				?? (t.steps.some((st) => isTestWritingStep(st.text)) || asksForTests(t.title) ? testFileFor(this.mainClassFile()) : undefined);
 			if (!file) return t;
 			repairs.push(`${t.id} writes ${file} for ${asked.join(", ")}: it is met when that file has tests and they pass after your latest change.`);
 			return { ...t, checks: [...(t.checks ?? []), { kind: "test" as const, file, name: "*" }] };
 		});
+	}
+
+	/** A run on an input the check writes itself: its good row must print, and none of its rows with a blank cell. */
+	private blankRowsCheck(sim: NonNullable<ReturnType<HarnessLoop["simulation"]>>, run: string): CompletionCheck | undefined {
+		const file = sim.inputs.find((f) => /\.csv$/i.test(f));
+		const data = file ? sim.rowsOf(file) : undefined;
+		const good = data?.rows.find((r) => renderRow(sim.fmt, r.values) !== undefined)?.values;
+		const text = sim.fmt.args.filter((a) => !a.size).map((a) => a.column.toLowerCase());
+		if (!data || !good || !text.length) return undefined;
+		const cells = (row: Record<string, string>) => data.header.map((h) => row[h.toLowerCase()] ?? "").join(",");
+		const blanks = [...new Set(text)].map((c) => ({ ...good, [c]: "" }));
+		const lines = [data.header.join(","), cells(good), ...blanks.map(cells)];
+		// Plain cells only: a quote or a comma inside one would need the program's own quoting rules.
+		if (lines.some((l) => /["'\\%]/.test(l) || l.split(",").length !== data.header.length)) return undefined;
+		const printed = renderRow(sim.fmt, good)!;
+		const input = "target/rows-with-blanks.csv";
+		return {
+			kind: "run",
+			// After the build, so it shares that step with the other checks (runChecks runs a shared first step once).
+			command: `${run} ${input}`.replace(/ && (?=java )/, () => ` && printf '%s\\n' ${lines.map((l) => `'${l}'`).join(" ")} > ${input} && `),
+			expect: [printed],
+			exit: "zero",
+			lines: [printed],
+			rows: [printed, ...blanks.flatMap((b) => renderRow(sim.fmt, b) ?? [])],
+		};
 	}
 
 	/** The one requirement a check shows. A run with no arguments shows the one about running without any: it has no flag
@@ -1946,7 +1996,10 @@ export class HarnessLoop {
 		const root = this.deps.workspaceRoot;
 		const main = check.kind === "run" && covered.length > 1 && root ? mainClass(root, workspaceFiles(root)) : undefined;
 		const none = main && check.kind === "run" && runsWithoutArgs(check.command, main) ? covered.find((r) => r.id !== "done" && /\bno arguments?\b/i.test(r.text)) : undefined;
-		return none?.id ?? checkRequirement(check, covered);
+		const args = main && check.kind === "run" ? programArgs(check.command, main) ?? [] : [];
+		return none?.id ?? covered.find((r) => args.some((a) => refusedExtension(r.text, a)))?.id ?? checkRequirement(check, covered)
+			// Neither a flag nor quoted text: a run on a CSV file shows the requirement about reading CSV by its header.
+			?? (args.some((a) => /\.csv$/i.test(a)) ? covered.find((r) => r.id !== "done" && /\bcsv\b/i.test(r.text) && /\bheader (?:row|name)/i.test(r.text))?.id : undefined);
 	}
 
 	/** Each run check judges one requirement: the plan's own checks get the one they show. */
@@ -2084,6 +2137,13 @@ export class HarnessLoop {
 			// A requirement about reading CSV by its header: the request's CSV input, with the rows it must print. The example
 			// runs it too, but for "done means"; r3 of the CSV request had no check of its own (ab2-full, ab2-minimal).
 			if (/\bcsv\b/i.test(req.text) && /\bheader (?:row|name)/i.test(req.text) && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([...inputs], rowsOnly));
+			// Rows with a blank cell: no input the project has holds one, so the check writes its own (a good row, then the
+			// same row with each text column blank in turn) under the build folder and runs that. 60 recorded runs had nothing
+			// to show this requirement by.
+			if (skipsBlankRows(req.text)) {
+				const blank = this.blankRowsCheck(sim, run);
+				if (blank) made.push(blank);
+			}
 			// The request says the count is reported, not how: the check asks for "<N> duplicate", which every plain
 			// wording carries ("Dropped 1 duplicate", "1 duplicate githuburl dropped"), and the note states it up front.
 			if (sim.rules.dedupe && sim.rules.reportDropped && /appears again is dropped/i.test(req.text)) {
@@ -2096,9 +2156,9 @@ export class HarnessLoop {
 			if (/\.xlsx\b/i.test(req.text) && sim.defaultInput && /\.xlsx$/i.test(sim.defaultInput) && !runs.some((c) => /\.xlsx\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([sim.defaultInput], rowsOnly));
 			// "Any other extension is a clear error with non-zero exit": a path with an extension the request does not
 			// name, expected to fail and to name the path (r25: the eval runs one, the plan never did).
-			if (/\bother extension\b/i.test(req.text) && /non-?zero exit|\bexits? (?:with )?(?:a )?non-?zero/i.test(req.text)) {
+			if (refusedExtension(req.text, "a.kronyx")) {
 				const known = new Set([...req.text.matchAll(/\.([a-z0-9]{2,5})\b/gi)].map((m) => m[1]!.toLowerCase()));
-				const odd = (arg: string) => { const ext = /\.([a-z0-9]+)$/i.exec(arg)?.[1]?.toLowerCase(); return !!ext && !known.has(ext); };
+				const odd = (arg: string) => !!refusedExtension(req.text, arg);
 				if (!runs.some((c) => (programArgs(c.command, sim.main) ?? []).some(odd))) {
 					const bad = known.has("txt") ? "input.dat" : "input.txt";
 					// Expect the extension, which the path and any message about it both carry: the request asks for "a

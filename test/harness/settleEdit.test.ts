@@ -49,6 +49,13 @@ describe("a copy of the neighbouring lines is dropped", () => {
 		expect(w.text().split("Unknown option").length).toBe(2);
 		expect(w.text()).toContain("String name = arg.trim();");
 	});
+	it("every copy one edit script leaves (adv-nemotron-v10-plan-r32 left two)", async () => {
+		const w = workspace();
+		const twice = (l: string) => ({ old_text: l, new_text: `${l}\n            ${l}` });
+		const r = await w.call("edit_file", { edits: [twice('System.out.println("file " + arg);'), twice('System.err.println("Unknown option: " + arg);'), { old_text: "class T {", new_text: "final class T {" }] });
+		expect(r.out.split("the harness kept one copy").length).toBe(3);
+		expect(w.text()).toBe(SRC.replace("class T", "final class T"));
+	});
 	it("two equal statements that are both the model's own words stay", () => {
 		expect(copiedBlock(["class T {", "}"], ["class T {", "    int first = next();", "    builder.append(x);", "    builder.append(x);", "    int last = next();", "}"])).toBeUndefined();
 	});

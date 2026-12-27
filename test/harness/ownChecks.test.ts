@@ -1,6 +1,7 @@
 /** Which requirements have a check of their own must not depend on how the model wrote its plan (nemotron adv-pkg-r42:
  *  one task claimed r1–r7 with three checks). Runs the real loop on a small project with the eval's input rows. */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,9 +11,9 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { project } from "../../src/harness/core/projections";
 import { repairClassNames } from "../../src/harness/planning/planChecks";
-import { unprintedExpects } from "../../src/harness/tools/expectedOutput";
+import { skipsBlankRows, unprintedExpects } from "../../src/harness/tools/expectedOutput";
 import { asksForTests } from "../../src/harness/tools/requirementCheck";
-import { judgeRequirement } from "../../src/harness/tools/completionChecks";
+import { judgeRequirement, runCheckOutcome } from "../../src/harness/tools/completionChecks";
 import { resolveRunControl } from "../../src/harness/control/resolve";
 
 const MAIN = "src/main/java/x/Estimator.java";
@@ -147,6 +148,38 @@ describe("found by replaying the recorded plans", () => {
 		const plan = [{ ...ONE_TASK[0]!, checks: [...ONE_TASK[0]!.checks, { kind: "run", command: `${JAVA} x.Estimerr repos.csv 2>&1 | grep -i error || true`, expect: [] }] }];
 		const all = (await board(plan)).flatMap((t) => t.checks ?? []);
 		expect(JSON.stringify(all)).not.toContain("|| true");
+	});
+	const CSV_TASK = `Add CSV input. Reader.java stays unchanged. Requirements:
+1. Estimator.main reads the path it is given.
+2. .csv uses a new reader; any other extension prints a clear error message and exits non-zero.
+3. Rows with missing required values are skipped, matching the Excel path's blank handling.
+Done means: running the program on repos.csv prints the expected rows.`;
+	const csvPlan = (checks: unknown[]) => [{ id: "t1", title: "CSV", acceptance: { kind: "none" }, covers: ["r1", "r2", "r3"], steps: [STEP], checks }];
+	it("blank rows get an input of their own, and only the good row may print (60 recorded runs had no check)", async () => {
+		const [check] = runsFor(await board(csvPlan([{ kind: "run", command: `${JAVA} x.Estimator repos.csv`, expect: ["alpha"] }]), CSV_TASK), "r3");
+		expect(check!.command).toMatch(/^mvn .* && printf '%s\\n' .* > target\/rows-with-blanks\.csv && java .* x\.Estimator target\/rows-with-blanks\.csv$/);
+		// The file it writes, by running that step.
+		mkdirSync(path.join(root, "target"));
+		execFileSync("sh", ["-c", check!.command.split(" && ").find((x) => x.startsWith("printf"))!], { cwd: root });
+		expect(readFileSync(path.join(root, "target/rows-with-blanks.csv"), "utf8")).toBe("githuburl,reponame,filesize\nhttps://g/alpha,alpha,512KB\nhttps://g/alpha,,512KB\n,alpha,512KB\n");
+		const good = "[alpha](https://g/alpha),alpha,512.00 KB";
+		expect(runCheckOutcome(check!, true, good).ok).toBe(true);
+		expect(runCheckOutcome(check!, true, `${good}\n[](https://g/alpha),,512.00 KB`).ok).toBe(false);
+		expect(runCheckOutcome(check!, true, `${good}\n[alpha](),alpha,512.00 KB`).ok).toBe(false);
+	});
+	it("a refused file must fail, in the program's own words; an input nobody makes is not run (ab2-minimal-r2)", async () => {
+		const tasks = await board(csvPlan([
+			{ kind: "run", command: `${JAVA} x.Estimator bad.xyz`, expect: [".xyz is not supported. Please use .csv or .xlsx."] },
+			{ kind: "run", command: `${JAVA} x.Estimator nowhere.csv`, expect: ["eta"] },
+		]), CSV_TASK);
+		const all = tasks.flatMap((t) => (t.checks ?? []).filter((c): c is Run => c.kind === "run"));
+		expect(all.find((c) => c.command.includes("bad.xyz"))).toMatchObject({ expect: ["xyz"], exit: "nonzero" });
+		expect(all.some((c) => c.command.includes("nowhere.csv"))).toBe(false);
+	});
+	it("a requirement about bad values is not one about blank cells", () => {
+		expect(skipsBlankRows("Rows with missing required values are skipped")).toBe(true);
+		expect(skipsBlankRows("Skip rows whose name is blank")).toBe(true);
+		expect(skipsBlankRows("A row whose filesize cannot be parsed is skipped")).toBe(false);
 	});
 	it("a word that only says how is not expected output", () => {
 		const request = "--sort=name sorts by reponame case-insensitively. A bad row is reported on stderr as malformed. The header is `githuburl`.";
