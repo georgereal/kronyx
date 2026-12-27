@@ -38,6 +38,7 @@ import type { SyntaxCheck, SyntaxResult } from "../src/languages";
 import { javaSyntax } from "../src/languages/java/javaSyntax";
 import { workspaceCopy } from "./engine";
 import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
+import { packLogs } from "./packLogs";
 import { replayRun, turnsOf } from "./stepReplay";
 
 export type Rule = "edits" | "voice" | "loops" | "checks";
@@ -459,6 +460,12 @@ async function main(): Promise<void> {
 	writeFileSync(path.join(dir, "latest.json"), JSON.stringify(report));
 	if (args.includes("--save")) writeFileSync(basePath, JSON.stringify(report));
 	console.log(`${text}\n\nReport with examples: ${path.join(dir, "report.md")}${args.includes("--save") ? "\nSaved as the baseline." : ""}`);
+	if (args.includes("--no-pack")) return;
+	// A case id is `<run>@<where>`; a log that could not be read is the one most worth sending.
+	const byKind = new Map([...kinds].map(([k, cs]) => [k, cs.map((c) => c.id.slice(0, c.id.lastIndexOf("@")))] as const));
+	if (report.skipped.length) byKind.set("unreadable", report.skipped.map((x) => x.slice(0, x.indexOf(": "))));
+	const packed = byKind.size ? packLogs({ out: path.join(dir, "failed-logs.zip"), report: path.join(dir, "report.md"), kinds: byKind, fileOf: new Map(logs.map((l) => [l.run, l.file])), ...(project ? { project } : {}) }) : "nothing failed, so no logs to pack";
+	console.log(typeof packed === "string" ? `Failed logs: ${packed}` : `Logs of the failing cases: ${packed.file} (${packed.logs} of ${packed.of} logs, ${(packed.bytes / 1024 / 1024).toFixed(1)} MB${packed.projectFiles ? `, with ${packed.projectFiles} files of the eval project` : ""}). It holds the runs' prompts and code; keys are blanked.`);
 }
 
 if (process.argv[1] && /replayScore\.(m?js|ts)$/.test(process.argv[1])) main().catch((err) => { console.error(err instanceof Error ? err.message : err); process.exit(1); });
