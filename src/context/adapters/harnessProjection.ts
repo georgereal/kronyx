@@ -134,6 +134,9 @@ function boardCheck(c: CompletionCheck): string {
 	return `run \`${shortCommand(c.command, 100)}\` expects ${c.expect.map((e) => `"${clip(e, 60)}"`).join(", ")}${exit}`;
 }
 
+/** The plan was asked for as plain text (planning/planText.ts). */
+const planIsText = (state: HarnessState): boolean => state.messages.some((m) => m.kind === "system" && m.rule === "plan.first" && m.text.includes("\nTASK 1:"));
+
 /** Task board as text, or undefined when there are no tasks. With runId, only that run's tasks. */
 export function taskBoard(state: HarnessState, runId?: string): string | undefined {
 	const { ledger } = state;
@@ -150,6 +153,7 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		// A refused plan that is pinned (below) is not repeated here: the pin carries its refusal once.
 		const pinned = unresolvedPlanCalls(state.messages).size > 0;
 		const why = refused && !refused.ok && !pinned ? `\n\nYour last plan (seq ${refused.seq}) was refused:\n${refused.output.split("\n").filter((l) => /^- /.test(l)).slice(0, 10).join("\n") || refused.output.slice(0, 600)}` : "";
+		if (planIsText(state)) return "Task board: no plan yet.";
 		return `Task board: no plan yet.${why}\n\nWrite your plan with one task_replace — the harness mints the task ids.${state.requirements?.keyed ? "" : requirementsOf(state)}`;
 	}
 	// Stale tasks belong to superseded plan versions — task_replace mints new
@@ -2424,7 +2428,21 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 	return `Next: ${rounds} rounds of small edits have not changed this result, so replace the code behind it as one block. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${rowGapFacts(lacks, printed)}${numberCause(state, mine, printed, inputs)} The likely place is ${at.name} line ${at.line}; if it is not, say which line it is. Send replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
 }
 
+/** Every requirement of the request is shown met, by results newer than the last change to what a run gives. */
+export function allRequirementsMet(state: HarnessState, inputs: Map<string, unknown>): boolean {
+	const reqs = state.requirements;
+	if (!reqs?.keyed || !reqs.items.length) return false;
+	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.filter((w) => changesRun(w.path)).map((w) => w.seq));
+	return lastWrite >= 0 && reqs.items.every((r) => reqs.status[r.id]?.status === "met" && reqs.status[r.id]!.seq > lastWrite);
+}
+
+/** The requirements are the finish line, not the plan's own steps. csv-nemotron-r40 met all of them at T23 with the tests
+ *  green; Next went on with "2 a … run the tests and fix the first failing test", and 17 turns later the budget ended a
+ *  finished run. */
+const FINISH = "Next: the work is done. Every requirement is shown met by its check, and nothing has changed since. Reply with a short summary to finish; steps still open on the board need nothing more. Only if the request names something no check looks at, such as a test it asks for that is not there, add that first.";
+
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
+	if (allRequirementsMet(state, inputs)) return FINISH;
 	const core = nextMoveCore(state, inputs, runId);
 	if (!core) return core;
 	const move = repeatedFailureMove(state, inputs, core) ?? core;
@@ -2530,7 +2548,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const last = runs.filter((r) => !r.masked).at(-1);
 		return !!last && !last.ok && writes.some((w) => isSourceEditPath(w.path)) && !!failedBuildMove(state, inputs, 0);
 	};
-	if (!ids.length) return planFirstOwed(state) && !broken() ? `Next: send your plan — one task_replace call.${hasFacts ? " The project facts above hold every file and input it needs; no read comes first." : ""}` : editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, 0));
+	if (!ids.length) return planFirstOwed(state) && !broken() ? `Next: ${planIsText(state) ? "write your plan, in the form shown above" : "send your plan — one task_replace call"}.${hasFacts ? " The project facts above hold every file and input it needs; no read comes first." : ""}` : editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, 0));
 	const tasks = ids.map((id) => state.ledger.tasks[id]!).filter((t) => t.status !== "stale");
 	const since = Math.min(...tasks.map((t) => t.createdSeq ?? 0));
 	const { runs, writes } = verificationTimeline(state, inputs);

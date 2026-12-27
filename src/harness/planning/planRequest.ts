@@ -118,12 +118,12 @@ export function planProblems(o: {
 	if (missing.length) problems.push(`No task covers ${missing.map((r) => r.id).join(", ")}.`);
 	const known = new Set(o.tasks.map((t) => t.id));
 	const unexplained = o.tasks.filter((t) => t.dependsOn.some((d) => known.has(d)) && !t.needs?.trim());
-	if (unexplained.length) problems.push(`${unexplained.map((t) => t.id).join(", ")} ${unexplained.length === 1 ? "waits" : "wait"} for other tasks without saying what for: name the method or data in "needs", or take the dependency out.`);
+	if (unexplained.length) problems.push(`${unexplained.map((t) => t.id).join(", ")} ${unexplained.length === 1 ? "waits" : "wait"} for other tasks without saying what for: name the method or data it uses, or take the dependency out.`);
 	const empty = (["reuse", "shared", "risk"] as const).filter((k) => !o.analysis?.[k]);
 	// Asked for again only with something else to fix: a good set of tasks is not sent back for its prose.
-	if (empty.length && problems.length) problems.push(`"analysis" ${o.analysis ? `leaves out ${empty.join(" and ")}` : "is missing"}: write it first, the tasks follow from it.`);
+	if (empty.length && problems.length) problems.push(`The analysis ${o.analysis ? `leaves out ${empty.join(" and ")}` : "(reuse, shared, risk) is missing"}: write it first, the tasks follow from it.`);
 	return problems;
 }
 
-export const planReturned = (problems: readonly string[]): string =>
-	`Not on the board yet. The plan needs a second look:\n${problems.map((p) => `- ${p}`).join("\n")}\nSend the whole plan again with these changed: one task_replace.`;
+export const planReturned = (problems: readonly string[], text = false): string =>
+	`Not on the board yet. The plan needs a second look:\n${problems.map((p) => `- ${p}`).join("\n")}\nSend the whole plan again with these changed: ${text ? "every task, in the same form" : "one task_replace"}.`;

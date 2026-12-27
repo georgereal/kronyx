@@ -1,0 +1,182 @@
+/** A plan as plain lines, and a run that ends when its requirements are met (plan-score and csv-nemotron-r40, 2026-12-27). */
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { isGood, planOnce, render } from "../../eval/planScore";
+import { resolveRunControl } from "../../src/harness/control/resolve";
+import { defaultBehavior } from "../../src/harness/core/behavior";
+import type { ModelPort, ModelRequest, SessionEvent, ToolCall, ToolPort } from "../../src/harness/core/contracts";
+import { MemoryEventLog } from "../../src/harness/core/eventLog";
+import { HarnessLoop } from "../../src/harness/core/loop";
+import { project } from "../../src/harness/core/projections";
+import { parseTaskReplaceInput } from "../../src/harness/core/taskLedger";
+import { CommandVerifier } from "../../src/harness/defaults/verifier";
+import { planProblems, withRunCommands } from "../../src/harness/planning/planRequest";
+import { parsePlanText, planTextRequest } from "../../src/harness/planning/planText";
+
+const TASK = `Extend Main into a report tool. Requirements:
+1. main reads the .csv path it is given and prints one line per row.
+2. A url that appears again is dropped.
+3. --sort=size sorts by byte size descending.
+4. --top=N keeps only the first N rows after sorting.
+5. Add JUnit tests for the dedupe and the sort.
+6. mvn -q compile succeeds and mvn test passes.
+Done means: running the program on repos.csv prints the rows.`;
+const TEXT = `Here is the plan.
+
+**REUSE:** Reader.read() prints rows and returns nothing.
+**SHARED:** List<Row>, made by task 1.
+**RISK:** Sizes come with suffixes;
+print one parsed row first.
+
+### TASK 1: Read the csv into rows
+COVERS: r1
+NEEDS: nothing
+DO: Add Row and readCsv(path) to Main.java
+CHECK: \`java -cp target/classes x.Main repos.csv\` -> "alpha"
+
+2. TASK 2: Drop repeated urls
+- COVERS: r2
+- NEEDS: task 1, for List<Row>
+- DO:
+  - Add dedupe to Main.java
+  - Call it from main
+- CHECK: repos.csv -> prints each url only one time
+
+TASK 3: Sort and top
+Covers: r3, r4
+Needs: task 1 for List<Row>
+Do: Add the options to Main.java
+Check: repos.csv --sort=size --top=1 -> "beta"
+Check: repos.csv --sort=colour -> fails with "colour"
+
+TASK 4: Tests
+COVERS: r5
+NEEDS: tasks 2 and 3, for dedupe and the sort
+DO: Write MainTest.java
+TEST: MainTest.dedupes`;
+
+function workspace(): string {
+	const root = mkdtempSync(path.join(tmpdir(), "plantext-"));
+	mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
+	writeFileSync(path.join(root, "pom.xml"), "<project><build></build></project>");
+	writeFileSync(path.join(root, "src/main/java/x/Main.java"), "package x;\npublic class Main {\n  public static void main(String[] args) { }\n}\n");
+	writeFileSync(path.join(root, "repos.csv"), "url,name,size\nhttps://g/alpha,alpha,512KB\nhttps://g/beta,beta,1.5 MB\n");
+	return root;
+}
+const behaviorOf = () => ({ ...defaultBehavior(), control: resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" }) });
+type Move = string | ToolCall[];
+const modelOf = (moves: Move[], requests: ModelRequest[] = []): ModelPort => ({
+	async complete(request) { requests.push(request); const m = moves.shift() ?? "Done."; return { text: typeof m === "string" ? m : "", toolCalls: typeof m === "string" ? [] : m, usage: { inputTokens: 100, outputTokens: 50, cachedTokens: 0 } }; },
+});
+async function run(moves: Move[], o: { task?: string; checks?: (command: string) => { ok: boolean; output: string }; maxTurns?: number } = {}) {
+	const requests: ModelRequest[] = [];
+	const root = workspace();
+	const green = "Tests run: 1, Failures: 0, Errors: 0\n[INFO] BUILD SUCCESS";
+	const answer = o.checks ?? (() => ({ ok: true, output: green }));
+	const tools: ToolPort = {
+		specs: () => ["write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} })),
+		execute: async (name, input) => {
+			const i = input as { path?: string; content?: string; command?: string };
+			if (name !== "write_file") return answer(i.command!);
+			mkdirSync(path.dirname(path.join(root, i.path!)), { recursive: true });
+			writeFileSync(path.join(root, i.path!), i.content!);
+			return { ok: true, output: `Created ${i.path} (1 lines).` };
+		},
+	};
+	const log = new MemoryEventLog(() => 1);
+	const outcome = await new HarnessLoop({ runId: "r", log, model: modelOf(moves, requests), tools, verifier: new CommandVerifier(async (c) => answer(c)), postEditCheck: async () => ({ ok: true, output: green, command: "mvn -q test-compile" }), workspaceRoot: root, writable: true, behavior: behaviorOf(), limits: { maxTurns: o.maxTurns ?? 4 } } as ConstructorParameters<typeof HarnessLoop>[0]).run(o.task ?? TASK, undefined, undefined, { plan: true });
+	const events = await log.read();
+	return { outcome, events, requests, notes: (rule: string) => events.flatMap((e) => (e.type === "steer.note" && e.rule === rule ? [e.text] : [])), plans: events.filter((e): e is Extract<SessionEvent, { type: "tool.finished" }> => e.type === "tool.finished" && e.name === "task_replace") };
+}
+
+describe("a plan in plain text", () => {
+	const options = { args: true, program: "Main", testFile: (n: string) => `src/test/java/x/${n}.java` };
+	it("reads what models really write: bold, headings, lists, wrapped lines, a whole command", () => {
+		const plan = parsePlanText(TEXT, options)!;
+		expect(plan.analysis.risk).toBe("Sizes come with suffixes; print one parsed row first.");
+		expect(plan.tasks.map((t) => [t.id, t.covers.join(), t.dependsOn.join(), t.steps.length])).toEqual([["t1", "r1", "", 1], ["t2", "r2", "t1", 2], ["t3", "r3,r4", "t1", 1], ["t4", "r5", "t2,t3", 1]]);
+		expect(plan.tasks[0]!.checks).toEqual([{ kind: "run", args: "repos.csv", expect: ["alpha"] }]);
+		// A description is not output: no check rather than one that cannot pass.
+		expect(plan.tasks[1]!.checks).toEqual([]);
+		expect(plan.tasks[2]!.checks).toContainEqual({ kind: "run", args: "repos.csv --sort=colour", expect: ["colour"], exit: "nonzero" });
+		expect(plan.tasks[3]).toMatchObject({ needs: "tasks 2 and 3, for dedupe and the sort", checks: [{ kind: "test", file: "src/test/java/x/MainTest.java", name: "MainTest#dedupes" }] });
+	});
+	it("its own example reads back whole and would be taken", () => {
+		const shown = planTextRequest(true);
+		const plan = parsePlanText(shown.slice(shown.indexOf("REUSE: Gzip")), { ...options, program: "LogTool" })!;
+		expect(plan.tasks.map((t) => t.dependsOn.join())).toEqual(["", "t1", "t1", "t1,t3"]);
+		expect(plan.tasks.every((t) => t.checks.length && t.steps.length)).toBe(true);
+		expect(planProblems({ tasks: parseTaskReplaceInput(withRunCommands(plan, "run")).tasks, analysis: plan.analysis, requirements: ["r1", "r2", "r3", "r4", "r5"].map((id) => ({ id, text: "" })) })).toEqual([]);
+	});
+	it("circles, unknown tasks, a plan started over, no reason, no plan", () => {
+		expect(parsePlanText("TASK 1: a\nNEEDS: task 2, for x data\nTASK 2: b\nNEEDS: task 1 for y data; task 9", options)!.tasks.map((t) => t.dependsOn)).toEqual([["t2"], []]);
+		expect(parsePlanText("TASK 1: old\nCOVERS: r1\nTASK 2: old\nTASK 1: new\nCOVERS: r2", options)!.tasks.map((t) => [t.title, t.covers.join()])).toEqual([["new", "r2"]]);
+		expect(parsePlanText("TASK 1: a\nNEEDS: task 2\nTASK 2: b", options)!.tasks[0]!.needs).toBeUndefined();
+		expect(parsePlanText("I will first read the file, then write the code.", options)).toBeUndefined();
+	});
+	it("goes from the reply to the board, with no tool offered and no JSON asked for", async () => {
+		const { events, requests, plans } = await run([TEXT]);
+		expect(requests[0]!.tools).toEqual([]);
+		const asked = JSON.stringify(requests[0]!.messages);
+		expect(asked).toContain("write your plan, in the form shown above");
+		// The note filter reads "TASK 2: Read …" as an order: the form has to arrive as it was written.
+		expect(asked).toContain(JSON.stringify(planTextRequest(true)).slice(1, -1));
+		expect(asked).not.toContain("task_replace");
+		expect(plans.map((r) => r.ok)).toEqual([true]);
+		const tasks = project(events).ledger.tasks;
+		expect(tasks.t2).toMatchObject({ dependsOn: ["t1"], needs: "task 1, for List<Row>" });
+		expect(JSON.stringify(tasks.t3!.checks)).toMatch(/x\.Main repos\.csv --sort=size --top=1/);
+		expect(requests[1]!.tools.length).toBeGreaterThan(0);
+	});
+	it("a poor plan goes back once in the same form; a reply with no plan is asked again", async () => {
+		const poor = await run(["TASK 1: Everything\nCOVERS: r1, r2, r3, r4\nDO: Rewrite Main.java", TEXT]);
+		expect(poor.notes("plan.returned")[0]).toMatch(/one task for 5 requirements[\s\S]*every task, in the same form/);
+		expect(JSON.stringify(poor.requests[1]!.messages)).toContain("TASK 2: Read a .gz file");
+		expect(poor.plans.map((r) => r.ok)).toEqual([true]);
+		const chat = await run(["Sure, let me look at the code first.", TEXT]);
+		expect(chat.notes("plan.returned")[0]).toContain("holds no plan");
+		expect(chat.plans.map((r) => r.ok)).toEqual([true]);
+	});
+	it("the plan score reads text plans and shows what a poor one looked like", async () => {
+		const good = await planOnce({ model: modelOf([TEXT]), behavior: behaviorOf() as never, root: workspace(), task: TASK });
+		expect(good).toMatchObject({ sent: 1, uncovered: [], analysis: true });
+		expect(isGood(good)).toBe(true);
+		const none = await planOnce({ model: modelOf(["Let me think.", "Hmm.", "Hmm.", "Hmm."]), behavior: behaviorOf() as never, root: workspace(), task: TASK });
+		expect(none.error).toBe("no plan was accepted");
+		expect(render("s", "m", [none])).toContain("Let me think.");
+	});
+});
+
+describe("a run ends when its requirements are met, not when its plan's steps are", () => {
+	const SMALL = `Extend Main. Requirements:
+1. main prints the url column of the .csv it is given.
+2. mvn -q compile succeeds and mvn test passes.`;
+	// Step s2 has no call that closes it: the board alone would keep the run going, as csv-nemotron-r40's did.
+	const PLAN: ToolCall[] = [{ callId: "p", name: "task_replace", input: { tasks: [{ id: "t1", title: "Print the urls", covers: ["r1"], acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Rewrite Main.java", signal: { tool: "write_file", path: "src/main/java/x/Main.java" } }, { id: "s2", text: "Add a helper to Extra.java", signal: { tool: "write_file", path: "src/main/java/x/Extra.java" } }], checks: [{ kind: "run", command: "java -cp target/classes x.Main repos.csv", expect: ["https://g/alpha"] }] }] } }];
+	const WRITE: ToolCall[] = [{ callId: "w", name: "write_file", input: { path: "src/main/java/x/Main.java", content: "package x;\npublic class Main { public static void main(String[] a) { System.out.println(\"https://g/alpha\"); } }\n" } }];
+	const test = (n: number): ToolCall[] => [{ callId: `m${n}`, name: "run_command", input: { command: "mvn -q test" } }];
+	const answers = (c: string) => ({ ok: true, output: /x\.Main/.test(c) ? "https://g/alpha\nhttps://g/beta" : "Tests run: 1, Failures: 0, Errors: 0\n[INFO] BUILD SUCCESS" });
+	const met = (events: readonly SessionEvent[]) => Object.values(project(events).requirements!.status).every((s) => s.status === "met");
+
+	it("says the work is done, then closes the board and ends, though the model keeps running the tests", async () => {
+		const r = await run([PLAN, WRITE, test(1), test(2), "It prints the urls; the tests pass.", test(3), test(4)], { task: SMALL, checks: answers, maxTurns: 12 });
+		expect(met(r.events)).toBe(true);
+		expect(r.outcome.status).toBe("completed");
+		expect(r.requests).toHaveLength(5);
+		expect(JSON.stringify(r.requests[3]!.messages.at(-1))).toContain("the work is done");
+		expect(r.requests[4]!.tools.map((t) => t.name)).not.toContain("run_command");
+		expect(Object.values(project(r.events).ledger.tasks).filter((t) => t.origin !== "divergence").map((t) => t.status).filter((s) => s === "pending" || s === "in_progress")).toEqual([]);
+	});
+	it("a stop with everything met is accepted, whatever steps are open", async () => {
+		const r = await run([PLAN, WRITE, test(1), "Done: it prints the urls."], { task: SMALL, checks: answers, maxTurns: 12 });
+		expect(r.outcome.status).toBe("completed");
+		expect(r.requests).toHaveLength(4);
+	});
+	it("a requirement that is not met keeps the run going", async () => {
+		const r = await run([PLAN, WRITE, test(1), "Done."], { task: SMALL, checks: (c) => (/x\.Main/.test(c) ? { ok: true, output: "nothing" } : answers(c)), maxTurns: 6 });
+		expect(r.outcome.status).not.toBe("completed");
+		expect(r.notes("finish.requirements-met")).toEqual([]);
+	});
+});

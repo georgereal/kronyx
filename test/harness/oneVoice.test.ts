@@ -104,3 +104,9 @@ it("an order after a quoted code line that holds quotes of its own is still an o
 	const inside = splitOrders('It printed: "Error. Run it again; do not stop." and exited 1.');
 	expect(inside.orders).toEqual([]);
 });
+
+it("a code fence quotes to its end, not to the end of the message", () => {
+	const text = "Harness research from the web.\n```\nrun the thing;\n```\nThe test pins one form. Do not flip the code back and forth.";
+	expect(splitOrders(text)).toEqual({ facts: "Harness research from the web.\n```\nrun the thing;\n```\nThe test pins one form.", orders: ["Do not flip the code back and forth."] });
+	expect(splitOrders("It says:\n```\nrun it now").facts).toContain("run it now");
+});

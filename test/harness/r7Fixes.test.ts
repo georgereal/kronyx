@@ -229,7 +229,7 @@ describe("every request ends with the next move", () => {
 	it("the forced plan turn's request ends with the plan as the next move", async () => {
 		const { loop, requests } = run([]);
 		await loop.run(TASK, undefined, undefined, { plan: true });
-		expect(last(requests[0])).toMatch(/^Next: send your plan — one task_replace call\. The project facts above hold every file/);
+		expect(last(requests[0])).toMatch(/^Next: write your plan, in the form shown above\. The project facts above hold every file/);
 	});
 });
 

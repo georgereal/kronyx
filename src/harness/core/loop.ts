@@ -27,6 +27,7 @@ import {
 	type LoopDetectorConfig,
 	type ModelPort,
 	type ModelRequest,
+	type ModelResponse,
 	type ReasoningEffort,
 	type SessionEvent,
 	type Task,
@@ -57,7 +58,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -93,6 +94,7 @@ import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { changesRun, checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
+import { parsePlanText, planTextRequest } from "../planning/planText";
 import { parseAnalysis, planProblems, planRequest, planReturned, withRunCommands } from "../planning/planRequest";
 import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
@@ -801,7 +803,7 @@ export class HarnessLoop {
 		await this.emit({
 			type: "steer.note",
 			rule: "plan.first",
-			text: keyed ? planRequest(this.programRunCommand()) : `The project facts above were read for you, and they are current: do not read those files again. Your first call is the plan: one task_replace with a flat set of tasks that do the work, tests after the code they test (dependsOn), and where a requirement needs data from a file that must stay unchanged, a step that says how the code gets it (the facts say what that file returns), each with the files it changes and an acceptance command`,
+			text: keyed ? (this.behavior.planForm === "json" ? planRequest(this.programRunCommand()) : planTextRequest(!!this.programRunCommand())) : `The project facts above were read for you, and they are current: do not read those files again. Your first call is the plan: one task_replace with a flat set of tasks that do the work, tests after the code they test (dependsOn), and where a requirement needs data from a file that must stay unchanged, a step that says how the code gets it (the facts say what that file returns), each with the files it changes and an acceptance command`,
 		});
 		return true;
 	}
@@ -810,6 +812,32 @@ export class HarnessLoop {
 	private programRunCommand(): string | undefined {
 		const root = this.deps.workspaceRoot;
 		return root ? runProgramCommand(root, workspaceFiles(root)) : undefined;
+	}
+
+	/** Why the last plan sent as text did not become a call. */
+	private planTextProblems: string | undefined;
+
+	/** The task_replace call a plan in plain text stands for; the response as it is when it holds no plan, or one that goes
+	 *  back once (planRequest.ts). */
+	private planFromText(response: ModelResponse, turn: number): ModelResponse {
+		const run = this.programRunCommand();
+		const main = this.mainClassFile();
+		const input = parsePlanText(response.text, {
+			args: !!run,
+			...(main ? { program: sourceName(main) } : {}),
+			testFile: (name) => testFileFor(main)?.replace(/[^/]+(\.\w+)$/, `${name}$1`),
+		});
+		if (!input) {
+			this.planTextProblems = `That reply holds no plan. A plan has lines that start with "TASK 1:", "COVERS:", "NEEDS:" and "DO:", as in the form above; no code and no JSON.`;
+			return response;
+		}
+		const problems = this.firstPlanProblems(input, parseTaskReplaceInput(withRunCommands(input, run)).tasks);
+		if (problems.length) {
+			this.planTextProblems = planReturned(problems, true);
+			return response;
+		}
+		const { providerItems: _items, ...rest } = response;
+		return { ...rest, text: "", toolCalls: [{ callId: `plan${turn}`, name: TASK_TOOL_NAMES.replace, input }] };
 	}
 
 	/** The first plan went back once already. */
@@ -2444,6 +2472,8 @@ export class HarnessLoop {
 	 *  after the run's latest source edit. With requirementChecks on, every requirement is judged by the
 	 *  checks of the tasks covering it (PLAN-026); otherwise requirements nothing can check stay open. */
 	private async refreshRequirements(): Promise<void> {
+		// The board is settled: its closed tasks no longer carry the checks that showed the requirements met.
+		if (this.finishing) return;
 		const reqs = this.requirementsOfRun();
 		if (!reqs) return;
 		const since = this.runStartSeqOfRun();
@@ -3001,6 +3031,38 @@ export class HarnessLoop {
 		await this.snapshotExecutionState();
 	}
 
+	/** The turn count when every requirement was first seen met on the current code. */
+	private metSinceTurn: number | undefined;
+	/** The board is settled and the run ends with the model's next reply. */
+	private finishing = false;
+
+	private allMet(): boolean {
+		return this.requirementChecksOn && this.successfulMutations > 0 && allRequirementsMet(this.state, toolInputsByCallId(this.state));
+	}
+
+	/** Ends the plan of a run whose requirements are all met: the project's tests must be green on this code, then the tasks
+	 *  still open close as no longer needed. The plan's steps are how the work was going to be done; the requirements are the
+	 *  work. False when the tests fail (they are then the next thing to fix). */
+	private async finishMet(): Promise<boolean> {
+		const ctx = this.checkContext();
+		const tested = ctx.runs.some((r) => r.seq > ctx.lastEditSeq && runsTests(r.command) && provesPass(r));
+		const command = tested ? undefined : (this.deps.projectTestCommand?.() ?? (this.deps.workspaceRoot ? detectProjectTestCommand(this.deps.workspaceRoot) : undefined));
+		if (command && this.deps.verifier) {
+			const probe = { id: "harness-final", title: "Project tests", acceptance: { kind: "command", command }, dependsOn: [], status: "in_progress", steps: [], evidence: [] } as unknown as Task;
+			const verdict = await this.deps.verifier.check(probe);
+			await this.emit({ type: "steer.note", rule: "acceptance.harness-final", text: `Before the stop, the harness ran the project's tests \`${command}\`: ${verdict.ok ? "PASSED." : `FAILED —\n${renderFailureDigest(verdict.detail, 8) || verdict.detail.slice(0, 1200)}\nThe requirements' own checks pass, so repair what these tests name.`}` });
+			if (!verdict.ok) return false;
+		}
+		this.finishing = true;
+		for (const id of openTasks(this.state.ledger, this.deps.runId)) {
+			const task = this.state.ledger.tasks[id];
+			if (!task || task.origin === "divergence") continue;
+			if (checkTransition(this.state.ledger, id, "done").ok) await this.emit({ type: "task.updated", id, to: "done", reason: "every requirement it covers is shown met" });
+			else await this.emit({ type: "task.updated", id, to: "stale", reason: "no longer needed: every requirement is shown met by its check" });
+		}
+		return true;
+	}
+
 	private async modelCall(): Promise<void> {
 		if (this.deps.pace) await this.deps.pace();
 		if (this.planDelivered) {
@@ -3017,6 +3079,19 @@ export class HarnessLoop {
 			this.planSummarySpent = true;
 			this.stripOnce = true;
 			await this.noteAll([{ rule: "plan.delivered", text: "Plan saved — the run ends with this reply. Write a short summary of what the plan contains and where it lives. Do not implement anything and do not ask questions." }]);
+		}
+		// Every requirement met: one turn to summarize or add what no check looks at, then the run ends with the next reply.
+		if (this.allMet()) {
+			if (this.metSinceTurn === undefined) this.metSinceTurn = this.state.counters.turns;
+			// The closing turn was spent on a call instead of a reply: the run ends all the same.
+			else if (this.finishing) return this.enter("Verify");
+			else if (this.state.counters.turns > this.metSinceTurn && (await this.finishMet())) {
+				this.stripOnce = true;
+				await this.noteAll([{ rule: "finish.requirements-met", text: "Every requirement is shown met and nothing has changed since, so the run ends with this reply: a short summary of what was built and how it was checked." }]);
+			}
+		} else {
+			this.metSinceTurn = undefined;
+			this.finishing = false;
 		}
 		if (this.isWritable()) {
 			const { writes, commands, turns } = this.state.counters;
@@ -3175,13 +3250,15 @@ export class HarnessLoop {
 		const planTool = this.offered.find((t) => t.name === TASK_TOOL_NAMES.replace);
 		const planForced = !stripped && !!planTool && this.behavior.control?.planning.factsFirst === "on" && this.planFirstOwedInLog() && this.planForcedTurns < PLAN_FORCED_TURNS;
 		if (planForced) this.planForcedTurns++;
-		const tools = planForced ? [this.requirementsOfRun()?.keyed ? firstPlanTool(planTool!, !!this.programRunCommand()) : planTool!] : unhidden;
+		// The plan as plain text: no tool is offered, and the harness makes the call from the text (planning/planText.ts).
+		const planAsText = planForced && !!this.requirementsOfRun()?.keyed && this.behavior.planForm !== "json";
+		const tools = planAsText ? [] : planForced ? [this.requirementsOfRun()?.keyed ? firstPlanTool(planTool!, !!this.programRunCommand()) : planTool!] : unhidden;
 		const controls = this.requestControls(planForced);
 		this.turnOutputCap = controls.wire.maxOutputTokens;
 		this.stripOnce = false;
 		// ask_user is always available, even on stripped turns — a model ordered
 		// to write up may instead need the user, and that is a legitimate escape.
-		this.turnTools = new Set([...tools.map((t) => t.name), ASK_USER]);
+		this.turnTools = new Set([...tools.map((t) => t.name), ...(planAsText ? [planTool!.name] : []), ASK_USER]);
 		// Only deliberate narrowing counts — not a search backend being down (web_search hidden for that reason).
 		this.turnNarrowed = stripped || byNumber || editLocked || implementationStartLocked || planForced || hiddenKey !== "";
 		// Recap triggers are consumed here and handed to the strategy, which decides whether they apply (the stateless lifecycle recaps; server-side lifecycles compact remotely).
@@ -3218,7 +3295,7 @@ export class HarnessLoop {
 		const recovered = this.behavior.textToolCalls?.recover(request.response.text, tools);
 		const assembled = recovered?.calls.length
 			? { ...request.response, text: recovered.text, toolCalls: [...request.response.toolCalls, ...recovered.calls.map((c, i) => ({ callId: `txt${turn}_${i}`, name: c.name, input: c.input }))] }
-			: request.response;
+			: planAsText && !request.response.toolCalls.length ? this.planFromText(request.response, turn) : request.response;
 		const identified = identifyCalls(assembled, this.state.outcomes, this.state.lastSeq + 1);
 		// One path form from the moment a call enters the harness: workspace-relative. The projection rebuilds call
 		// inputs from this event, so a raw absolute path here pinned the same file twice in Working files and served
@@ -3264,6 +3341,13 @@ export class HarnessLoop {
 			return;
 		}
 		if (!silentAtCap) this.outputTruncations = 0;
+		// A plan in text that is not on its way to the board: say what to put right, and ask again.
+		if (planAsText && !response.toolCalls.length) {
+			await this.emit({ type: "steer.note", rule: "plan.returned", text: this.planTextProblems ?? "" });
+			this.planTextProblems = undefined;
+			this.lastAnswer = "";
+			return this.enter("ModelCall");
+		}
 		if (await this.checkReplyRepetition(response)) return;
 		const unexecuted = textToolCall(response.text, this.tools);
 		this.lastAnswer = unexecuted || isIntentOnly(response.text) ? "" : response.text.trim();
@@ -7584,6 +7668,9 @@ export class HarnessLoop {
 				return;
 			}
 		}
+		// The model stops, or replies to the closing turn, with every requirement met: the run is complete, whatever steps its
+		// plan still lists.
+		if (this.finishing || (this.allMet() && (await this.finishMet()))) return this.enter("Verify");
 		// Stop-time fallback: a run that wrote code with no command acceptance on its board still gets one
 		// harness verdict — the project's own test command. A fail sends its output back to the model.
 		const fallback = await this.stopFallbackCheck();

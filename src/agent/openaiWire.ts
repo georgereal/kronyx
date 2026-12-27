@@ -270,7 +270,7 @@ export function responsesBody(args: {
 		model: args.model,
 		instructions: args.instructions,
 		input: args.input,
-		tools: args.tools.map((t) => ({ type: "function", name: t.name, ...wireTool(t, args.strictTools) })),
+		...(args.tools.length ? { tools: args.tools.map((t) => ({ type: "function", name: t.name, ...wireTool(t, args.strictTools) })) } : {}),
 		parallel_tool_calls: true,
 		store,
 		stream: true,
@@ -297,10 +297,11 @@ export function chatBody(args: {
 	return {
 		model: args.model,
 		messages: args.messages,
-		tools: args.tools.map((t) => {
+		// No tools: no field. Some providers answer an empty list with a 400.
+		...(args.tools.length ? { tools: args.tools.map((t) => {
 			const w = wireTool(t, args.strictTools);
 			return { type: "function", function: { name: t.name, description: w.description, parameters: w.parameters, ...(w.strict ? { strict: true } : {}) } };
-		}),
+		}) } : {}),
 		stream: true,
 		stream_options: { include_usage: true },
 		...(args.maxTokens ? { max_tokens: args.maxTokens } : {}),

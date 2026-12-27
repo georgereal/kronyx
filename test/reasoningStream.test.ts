@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reduceChat, reduceResponses } from "../src/agent/openaiWire";
+import { chatBody, reduceChat, reduceResponses } from "../src/agent/openaiWire";
 
 function sse(lines: object[]): AsyncIterable<{ event: string; data: string }> {
 	return (async function* () {
@@ -83,4 +83,9 @@ describe("a reply that is mostly blank space", () => {
 		const out = await reduceChat(sse([{ choices: [{ delta: { content: text }, finish_reason: "stop" }] }]), { onText: () => {}, onReasoning: () => {} });
 		expect(out.text).toBe(text);
 	});
+});
+
+it("a turn without tools sends no tools field: some providers refuse an empty list", () => {
+	expect(chatBody({ model: "m", messages: [], tools: [] })).not.toHaveProperty("tools");
+	expect(chatBody({ model: "m", messages: [], tools: [{ name: "a", description: "", inputSchema: { type: "object", properties: {} } }] as never }).tools).toHaveLength(1);
 });

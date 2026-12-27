@@ -81,7 +81,7 @@ describe("the plan request", () => {
 
 describe("a first plan gets one look", () => {
 	it("one task for everything goes back once, with the request still whole; the second plan is taken", async () => {
-		const { events, requests, results } = await run([ONE, PARTS]);
+		const { events, requests, results } = await run([ONE, PARTS], { planForm: "json" });
 		expect(results.map((r) => r.ok)).toEqual([false, true]);
 		expect(results[0]!.output).toMatch(/one task for 5 requirements/);
 		expect(results[0]!.output).toContain("No task covers r5");

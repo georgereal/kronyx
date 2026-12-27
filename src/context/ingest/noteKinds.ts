@@ -120,6 +120,8 @@ const STEER_RULES_LIST = [
 	"plan.doc-sync",
 	"plan.fallback",
 	"plan.first",
+	"plan.returned",
+	"finish.requirements-met",
 	"plan.checks",
 	"plan.owed",
 	"plan.retire",

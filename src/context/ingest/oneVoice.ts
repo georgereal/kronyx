@@ -81,7 +81,7 @@ function orderAfterColon(sentence: string): number {
 }
 
 /** Where quoted file text or program output begins: nothing past it is the harness speaking. */
-const QUOTED_FROM = /^(?:Current content of |<<<|Working-files copy|\[original command output follows\]|--- |```)/;
+const QUOTED_FROM = /^(?:Current content of |<<<|Working-files copy|\[original command output follows\]|--- )/;
 
 /** A numbered file line, the `⋮` between two ranges, or a line of build output: quoted on its own. The harness goes on
  *  speaking after it ("Fix all 3 errors in one edit call" closed 365 recorded build notes, unseen, because the first
@@ -94,7 +94,13 @@ export function splitOrders(text: string, keep?: (order: string) => string | und
 	const cut = lines.findIndex((l) => QUOTED_FROM.test(l));
 	const own = cut < 0 ? lines : lines.slice(0, cut);
 	const orders: string[] = [];
+	// A fence quotes up to its closing one, not to the end of the message: a note after a web excerpt with a code block kept
+	// its orders ("do not flip the code back and forth", csv-nemotron-r41).
+	const fences = own.filter((l) => /^\s*```/.test(l)).length;
+	let fenced = 0;
 	const kept = own.flatMap((line) => {
+		if (/^\s*```/.test(line)) { fenced++; return [line]; }
+		if (fenced % 2 === 1 || (fences % 2 === 1 && fenced === fences)) return [line];
 		if (!line.trim() || QUOTED_LINE.test(line)) return [line];
 		const facts = sentencesOf(line).flatMap((s) => {
 			if (!isOrder(s)) {
@@ -122,6 +128,9 @@ interface Voiced { kind: string; text?: string; rule?: string; seq?: number; ok?
 const STANDING = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Recap of|Build memory|\[earlier |Next\b)/;
 const EDITS = /^(?:edit_file|replace_lines|write_file|insert_lines|append_file|file_editor|apply_patch)$/;
 
+/** The request for a plan as plain text, and what to put right in one. */
+export const isPlanForm = (m: { rule?: string; text?: string }): boolean => m.rule === "plan.returned" || (m.rule === "plan.first" && !!m.text?.includes("\nTASK 1:"));
+
 /** The messages with one voice, and the Next line that speaks for them. With no Next line nothing changes: the notes
  *  are then the only guidance there is. */
 export function oneVoice<M extends object>(messages: readonly M[], next: string | undefined): { messages: M[]; next: string | undefined } {
@@ -131,6 +140,9 @@ export function oneVoice<M extends object>(messages: readonly M[], next: string 
 	const gate: string[] = [];
 	const form: string[] = [];
 	const out = view.flatMap((m, i): M[] => {
+		// The form of a plan, which Next points to ("in the form shown above"): "TASK 2: Read a .gz file" is a line of it, not
+		// an order of the harness.
+		if (m.kind === "system" && m.text && isPlanForm(m)) return [m];
 		if (m.kind === "system" && m.text && !STANDING.test(m.text)) {
 			const { facts, orders } = splitOrders(m.text, (o) => howTo(o, "To fix it"));
 			if (facts === m.text.trim()) return [m];

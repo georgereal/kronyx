@@ -6,6 +6,7 @@
  *   npm run plan-score                                   10 plans of the advanced CSV task
  *   npm run plan-score -- --n=5 --model=<id>             another count or model (default: the Nemotron runs' model)
  *   npm run plan-score -- --scenario=threadestimator-csv-input
+ *   npm run plan-score -- --form=json                    the plan as a tool call instead of plain text
  *
  * Needs .env.eval: KRONYX_EVAL_API_KEY, KRONYX_EVAL_BASE_URL, KRONYX_EVAL_PROVIDER and KRONYX_EVAL_PROJECT_REPO. It costs
  * the tokens of those calls and nothing else. Results: results/plan-score/report.md (with every plan) and plans.json.
@@ -32,8 +33,10 @@ export interface PlanTry {
 	/** The plan that went on the board, as the model sent it. */
 	tasks: RawTask[];
 	analysis: boolean;
-	/** Plans sent before one was taken. */
+	/** Replies it took, the taken one included. */
 	sent: number;
+	/** Each reply as the model wrote it. */
+	raw?: string[];
 	/** Why the first one went back. */
 	returned?: string;
 	/** Requirements about behavior or tests that no task of the model's covers. */
@@ -60,7 +63,8 @@ export function readTry(events: readonly SessionEvent[], seconds: number): PlanT
 	const calls = events.flatMap((e) => (e.type === "model.response" ? e.toolCalls.filter((c) => c.name === "task_replace") : []));
 	const results = new Map(events.flatMap((e) => (e.type === "tool.finished" ? [[e.callId, e] as const] : [])));
 	const taken = calls.find((c) => results.get(c.callId)?.ok);
-	const firstBack = calls.map((c) => results.get(c.callId)).find((r) => r && !r.ok);
+	const returned = events.flatMap((e) => (e.type === "steer.note" && e.rule === "plan.returned" ? [e.text] : []));
+	const firstBack = calls.map((c) => results.get(c.callId)).find((r) => r && !r.ok)?.output ?? returned[0];
 	const raw = (taken?.input as { tasks?: unknown } | undefined)?.tasks;
 	const list: RawTask[] = (Array.isArray(raw) ? raw : typeof raw === "string" ? (() => { try { return JSON.parse(raw) as RawTask[]; } catch { return []; } })() : []).filter((t): t is RawTask => !!t && typeof t === "object");
 	const reqs = project(events).requirements?.items.filter((r) => r.id !== "done" && (isBehaviorRequirement(r) || asksForTests(r.text))).map((r) => r.id) ?? [];
@@ -70,15 +74,15 @@ export function readTry(events: readonly SessionEvent[], seconds: number): PlanT
 	const waiting = list.filter((t) => depsOf(t).length);
 	const depth = (t: RawTask, seen: ReadonlySet<string> = new Set()): number => 1 + Math.max(0, ...depsOf(t).filter((d) => !seen.has(d)).map((d) => depth(list.find((x) => x.id === d)!, new Set([...seen, t.id ?? ""]))));
 	return {
-		tasks: list, analysis: !!parseAnalysis(taken?.input), sent: calls.length,
-		...(firstBack ? { returned: firstBack.output.slice(0, 1200) } : {}),
+		tasks: list, analysis: !!parseAnalysis(taken?.input), sent: calls.length + returned.length,
+		...(firstBack ? { returned: firstBack.slice(0, 1200) } : {}),
 		uncovered: taken ? reqs.filter((r) => !list.some((t) => covers(t).includes(r))) : reqs,
 		largest: reqs.length ? Math.max(0, ...list.map((t) => covers(t).length)) / reqs.length : 0,
 		deps: waiting.length, explained: waiting.filter((t) => t.needs?.trim()).length,
 		depth: Math.max(0, ...list.map((t) => depth(t))),
 		outputTokens: events.reduce((n, e) => n + (e.type === "model.response" ? (e.usage?.outputTokens ?? 0) : 0), 0),
 		seconds: Math.round(seconds),
-		...(taken ? {} : { error: calls.length ? "no plan was accepted" : "the model sent no plan" }),
+		...(taken ? {} : { error: calls.length || firstBack ? "no plan was accepted" : "the model sent no plan" }),
 	};
 }
 
@@ -88,6 +92,7 @@ export async function planOnce(o: { model: ModelPort; behavior: ReturnType<typeo
 	const stop = new AbortController();
 	const started = Date.now();
 	let calls = 0;
+	const raw: string[] = [];
 	let failed: string | undefined;
 	const model: ModelPort = {
 		...(o.model.identity ? { identity: o.model.identity } : {}),
@@ -100,7 +105,9 @@ export async function planOnce(o: { model: ModelPort; behavior: ReturnType<typeo
 			}
 			calls++;
 			try {
-				return await o.model.complete(request);
+				const response = await o.model.complete(request);
+				raw.push([response.text, ...response.toolCalls.map((c) => `[${c.name}] ${typeof c.input === "string" ? c.input : JSON.stringify(c.input)}`)].filter(Boolean).join("\n"));
+				return response;
 			} catch (err) {
 				failed = err instanceof Error ? err.message : String(err);
 				stop.abort();
@@ -120,7 +127,7 @@ export async function planOnce(o: { model: ModelPort; behavior: ReturnType<typeo
 		failed ??= stop.signal.aborted ? undefined : err instanceof Error ? err.message : String(err);
 	}
 	const read = readTry(await log.read(), (Date.now() - started) / 1000);
-	return failed && read.error ? { ...read, error: failed.split("\n")[0]!.slice(0, 200) } : read;
+	return { ...read, raw, ...(failed && read.error ? { error: failed.split("\n")[0]!.slice(0, 200) } : {}) };
 }
 
 const median = (xs: number[]): number => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor((xs.length - 1) / 2)]! : 0);
@@ -143,12 +150,14 @@ export function render(scenario: string, model: string, tries: readonly PlanTry[
 		...t.tasks.map((x) => `- ${x.id} [${(Array.isArray(x.covers) ? x.covers : [x.covers]).filter(Boolean).join(", ")}] ${x.title ?? ""}${x.dependsOn?.length ? `. After ${x.dependsOn.join(", ")}: ${x.needs ?? "(no reason given)"}` : ""}`),
 		...(t.uncovered.length ? [`- not covered: ${t.uncovered.join(", ")}`] : []),
 		...(t.returned ? ["", `First plan sent back: ${t.returned.replace(/\n+/g, " ")}`] : []),
+		// What it wrote, where the plan did not come out right: the reason is in the reply, not in the score.
+		...(isGood(t) ? [] : (t.raw ?? []).slice(0, 2).flatMap((r, n) => ["", `Reply ${n + 1} as written:`, "~~~", r.length > 5000 ? `${r.slice(0, 5000)}\n… (${r.length} characters)` : r, "~~~"])),
 	].join("\n"));
 	return [
 		`Plan score: ${tries.length} plans of ${scenario} by ${model}`, "",
 		"| | plans |", "|---|---|", ...rows.map(([a, b]) => `| ${a} | ${b} |`), "",
 		`Middle values: ${median(ok.map((t) => t.tasks.length))} tasks, ${median(ok.map((t) => t.outputTokens))} tokens out, ${median(ok.map((t) => t.seconds))}s.`,
-		"Before this change (21 recorded runs): 20 had one task.", "", "# The plans", "", plans.join("\n\n"),
+		"Earlier: 20 of 21 recorded plans had one task; asked for in JSON with the new request, 0 of 10 were good.", "", "# The plans", "", plans.join("\n\n"),
 	].join("\n");
 }
 
@@ -170,7 +179,7 @@ async function main(): Promise<void> {
 		const root = await scenario.prepare();
 		const model = createModelAdapter("auto", { providerId: PROVIDER, baseUrl: BASE_URL, apiKey: ENV.KRONYX_EVAL_API_KEY, modelId, store: false, conversations: false, contextWindow });
 		const behavior = resolveBehaviorProfile({ providerId: PROVIDER, modelId, profile: "eval", autonomy: (arg("tier") ?? "l1-scaffolded") as "l1-scaffolded", autonomySource: "run", contextWindow, contextWindowSource: contextWindow !== undefined ? "catalog" : undefined, capabilities: model.capabilities });
-		const t = await planOnce({ model, behavior, root, task: scenario.task });
+		const t = await planOnce({ model, behavior: arg("form") === "json" ? { ...behavior, planForm: "json" } : behavior, root, task: scenario.task });
 		rmSync(root, { recursive: true, force: true });
 		tries.push(t);
 		process.stderr.write(`${t.error ?? `${t.tasks.length} tasks`} (${t.seconds}s)\n`);

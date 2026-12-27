@@ -70,6 +70,9 @@ function run(scriptOf: ToolCall[][] | ((root: string) => ToolCall[][]), tier: Au
 	return { loop, log, root, requests, ran, planned };
 }
 
+/** The plan asked for as a tool call (the default is plain text: planText.test.ts). */
+const jsonPlans = () => ({ ...defaultBehavior(), control: resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" }), planForm: "json" as const });
+
 /** A minimal accepted plan, so a test's later write is not refused as unplanned. */
 const PLAN: ToolCall[] = [{ callId: "plan0", name: "task_replace", input: { tasks: [{ id: "t1", title: "Do it", acceptance: { kind: "none" }, covers: ["r1", "r2"], steps: [{ id: "s1", text: "Edit `Main.java`", signal: { tool: "write_file", path: MAIN } }] }] } }];
 const text = (r: ModelRequest | undefined) => JSON.stringify(r?.messages ?? []);
@@ -108,7 +111,7 @@ describe("facts-first start", () => {
 
 	it("a gapped plan's note shows one task in task_replace's JSON with this project's values; the plan request shows a whole plan", async () => {
 		const gap: ToolCall[] = [{ callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "All", covers: ["r1", "r2"], acceptance: { kind: "command", command: "mvn -q test" }, steps: [{ id: "s1", text: "Edit Main.java" }] }] } }];
-		const { loop, log } = run([gap]);
+		const { loop, log } = run([gap], "l1-scaffolded", { behavior: jsonPlans() });
 		await loop.run(TASK, undefined, undefined, { plan: true });
 		const events = await log.read();
 		const first = notes(events, "plan.first")[0];
@@ -144,7 +147,7 @@ describe("facts-first start", () => {
 	});
 
 	it("while the plan is owed only task_replace is offered, and it is required; an accepted plan opens the rest", async () => {
-		const { loop, requests } = run([PLAN]);
+		const { loop, requests } = run([PLAN], "l1-scaffolded", { behavior: jsonPlans() });
 		await loop.run(TASK, undefined, undefined, { plan: true });
 		expect(requests[0]!.tools.map((t) => t.name)).toEqual(["task_replace"]);
 		expect(requests[0]!.toolChoice).toEqual({ name: "task_replace" });

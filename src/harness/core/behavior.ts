@@ -62,6 +62,9 @@ export interface HarnessBehavior {
 	/** A first plan that is one task for many requirements, leaves one out or does not say what a dependency is for goes
 	 *  back once (planning/planRequest.ts). "off" takes it as sent: a replay's recorded plan cannot answer. Default on. */
 	planReview?: "off";
+	/** The first plan as a task_replace call instead of plain text the harness turns into one (planning/planText.ts). For a
+	 *  model that writes nested JSON well, and to compare the two with plan-score. */
+	planForm?: "json";
 	/** Ignored-steering circuit breaker (PLAN-024 6.6): counts notes per rule
 	 *  and escalates when a rule intervenes repeatedly with no change of
 	 *  approach —
