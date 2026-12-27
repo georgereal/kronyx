@@ -42,11 +42,12 @@ export function taskAcceptanceCommand(task: string): string | undefined {
 	return candidates.find((c) => runsTests(c));
 }
 
-/** The request asks for new or updated tests. */
+/** The request asks for new or updated tests, the framework named or not ("Add JUnit tests for dedupe" was read
+ *  as asking for none, so nothing checked that requirement). */
 export function asksForTests(task: string): boolean {
 	return task.split(/[.!?;\n]/).some((clause) =>
 		!/\b(?:not|never|without|don't)\b/i.test(clause) &&
-		/\b(?:add|write|create|update|extend)(?:\s+or\s+(?:add|update|extend))?\s+(?:(?:new|the|existing|regression|unit|integration|additional|automated|a|an)\s+)*(?:tests?\b|test coverage\b|coverage\b)/i.test(clause));
+		/\b(?:add|write|create|update|extend)(?:\s+or\s+(?:add|update|extend))?\s+(?:(?:new|the|existing|regression|unit|integration|additional|automated|parameterized|end-to-end|e2e|smoke|junit(?:\s*[345])?|testng|jest|vitest|mocha|pytest|a|an)\s+)*(?:tests?\b|test coverage\b|coverage\b)/i.test(clause));
 }
 
 /** A path that is a test file (any common layout). */

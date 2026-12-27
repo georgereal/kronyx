@@ -10,6 +10,7 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { project } from "../../src/harness/core/projections";
 import { repairClassNames } from "../../src/harness/planning/planChecks";
+import { asksForTests } from "../../src/harness/tools/requirementCheck";
 import { judgeRequirement } from "../../src/harness/tools/completionChecks";
 import { resolveRunControl } from "../../src/harness/control/resolve";
 
@@ -64,13 +65,13 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-async function board(tasks: unknown[]) {
+async function board(tasks: unknown[], task = TASK) {
 	const script: ToolCall[][] = [[{ callId: "plan", name: "task_replace", input: { tasks } }]];
 	const model: ModelPort = { async complete(): Promise<ModelResponse> { const calls = script.shift(); return { text: calls ? "" : "Done.", toolCalls: calls ?? [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }; } };
 	const tools: ToolPort = { specs: () => ["write_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} })), execute: async () => ({ ok: true, output: "" }) };
 	const control = resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" });
 	const log = new MemoryEventLog(() => 1);
-	await new HarnessLoop({ runId: "r", log, model, tools, workspaceRoot: root, writable: true, behavior: { ...defaultBehavior(), control } }).run(TASK);
+	await new HarnessLoop({ runId: "r", log, model, tools, workspaceRoot: root, writable: true, behavior: { ...defaultBehavior(), control } }).run(task);
 	return Object.values(project(await log.read()).ledger.tasks);
 }
 const runsFor = (tasks: Awaited<ReturnType<typeof board>>, id: string) => tasks.flatMap((t) => (t.checks ?? []).filter((c): c is Run => c.kind === "run" && (c.for === id || (!c.for && (t.covers ?? []).join() === id))));
@@ -107,6 +108,34 @@ describe("every behavior requirement gets its own check", () => {
 	});
 });
 
+describe("the tests a request asks for get a check", () => {
+	const WITH_TESTS = TASK.replace("\nDone means", "\n8. Add JUnit tests for dedupe, sorting, --top, and the malformed-row skip.\nDone means");
+	const TEST = "src/test/java/x/EstimatorTest.java";
+	const code = { ...ONE_TASK[0]!, id: "t1" };
+	const tests = (step: object) => ({ id: "t2", title: "Tests", acceptance: { kind: "command", command: "mvn test" }, covers: ["r8"], steps: [{ id: "s1", ...step }] });
+	it.each([
+		["the step signals the file", { text: "Write the tests", signal: { tool: "write_file", path: TEST } }],
+		["the step names the file", { text: `Add JUnit tests in ${TEST}` }],
+		["the step names no file", { text: "Add JUnit tests for dedupe and sorting" }],
+	])("%s", async (_, step) => {
+		const t = (await board([code, tests(step)], WITH_TESTS)).filter((x) => x.covers?.includes("r8"));
+		expect(t.flatMap((x) => x.checks ?? []).filter((c) => c.kind === "test")).toEqual([{ kind: "test", file: TEST, name: "*" }]);
+	});
+	it("a framework's name does not hide the word tests", () => {
+		for (const s of ["Add JUnit tests for dedupe", "Write JUnit 5 tests", "add pytest tests", "Add unit tests"]) expect(asksForTests(s), s).toBe(true);
+		for (const s of ["mvn test passes", "Do not add JUnit tests", "Add the JUnit dependency"]) expect(asksForTests(s), s).toBe(false);
+	});
+});
+
+describe("one requirement without a check does not untag the others", () => {
+	it("options covered again by a second task keep their own checks", async () => {
+		const [t1] = ONE_TASK;
+		const plan = [{ ...t1, covers: ["r1", "r2", "r3"], checks: [t1!.checks[1]] }, { ...t1, id: "t2", title: "Options" }];
+		const tasks = await board(plan);
+		for (const id of ["r4", "r5", "r6"]) expect(tasks.flatMap((t) => t.checks ?? []).some((c) => c.kind === "run" && c.for === id), id).toBe(true);
+	});
+});
+
 describe("a requirement with its own check is judged by it", () => {
 	const shared: CompletionCheck = { kind: "run", command: "java x.E a.csv", expect: ["a"] };
 	const own: CompletionCheck = { kind: "run", command: "java x.E b.csv", expect: ["1 duplicate"], for: "r2" };
@@ -128,6 +157,11 @@ describe("repairClassNames", () => {
 		const r = repairClassNames(task("java -cp target/classes com.t.ThreadEstimater a.csv"), new Set(["ThreadEstimator", "Config"]));
 		expect(cmd(r)).toBe("java -cp target/classes com.t.ThreadEstimator a.csv");
 		expect(r.repairs).toHaveLength(1);
+		// The classpath the eval's plans use: a quoted argument with a space in it hid the class name (adv-pkg-r40).
+		const quoted = 'java -cp "target/classes:$(cat target/cp.txt)" com.t.';
+		expect(cmd(repairClassNames(task(`${quoted}ThreadEstimater a.csv`), new Set(["ThreadEstimator"])))).toBe(`${quoted}ThreadEstimator a.csv`);
+		expect(cmd(repairClassNames(task(`${quoted}ThreadEstimerr`), new Set(["ThreadEstimator"])))).toBe(`${quoted}ThreadEstimator`);
+		expect(repairClassNames(task("java com.t.ThreadEstimatorTest"), new Set(["ThreadEstimator"])).repairs).toEqual([]);
 	});
 	it("leaves a class the plan writes, a tie, and a name that is close to nothing", () => {
 		expect(repairClassNames(task("java x.CsvReader a", "Write CsvReader.java"), new Set(["TsvReader"])).repairs).toEqual([]);

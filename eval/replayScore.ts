@@ -276,7 +276,11 @@ async function planToday(events: readonly SessionEvent[], runId: string | undefi
 		const r = await replayRun(events as never, { ...(runId ? { runId } : {}), ...(fixture ? { fixture } : {}), mode: "trajectory", to });
 		if (r.workspace) rmSync(r.workspace, { recursive: true, force: true });
 		const state = project(r.replayEvents);
-		return Object.keys(state.ledger.tasks).length ? state : "no plan in the replay";
+		const tasks = Object.values(state.ledger.tasks);
+		// A run from before the facts-first start began on a planner's reading list (tasks inv…). Today's harness asks the
+		// model for the plan instead, so that board says nothing about how a plan is repaired.
+		if (tasks.length && tasks.every((t) => t.id.startsWith("inv"))) return "the run began on a reading list, which today's harness no longer makes";
+		return tasks.length ? state : "no plan in the replay";
 	} catch (err) {
 		return `the replay failed (${clip(err instanceof Error ? err.message : String(err), 90)})`;
 	}
@@ -293,7 +297,9 @@ export function gradeChecks(run: string, state: HarnessState, source: string): C
 			const mine = tasks.filter((t) => covers(t).includes(r.id) && t.checks?.length);
 			// "mvn test passes" is judged by the build itself; it needs no check of its own.
 			if (/\bmvn\b.*\b(?:compile|test)\b/.test(r.text)) continue;
-			const own = mine.some((t) => covers(t).length === 1 || t.checks!.some((c) => c.kind === "run" && c.for === r.id));
+			// A tests requirement is shown by a test check, whatever else that task covers.
+			const wantsTests = /\b(?:add|write)\b[^.]*\btests?\b/i.test(r.text);
+			const own = mine.some((t) => covers(t).length === 1 || (wantsTests && t.checks!.some((c) => c.kind === "test")) || t.checks!.some((c) => c.kind === "run" && c.for === r.id));
 			cases.push({ id: `${run}@${r.id}`, rule: "checks", pass: own, why: own ? "has its own check" : mine.length ? "shares its checks with other requirements" : "has no check", ...(own ? {} : { detail: clip(r.text, 200) }) });
 		}
 	}

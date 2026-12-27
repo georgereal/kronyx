@@ -50,7 +50,8 @@ function editDistance(a: string, b: string): number {
 
 /** The class a `java` command starts, past its options (`-cp target/classes` takes the next word too). */
 export function javaMainClass(command: string): string | undefined {
-	const words = command.split(/\s+/);
+	// A quoted argument is one word: the classpath is often "target/classes:$(cat target/cp.txt)", with a space in it.
+	const words = command.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? [];
 	const at = words.findIndex((w) => w === "java");
 	if (at < 0) return undefined;
 	for (let i = at + 1; i < words.length; i++) {
@@ -92,7 +93,8 @@ export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declar
 			if (c.kind !== "run") return c;
 			const simple = javaMainClass(c.command);
 			if (!simple || declared.has(simple) || written.has(simple) || new RegExp(`\\b${simple}\\.java\\b`).test(stepText)) return c;
-			const near = [...declared].filter((d) => editDistance(d, simple) <= 2);
+			// Three letters in a long name (`ThreadEstimerr`); never four, which is the word `Test`.
+			const near = [...declared].filter((d) => editDistance(d, simple) <= (simple.length >= 12 ? 3 : 2));
 			if (near.length !== 1) return c;
 			changed = true;
 			fixed.set(simple, near[0]!);

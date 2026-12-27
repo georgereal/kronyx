@@ -1764,17 +1764,7 @@ export class HarnessLoop {
 		// Checks the harness can give from the rows, now that every requirement has a task.
 		const checked: string[] = [];
 		const withRunChecks = this.ownChecks(reqs.items, [...repaired.tasks, ...add], checked);
-		// A tests requirement on a task that writes a test file: the file's tests must exist and pass (r15: t5 wrote
-		// ThreadEstimatorTest.java and carried no check, so r8 could never be shown).
-		const testsReqs = new Set(reqs.items.filter((r) => r.id !== "done" && asksForTests(r.text)).map((r) => r.id));
-		const withChecks = withRunChecks.map((t) => {
-			if (t.status === "stale" || !t.covers?.some((c) => testsReqs.has(c)) || t.checks?.some((c) => c.kind === "test")) return t;
-			const file = t.steps.map((st) => st.signal?.path).find((p): p is string => !!p && isTestSourcePath(p) && /\.java$/.test(p));
-			if (!file) return t;
-			checked.push(`${t.id} writes ${file} for ${t.covers!.filter((c) => testsReqs.has(c)).join(", ")}: it is met when that file has tests and they pass after your latest change.`);
-			return { ...t, checks: [...(t.checks ?? []), { kind: "test" as const, file, name: "*" }] };
-		});
-		const fresh = new Map(withChecks.map((t) => [t.id, t] as const));
+		const fresh = new Map(withRunChecks.map((t) => [t.id, t] as const));
 		const repairedTasks = repaired.tasks.map((t) => fresh.get(t.id) ?? t);
 		add.splice(0, add.length, ...add.map((t) => fresh.get(t.id) ?? t));
 		const all = [...repairedTasks, ...add];
@@ -1921,7 +1911,7 @@ export class HarnessLoop {
 	/** The harness's own check for each requirement that has none, then every check tagged with the one it judges: once
 	 *  each requirement has its own, no plan check is needed by several. */
 	private ownChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[]): Task[] {
-		const out = this.tagChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs));
+		const out = this.tagChecks(requirements, this.testFileChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs), repairs));
 		// The summary line belongs to its own requirement's check: on the sort's check too, a wrong total read as a wrong sort.
 		const head = this.simulation(requirements)?.rules.summary?.split("<")[0]?.trim();
 		const owner = head ? requirements.find((r) => r.id !== "done" && r.text.includes(head))?.id : undefined;
@@ -1933,15 +1923,38 @@ export class HarnessLoop {
 		}) } : {}) }));
 	}
 
+	/** A tests requirement on a task that writes a test file: the file's tests must exist and pass (r15: t5 wrote
+	 *  ThreadEstimatorTest.java and carried no check, so r8 could never be shown). */
+	private testFileChecks(requirements: ReadonlyArray<{ id: string; text: string }>, tasks: Task[], repairs: string[]): Task[] {
+		const testsReqs = new Set(requirements.filter((r) => r.id !== "done" && asksForTests(r.text)).map((r) => r.id));
+		return tasks.map((t) => {
+			const asked = (t.covers ?? []).filter((c) => testsReqs.has(c));
+			if (t.status === "stale" || !asked.length || t.checks?.some((c) => c.kind === "test")) return t;
+			// The path its write step signals, or the one a step names in words.
+			const file = [...t.steps.map((st) => st.signal?.path), ...t.steps.flatMap((st) => st.text.match(/[\w./-]+\.java\b/g) ?? [])].find((p): p is string => !!p && isTestSourcePath(p) && /\.java$/.test(p))
+				// None named: the test file beside the program, where the harness's own tests task puts it.
+				?? (t.steps.some((st) => isTestWritingStep(st.text)) ? testFileFor(this.mainClassFile()) : undefined);
+			if (!file) return t;
+			repairs.push(`${t.id} writes ${file} for ${asked.join(", ")}: it is met when that file has tests and they pass after your latest change.`);
+			return { ...t, checks: [...(t.checks ?? []), { kind: "test" as const, file, name: "*" }] };
+		});
+	}
+
 	/** Each run check judges one requirement: the plan's own checks get the one they show. */
 	private tagChecks(requirements: ReadonlyArray<{ id: string; text: string }>, tasks: Task[]): Task[] {
 		return tasks.map((t) => {
 			const covered = requirements.filter((r) => t.covers?.includes(r.id)).map((r) => ({ id: r.id, text: r.text, checks: (r as { checks?: readonly string[] }).checks ?? [] }));
 			if (!t.checks?.some((c) => c.kind === "run" && !c.for) || covered.length < 2) return t;
 			const checks = t.checks.map((c) => (c.kind === "run" && !c.for ? (((id) => (id ? { ...c, for: id } : c))(checkRequirement(c, covered))) : c));
-			// Never leave a covered requirement with no check that judges it.
-			const judged = (id: string) => checks.some((c) => c.kind !== "run" || !c.for || c.for === id);
-			return covered.every((r) => r.id === "done" || !isBehaviorRequirement(r) || judged(r.id)) ? { ...t, checks } : t;
+			// Never leave a covered requirement with no check that judges it, here or on another task that covers it. Then one
+			// check stays shared, and the others keep their tags: all of them once lost theirs for the sake of one
+			// requirement, and r4, r5 and r6 failed together (nemotron adv-rules-minimal-r36-a).
+			const judged = (id: string) => checks.some((c) => c.kind !== "run" || !c.for || c.for === id) || hasOwnCheck(tasks.filter((x) => x.covers?.includes(id)), id);
+			if (covered.every((r) => r.id === "done" || !isBehaviorRequirement(r) || judged(r.id))) return { ...t, checks };
+			const plans = t.checks.flatMap((c, i) => (c.kind === "run" && !c.for ? [i] : []));
+			const tagOf = (i: number) => (checks[i] as { for?: string }).for;
+			const shared = plans.find((i) => checks.some((c, k) => k !== i && c.kind === "run" && c.for === tagOf(i))) ?? plans[0]!;
+			return { ...t, checks: checks.map((c, i) => (i === shared ? t.checks![i]! : c)) };
 		});
 	}
 
