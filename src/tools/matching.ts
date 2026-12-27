@@ -746,6 +746,15 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	if (head >= 0 && head < trimmed.length - 1 && same(replacement[head], lines[start - 2]) && !inside.has(replacement[head]!.trim()) && !off(result(start, end, replacement.slice(head + 1))))
 		return { start, end, replacement: replacement.slice(head + 1), why: `the first line of your new_text is line ${start - 1} already, so it was not written a second time` };
 
+	// Several lines sent that stand just outside the range: with them inside it the file holds them once, which is all
+	// either reading asks for (adv-focus-r2 T23, T30: lines 63-66 sent again for a range that ended at 62).
+	const edge = repeatedEdge(lines, replacement, start, end);
+	if (edge) {
+		const s = edge.where === "above" ? edge.from : start;
+		const e = edge.where === "below" ? edge.to : end;
+		if (!off(result(s, e, replacement))) return { start: s, end: e, replacement: [...replacement], why: `your new_text ${edge.where === "above" ? "begins" : "ends"} with lines ${edge.from}-${edge.to}, just ${edge.where} lines ${start}-${end}, so they were not written a second time` };
+	}
+
 	if (!broken) return undefined;
 	const fit = rangeFor(lines, replacement.join("\n"), start, end);
 	if (!fit) return undefined;

@@ -11,7 +11,7 @@ import { mismatchCause } from "../../src/harness/tools/valueMismatch";
 import { compileFixHints } from "../../src/languages/java/compileHints";
 import { addImport } from "../../src/languages/java/jdkImports";
 import { createFileTools } from "../../src/tools/fileTools";
-import { repeatedEdge } from "../../src/tools/matching";
+import { meantRange, repeatedEdge } from "../../src/tools/matching";
 
 const BODY = `class T {
     void a(boolean csv) {
@@ -61,6 +61,12 @@ describe("a range that starts below lines new_text repeats", () => {
 	it("is seen when the copy is two lines or more, one of them code", () => {
 		expect(repeatedEdge(FILE, ["// Apply sorting", 'if ("size".equals(mode)) {', "    sortDown(rows);", "}"], 3, 4)).toEqual({ where: "above", from: 1, to: 2 });
 		expect(repeatedEdge(FILE, ["check(rows);", "}", "print(rows);", "done();"], 3, 4)).toMatchObject({ where: "below", to: 6 });
+	});
+	it("is put right when the file then adds up, and left to be refused when it does not", () => {
+		const file = ["class A {", "    void m() {", "        old();", "        int rows = 0;", "        int count = 0;", "    }", "}"];
+		expect(meantRange("A.java", file, ["        fresh();", "        int rows = 0;", "        int count = 0;"], 3, 3)).toMatchObject({ start: 3, end: 5 });
+		const open = ["void m() {", "    // Apply sorting", '    if ("size".equals(mode)) {', "        sort(rows);", "    }", "}"];
+		expect(meantRange("A.java", open, ["    // Apply sorting", '    if ("size".equals(mode)) {', "        sort(rows);", "    } else {", "    }"], 4, 4)).toBeUndefined();
 	});
 	it("not for new lines, nor for lines the range replaces itself", () => {
 		expect(repeatedEdge(FILE, ["    sortDown(rows);", "}"], 3, 4)).toBeUndefined();

@@ -617,7 +617,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			if (kept !== undefined && (await parses(guard.relative(abs), kept))) {
 				text = kept;
 				damage = undefined;
-				report.push("Your old_text ended with a `}` line that your new_text left out, and the block it closes is still open without it: the harness kept that line.");
+				report[0] += " Your old_text ended with a `}` line that your new_text left out, and the block it closes is still open without it: the harness kept that line.";
 			}
 			if (damage) throw new Error(damage);
 
