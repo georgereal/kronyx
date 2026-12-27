@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CompletionCheck, Task } from "../core/contracts";
 import { checksStatus, type CheckRun, provesFail, provesPass } from "./requirements";
-import { runsTests } from "./requirementCheck";
+import { asksForTests, runsTests } from "./requirementCheck";
 import { languageOf } from "../../languages";
 
 export type CheckStatus = "met" | "unmet" | "open";
@@ -28,6 +28,8 @@ export interface CheckContext {
 	lastEditSeq: number;
 	/** A workspace file's text, or undefined when it does not exist. */
 	readFile(rel: string): string | undefined;
+	/** Whether this run wrote any test file; undefined when the caller cannot say. */
+	testsWritten?: boolean;
 	/** The harness's latest result for a task's `run` check. */
 	runResult(taskId: string, index: number): { seq: number; ok: boolean; detail: string } | undefined;
 }
@@ -211,6 +213,9 @@ export function judgeRequirement(
 	others?: ReadonlyMap<string, CheckStatus>,
 ): RequirementVerdict {
 	const checks: RequirementVerdict["checks"] = [];
+	// Tests that were there before show nothing about tests the request asks to add (csv-focus-r1: r6 "Add JUnit tests
+	// covering the CSV path" was met by the old ExcelReaderTest, and the run ended with no new test).
+	if (req.text && ctx.testsWritten === false && asksForTests(req.text)) return { status: "open", reason: "no test was added or changed in this run yet", checks };
 	for (const cmd of req.checks) {
 		const check: CompletionCheck = { kind: "build", command: cmd };
 		checks.push({ taskId: "", check, verdict: judgeCheck({ id: "" }, -1, check, ctx) });

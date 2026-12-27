@@ -17,7 +17,9 @@ describe("failed edits that hand back the file are not a loop", () => {
 		expect(detect(history, next, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
 	});
 	it("the same failure without fresh content still is stuck", () => {
-		const history = [0, 1, 2, 3].map((i) => edit(i, false));
+		// Each is a new attempt, so it takes a longer run of them than of one repeated call (adv-focus-r1 T25: the right fix was blocked).
+		expect(detect([0, 1, 2, 3].map((i) => edit(i, false)), next, DEFAULT_LOOP_DETECTOR)).toBeUndefined();
+		const history = Array.from({ length: 3 * DEFAULT_LOOP_DETECTOR.resultThreshold }, (_, i) => edit(i, false));
 		expect(detect(history, next, DEFAULT_LOOP_DETECTOR)).toBe("stuck");
 	});
 });

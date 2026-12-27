@@ -9,7 +9,7 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { languageOf, type Language, type SyntaxCheck } from "../languages";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
@@ -363,7 +363,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const text = normalizeEol(original);
 			const lines = fileLines(text);
 			const start = Number(input.start_line);
-			const end = Number(input.end_line);
+			let end = Number(input.end_line);
 			if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start)
 				throw new Error(`replace_lines needs whole line numbers with 1 <= start_line <= end_line (got ${input.start_line}-${input.end_line}).`);
 			if (end > lines.length) throw new Error(`${rel} has ${lines.length} lines; end_line ${end} is past the end. Use append_file to add lines at the end.`);
@@ -386,7 +386,10 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// then they are the read's numbering, not file content.
 			const raw = input.new_text === "" ? [] : normalizeEol(input.new_text).replace(/\n$/, "").split("\n");
 			const prefixed = raw.length > 0 && raw.every((l) => /^\s*\d+\| ?/.test(l) || l.trim() === "");
-			const replacement = prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw;
+			let replacement = prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw;
+			const braces = braceOnlyEdit(rel, lines, replacement, start, end);
+			const asked = end;
+			if (braces) { end = braces.end; replacement = braces.replacement; }
 			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
 			let out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
 			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
@@ -412,7 +415,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const lastNew = start + Math.max(replacement.length, 1) - 1;
 			const dropped = droppedStatements(lines.slice(start - 1, end), replacement);
 			return withCurrentContent(
-				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${braces ? ` Your new_text was only \`}\` lines, one count off: the harness took lines ${start}-${end} out${end > asked ? ` (line ${end} closes the block line ${start} opens)` : ""} and kept the \`}\` the blocks around them need.` : ""}${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
 				rel,
 				out,
 				start,

@@ -9,6 +9,7 @@
 import type { SessionEvent } from "../core/contracts";
 import type { RunViewEvent } from "../../agent/types";
 import { toViewEvents } from "../core/runner";
+import { PROVEN } from "../core/taskLedger";
 
 export interface Analysis {
 	turns: number;
@@ -334,6 +335,9 @@ export function analyze(run: AnalyzeInput): Analysis {
 		} else if (e.type === "step.updated") {
 			const u = e as { taskId?: string; stepId?: string; to?: string };
 			stepState.set(`${u.taskId}/${u.stepId}`, u.to ?? "pending");
+		} else if (e.type === "task.updated" && e.to === "done" && e.reason?.startsWith(PROVEN)) {
+			// A task the harness closes on its checks settles its steps with it.
+			for (const k of stepState.keys()) if (k.startsWith(`${e.id}/`)) stepState.set(k, "done");
 		}
 		if (stepState.size) {
 			const relevant = [...stepState.entries()].filter(([k]) => !stepIsX.has(k));

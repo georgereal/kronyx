@@ -133,6 +133,10 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 	// keyed on the tool name alone, the streak blocked v21-r1's first `sed -n '45,52p' CsvReader.java` because
 	// `mvn compile` had failed twice before it.
 	const readOnlyCommand = isCommand && isReadOnlyCommand(next.slice(next.indexOf(":") + 1));
+	// An edit not sent before is a new attempt, and gets three times the room: the edit tool checks it and writes nothing
+	// that breaks the file (nemotron adv-focus-r1 T25: the right fix, `}` for lines 312-315, was blocked for four earlier
+	// refusals of other ranges).
+	const newEdit = writesFile && !isCommand && sameCalls.length === 0;
 	for (let i = readOnlyCommand ? -1 : history.length - 1; i >= 0; i--) {
 		const r = history[i]!;
 		// A successful write changes the state a command runs against: re-running after it is a new
@@ -147,7 +151,7 @@ export function detect(history: readonly CallRecord[], next: string, cfg: LoopDe
 		if (r.failSig !== sig) break; // a different error is progress, not looping
 		streak++;
 	}
-	if (streak + 1 >= cfg.resultThreshold) return "stuck";
+	if (streak + 1 >= cfg.resultThreshold * (newEdit ? 3 : 1)) return "stuck";
 
 	const need = cfg.alternationThreshold * 2;
 	const tail = [...history.slice(-(need - 1)).map((r) => r.fingerprint), next];

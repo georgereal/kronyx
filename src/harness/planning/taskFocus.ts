@@ -97,4 +97,4 @@ export function foldProgress(best: TaskProgress, now: TaskProgress): { best: Tas
 export const STUCK_ROUNDS = 5;
 export const STUCK_TURNS = 10;
 /** With nothing else to work on, the run pauses well past that rather than spend the rest of its budget. */
-export const GIVE_UP_FACTOR = 2.5;
+export const GIVE_UP_FACTOR = 2;

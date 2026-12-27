@@ -58,7 +58,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, factsHeldBack, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -154,6 +154,7 @@ import { acceptanceProblem, repairAcceptanceCommand,
 	SET_ASIDE,
 	type Ledger,
 } from "./taskLedger";
+import { certainEdit } from "../tools/certainEdit";
 import { foldProgress, focusOf, GIVE_UP_FACTOR, MAX_SET_ASIDE, otherWork, ownersOf, STUCK_ROUNDS, STUCK_TURNS, type TaskProgress } from "../planning/taskFocus";
 
 /** Read-family tools: neutral for the negative-evidence streak (they neither count as misses nor break one). */
@@ -1734,6 +1735,7 @@ export class HarnessLoop {
 			runs: all,
 			lastEditSeq,
 			readFile: (rel) => (root ? readWorkspaceFile(root, rel) : undefined),
+			testsWritten: verificationTimeline(this.state, toolInputsByCallId(this.state)).writes.some((w) => isTestPath(w.path)),
 			runResult: (taskId, index) => results[`${taskId}#${index}`],
 		};
 	}
@@ -2075,6 +2077,19 @@ export class HarnessLoop {
 		};
 	}
 
+	/** A run on an input whose header row is in capitals: its row must print as it does with the header as given. */
+	private headerCaseCheck(sim: NonNullable<ReturnType<HarnessLoop["simulation"]>>, run: string): CompletionCheck | undefined {
+		const file = sim.inputs.find((f) => /\.csv$/i.test(f));
+		const data = file ? sim.rowsOf(file) : undefined;
+		const good = data?.rows.find((r) => renderRow(sim.fmt, r.values) !== undefined)?.values;
+		if (!data || !good) return undefined;
+		const lines = [data.header.join(",").toUpperCase(), data.header.map((h) => good[h.toLowerCase()] ?? "").join(",")];
+		if (lines[0] === data.header.join(",") || lines.some((l) => /["'\\%]/.test(l) || l.split(",").length !== data.header.length)) return undefined;
+		const printed = renderRow(sim.fmt, good)!;
+		const input = "target/header-in-capitals.csv";
+		return { kind: "run", command: `${run} ${input}`.replace(/ && (?=java )/, () => ` && printf '%s\\n' ${lines.map((l) => `'${l}'`).join(" ")} > ${input} && `), expect: [printed], exit: "zero", lines: [printed], rows: [printed] };
+	}
+
 	/** The one requirement a check shows. A run with no arguments shows the one about running without any: it has no flag
 	 *  and no quoted text to tell by. */
 	private judgedBy(check: CompletionCheck, covered: Parameters<typeof checkRequirement>[1]): string | undefined {
@@ -2222,6 +2237,12 @@ export class HarnessLoop {
 			// A requirement about reading CSV by its header: the request's CSV input, with the rows it must print. The example
 			// runs it too, but for "done means"; r3 of the CSV request had no check of its own (ab2-full, ab2-minimal).
 			if (/\bcsv\b/i.test(req.text) && /\bheader (?:row|name)/i.test(req.text) && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([...inputs], rowsOnly));
+			// Header names in another case: no input the project has holds that either (csv-focus-r1 finished with every
+			// requirement "met" and the header matched exactly).
+			if (/\bcsv\b/i.test(req.text) && /\bheader\b/i.test(req.text) && /case-insensitive/i.test(req.text)) {
+				const upper = this.headerCaseCheck(sim, run);
+				if (upper && !runs.some((c) => c.command === (upper as { command: string }).command)) made.push(upper);
+			}
 			// Rows with a blank cell: no input the project has holds one, so the check writes its own (a good row, then the
 			// same row with each text column blank in turn) under the build folder and runs that. 60 recorded runs had nothing
 			// to show this requirement by.
@@ -3250,7 +3271,7 @@ export class HarnessLoop {
 			: stripped
 			// A repeated text-matching edit keeps replace_lines: editing by line number is the different approach,
 			// and the next move names it (nemotron adv-v10-plan-r18 T14: Next said replace_lines, the turn had no edit tool).
-			? this.offered.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name) || (t.name === "replace_lines" && TEXT_MATCH_EDITS.has(this.state.stripTool ?? "")))
+			? this.offered.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name) || (this.harnessRed.get("build") === true && !this.stripOnce && WRITE_ISH.has(t.name) && t.name !== this.state.stripTool) || (t.name === "replace_lines" && TEXT_MATCH_EDITS.has(this.state.stripTool ?? "")))
 			: implementationStartLocked
 				? this.offered.filter((t) => TASK_TOOL_SET.has(t.name) || t.name === ASK_USER || (WRITE_ISH.has(t.name) && (t.name !== "file_editor" || !nonEditorWriteOffered)))
 				: this.offered;
@@ -4251,7 +4272,7 @@ export class HarnessLoop {
 		if (entries.some((e) => e?.view_range !== undefined)) return undefined;
 		const paths = entries.map((e) => normWorkspacePath(String(e?.path ?? ""), this.deps.workspaceRoot)).filter((p) => p.length > 0);
 		if (!paths.length || paths.length !== entries.length) return undefined;
-		const held = paths.map((p) => facts.factsFiles!.find((f) => f.path === p || p.endsWith(`/${f.path}`)));
+		const held = paths.map((p) => facts.factsFiles!.find((f) => (f.path === p || p.endsWith(`/${f.path}`)) && !factsHeldBack(this.state, f)));
 		const wholeLines = (f: { block: string } | undefined) => Number(/\(lines 1-(\d+) of \1\)/.exec(f?.block.split("\n")[0] ?? "")?.[1] ?? 0);
 		if (held.some((f) => !f || !wholeLines(f) || this.writtenSince(f.path, facts.seq))) return undefined;
 		// A range read that spans the whole file is a whole read (nemotron adv-v10-plan-r5 asked for exactly 1-31 of a
@@ -5841,7 +5862,9 @@ export class HarnessLoop {
 		const input = call.input as { path?: unknown } | undefined;
 		if (typeof input?.path !== "string") return;
 		const rel = normWorkspacePath(input.path, this.deps.workspaceRoot);
-		this.structureBefore.set(call.callId, { rel, text: readWorkspaceText(this.deps.workspaceRoot, rel) });
+		const text = readWorkspaceText(this.deps.workspaceRoot, rel);
+		this.structureBefore.set(call.callId, { rel, text });
+		if (text !== undefined && !this.originals.has(rel) && !this.createdByRun().has(rel)) this.originals.set(rel, text);
 	}
 
 	/** An edit that changes a file's bracket balance, drops a declaration or an import, or leaves a
@@ -6056,6 +6079,8 @@ export class HarnessLoop {
 	}
 
 	private safePoint = new Map<string, string>();
+	/** Each file's text before the run first wrote it: the safe point until a build passes. */
+	private readonly originals = new Map<string, string>();
 	private safeMet = new Set<string>();
 	/** Every file built so far in the run; one the safe point does not hold cannot be put back. */
 	private readonly builtPaths = new Set<string>();
@@ -6203,16 +6228,19 @@ export class HarnessLoop {
 		const idle = turn - this.taskMark.turn;
 		if (rounds < STUCK_ROUNDS && idle < STUCK_TURNS) return;
 		const next = (active.parkedTimes ?? 0) < MAX_SET_ASIDE ? otherWork(this.state.ledger, active.id, this.deps.runId) : undefined;
-		if (!next) {
+		const stuckOn = this.stuckOn(active, owned);
+		// Broken files that no earlier text brings back leave nothing for another task to build on.
+		const at = this.checkContext().lastEditSeq;
+		const goOn = !!next && this.noWayBack !== at && (await this.restoreSafePoint(green));
+		if (!goOn) {
+			this.noWayBack = next ? at : -1;
 			if (rounds < STUCK_ROUNDS * GIVE_UP_FACTOR && idle < STUCK_TURNS * GIVE_UP_FACTOR) return;
 			this.taskMark = undefined;
 			const reason = `no progress on "${active.title}" in ${rounds} rounds of edits and ${idle} turns`;
-			await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}, and no other open task to go on with. The run is paused.` });
-			await this.askToContinue(reason, `The agent is stuck on "${active.title}": ${this.stuckOn(active, owned)}`, "Keep going?");
+			await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}, and no other task can go on from here. The run is paused.` });
+			await this.askToContinue(reason, `The agent is stuck on "${active.title}": ${stuckOn}`, "Keep going?");
 			return;
 		}
-		const stuckOn = this.stuckOn(active, owned);
-		if (!(await this.restoreSafePoint(green))) return;
 		// Both sides of the swap are durable: the reason is what the model reads now, and what it is reminded of on return.
 		await this.emit({ type: "task.updated", id: active.id, to: "pending", reason: `${SET_ASIDE} ${rounds} rounds of edits and ${idle} turns did not move it. ${stuckOn}` });
 		if (next.parked && this.state.ledger.tasks[next.id]?.status === "pending") await this.emit({ type: "task.updated", id: next.id, to: "in_progress" });
@@ -6240,7 +6268,9 @@ export class HarnessLoop {
 		const status = this.requirementsOfRun()?.status ?? {};
 		const lost = [...this.safeMet].filter((id) => status[id]?.status === "unmet");
 		if (green && !lost.length) return true;
-		if (!root || !this.safePoint.size || !this.deps.postEditCheck) return green;
+		const good = new Map([...this.originals].filter(([p]) => this.builtPaths.has(p)));
+		for (const [p, text] of this.safePoint) good.set(p, text);
+		if (!root || !good.size || !this.deps.postEditCheck) return green;
 		const before = new Map<string, string | undefined>();
 		const change = (p: string, text: string | undefined): void => {
 			before.set(p, readWorkspaceText(root, p));
@@ -6248,10 +6278,10 @@ export class HarnessLoop {
 			if (text === undefined) rmSync(abs, { force: true });
 			else writeFileSync(abs, text);
 		};
-		for (const [p, text] of this.safePoint) if (readWorkspaceText(root, p) !== text) change(p, text);
+		for (const [p, text] of good) if (readWorkspaceText(root, p) !== text) change(p, text);
 		// A file the run made since, and never got to build, goes too; its text stays in the log.
 		const created = this.createdByRun();
-		for (const p of this.builtPaths) if (!this.safePoint.has(p) && created.has(p) && readWorkspaceText(root, p) !== undefined) change(p, undefined);
+		for (const p of this.builtPaths) if (!good.has(p) && created.has(p) && readWorkspaceText(root, p) !== undefined) change(p, undefined);
 		if (!before.size) return green;
 		const started = Date.now();
 		const again = await this.deps.postEditCheck().catch(() => undefined);
@@ -6262,9 +6292,9 @@ export class HarnessLoop {
 			}
 			return green;
 		}
-		const removed = [...before.keys()].filter((p) => !this.safePoint.has(p));
-		const restored = [...before.keys()].filter((p) => this.safePoint.has(p));
-		await this.logOwnChange(restored.map((p) => [p, before.get(p), this.safePoint.get(p)!]), removed);
+		const removed = [...before.keys()].filter((p) => !good.has(p));
+		const restored = [...before.keys()].filter((p) => good.has(p));
+		await this.logOwnChange(restored.map((p) => [p, before.get(p), good.get(p)!]), removed);
 		for (const p of removed) this.builtPaths.delete(p);
 		this.harnessRed.set("build", false);
 		await this.emit({ type: "harness.check", check: "build", files: [...before.keys()], ...(again.command ? { command: again.command } : {}), ok: true, durationMs: Date.now() - started });
@@ -6278,6 +6308,9 @@ export class HarnessLoop {
 		await this.refreshRequirements();
 		return true;
 	}
+
+	/** The edit no earlier good text could undo: not built again until the files change. */
+	private noWayBack = -1;
 
 	private createdByRun(): Set<string> {
 		const inputs = toolInputsByCallId(this.state);
@@ -6320,7 +6353,61 @@ export class HarnessLoop {
 	private async flushPostEditBuild(): Promise<void> {
 		const built = [...this.pendingBuildFiles];
 		await this.buildPending();
+		await this.applyCertainFix();
 		await this.settleTask(built);
+	}
+
+	private fixWatch: { sig: string; turn: number; builds: number } | undefined;
+	private certainFixes = 0;
+
+	/** A build error whose fix is certain and spelled out in Next, still there two builds or three turns later: the harness
+	 *  makes the edit itself (nemotron adv-focus-r1 spent 36 turns on one stray line). Kept only when the build has fewer
+	 *  errors for it. */
+	private async applyCertainFix(): Promise<void> {
+		const root = this.deps.workspaceRoot;
+		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck || this.certainFixes >= 8) return;
+		const build = this.state.harnessBuilds?.at(-1);
+		const hint = build && !build.ok ? (this.state.compileHints?.[build.seq] ?? []).find((h) => certainEdit(h.fix)) : undefined;
+		if (!build || !hint) {
+			this.fixWatch = undefined;
+			return;
+		}
+		const sig = `${hint.path}:${hint.error}:${hint.source ?? ""}`;
+		const turn = this.state.counters.turns;
+		if (this.fixWatch?.sig !== sig) {
+			this.fixWatch = { sig, turn, builds: build.seq };
+			return;
+		}
+		if (turn - this.fixWatch.turn < 3 && this.fixWatch.builds === build.seq) return;
+		this.fixWatch = undefined;
+		const before = readWorkspaceText(root, hint.path);
+		const edit = certainEdit(hint.fix)!;
+		const lines = before?.split("\n");
+		const now = lines?.[hint.line - 1]?.trim();
+		// The hint is about the line as the build saw it.
+		if (!before || !lines || !now || (hint.source && !now.startsWith(hint.source.replace(/…$/, "")))) return;
+		const indent = /^\s*/.exec(lines[edit.start - 1] ?? "")![0];
+		const next = [...lines.slice(0, edit.start - 1), ...(edit.text === "" ? [] : [indent + edit.text.trim()]), ...lines.slice(edit.end)].join("\n");
+		if (next === before) return;
+		const errors = () => { const b = this.state.harnessBuilds?.at(-1); return !b || b.ok ? 0 : Math.max(1, buildErrors(b.output).length); };
+		const had = errors();
+		const write = async (text: string, prior: string) => {
+			writeFileSync(path.join(root, hint.path), text);
+			await this.logOwnChange([[hint.path, prior, text]], []);
+		};
+		this.certainFixes++;
+		await write(next, before);
+		await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `The harness made this fix itself, since the same error was still there: in ${hint.path}, ${edit.text === "" ? `line${edit.end > edit.start ? `s ${edit.start}-${edit.end} were` : ` ${edit.start} was`} deleted (\`${lines[edit.start - 1]!.trim().slice(0, 120)}\`)` : `line ${edit.start} is now \`${edit.text.trim().slice(0, 160)}\``}. The build was run again on it.` });
+		this.pendingBuildFiles.add(hint.path);
+		await this.buildPending();
+		const after = this.state.harnessBuilds?.at(-1);
+		// A parse error hides the ones after it, so more errors can be progress; the same one again is not.
+		const again = after && !after.ok && buildErrors(after.output).some((e) => e.message === hint.error && Math.abs(e.line - hint.line) <= 2);
+		if (again && errors() >= had) {
+			await write(before, next);
+			this.pendingBuildFiles.add(hint.path);
+			await this.buildPending();
+		}
 	}
 
 	private async buildPending(): Promise<void> {
@@ -6347,6 +6434,9 @@ export class HarnessLoop {
 			durationMs: Date.now() - started,
 			...(verdict && !verdict.ok ? { output: verdict.output.slice(0, 2000) } : {}),
 		});
+		// The build's own seq: the findings logged next have moved the log on by the time its hints are (every hint of four
+		// live runs was filed under the findings, and Next said "No hint for this error" beside it).
+		const buildSeq = this.state.lastSeq;
 		await this.inspectWritten(files);
 		// Every build is the rollback's record of the last green text; a red one may restore it (after its note, below).
 		if (verdict?.ok && this.rollbackOn) await this.rollbackAfterBuild(files, verdict);
@@ -6371,7 +6461,7 @@ export class HarnessLoop {
 		const errors = parsed.length
 			? sameLineErrors(parsed).slice(0, 6)
 			: verdict.output.split("\n").filter((l) => /ERROR|error:/.test(l)).map((l) => l.replace(/\s+/g, " ").trim().slice(0, 240)).slice(0, 6);
-		const fixes = await this.emitCompileHints(this.state.lastSeq, verdict.output);
+		const fixes = await this.emitCompileHints(buildSeq, verdict.output);
 		const hint = fixes.length ? undefined : classifyCompileErrors(verdict.output).find((e) => e.hint)?.hint;
 		const errorCount = parsed.length;
 		// The fixes are stated once, in Next at the end of the request (nemotron adv-v10-plan-r22: this note's "What it
@@ -7537,6 +7627,13 @@ export class HarnessLoop {
 						if (t.acceptance.kind === "command") {
 							const problem = acceptanceProblem(t.acceptance.command);
 							const repaired = problem ? repairAcceptanceCommand(t.acceptance.command) : undefined;
+							// With requirements to judge by, the task closes on its checks: the plan is taken without this command
+							// (adv-focus-r1 T23, csv-focus-r1 T5: a whole plan refused over a `;`).
+							if (problem && !repaired && this.requirementChecksOn && t.covers?.length) {
+								await this.emit({ type: "steer.note", rule: "acceptance.normalized", text: `Task ${t.id}'s acceptance command was left out: ${problem.split(" — ")[0]}. The task closes when the requirements it covers are shown met.` });
+								t.acceptance = { kind: "none" };
+								continue;
+							}
 							if (problem && !repaired) return rejected(`Refused: task ${t.id} — ${problem}`);
 							if (problem && repaired) {
 								await this.emit({ type: "steer.note", rule: "acceptance.normalized", text: `Task ${t.id}'s acceptance check was rewritten from \`${t.acceptance.command}\` to \`${repaired}\`: ${problem}` });

@@ -649,7 +649,8 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 		// new_text repeating code kept outside the range would put that code in the file twice (r31 T14: a new_text
 		// holding lines 23-41 again, answered with 41-44, which compiles to duplicate variables).
 		// A range whose lines the new_text would leave exactly as they are changes nothing: never suggested.
-		if (nl.join("\n") === lines.slice(s - 1, e).join("\n")) return false;
+		const bare = (ls: readonly string[]) => ls.map((l) => l.trim()).filter(Boolean).join("\n");
+		if (bare(nl) === bare(lines.slice(s - 1, e))) return false;
 		const inside = new Set(lines.slice(s - 1, e).map((l) => l.trim()));
 		const outside = new Set([...lines.slice(0, s - 1), ...lines.slice(e)].map((l) => l.trim()));
 		return nl.filter((l) => { const t = l.trim(); return t.length >= 8 && /\w/.test(t) && !inside.has(t) && outside.has(t); }).length < 2;
@@ -670,6 +671,29 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 		}
 	}
 	return undefined;
+}
+
+/** A new_text of nothing but `}` lines asks for the range to go, and only miscounts the braces to keep (nemotron
+ *  adv-focus-r1: `}` `}` for a stray empty method, refused in six forms over 25 turns). The lines are taken out and exactly
+ *  the braces they closed stay; a range that ends inside an empty block takes its `}` too. Undefined when the braces are
+ *  right already, or the block the range opens holds code. */
+export function braceOnlyEdit(file: string, lines: readonly string[], replacement: readonly string[], start: number, end: number): { end: number; replacement: string[] } | undefined {
+	const lone = (l: string) => /^\s*}\s*$/.test(l);
+	if (!BRACKET_CHECKED.test(file) || !replacement.some(lone) || !replacement.every((l) => lone(l) || !l.trim())) return undefined;
+	const off = (ls: readonly string[]) => { const b = bracketBalance(ls.join("\n")); return b.brace !== 0 || b.paren !== 0 || b.square !== 0 || b.openStrings !== 0; };
+	if (off(lines) || !off([...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)])) return undefined;
+	let e = end;
+	let open = unmatched(lines.slice(start - 1, e)).opens.length;
+	while (open > 0 && e < lines.length && (lone(lines[e]!) || !lines[e]!.trim())) {
+		if (lone(lines[e]!)) open--;
+		e++;
+	}
+	if (open) return undefined;
+	const old = lines.slice(start - 1, e);
+	// Nothing but braces in the range: which one is meant is not known.
+	if (old.every((l) => lone(l) || !l.trim())) return undefined;
+	const kept = unmatched(old).closes.map((n) => `${" ".repeat(n)}}`);
+	return off([...lines.slice(0, start - 1), ...kept, ...lines.slice(e)]) ? undefined : { end: e, replacement: kept };
 }
 
 /** What the `}` on 1-based line n closes, from the line that opened it: `class Row`, `the Row constructor`, `method

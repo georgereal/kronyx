@@ -740,6 +740,16 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		}
 		const bareIf = /^(\s*\}?\s*(?:else\s+)?)(if|while|for|switch)\s+(?!\()(.+?)\s*\{\s*$/.exec(src);
 		if (bareIf) return `\`${bareIf[2]}\` needs its condition in parentheses: ${at(e.line)} becomes ${quote(`${bareIf[1]}${bareIf[2]} (${bareIf[3]}) {`)}.`;
+		// `public static void main old(String[] args) {`: a leftover the model named in two words (nemotron adv-focus-r1: 36 turns
+		// on it, with "rewrite the line" for a hint).
+		const two = msg === "'(' expected" ? /^(\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)*(?:[\w.]+(?:<[^()]*>)?(?:\[\])*)\s+)(\w+)\s+(\w+)(\s*\(.*\{\s*)$/.exec(src) : null;
+		if (two && !/^\s*(?:new|return|else|throw)\b/.test(src)) {
+			let close = e.line;
+			while (close < lines!.length && !lines![close]!.trim()) close++;
+			const name = `\`${two[2]} ${two[3]}\` on ${at(e.line)} is two words, and a method name is one.`;
+			if (/^\s*}\s*$/.test(lines![close] ?? "")) return `${name} The method is empty, so nothing needs it: delete lines ${e.line}-${close + 1} with replace_lines (start_line ${e.line}, end_line ${close + 1}, new_text "").`;
+			return `${name} ${at(e.line).replace(/^l/, "L")} becomes ${quote(`${two[1]}${two[2]}${two[3]![0]!.toUpperCase()}${two[3]!.slice(1)}${two[4]}`, 200)}.`;
+		}
 		if (text) {
 			const braces = braceFacts(text);
 			const methods = methodsOf(text);

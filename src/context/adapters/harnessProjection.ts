@@ -1363,6 +1363,18 @@ function currentFileContent(m: Extract<Message, { kind: "tool" }>, input: unknow
 	return (lastWrite.get(ANY_FILE) ?? -1) <= m.seq && paths.every((p) => (lastWrite.get(p) ?? -1) <= m.seq);
 }
 
+/** A long test file in the facts while the task in hand writes no tests: a pointer stands in for it. In adv-focus-r1 the
+ *  14,000-character ExcelReaderTest went along with all 38 requests, and no test was ever reached. It is back, whole, from
+ *  the first task that is about tests, and a read of it before then is a real read. */
+export function factsHeldBack(state: HarnessState, file: { path: string; block: string }): boolean {
+	if (file.block.length < 4000 || !isTestSourcePath(file.path)) return false;
+	const focus = focusOf(state.ledger, state.requirements, state.requirements?.runId);
+	if (!focus) return false;
+	const t = focus.active;
+	const owned = state.requirements!.items.filter((r) => focus.owned.includes(r.id)).map((r) => r.text);
+	return ![t.title, ...t.steps.map((s) => s.text), ...owned].some((x) => /\btests?\b|Test\b/i.test(x)) && !state.verdicts.some((v) => !v.ok && runsTests(v.command));
+}
+
 /** The initial facts with each core file's copy as it stands: a file changed since run start (tool write, shell write,
  *  observed change) shows a pointer instead of its old text, which would otherwise read as current (r27). The
  *  message changes once per file's first change, so the cached prefix breaks at most that often. */
@@ -1383,6 +1395,7 @@ function currentFacts(m: Extract<Message, { kind: "user" }>, lastWrite: Map<stri
 		if (changed) text = text.replace(f.block, `${f.path}: changed since run start — this copy was removed; its current text is in your latest edit result or a fresh read_file.`);
 		// The model's own read carries the same text: one copy is enough, and the read is the one it works from.
 		else if (rereadAt.has(f.path)) text = text.replace(f.block, `${f.path}: you read it again at seq ${rereadAt.get(f.path)}; that copy is the one shown.`);
+		else if (factsHeldBack(state, f)) text = text.replace(f.block, `${f.path}: left out while the current task writes no tests; it is shown whole when the tests come up, and read_file shows it now.`);
 	}
 	const { factsFiles: _files, ...rest } = m;
 	return { ...rest, text };
@@ -2708,6 +2721,14 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		if (file && !rewritten && lines.length) return `Next: the step for ${file.split("/").pop()} stays open only because lines ${lines.join(", ")} hold working-out or placeholders. Delete or replace just those lines (replace_lines), change nothing else; the build already passed.`;
 	}
 	const settled = (id: string) => ["done", "stale"].includes(state.ledger.tasks[id]?.status ?? "done");
+	// The task in hand has a check of its own that fails on this code, and no requirement above named it (a check of the
+	// request's "done", held back while later tasks are open): that check, not the step's words again (adv-solar-v10-plan-r1).
+	const failingOwn = focus && Object.entries(state.requirements?.checks ?? {}).find(([k, r]) => k.split("#")[0] === focus.active.id && !r.ok && r.seq > editSeq);
+	if (failingOwn) return `Next: ${focus.active.id}'s check fails — \`${shortCommand(failingOwn[1].command)}\`: ${failingOwn[1].detail.split("\n")[0]!.trim().slice(0, 300)}.${failedCheckDetail(state, [focus.active.id], inputs, failingOwn[0])} Change the code so this check passes.${already}`;
+	// The program does what the task asks and only its test is missing: say that, not the step's words again.
+	const ran = focus ? Object.entries(state.requirements?.checks ?? {}).filter(([k]) => k.split("#")[0] === focus.active.id).map(([, r]) => r) : [];
+	const untested = focus && ran.length && ran.every((r) => r.ok && r.seq > editSeq) ? focus.owned.find((id) => /does not exist yet|has no tests? (?:named|yet)|no test was added/.test(reqs?.status[id]?.reason ?? "")) : undefined;
+	if (untested) return `Next: ${focus!.active.id} runs as it should; only its test is missing: ${clipReasons(reqs!.status[untested]!.reason)}. Write that test now, then the harness runs it.${already}`;
 	const ready = focus ? [focus.active] : tasks.filter((t) => t.status === "in_progress" || (t.status === "pending" && (t.dependsOn ?? []).every(settled)));
 	for (const t of ready) {
 		const step = (t.steps ?? []).find((st) => st.status !== "done" && st.status !== "failed");

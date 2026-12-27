@@ -58,6 +58,8 @@ const verificationInvocation = (command: string): Invocation | undefined => {
 		const end = start + token.length;
 		const executable = token.replace(/^\.\//, "").toLowerCase();
 		const tail = command.slice(end);
+		// `javac -version` compiles nothing: read as a passing build, it hid the real error for the rest of a run (adv-focus-r1 T21).
+		if (/^\s+(?:-{1,2}version|-{1,2}help|-v|-V|-h)\s*(?:$|[;&|>]|2>)/.test(tail)) continue;
 		const inherent = VERIFICATION_RULES.inherentlyValidating.some((rule) => inherentlyValidating(rule, executable, tail));
 		if (inherent || goalMatches(GOAL, tail) || goalMatches(executableGoalRegex(executable), tail)) return { start, end, executable, tail };
 	}

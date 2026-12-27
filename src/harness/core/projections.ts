@@ -294,6 +294,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			push({ kind: "user", text: event.text, seq: event.seq, ...(event.files?.length ? { factsFiles: event.files } : {}) });
 			break;
 		case "model.response":
+			// The stripped turn has been taken. Only a clean verdict used to end it, and a read the harness answers itself gets
+			// no verdict: the edit tools never came back (adv-focus-r1 T26-T38, csv-nemotron-r40 T33-T39, r36-c T26-T35).
+			stripNext = false;
 			counters.turns++;
 			counters.inputTokens += event.usage?.inputTokens ?? 0;
 			counters.outputTokens += event.usage?.outputTokens ?? 0;

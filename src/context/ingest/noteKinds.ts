@@ -48,6 +48,7 @@ const ERROR_RULES_LIST = [
 	"implementation.leftovers",
 	"implementation.rollback",
 	"task.restored",
+	"implementation.fixed",
 ] as const;
 
 const STEER_RULES_LIST = [
