@@ -1551,6 +1551,11 @@ export function verificationTimeline(state: HarnessState, inputs: Map<string, un
 	return { runs, writes };
 }
 
+/** The builds that count as rounds. The harness builds after every change with one command, so after one of its builds
+ *  only its own count: the model's build in between prints other errors (main sources only, or a cut output), which read
+ *  as a new failure, and made a round of no change (nemotron adv-pkg-r41, solar adv-v18-r3). */
+const roundBuilds = (runs: readonly VerificationRun[]): readonly VerificationRun[] => (runs.at(-1)?.harness ? runs.filter((r) => r.harness) : runs);
+
 const isCompileOnly = (family: string): boolean => {
 	const [tool, goal] = family.split(" ");
 	return goal ? COMPILE_ONLY_GOALS.has(goal) : tool === "tsc" || tool === "javac";
@@ -2345,7 +2350,7 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 	const lastRun = runs.filter((x) => !x.masked).at(-1);
 	if (/^Next: `[^`]+` (?:has )?failed/.test(core)) {
 		if (!lastRun || lastRun.ok) return undefined;
-		const builds = runs.filter((x) => !x.masked);
+		const builds = roundBuilds(runs.filter((x) => !x.masked));
 		const rounds = roundsOf(builds.map((x) => ({ seq: x.seq, failure: x.ok ? undefined : buildFailure(x.output) })), edits);
 		// Two of failedBuildMove's own approaches first appear at the third failed build ("replace only the line the
 		// error names", "send the whole file once"). There they are the new approach, and the block comes a round later.
@@ -3329,7 +3334,8 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 		// A file that has failed several builds in a row is rebuilt whole, not patched again: range edits on a file whose
 		// brackets are already off keep breaking them (nemotron adv-pkg-r40: 13 refused range edits, then a duplicated block).
 		let streak = 0;
-		for (let i = runs.length - 1; i >= 0 && !runs[i]!.ok && !runs[i]!.masked; i--) streak++;
+		const rounds = roundBuilds(runs);
+		for (let i = rounds.length - 1; i >= 0 && !rounds[i]!.ok && !rounds[i]!.masked; i--) streak++;
 		const wholeFile = streak >= 3 ? distinct[0]!.path.split("/").pop() : undefined;
 		const head = wholeFile
 			? `Next: ${cmd} has failed ${streak} builds in a row, and range edits keep breaking ${wholeFile}. Send the whole file once with write_file, with every fix below applied, then build again:`

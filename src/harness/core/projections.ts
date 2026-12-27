@@ -224,6 +224,17 @@ export function classifyCallShape(name: string, input: unknown): "write" | "comm
 	return undefined;
 }
 
+/** Results kept per check. Kept over all checks together (60), a plan with eight checks remembered seven rounds, and a
+ *  failure on its eighth was counted as its seventh from then on (nemotron adv-pkg-r39). */
+const RESULTS_PER_CHECK = 40;
+
+function withResult<T extends { command: string }>(history: readonly T[] | undefined, result: T): T[] {
+	const out = [...(history ?? []), result];
+	if (out.filter((h) => h.command === result.command).length <= RESULTS_PER_CHECK) return out;
+	out.splice(out.findIndex((h) => h.command === result.command), 1);
+	return out;
+}
+
 /** Applies one event. Throws ProjectionError on a sequence gap, LedgerError on a rule violation. */
 export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	if (event.seq !== state.lastSeq + 1) throw new ProjectionError(`event seq ${event.seq} does not follow ${state.lastSeq}`);
@@ -439,7 +450,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		case "harness.check":
 			// A build verdict is state (Current state reads it); skipped checks prove nothing.
-			if (event.check === "build" && typeof event.ok === "boolean") harnessBuilds = [...(harnessBuilds ?? []), { seq: event.seq, ok: event.ok, command: event.command ?? "the build", output: event.output ?? "" }].slice(-20);
+			if (event.check === "build" && typeof event.ok === "boolean") harnessBuilds = [...(harnessBuilds ?? []), { seq: event.seq, ok: event.ok, command: event.command ?? "the build", output: event.output ?? "" }].slice(-40);
 			break;
 		case "progress.checked": {
 			// A new run's checks start from nothing: the last task's green suite says nothing about this one.
@@ -468,7 +479,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.site ? { site: event.site } : {}) } };
 			break;
 		case "check.result":
-			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } }, checkHistory: [...(requirements.checkHistory ?? []), { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }].slice(-60) };
+			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } }, checkHistory: withResult(requirements.checkHistory, { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }) };
 			break;
 		case "value.probe":
 			if (requirements) {

@@ -57,7 +57,7 @@ describe("the block to replace", () => {
 	});
 });
 
-const run = (o: { rounds: number; second?: boolean; build?: boolean; source?: string }) => {
+const run = (o: { rounds: number; second?: boolean; build?: boolean; source?: string; ownBuild?: boolean }) => {
 	let seq = 0;
 	let state = initialState();
 	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
@@ -81,6 +81,11 @@ const run = (o: { rounds: number; second?: boolean; build?: boolean; source?: st
 			ev({ type: "requirement.status", id: "r5", status: "unmet", reason: "printed a row it should not" });
 		}
 		said.push(nextMoveLine(state, toolInputsByCallId(state), "r")!);
+		if (o.ownBuild) {
+			ev({ type: "model.response", text: "", toolCalls: [{ callId: `b${i}`, name: "run_command", input: { command: "mvn -q compile" } }] });
+			ev({ type: "tool.requested", callId: `b${i}`, name: "run_command", input: { command: "mvn -q compile" } });
+			ev({ type: "tool.finished", callId: `b${i}`, name: "run_command", ok: false, output: `[ERROR] /w/${MAIN}:[${lineOf("duplicateCount++")},9] cannot find symbol\n  symbol:   variable seen\n  location: class com.threadestimator.ThreadEstimator` });
+		}
 	}
 	return said;
 };
@@ -192,4 +197,32 @@ it("a broken build outranks a plan still owed (adv-v8-r1)", () => {
 	expect(differs(said)).toEqual([true, true, true]);
 	ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
 	expect(next()).toMatch(/^Next: send your plan/);
+});
+
+describe("the round count holds over a long run", () => {
+	it("many checks per build do not cap it (adv-pkg-r39: eight checks, stuck at 7 rounds)", () => {
+		let seq = 0;
+		let state = initialState();
+		const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
+		const cmd = (n: number) => `java -cp target/classes com.threadestimator.ThreadEstimator repos.csv --top=${n}`;
+		const checks = [...Array(12)].map((_, n) => ({ kind: "run", command: cmd(n), expect: ["Processed"] }));
+		ev({ type: "user.input", text: "go" });
+		ev({ type: "task.created", task: { id: "t1", title: "x", acceptance: { kind: "none" }, dependsOn: [], covers: ["r1"], checks, status: "pending", evidence: [], runId: "r", steps: [{ id: "s1", text: "Write ThreadEstimator.java", status: "pending", callIds: [], signal: { tool: "write_file", path: MAIN } }] } });
+		ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r1", text: "--top=N keeps only the first N rows", checks: [], protectedFiles: [] }] });
+		const said: string[] = [];
+		for (let i = 0; i < 15; i++) {
+			ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } }] });
+			ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } });
+			ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (${SRC.split("\n").length} lines).` });
+			ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
+			checks.forEach((c, n) => ev({ type: "check.result", taskId: "t1", check: n, command: c.command, ok: n > 1, detail: n > 1 ? "" : 'output lacks "Processed"\nnothing' }));
+			ev({ type: "requirement.status", id: "r1", status: "unmet", reason: 'output lacks "Processed"' });
+			said.push(nextMoveLine(state, toolInputsByCallId(state), "r")!);
+		}
+		expect(differs(said), said.map((x) => x.slice(0, 110)).join("\n")).not.toContain(false);
+	});
+	it("the model's own build in between does not start it again (adv-pkg-r41, adv-solar-v18-r3)", () => {
+		const said = run({ rounds: 8, build: true, ownBuild: true });
+		expect(differs(said), said.map((x) => x.slice(0, 130)).join("\n")).not.toContain(false);
+	});
 });
