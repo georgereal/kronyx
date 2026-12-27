@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { isVerificationCommand, verificationExitCanBeMasked } from "./verification";
 import { checkKey, rankCheck } from "./progress";
 import { runsTests } from "./requirementCheck";
+import { buildErrors } from "../../languages";
 
 export interface Requirement {
 	/** r1, r2 … in request order; `done` for the "Done means:" clause. */
@@ -108,6 +109,20 @@ const SOURCE = /\.(java|kt|scala|ts|tsx|js|jsx|mjs|cjs|py|go|rs|cs|cpp|cc|c|h|hp
 /** A path whose edit changes what a build or test checks. */
 export function isSourceEditPath(p: string): boolean {
 	return SOURCE.test(p);
+}
+
+const PROSE = /\.(?:md|markdown|rst|adoc|log)$/i;
+
+/** A path whose edit can change what a run gives: code, a build file, or a file the program or a test reads (a fixture,
+ *  a resource). Prose and build output cannot. One answer for every rule that asks "has anything changed since that
+ *  failure": the refusal of an unchanged rerun, what is stale, and Next (nemotron csv-input, 2026-12-27: the tests failed on two
+ *  missing .csv fixtures, the model wrote both, and the rerun was refused because "no successful edit has landed"). */
+export function changesRun(p: string): boolean {
+	if (isSourceEditPath(p) || /(?:^|\/)Makefile$/.test(p)) return true;
+	const parts = p.replace(/\\/g, "/").replace(/^\.\//, "").split("/");
+	// A .txt is a note unless it sits where programs and tests keep their inputs.
+	if (/\.txt$/i.test(p) && !parts.some((d) => /^(?:resources|fixtures?|testdata|data|inputs?)$/i.test(d))) return false;
+	return !PROSE.test(p) && !parts.slice(0, -1).some((d) => SKIP_DIRS.has(d)) && /\.\w+$/.test(parts.at(-1) ?? "");
 }
 
 /** Same hash as the workspace observer (`createFsWorkspaceObserver`), so baselines compare with observations. */
@@ -245,6 +260,8 @@ export function checksStatus(named: readonly string[], runs: readonly CheckRun[]
 		const after = runs.filter((r) => r.seq > lastEditSeq && runCovers(n, r));
 		const latest = after.at(-1);
 		if (latest && provesPass(latest)) continue;
+		// Tests that ran and failed ran on compiled code: a named compile passed in that run, whatever the tests say.
+		if (latest && !runsTests(n) && isVerificationCommand(n) && runsTests(latest.command) && /Tests run: [1-9]/.test(latest.output) && !buildErrors(latest.output).length) continue;
 		if (latest && provesFail(latest)) failing.push(n);
 		else missing.push(n);
 	}

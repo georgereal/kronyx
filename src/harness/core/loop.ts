@@ -91,12 +91,12 @@ import { fileSyntaxIssues, readWorkspaceText, structureIssues } from "../tools/s
 import { isTestSourcePath } from "../tools/verification";
 import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
-import { checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
+import { changesRun, checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
 import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
-import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, type BuildError, type CodeFinding } from "../../languages";
+import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, testRunDied, type BuildError, type CodeFinding } from "../../languages";
 import { mainClass } from "../../languages/java/program";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { restorePackageLine } from "../../languages/java/packageLine";
@@ -112,7 +112,7 @@ import { detectProjectTestCommand } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
 import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, type InitialFacts } from "../tools/initialFacts";
 import { correctExpects, csvRows, parseSize, projectRowFormat, renderRow, xlsxRows, type DataRows, type RowFormat } from "../tools/outputFormat";
-import { expectedRun, programArgs, programRules, refusedExtension, skipsBlankRows, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
+import { expectedRun, programArgs, programRules, refusalWords, refusedExtension, skipsBlankRows, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
 import { acceptanceProblem, repairAcceptanceCommand,
 	applyLedgerEvent,
 	checkCreate,
@@ -1554,7 +1554,7 @@ export class HarnessLoop {
 		if (!/^\s*No diagnostics/i.test(output)) return output;
 		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
 		const last = runs.filter((r) => r.seq > this.runStartSeqOfRun()).at(-1);
-		if (!last || last.ok || last.masked || writes.some((w) => w.seq > last.seq && isSourceEditPath(w.path))) return output;
+		if (!last || last.ok || last.masked || writes.some((w) => w.seq > last.seq && changesRun(w.path))) return output;
 		const first = failureDigest(last.output, 1).lines[0]?.trim();
 		if (!first) return output;
 		return `${output.trim()}\nBut the last build (seq ${last.seq}, \`${last.command.slice(0, 60)}\`) failed and no source file changed since, so that failure still stands: ${first}\nThe build is the authority; the language server may not have re-analyzed the file.`;
@@ -1647,7 +1647,7 @@ export class HarnessLoop {
 			.filter((v) => v.seq > since)
 			.map((v) => ({ seq: v.seq, command: v.command.replace(/^\s*cd\s+\S+\s*&&\s*/, ""), ok: v.ok, output: (outputOf.get(v.seq) ?? "").replace(/^Acceptance check for \S+ (?:passed|failed): /, ""), masked: false }));
 		const all = [...runs.filter((r) => r.seq > since), ...harnessRuns].sort((a, b) => a.seq - b.seq);
-		const lastEditSeq = Math.max(-1, ...writes.filter((w) => w.seq > since && isSourceEditPath(w.path)).map((w) => w.seq));
+		const lastEditSeq = Math.max(-1, ...writes.filter((w) => w.seq > since && changesRun(w.path)).map((w) => w.seq));
 		const root = this.deps.workspaceRoot;
 		const results = this.requirementsOfRun()?.checks ?? {};
 		return {
@@ -1848,11 +1848,16 @@ export class HarnessLoop {
 		const refusing = requirements.filter((r) => r.id !== "done").map((r) => r.text);
 		const prog = mainClass(root, files);
 		out = out.map((t) => ({ ...t, ...(t.checks ? { checks: t.checks.map((c): CompletionCheck => {
+			// The same run sent as a build check (`… repos.xyz 2>&1 | grep -i "unsupported\|error"`): it runs the program, so
+			// it is a run check. As a build check a red test run counted as its failure, and r1–r4 read not met on it.
+			if (c.kind === "build" && prog && programArgs(c.command, prog)) {
+				const args = programArgs(c.command, prog)!;
+				const hit = args.flatMap((a) => refusing.flatMap((x) => { const ext = refusedExtension(x, a); return ext ? [{ ext, rule: x }] : []; }))[0];
+				if (hit) return { kind: "run", command: unfilteredCommand(c.command), exit: "nonzero", any: true, expect: refusalWords(hit.rule, hit.ext) };
+			}
 			if (c.kind !== "run" || !prog) return c;
-			const ext = (programArgs(c.command, prog) ?? []).flatMap((a) => refusing.flatMap((x) => refusedExtension(x, a) ?? []))[0];
-			if (!ext) return c;
-			const stated = c.expect.filter((e) => request.toLowerCase().includes(e.toLowerCase().trim()) || e.trim().replace(/^\./, "") === ext);
-			return { ...c, exit: "nonzero", expect: stated.length ? stated : [ext] };
+			const hit = (programArgs(c.command, prog) ?? []).flatMap((a) => refusing.flatMap((x) => { const ext = refusedExtension(x, a); return ext ? [{ ext, rule: x }] : []; }))[0];
+			return hit ? { ...c, exit: "nonzero", any: true, expect: refusalWords(hit.rule, hit.ext) } : c;
 		}) } : {}) }));
 		// A failure check is held to what the request says, not to wording the plan made up (withoutInventedWording).
 		const invented: string[] = [];
@@ -2161,17 +2166,16 @@ export class HarnessLoop {
 				const odd = (arg: string) => !!refusedExtension(req.text, arg);
 				if (!runs.some((c) => (programArgs(c.command, sim.main) ?? []).some(odd))) {
 					const bad = known.has("txt") ? "input.dat" : "input.txt";
-					// Expect the extension, which the path and any message about it both carry: the request asks for "a
-					// clear error", not for the path (nemotron adv-v10-plan-r31 T12–T17: `Unknown file extension: .txt`
-					// read as lacking "input.txt", and the model rewrote a right message three times).
-					made.push({ kind: "run", command: `${run} ${bad}`, expect: [bad.slice(bad.lastIndexOf(".") + 1)], exit: "nonzero" }); // the bare extension: the request asks for "a clear error", and r31 (".txt") and r32 (the program printed "txt") both failed correct messages
+					// The request asks for "a clear error", not for a wording (r31, r32 and the csv-input run each had a right
+					// message failed for one word it did not hold).
+					made.push({ kind: "run", command: `${run} ${bad}`, expect: refusalWords(req.text, bad.slice(bad.lastIndexOf(".") + 1)), any: true, exit: "nonzero" });
 				}
 			}
 			const checks = made.filter((c): c is CompletionCheck => !!c).map((c) => (c.kind === "run" ? { ...c, for: req.id } : c));
 			if (!checks.length) continue;
 			const target = covering[0]!;
 			out = out.map((t) => (t === target ? { ...t, checks: [...(t.checks ?? []), ...checks] } : t));
-			repairs.push(`${req.id} had no check for ${checks.length === 1 ? "one of its features" : "some of its features"}, so the harness gave ${target.id} ${checks.map((c) => `\`${shortCommand((c as { command: string }).command)}\` expecting ${(c as { expect: string[] }).expect.map((e) => `"${e}"`).join(", ")}`).join("; ")} (worked out from the input rows).`);
+			repairs.push(`${req.id} had no check for ${checks.length === 1 ? "one of its features" : "some of its features"}, so the harness gave ${target.id} ${checks.map((c) => `\`${shortCommand((c as { command: string }).command)}\` expecting ${(c as { any?: boolean }).any ? "a clear error in any wording" : (c as { expect: string[] }).expect.map((e) => `"${e}"`).join(", ")}`).join("; ")} (worked out from the input rows).`);
 		}
 		const root = this.deps.workspaceRoot!;
 		const files = workspaceFiles(root);
@@ -2425,7 +2429,7 @@ export class HarnessLoop {
 		const since = this.runStartSeqOfRun();
 		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
 		const myRuns = runs.filter((r) => r.seq > since);
-		const lastEdit = Math.max(-1, ...writes.filter((w) => w.seq > since && isSourceEditPath(w.path)).map((w) => w.seq));
+		const lastEdit = Math.max(-1, ...writes.filter((w) => w.seq > since && changesRun(w.path)).map((w) => w.seq));
 		const notes: Array<{ rule: string; text: string }> = [];
 		const keyed = this.requirementChecksOn ? { ctx: this.checkContext(), tasks: this.liveRunTasks(), judged: new Map<string, CheckStatus>() } : undefined;
 		// `done` waits on the others, so it is judged last.
@@ -7793,6 +7797,8 @@ export function failingTestName(output: string): string | undefined {
 export function webResearchUseless(output: string, decl?: WorkspaceDeclarations): boolean {
 	// Compile errors that are all about the project's own code, a platform type or the language itself have no
 	// web answer; the compiler already gave it.
+	// A test run that died is explained where it is reported (testRunDied); the web answered it with a Spring Boot bug.
+	if (testRunDied(output)) return true;
 	const classified = classifyCompileErrors(output, decl);
 	if (classified.length && !classified.some((e) => e.kind === "unknown-api")) return true;
 	if (/unreported exception|must be caught or declared to be thrown|[Aa]lternatives in a multi-catch|might not have been initialized|missing return statement|unreachable statement|is already defined in|non-static \w+ .* cannot be referenced from a static context|is not abstract and does not override/.test(output)) return true;

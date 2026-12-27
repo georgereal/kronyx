@@ -80,6 +80,7 @@ export function describeMessage(m: { has: string[]; number: number }): string {
 export function describeCheck(check: CompletionCheck): string {
 	if (check.kind === "build") return `\`${check.command}\` passes`;
 	if (check.kind === "test") return check.name === "*" ? `the tests in ${check.file} pass` : `test ${check.name} in ${check.file} passes`;
+	if (check.any) return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} with a clear error`;
 	return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} showing ${[...check.expect.map((e) => `"${e}"`), ...(check.message ? [describeMessage(check.message)] : [])].join(", ")}`;
 }
 
@@ -90,13 +91,16 @@ const norm = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
 export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>, ok: boolean, output: string): { ok: boolean; reason: string } {
 	const exitOk = check.exit === "nonzero" ? !ok : ok;
 	const text = norm(output);
-	const missing = check.expect.filter((e) => !text.includes(norm(e)));
+	const found = check.expect.filter((e) => text.includes(norm(e)));
+	const missing = check.any ? [] : check.expect.filter((e) => !found.includes(e));
+	const unclear = !!check.any && !found.length;
 	const noMessage = check.message && !messageShown(check.message, output) ? describeMessage(check.message) : "";
 	const exact = [...(check.lines?.length ? linesOutcome(check.lines, check.rows ?? [], output) : []), ...optionsReadAsInput(check.command, output)];
-	if (exitOk && !missing.length && !noMessage && !exact.length) return { ok: true, reason: "output and exit as expected" };
+	if (exitOk && !missing.length && !noMessage && !unclear && !exact.length) return { ok: true, reason: "output and exit as expected" };
 	const parts = [
 		exitOk ? "" : check.exit === "nonzero" ? "it exited 0, expected a failure exit" : "it failed (non-zero exit)",
 		missing.length || noMessage ? `output lacks ${[missing.map((m) => `"${m}"`).join(", "), noMessage].filter(Boolean).join(", and ")}` : "",
+		unclear ? "it prints no error saying what is wrong with the file (its name, its extension or the supported ones; any wording)" : "",
 		...exact,
 	].filter(Boolean);
 	return { ok: false, reason: parts.join("; ") };

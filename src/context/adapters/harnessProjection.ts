@@ -20,7 +20,7 @@ import type { ValueTrace } from "../../harness/tools/valueMismatch";
 import { renderSite } from "../../harness/tools/printSites";
 import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
 import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
-import { isSourceEditPath } from "../../harness/tools/requirements";
+import { changesRun, isSourceEditPath } from "../../harness/tools/requirements";
 import { provesNothingNew } from "../../harness/planning/planChecks";
 import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
 import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
@@ -129,6 +129,7 @@ function boardCheck(c: CompletionCheck): string {
 	if (c.kind === "test") return c.name === "*" ? `the tests in ${c.file} pass` : `test ${c.name} in ${c.file}`;
 	if (c.kind === "build") return `build \`${shortCommand(c.command, 80)}\``;
 	const exit = c.exit === "nonzero" ? ", non-zero exit" : c.exit === "zero" ? ", exit 0" : "";
+	if (c.any) return `run \`${shortCommand(c.command, 100)}\` expects a clear error${exit}`;
 	return `run \`${shortCommand(c.command, 100)}\` expects ${c.expect.map((e) => `"${clip(e, 60)}"`).join(", ")}${exit}`;
 }
 
@@ -866,6 +867,13 @@ export function executionStateNote(state: HarnessState): string | undefined {
 	// Validation: latest verdict per command — the harness's own checks are authoritative.
 	const latestVerdicts = new Map<string, { ok: boolean; seq: number }>();
 	for (const v of state.verdicts) latestVerdicts.set(v.command, { ok: v.ok, seq: v.seq });
+	// The model's own later run of the same check is the newer result (csv-input run: "passed — `mvn -q test`" stood at
+	// the top while the same command had failed four times since).
+	const sameCheck = (c: string) => c.replace(/\s*2>&1/g, "").replace(/\s+/g, " ").trim();
+	for (const r of verificationTimeline(state, toolInputsByCallId(state)).runs) {
+		if (r.harness || r.masked) continue;
+		for (const [command, v] of latestVerdicts) if (r.seq > v.seq && sameCheck(r.command) === sameCheck(command)) latestVerdicts.set(command, { ok: r.ok, seq: r.seq });
+	}
 	if (latestVerdicts.size) {
 		const lastWrite = verificationTimeline(state, toolInputsByCallId(state)).writes.at(-1)?.seq ?? -1;
 		const rows = [...latestVerdicts.entries()].slice(-4).map(([command, v]) => `${v.ok ? "passed" : "FAILED"} — \`${command}\` (seq ${v.seq}${lastWrite > v.seq ? ", before later edits" : ""})`);
@@ -2800,7 +2808,9 @@ const RUNTIME_NOISE = /StatusLogger|SLF4J|log4j|Picked up JAVA_TOOL_OPTIONS|WARN
 /** A test-file write after the last test run: the run's results predate it, so Next asks for a run. */
 function staleTestMove(state: HarnessState, inputs: Map<string, unknown>, since: number): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
-	const testWrite = writes.filter((w) => w.seq >= since && /Test\.java$/.test(normPath(w.path))).at(-1);
+	// Also a file the tests read, when they failed before it was written (csv-input run, 2026-12-27).
+	const lastRed = runs.filter((r) => r.seq >= since && !r.harness && runsTests(r.command)).at(-1);
+	const testWrite = writes.filter((w) => w.seq >= since && (/Test\.java$/.test(normPath(w.path)) || (!!lastRed && !lastRed.ok && !isSourceEditPath(w.path) && changesRun(w.path)))).at(-1);
 	if (!testWrite) return undefined;
 	const lastTest = runs.filter((r) => r.seq >= since && !r.harness && runsTests(r.command)).at(-1);
 	if (lastTest && lastTest.seq > testWrite.seq) return undefined;
@@ -2861,10 +2871,13 @@ function failingProgramRequirement(state: HarnessState, tasks: ReadonlyArray<Tas
  *  state, and the model edited the stream handling for ten turns). */
 function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: number): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
-	const lastWrite = writes.filter((w) => w.seq >= since && isSourceEditPath(w.path)).at(-1);
+	const lastWrite = writes.filter((w) => w.seq >= since && changesRun(w.path)).at(-1);
 	const red = runs.filter((r) => r.seq >= since && !r.ok && !r.masked && !r.harness && runsTests(r.command)).at(-1);
 	if (!red || (lastWrite && lastWrite.seq > red.seq)) return undefined;
-	const failing = (red.output.match(/<<< (?:ERROR|FAILURE)!/g) ?? []).length;
+	// The run's own totals; the markers appear once per class and again per test (csv-input run: "7 tests fail" over
+	// "Tests run: 4, Failures: 0, Errors: 2").
+	const totals = [...red.output.matchAll(/Tests run:\s*\d+,\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/g)].at(-1);
+	const failing = totals ? Number(totals[1]) + Number(totals[2]) : (red.output.match(/<<< (?:ERROR|FAILURE)!/g) ?? []).length;
 	const digest = renderFailureDigest(red.output, 80);
 	const hints = [...new Set(digest.split("\n").map((l) => runtimeErrorHint(l)).filter((h): h is string => !!h))];
 	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
@@ -3282,7 +3295,7 @@ const misleads = (h: { error: string; fix: string }): boolean => /expected$|^ill
 export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown>, since: number, command?: string): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
 	const lastRun = runs.filter((r) => r.seq >= since).at(-1);
-	const lastWrite = writes.filter((w) => w.seq >= since && isSourceEditPath(w.path)).at(-1);
+	const lastWrite = writes.filter((w) => w.seq >= since && changesRun(w.path)).at(-1);
 	if (!lastRun || lastRun.ok || lastRun.masked || (lastWrite && lastWrite.seq > lastRun.seq)) return undefined;
 	const used = command ?? lastRun.command;
 	const cmd = used ? `\`${shortCommand(used)}\`` : "the build";

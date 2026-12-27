@@ -64,6 +64,15 @@ export const missingImports = (output: string): string[] => builds().flatMap((b)
 /** Facts about a failed build that need the workspace. */
 export const buildFacts = async (root: string, output: string): Promise<string[]> => (await Promise.all(builds().map((b) => b.facts?.(root, output) ?? []))).flat();
 
+/** Why a test run ended before its tests reported (the code under test ended the process). */
+export function testRunDied(output: string): string | undefined {
+	for (const l of LANGUAGES) {
+		const why = l.tests?.died?.(output);
+		if (why) return why;
+	}
+	return undefined;
+}
+
 /** The parser of each language, for a host that settles edits before writing them. */
 export const parserOf = (l: Language): SyntaxCheck | undefined => l.syntax;
 

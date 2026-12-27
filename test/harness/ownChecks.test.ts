@@ -173,8 +173,28 @@ Done means: running the program on repos.csv prints the expected rows.`;
 			{ kind: "run", command: `${JAVA} x.Estimator nowhere.csv`, expect: ["eta"] },
 		]), CSV_TASK);
 		const all = tasks.flatMap((t) => (t.checks ?? []).filter((c): c is Run => c.kind === "run"));
-		expect(all.find((c) => c.command.includes("bad.xyz"))).toMatchObject({ expect: ["xyz"], exit: "nonzero" });
+		expect(all.find((c) => c.command.includes("bad.xyz"))).toMatchObject({ any: true, expect: expect.arrayContaining(["xyz", ".csv", "supported"]), exit: "nonzero" });
 		expect(all.some((c) => c.command.includes("nowhere.csv"))).toBe(false);
+	});
+	it("a clear error passes in any wording; a silent or unrelated failure does not (csv-input run, 2026-12-27)", async () => {
+		const task = `Add CSV input. Requirements:
+1. Input format is chosen by file extension: .csv uses a new CSV reading path; .xlsx keeps the existing path; any other extension prints a clear error message and exits non-zero.
+Done means: running the program on repos.csv prints the expected rows.`;
+		const plan = (check: object) => [{ id: "t1", title: "CSV", acceptance: { kind: "none" }, covers: ["r1"], steps: [STEP], checks: [{ kind: "run", command: `${JAVA} x.Estimator repos.csv`, expect: ["alpha"] }, check] }];
+		// The plan sent it as a run check, as a build check behind a grep, or not at all.
+		for (const check of [
+			{ kind: "run", command: `${JAVA} x.Estimator input.txt`, expect: ["error"] },
+			{ kind: "build", command: `${JAVA} x.Estimator repos.xyz 2>&1 | grep -i "unsupported"` },
+			{ kind: "build", command: "mvn -q compile" },
+		]) {
+			const c = (await board(plan(check), task)).flatMap((t) => t.checks ?? []).find((x): x is Run => x.kind === "run" && x.exit === "nonzero")!;
+			expect(c, check.command).toMatchObject({ any: true });
+			expect(c.command).not.toContain("grep");
+			for (const said of ["Error: Unsupported file format. Only .csv and .xlsx are supported.", "Unknown file extension: .txt .xyz", "cannot read input.txt repos.xyz"]) expect(runCheckOutcome(c, false, said).ok, said).toBe(true);
+			expect(runCheckOutcome(c, false, "").ok).toBe(false);
+			expect(runCheckOutcome(c, true, "Unsupported file extension").ok).toBe(false);
+			expect(runCheckOutcome(c, false, 'Exception in thread "main" java.lang.NullPointerException').reason).toContain("any wording");
+		}
 	});
 	it("a requirement about bad values is not one about blank cells", () => {
 		expect(skipsBlankRows("Rows with missing required values are skipped")).toBe(true);

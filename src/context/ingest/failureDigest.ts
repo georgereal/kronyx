@@ -9,7 +9,9 @@
  * then wrote "it doesn't show the specific failure messages" and spent turns trying to recover it.
  */
 
-const NOISE = /^\s*(?:tool error:\s*exit\b|exit\s+-?\d+\s*$|\[harness:|\[INFO\]|at\s+[\w$.<>/]+\(|\.\.\.\s*\d+\s+more\b|\[ERROR\]\s*(?:->|Re-run|To see the full|For more information|Failed to execute goal|\s*$)|\[ERROR\]\s+\[Help)/;
+import { testRunDied } from "../../languages";
+
+const NOISE = /StatusLogger|SLF4J|Picked up JAVA_TOOL_OPTIONS|^\s*(?:tool error:\s*exit\b|exit\s+-?\d+\s*$|\[harness:|\[INFO\]|at\s+[\w$.<>/]+\(|\.\.\.\s*\d+\s+more\b|\[ERROR\]\s*(?:->|Re-run|To see the full|For more information|Failed to execute goal|\s*$)|\[ERROR\]\s+\[Help)/;
 
 export interface FailureDigest {
 	/** Test totals line, when the runner printed one ("Tests run: 11, Failures: 7, …"). */
@@ -133,6 +135,9 @@ export function failureDigest(output: string, maxLines = 12): FailureDigest {
 		}
 	}
 	const surefire = lines.length;
+	// The test process ended before it reported: say why, or the first line with "error" in it is a logger's banner.
+	const died = lines.length ? undefined : testRunDied(output);
+	if (died) return { ...(totals ? { totals: clean(totals) } : {}), lines: [died] };
 	// 2. Compiler errors: "[ERROR] path:[l,c] message" plus javac's symbol/location continuation. Maven prints each
 	//    error twice (with its symbol, then bare in the "Compilation failure" summary): one line per place and message.
 	const placed = new Set<string>();

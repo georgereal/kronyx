@@ -285,6 +285,14 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toEqual({ kind: "allow" });
 	});
 
+	it("a fixture the failing tests read is a change: the rerun is allowed (csv-input run, 2026-12-27)", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		await after.decide(afterCtx("run_command", { command: "mvn -q test 2>&1" }, false, 2));
+		await after.decide(afterCtx("write_file", { path: "src/test/resources/repos.csv", content: "a,b" }, true, 3));
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn -q test 2>&1" }, 4))).toEqual({ kind: "allow" });
+	});
+
 	it("an observed write to a non-source file does not re-arm the rerun", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));

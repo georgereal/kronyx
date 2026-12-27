@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { isTestPath } from "../tools/requirementCheck";
+import { changesRun } from "../tools/requirements";
 /** Past this many lines, edits echo only the edited region — the file is readable only by reading. */
 const LARGE_FILE_LINES = 400;
 import { classpathFactsRule } from "./classpathFacts";
@@ -820,8 +821,8 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				// sed -i through a variable path) is observed by the workspace observer even when its command text names
 				// no file (adv-solar-v1 T44: a python edit landed, and the next five compiles were refused as "no
 				// successful edit has landed since").
-				const shapedWrite = ok && classifyCallShape(call.name, call.input) === "write" && (implementationFile(sourcePath(call)) || isBuildFile(sourcePath(call)));
-				const observedSources = ok ? (observedWrites ?? []).filter((p) => implementationFile(p) || isBuildFile(p)) : [];
+				const shapedWrite = ok && classifyCallShape(call.name, call.input) === "write" && (implementationFile(sourcePath(call)) || isBuildFile(sourcePath(call)) || changesRun(sourcePath(call)));
+				const observedSources = ok ? (observedWrites ?? []).filter((p) => implementationFile(p) || isBuildFile(p) || changesRun(p)) : [];
 				if (shapedWrite || observedSources.length > 0) {
 					owedSinceTurn = turn ?? 0;
 					repairSinceTurn = undefined;

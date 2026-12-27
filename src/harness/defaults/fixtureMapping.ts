@@ -62,7 +62,9 @@ export function fixtureMapping(source: string, method: string): string | undefin
 	if (at < 0) return undefined;
 	const next = source.indexOf("@Test", at + 1);
 	const body = source.slice(at, next < 0 ? undefined : next);
-	const literals = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\n/g, "\n")).filter((l) => l.includes(","));
+	// What an assertion expects is output, not input (csv-input run: the expected rows were read as a header and its row).
+	const input = body.replace(/\bassert\w*\s*\((?:"(?:[^"\\]|\\.)*"|[^";])*;/g, "");
+	const literals = [...input.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\n/g, "\n")).filter((l) => l.includes(","));
 	const header = literals[0]?.split("\n")[0]?.split(",").map((f) => f.trim());
 	const row = literals[1]?.split("\n")[0]?.split(",").map((f) => f.trim());
 	if (!header || !row || header.length < 2 || header.length !== row.length || header.some((h) => h === "")) return undefined;

@@ -222,6 +222,12 @@ export function refusedExtension(requirement: string, arg: string): string | und
 	return ext && ![...requirement.matchAll(/\.([a-z0-9]{2,5})\b/gi)].some((m) => m[1]!.toLowerCase() === ext) ? ext : undefined;
 }
 
+/** What a clear error about a refused file may say, any one of them: its extension (the path carries it too), an
+ *  extension the request does support, or the plain words for it. */
+export function refusalWords(requirement: string, ext: string): string[] {
+	return [...new Set([ext, ...[...requirement.matchAll(/\.([a-z0-9]{2,5})\b/gi)].map((m) => `.${m[1]!.toLowerCase()}`), "extension", "supported", "file type", "file format"])];
+}
+
 /** A requirement about rows with a blank cell ("Rows with missing required values are skipped"), not about a value that
  *  is there and cannot be read. */
 export const skipsBlankRows = (requirement: string): boolean =>
@@ -248,7 +254,7 @@ export function unprintedExpects(expect: readonly string[], output: string, requ
  *  "Unknown file extension: something.invalid" for "Any other extension is a clear error with non-zero exit". A check
  *  left with nothing to look for is kept as sent: with no expect it would read as a build check, one that must pass. */
 export function withoutInventedWording<C extends { kind: string; command?: string; expect?: string[]; exit?: string }>(check: C, request: string): { check: C; dropped: string[] } {
-	if (check.kind !== "run" || check.exit !== "nonzero" || !check.expect?.length || !check.command) return { check, dropped: [] };
+	if (check.kind !== "run" || (check as { any?: boolean }).any || check.exit !== "nonzero" || !check.expect?.length || !check.command) return { check, dropped: [] };
 	const words = check.command.split(/\s+/).filter((w) => w.length > 2 && !w.startsWith("-"));
 	const stated = (e: string) => request.toLowerCase().includes(e.toLowerCase().trim());
 	const keep = check.expect.filter((e) => stated(e) || words.includes(e.trim()));

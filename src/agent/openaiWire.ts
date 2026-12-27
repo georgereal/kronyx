@@ -8,6 +8,7 @@
  */
 
 import type { AgentImagePart, AgentMessage, AgentToolCallPart, AgentToolDefinition, AgentToolResultPart } from "@cline/shared";
+import { blankRunFilter } from "../harness/adapters/blankRun";
 import { providerShapes } from "../harness/adapters/apiShapes";
 
 export type WireProtocol = "responses" | "chat";
@@ -447,6 +448,7 @@ const chatUsage = (u: Record<string, any> | undefined): TurnUsage => ({
 /** Fold Responses API stream events into one turn. Throws on failed/truncated streams. */
 export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: StreamHooks): Promise<TurnOutcome> {
 	const out: TurnOutcome = { text: "", reasoning: "", calls: [], usage: zeroUsage() };
+	const keepText = blankRunFilter();
 	const items: unknown[] = [];
 	let finished = false;
 	for await (const ev of events) {
@@ -457,10 +459,12 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 				out.responseId = j.response?.id ?? out.responseId;
 				out.upstream ??= upstreamOf(j.response) ?? upstreamOf(j);
 				break;
-			case "response.output_text.delta":
-				out.text += j.delta;
-				hooks.onText(j.delta);
+			case "response.output_text.delta": {
+				const shown = keepText(j.delta);
+				out.text += shown;
+				if (shown) hooks.onText(shown);
 				break;
+			}
 			case "response.reasoning_summary_text.delta":
 			case "response.reasoning_text.delta":
 				out.reasoning += j.delta;
@@ -534,6 +538,7 @@ export async function reduceResponses(events: AsyncIterable<SseEvent>, hooks: St
 /** Fold chat-completions stream chunks into one turn. Tool-call fragments are merged by index. */
 export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamHooks): Promise<TurnOutcome> {
 	const out: TurnOutcome = { text: "", reasoning: "", calls: [], usage: zeroUsage() };
+	const keepText = blankRunFilter();
 	const calls = new Map<number, { id: string; name: string; args: string }>();
 	let finishReason: string | undefined;
 	let sawDone = false;
@@ -560,8 +565,9 @@ export async function reduceChat(events: AsyncIterable<SseEvent>, hooks: StreamH
 		const d = choice?.delta;
 		if (!d) continue;
 		if (d.content) {
-			out.text += d.content;
-			hooks.onText(d.content);
+			const shown = keepText(d.content);
+			out.text += shown;
+			if (shown) hooks.onText(shown);
 		}
 		const reasoning = d.reasoning_content ?? d.reasoning;
 		if (typeof reasoning === "string" && reasoning) {

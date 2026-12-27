@@ -129,6 +129,8 @@ export interface Language {
 	tests?: {
 		/** The names of the tests in a source text. */
 		names(source: string): string[];
+		/** Why a test run ended without a result for every test, and what to change. */
+		died?(output: string): string | undefined;
 		/** Where the tests of a production file go. */
 		fileFor(codePath: string): string | undefined;
 	};

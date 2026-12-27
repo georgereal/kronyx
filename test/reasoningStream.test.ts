@@ -69,3 +69,18 @@ describe("reduceResponses reasoning", () => {
 		expect(deltas).toHaveLength(1);
 	});
 });
+
+describe("a reply that is mostly blank space", () => {
+	it("keeps the words and the call, not 84,000 newlines (csv-input run, 2026-12-27)", async () => {
+		const blank = Array.from({ length: 840 }, () => ({ choices: [{ delta: { content: "\n".repeat(100) } }] }));
+		const out = await reduceChat(sse([{ choices: [{ delta: { content: "Let me move them:" } }] }, ...blank, { choices: [{ delta: { content: "Now run it.", tool_calls: [{ index: 0, id: "c", function: { name: "run_command", arguments: "{}" } }] }, finish_reason: "tool_calls" }] }]), { onText: () => {}, onReasoning: () => {} });
+		expect(out.text.replace(/\s+/g, " ")).toBe("Let me move them: Now run it.");
+		expect(out.text.length).toBeLessThan(300);
+		expect(out.calls).toHaveLength(1);
+	});
+	it("leaves ordinary layout alone", async () => {
+		const text = "a\n\n\n    b\t\tc\n";
+		const out = await reduceChat(sse([{ choices: [{ delta: { content: text }, finish_reason: "stop" }] }]), { onText: () => {}, onReasoning: () => {} });
+		expect(out.text).toBe(text);
+	});
+});

@@ -33,6 +33,10 @@ export type CompletionCheck =
 			command: string;
 			expect: string[];
 			exit?: "zero" | "nonzero";
+			/** Harness-set only: any one of `expect` is enough. For "a clear error" the request leaves the wording open: the
+			 *  message may name the file, its extension, or the ones that are supported (csv-input run, 2026-12-27: "Unsupported
+			 *  file format. Only .csv and .xlsx are supported." failed a check for "txt" for 14 turns). */
+			any?: boolean;
 			/** Harness-computed only: the lines the run prints, whole and in order (each as many times as listed). */
 			lines?: string[];
 			/** Harness-computed only: how each input row's printed line starts (up to its size). A printed line starting
@@ -69,7 +73,7 @@ export function parseCompletionCheck(value: unknown, path: string): CompletionCh
 	const lines = o.lines === undefined || o.lines === null ? undefined : expectStringArray(o.lines, `${path}.lines`);
 	const rows = o.rows === undefined || o.rows === null ? undefined : expectStringArray(o.rows, `${path}.rows`);
 	const forReq = typeof o.for === "string" && o.for.trim() ? o.for.trim() : undefined;
-	return { kind, command: expectString(o.command, `${path}.command`), expect, ...(exit ? { exit } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
+	return { kind, command: expectString(o.command, `${path}.command`), expect, ...(exit ? { exit } : {}), ...(o.any === true ? { any: true } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
 }
 
 export interface Step {

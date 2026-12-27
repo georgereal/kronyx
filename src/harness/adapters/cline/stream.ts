@@ -4,16 +4,20 @@ import { randomUUID } from "node:crypto";
 import type { ApiStreamChunk } from "@cline/llms";
 import type { ModelResponse, ToolCall } from "../../core/contracts";
 import { parseArguments } from "./args";
+import { blankRunFilter } from "../blankRun";
 
 export async function collectTurn(stream: AsyncIterable<ApiStreamChunk>, onReasoningDelta?: (text: string) => void, onTextDelta?: (text: string) => void): Promise<ModelResponse> {
 	let text = "";
+	const keep = blankRunFilter();
 	let reasoning = "";
 	const toolCalls: ToolCall[] = [];
 	let usage: ModelResponse["usage"];
 	for await (const chunk of stream) {
 		if (chunk.type === "text") {
-			text += chunk.text;
-			onTextDelta?.(chunk.text);
+			const shown = keep(chunk.text);
+			if (!shown) continue;
+			text += shown;
+			onTextDelta?.(shown);
 		}
 		else if (chunk.type === "reasoning") {
 			reasoning += chunk.reasoning;
