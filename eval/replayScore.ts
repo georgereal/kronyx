@@ -7,6 +7,7 @@
  *   npm run replay-score -- --save                the same, and keep it as the baseline
  *   npm run replay-score -- --last=30             the 30 newest logs only
  *   npm run replay-score -- --only=adv-pkg-r42    logs whose folder contains this text
+ *   npm run replay-score -- --latest=10           show and pack the 10 newest runs (default 5), pass or fail
  *   npm run replay-score -- --results=<dir>       another folder, or one session.jsonl
  *
  * The rules (a case is one edit, request or requirement; ungraded cases are counted, never passed):
@@ -38,7 +39,7 @@ import type { SyntaxCheck, SyntaxResult } from "../src/languages";
 import { javaSyntax } from "../src/languages/java/javaSyntax";
 import { workspaceCopy } from "./engine";
 import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
-import { packLogs } from "./packLogs";
+import { packLogs, renderLatest, summarize } from "./packLogs";
 import { replayRun, turnsOf } from "./stepReplay";
 
 export type Rule = "edits" | "voice" | "loops" | "checks";
@@ -180,7 +181,7 @@ export async function gradeEdits(attempts: readonly EditAttempt[], check: Syntax
 // ── One voice ────────────────────────────────────────────────────────────────────────
 
 // Written apart from the harness's own rule (context/ingest/oneVoice.ts), so that rule is not graded by itself.
-const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|never|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\s+(?!\d|NOT\b|memory\b|failed\b|passed\b|—|\()\S/i;
+const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|never|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\s+(?!\d|NOT\b|memory\b|failed\b|passed\b|script (?:failed|ran)\b|—|\()\S/i;
 /** State the request always carries. It lists facts and quotes the task, whose own wording is not an instruction from the harness. */
 const STATE = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Project facts|IDE state|\[earlier )/;
 
@@ -456,16 +457,20 @@ async function main(): Promise<void> {
 	const kinds = new Map<string, Case[]>();
 	for (const c of report.cases) if (!c.pass) kinds.set(`${c.rule}: ${c.why}`, [...(kinds.get(`${c.rule}: ${c.why}`) ?? []), c]);
 	const examples = [...kinds].map(([k, cs]) => `## ${k} (${cs.length})\n\n${cs.slice(-12).reverse().map((c) => `### ${c.id}\n${c.detail ?? ""}`).join("\n\n")}`).join("\n\n");
-	writeFileSync(path.join(dir, "report.md"), `${text}\n\n# Examples\n\n${examples}\n`);
+	// The runs just made come first: whether they finished matters more than any score of older ones.
+	const latest = [...logs].reverse().slice(0, Number(arg("latest") ?? 5));
+	const recent = renderLatest(latest.map((l) => summarize(l.run, l.file)));
+	writeFileSync(path.join(dir, "report.md"), `${recent}\n\n${text}\n\n# Examples\n\n${examples}\n`);
 	writeFileSync(path.join(dir, "latest.json"), JSON.stringify(report));
 	if (args.includes("--save")) writeFileSync(basePath, JSON.stringify(report));
-	console.log(`${text}\n\nReport with examples: ${path.join(dir, "report.md")}${args.includes("--save") ? "\nSaved as the baseline." : ""}`);
+	console.log(`${recent}\n\n${text}\n\nReport with examples: ${path.join(dir, "report.md")}${args.includes("--save") ? "\nSaved as the baseline." : ""}`);
 	if (args.includes("--no-pack")) return;
 	// A case id is `<run>@<where>`; a log that could not be read is the one most worth sending.
 	const byKind = new Map([...kinds].map(([k, cs]) => [k, cs.map((c) => c.id.slice(0, c.id.lastIndexOf("@")))] as const));
 	if (report.skipped.length) byKind.set("unreadable", report.skipped.map((x) => x.slice(0, x.indexOf(": "))));
-	const packed = byKind.size ? packLogs({ out: path.join(dir, "failed-logs.zip"), report: path.join(dir, "report.md"), kinds: byKind, fileOf: new Map(logs.map((l) => [l.run, l.file])), ...(project ? { project } : {}) }) : "nothing failed, so no logs to pack";
-	console.log(typeof packed === "string" ? `Failed logs: ${packed}` : `Logs of the failing cases: ${packed.file} (${packed.logs} of ${packed.of} logs, ${(packed.bytes / 1024 / 1024).toFixed(1)} MB${packed.projectFiles ? `, with ${packed.projectFiles} files of the eval project` : ""}). It holds the runs' prompts and code; keys are blanked.`);
+	rmSync(path.join(dir, "failed-logs.zip"), { force: true }); // its name until 2026-12-27
+	const packed = packLogs({ latest: latest.map((l) => l.run), out: path.join(dir, "runs-to-send.zip"), report: path.join(dir, "report.md"), kinds: byKind, fileOf: new Map(logs.map((l) => [l.run, l.file])), ...(project ? { project } : {}) });
+	console.log(typeof packed === "string" ? `Logs: ${packed}. Nothing was written, so there is no zip to send.` : `Send this one file: ${packed.file} (the report, your ${latest.length} newest runs and the failing cases: ${packed.logs} of ${packed.of} logs, ${(packed.bytes / 1024 / 1024).toFixed(1)} MB${packed.projectFiles ? `, with ${packed.projectFiles} files of the eval project` : ""}). It holds the runs' prompts and code; keys are blanked.`);
 }
 
 if (process.argv[1] && /replayScore\.(m?js|ts)$/.test(process.argv[1])) main().catch((err) => { console.error(err instanceof Error ? err.message : err); process.exit(1); });

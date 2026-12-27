@@ -6133,7 +6133,10 @@ export class HarnessLoop {
 		for (const v of fresh.symbols) this.contractsNoted.add(`s:${v}`);
 		for (const v of fresh.quoted) this.contractsNoted.add(`q:${v}`);
 		for (const v of fresh.sizes) this.contractsNoted.add(`z:${v.value}${v.unit}`);
-		const found = existingTestContracts(this.deps.workspaceRoot, fresh, 4, written || undefined);
+		// A test file this run created is the model's own draft: it pins nothing (csv-nemotron-r41 was told that its own
+		// helper's `getMethod("main", …)` line was an existing expectation to keep).
+		const mine = new Set(this.state.messages.flatMap((m) => (m.kind === "tool" && m.name === "write_file" ? (/^Created (\S+)/.exec(m.output)?.[1] ?? []) : [])).map((p) => normWorkspacePath(p, this.deps.workspaceRoot!)));
+		const found = existingTestContracts(this.deps.workspaceRoot, fresh, 8, written || undefined).filter((f) => !mine.has(normWorkspacePath(f.path, this.deps.workspaceRoot!))).slice(0, 4);
 		if (!found.length) return;
 		this.contractNotes++;
 		await this.emit({

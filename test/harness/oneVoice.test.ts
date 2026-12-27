@@ -96,3 +96,11 @@ it("the harness goes on speaking after build output and numbered lines", () => {
 	expect(facts).not.toContain("Fix all 3 errors");
 	expect(orders.join(" ")).toContain("Fix all 3 errors");
 });
+
+it("an order after a quoted code line that holds quotes of its own is still an order (csv-nemotron-r41, 2026-12-27)", () => {
+	const flip = splitOrders('Existing tests pin behavior this write touches: src/test/java/x/T.java:9 (states "main" verbatim) "m = X.class.getMethod("main", String[].class);". Keep those expectations true, or change the test deliberately; do not flip the code back and forth between them.');
+	expect(flip.facts).toContain('getMethod("main", String[].class);"');
+	expect(flip.facts).not.toMatch(/flip|Keep those/);
+	const inside = splitOrders('It printed: "Error. Run it again; do not stop." and exited 1.');
+	expect(inside.orders).toEqual([]);
+});

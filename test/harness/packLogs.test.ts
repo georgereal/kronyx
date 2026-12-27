@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { packLogs, pickLogs, projectFiles, redact } from "../../eval/packLogs";
+import { packLogs, pickLogs, projectFiles, redact, renderLatest, summarize } from "../../eval/packLogs";
 
 it("a cap never costs a rare failure its only log", () => {
 	const kinds = new Map([["common", ["a", "b", "c", "d"]], ["rare", ["z"]]]);
@@ -36,4 +36,29 @@ it("packs the failing logs, the report and the project, without dot files or bui
 	const log = execFileSync("tar", ["-xJOf", path.join(root, "logs.tar.xz"), "logs/m/r1/session.jsonl"], { encoding: "utf8" });
 	expect(log.trim().split("\n").map((l) => JSON.parse(l).type)).toEqual(["user.input", "model.wire", "tool.finished"]);
 	expect(log).not.toContain("the request again");
+});
+
+it("the newest runs are packed whether they failed a rule or not, with how they ended", () => {
+	const root = mkdtempSync(path.join(tmpdir(), "pack-"));
+	const put = (p: string, text: string) => { mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); writeFileSync(path.join(root, p), text); return path.join(root, p); };
+	const ev = (type: string, at: number) => JSON.stringify({ type, seq: 1, at, runId: "r" });
+	const log = put("csv-r42/session.jsonl", `${ev("user.input", 1798000000000)}\n${ev("model.response", 1798000060000)}\n${ev("model.response", 1798000120000)}\n`);
+	put("csv-r42/eval-done.json", '{"status":"completed"}');
+	put("csv-r42/gates.json", '[{"name":"project compiles","pass":true},{"name":"tests pass","pass":false}]');
+	const stopped = put("csv-r43/session.jsonl", `${ev("user.input", 1798000000000)}\n{"type":"model.resp`);
+
+	expect(summarize("csv-r42", log)).toMatchObject({ status: "completed", gates: { pass: 1, total: 2, failed: ["tests pass"] }, turns: 2, minutes: 2 });
+	expect(summarize("csv-r43", stopped).status).toContain("no result file");
+	const table = renderLatest([summarize("csv-r42", log), summarize("csv-r43", stopped)]);
+	expect(table).toContain("| csv-r42 | completed | 1/2 | 2 | 2 |");
+	expect(table).toContain("Not passed in csv-r42: tests pass");
+
+	const out = path.join(root, "runs-to-send.zip");
+	expect(packLogs({ out, report: put("report.md", "r"), kinds: new Map(), latest: ["csv-r42", "csv-r43"], fileOf: new Map([["csv-r42", log], ["csv-r43", stopped]]) })).toMatchObject({ logs: 2, of: 2 });
+	execFileSync("unzip", ["-q", out, "logs.tar.xz", "-d", root]);
+	const names = execFileSync("tar", ["-tJf", path.join(root, "logs.tar.xz")], { encoding: "utf8" });
+	for (const n of ["logs/csv-r42/session.jsonl", "logs/csv-r42/gates.json", "logs/csv-r43/session.jsonl"]) expect(names).toContain(n);
+	// A pack that fails leaves no older zip to be sent by mistake.
+	expect(packLogs({ out, report: path.join(root, "no-such-report.md"), kinds: new Map(), latest: ["csv-r42"], fileOf: new Map([["csv-r42", log]]) })).toContain("not packed");
+	expect(existsSync(out)).toBe(false);
 });

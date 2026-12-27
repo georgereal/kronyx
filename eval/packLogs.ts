@@ -3,7 +3,7 @@
  * instead of being guessed at from the report's excerpts. Local only: it is written beside the report and sent nowhere.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -46,6 +46,44 @@ export function projectFiles(root: string): string[] {
 	return out;
 }
 
+/** What a run left beside its log: how it ended, which gates it passed, and its trace. */
+const SIDECARS = ["eval-done.json", "gates.json", "postrun.json", "report.json", "trace.md"];
+
+export interface RunSummary { run: string; at: number; status: string; gates?: { pass: number; total: number; failed: string[] }; minutes?: number; turns: number }
+
+/** How one run ended, from the files the eval wrote; a run without them says so instead of reading as a pass. */
+export function summarize(run: string, file: string): RunSummary {
+	const json = (name: string): unknown => {
+		try { return JSON.parse(readFileSync(path.join(path.dirname(file), name), "utf8")); } catch { return undefined; }
+	};
+	const done = json("eval-done.json") as { status?: unknown } | undefined;
+	const list = json("gates.json");
+	const gates = Array.isArray(list) ? (list as Array<{ pass?: boolean; name?: string }>) : undefined;
+	let turns = 0;
+	let first: number | undefined;
+	let last: number | undefined;
+	for (const l of readFileSync(file, "utf8").split("\n")) {
+		if (/"type":"model\.response"/.test(l)) turns++;
+		// The log can be cut mid-line when a run was stopped.
+		const at = Number(/"at":(\d{12,})/.exec(l.slice(-300))?.[1] ?? /"at":(\d{12,})/.exec(l.slice(0, 300))?.[1]);
+		if (at) { first ??= at; last = at; }
+	}
+	return {
+		run, at: statSync(file).mtimeMs, status: done ? String(done.status ?? "ended") : "no result file (stopped or still running)", turns,
+		...(gates ? { gates: { pass: gates.filter((g) => g.pass).length, total: gates.length, failed: gates.filter((g) => !g.pass).map((g) => String(g.name)) } } : {}),
+		...(first !== undefined && last !== undefined ? { minutes: Math.round((last - first) / 6000) / 10 } : {}),
+	};
+}
+
+export function renderLatest(runs: readonly RunSummary[]): string {
+	return [
+		`Latest runs (newest first; their full logs are in the zip):`, "",
+		"| run | ended | gates passed | turns | minutes |", "|---|---|---|---|---|",
+		...runs.map((r) => `| ${r.run} | ${r.status} | ${r.gates ? `${r.gates.pass}/${r.gates.total}` : "?"} | ${r.turns} | ${r.minutes ?? "?"} |`),
+		...runs.filter((r) => r.gates?.failed.length).flatMap((r) => ["", `Not passed in ${r.run}: ${r.gates!.failed.join("; ")}`]),
+	].join("\n");
+}
+
 /** An attachment has to fit in a chat. */
 const MAX_ZIP = 20 * 1024 * 1024;
 
@@ -63,18 +101,26 @@ const withoutWire = (log: string): string => log.split("\n").map((l) => {
 
 export interface Packed { file: string; logs: number; of: number; bytes: number; projectFiles: number }
 
-export function packLogs(o: { out: string; report: string; kinds: ReadonlyMap<string, readonly string[]>; fileOf: ReadonlyMap<string, string>; project?: string }): Packed | string {
-	const of = new Set([...o.kinds.values()].flat()).size;
+export function packLogs(o: { out: string; report: string; kinds: ReadonlyMap<string, readonly string[]>; fileOf: ReadonlyMap<string, string>; project?: string; latest?: readonly string[] }): Packed | string {
+	const latest = (o.latest ?? []).filter((r) => o.fileOf.has(r));
+	const of = new Set([...latest, ...[...o.kinds.values()].flat()]).size;
+	// Whatever happens below, an older zip must not be left to be sent as this one (2026-12-27: it was).
+	rmSync(path.resolve(o.out), { force: true });
 	const sizeOf = (run: string) => (o.fileOf.has(run) ? statSync(o.fileOf.get(run)!).size : 0);
 	const files = o.project ? projectFiles(o.project) : [];
 	for (let max = 4096 * 1024 * 1024; max > 1024 * 1024; max /= 2) {
 		const dir = mkdtempSync(path.join(tmpdir(), "kronyx-pack-"));
 		try {
-			const runs = pickLogs(o.kinds, sizeOf, max).filter((r) => o.fileOf.has(r));
+			// The newest runs always go, pass or fail; the cap is for the older ones.
+			const runs = [...new Set([...latest, ...pickLogs(o.kinds, sizeOf, max).filter((r) => o.fileOf.has(r))])];
 			for (const run of runs) {
 				const to = path.join(dir, "logs", run, "session.jsonl");
 				mkdirSync(path.dirname(to), { recursive: true });
 				writeFileSync(to, redact(withoutWire(readFileSync(o.fileOf.get(run)!, "utf8"))));
+				if (latest.includes(run)) for (const name of SIDECARS) {
+					const from = path.join(path.dirname(o.fileOf.get(run)!), name);
+					if (existsSync(from)) writeFileSync(path.join(path.dirname(to), name), redact(readFileSync(from, "utf8")));
+				}
 			}
 			for (const f of files) {
 				mkdirSync(path.dirname(path.join(dir, "project", f)), { recursive: true });

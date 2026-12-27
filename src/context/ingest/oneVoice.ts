@@ -48,11 +48,14 @@ function sentencesOf(line: string): string[] {
 	let quote = "";
 	for (let i = 0; i < line.length; i++) {
 		const c = line[i]!;
+		// Quoted code holds quotes of its own (`"m = X.class.getMethod("main", String[].class);".`). A quote opens after a
+		// space or bracket and closes before a space or punctuation; counted in pairs, the note's own next sentence read as
+		// quoted, and "Do not change the formatter …" stayed beside Next in 64 recorded requests, "do not flip …" in 32.
 		if (quote) {
-			if (c === quote) quote = "";
+			if (c === quote && (c === "`" || i + 1 === line.length || /[\s.,;:!?)\]]/.test(line[i + 1]!))) quote = "";
 			continue;
 		}
-		if ((c === "`" || c === '"') && line.indexOf(c, i + 1) > 0) {
+		if ((c === "`" || (c === '"' && (i === 0 || /[\s([]/.test(line[i - 1]!)))) && line.indexOf(c, i + 1) > 0) {
 			quote = c;
 			continue;
 		}
