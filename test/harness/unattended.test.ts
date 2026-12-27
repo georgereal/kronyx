@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolResult, ToolSpec, VerifierPort } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
@@ -68,6 +71,29 @@ describe("answerQuestion (unattended question pauses)", () => {
 		const events = await log.read();
 		expect(events.some((e) => e.type === "user.question")).toBe(true);
 		expect(events.filter((e) => e.type === "user.input").length).toBe(2);
+	});
+
+	it("a question about which test file to write is answered from the project, once", async () => {
+		const root = mkdtempSync(path.join(tmpdir(), "ask-"));
+		mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
+		writeFileSync(path.join(root, "pom.xml"), "<project/>");
+		writeFileSync(path.join(root, "src/main/java/x/App.java"), "package x;\npublic class App {\n    public static void main(String[] args) {\n    }\n}\n");
+		const ask = (options: string[], id: string) => acting(call(id, "ask_user", { questions: [{ question: "Which file?", options }] }));
+		const both = ["Add to ReaderTest.java", "Create new AppTest.java"];
+		const { loop, log } = harness({ script: [ask(both, "a"), ask(both, "b")], deps: { workspaceRoot: root } });
+		const outcome = await loop.run("do the thing");
+		const events = await log.read();
+		const answers = events.flatMap((e) => (e.type === "tool.finished" ? [e.output] : []));
+		expect(answers[0]).toContain("the tests of App go in src/test/java/x/AppTest.java. Create that file now");
+		expect(events.filter((e) => e.type === "user.question")).toHaveLength(1);
+		expect(outcome.status).toBe("paused");
+	});
+
+	it("any other question still pauses the run", async () => {
+		const root = mkdtempSync(path.join(tmpdir(), "ask-"));
+		const { loop, log } = harness({ script: [acting(call("a", "ask_user", { questions: [{ question: "Drop the old format?", options: ["Yes", "No"] }] }))], deps: { workspaceRoot: root } });
+		expect((await loop.run("do the thing")).status).toBe("paused");
+		expect((await log.read()).some((e) => e.type === "user.question")).toBe(true);
 	});
 
 	it("pauses 'question' on the 4th unanswered need (cap 3)", async () => {

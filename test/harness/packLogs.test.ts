@@ -50,7 +50,7 @@ it("the newest runs are packed whether they failed a rule or not, with how they 
 	expect(summarize("csv-r42", log)).toMatchObject({ status: "completed", gates: { pass: 1, total: 2, failed: ["tests pass"] }, turns: 2, minutes: 2 });
 	expect(summarize("csv-r43", stopped).status).toContain("no result file");
 	const table = renderLatest([summarize("csv-r42", log), summarize("csv-r43", stopped)]);
-	expect(table).toContain("| csv-r42 | completed | 1/2 | 2 | 2 |");
+	expect(table).toContain("| csv-r42 | completed | 1/2 | 2 | - | 2 |");
 	expect(table).toContain("Not passed in csv-r42: tests pass");
 
 	const out = path.join(root, "runs-to-send.zip");

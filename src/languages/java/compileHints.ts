@@ -976,12 +976,15 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		}
 		const cls = /^class (\w+)$/.exec(sym);
 		if (cls) {
-			const imp = missingJdkImports(`cannot find symbol\nsymbol: class ${cls[1]}`);
+			// `java.util.Matcher` in full on the line: an import does not help it (nemotron adv-focus-r4 T5-T14: the import was
+			// added, asked for again and taken out over ten turns, and the line stayed as it was).
+			const inFull = /^package ([\w.]+)$/.exec(loc)?.[1];
+			const imp = inFull && src.includes(`${inFull}.${cls[1]}`) ? [] : missingJdkImports(`cannot find symbol\nsymbol: class ${cls[1]}`);
 			if (imp.length) return `\`${cls[1]}\` is a standard class that is not imported: add \`${imp[0]}\` with the other imports.`;
 			const inPkg = /^package ([\w.]+)$/.exec(loc)?.[1];
 			// A standard class qualified with the wrong package: `java.io.StringBuilder` is `java.lang.StringBuilder`.
 			const jdk = inPkg ? jdkClassFq(cls[1]!) : undefined;
-			if (jdk && !jdk.startsWith(`${inPkg}.`) && src.includes(`${inPkg}.${cls[1]}`)) {
+			if (jdk && jdk !== `${inPkg}.${cls[1]}` && src.includes(`${inPkg}.${cls[1]}`)) {
 				const fixed = src.replace(new RegExp(`\\b${escapeRe(`${inPkg}.${cls[1]}`)}\\b`, "g"), jdk.startsWith("java.lang.") ? cls[1]! : jdk);
 				return `\`${cls[1]}\` is \`${jdk}\`, not in ${inPkg}: ${at(e.line)} becomes ${quote(fixed, 200)}.`;
 			}
@@ -1072,7 +1075,7 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 			// into the test).
 			const there = elsewhereMethod(ws, method[1]!, arity, e.path, text);
 			if (there) return there.isPrivate
-				? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}), but it is private, so this file cannot call it. Drop \`private\` there and call \`${there.cls}.${method[1]}(…)\` here; a copy declared in this file would be checked instead of ${there.cls}'s.`
+				? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}), but it is private, so this file cannot call it. ${there.isStatic ? "Drop \`private\` there" : `Make it \`${there.decl.replace(/\bprivate\s+/, "static ")}\` there`} and call \`${there.cls}.${method[1]}(…)\` here; a copy declared in this file would be checked instead of ${there.cls}'s.`
 				: !there.isStatic
 					? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}) as an instance method: call it on a \`${there.cls}\` object. Do not declare a copy here.`
 					: `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}): call it as \`${there.cls}.${method[1]}(…)\`${src ? `; ${at(e.line)} becomes ${quote(src.trim().replace(new RegExp(`(^|[^\\w.])${method[1]}\\s*\\(`, "g"), `$1${there.cls}.${method[1]}(`), 200)}` : ""}. Do not declare a copy here: it would be checked instead of ${there.cls}'s.`;

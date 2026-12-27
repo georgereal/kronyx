@@ -133,6 +133,8 @@ export interface Language {
 		names(source: string): string[];
 		/** Why a test run ended without a result for every test, and what to change. */
 		died?(output: string): string | undefined;
+		/** Why a test file cannot see what the program prints, and what to change. */
+		blind?(source: string): string | undefined;
 		/** Where the tests of a production file go. */
 		fileFor(codePath: string): string | undefined;
 	};

@@ -49,7 +49,7 @@ export function projectFiles(root: string): string[] {
 /** What a run left beside its log: how it ended, which gates it passed, and its trace. */
 const SIDECARS = ["eval-done.json", "gates.json", "postrun.json", "report.json", "trace.md"];
 
-export interface RunSummary { run: string; at: number; status: string; gates?: { pass: number; total: number; failed: string[] }; minutes?: number; turns: number }
+export interface RunSummary { run: string; at: number; status: string; gates?: { pass: number; total: number; failed: string[] }; minutes?: number; turns: number; edits?: { sent: number; refused: number } }
 
 /** How one run ended, from the files the eval wrote; a run without them says so instead of reading as a pass. */
 export function summarize(run: string, file: string): RunSummary {
@@ -60,16 +60,21 @@ export function summarize(run: string, file: string): RunSummary {
 	const list = json("gates.json");
 	const gates = Array.isArray(list) ? (list as Array<{ pass?: boolean; name?: string }>) : undefined;
 	let turns = 0;
+	const edits = { sent: 0, refused: 0 };
 	let first: number | undefined;
 	let last: number | undefined;
 	for (const l of readFileSync(file, "utf8").split("\n")) {
 		if (/"type":"model\.response"/.test(l)) turns++;
+		if (/"type":"tool\.finished"/.test(l) && /"name":"(?:edit_file|replace_lines|write_file|append_file|insert_lines)"/.test(l)) {
+			edits.sent++;
+			if (/"ok":false/.test(l)) edits.refused++;
+		}
 		// The log can be cut mid-line when a run was stopped.
 		const at = Number(/"at":(\d{12,})/.exec(l.slice(-300))?.[1] ?? /"at":(\d{12,})/.exec(l.slice(0, 300))?.[1]);
 		if (at) { first ??= at; last = at; }
 	}
 	return {
-		run, at: statSync(file).mtimeMs, status: done ? String(done.status ?? "ended") : "no result file (stopped or still running)", turns,
+		run, at: statSync(file).mtimeMs, status: done ? String(done.status ?? "ended") : "no result file (stopped or still running)", turns, ...(edits.sent ? { edits } : {}),
 		...(gates ? { gates: { pass: gates.filter((g) => g.pass).length, total: gates.length, failed: gates.filter((g) => !g.pass).map((g) => String(g.name)) } } : {}),
 		...(first !== undefined && last !== undefined ? { minutes: Math.round((last - first) / 6000) / 10 } : {}),
 	};
@@ -78,8 +83,8 @@ export function summarize(run: string, file: string): RunSummary {
 export function renderLatest(runs: readonly RunSummary[]): string {
 	return [
 		`Latest runs (newest first; their full logs are in the zip):`, "",
-		"| run | ended | gates passed | turns | minutes |", "|---|---|---|---|---|",
-		...runs.map((r) => `| ${r.run} | ${r.status} | ${r.gates ? `${r.gates.pass}/${r.gates.total}` : "?"} | ${r.turns} | ${r.minutes ?? "?"} |`),
+		"| run | ended | gates passed | turns | edits refused | minutes |", "|---|---|---|---|---|---|",
+		...runs.map((r) => `| ${r.run} | ${r.status} | ${r.gates ? `${r.gates.pass}/${r.gates.total}` : "?"} | ${r.turns} | ${r.edits ? `${r.edits.refused} of ${r.edits.sent}` : "-"} | ${r.minutes ?? "?"} |`),
 		...runs.filter((r) => r.gates?.failed.length).flatMap((r) => ["", `Not passed in ${r.run}: ${r.gates!.failed.join("; ")}`]),
 	].join("\n");
 }

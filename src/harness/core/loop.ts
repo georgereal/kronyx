@@ -3503,6 +3503,11 @@ export class HarnessLoop {
 					await this.finish(call, false, "ask_user needs at least one question — ask what is blocking you, with options when the choices are known.");
 					continue;
 				}
+				const known = this.settledQuestion(questions);
+				if (known) {
+					await this.finish(call, true, known);
+					continue;
+				}
 				await this.emit({ type: "user.question", questions });
 				this.userAsked = true;
 				this.askedQuestion = questions.map((q) => q.question).join(" ");
@@ -3616,6 +3621,25 @@ export class HarnessLoop {
 	private askedQuestion: string | undefined;
 	/** In-loop answers injected this loop instance (capped). */
 	private autoAnswers = 0;
+
+	private readonly answeredHere = new Set<string>();
+
+	/** A question that only asks which test file to write, when the tests of the program have one place to go: answered
+	 *  here, once. The run is not paused for it (nemotron adv-focus-r4 T41: every requirement but the tests was met, and
+	 *  the run stopped to ask "ExcelReaderTest.java or a new ThreadEstimatorTest.java?"). */
+	private settledQuestion(questions: ReadonlyArray<{ question: string; options?: readonly string[] }>): string | undefined {
+		const root = this.deps.workspaceRoot;
+		const only = questions.length === 1 ? questions[0]! : undefined;
+		if (!root || !only?.options || only.options.length < 2) return undefined;
+		const files = workspaceFiles(root);
+		const target = testFileFor(entryFile(root, files));
+		if (!target || this.answeredHere.has(target)) return undefined;
+		const name = target.split("/").pop()!;
+		const named = only.options.map((o) => /\b\w+\.\w+\b/.exec(o)?.[0]);
+		if (named.some((n) => !n || !isTestSourcePath(target.replace(name, n))) || named.filter((n) => n === name).length !== 1) return undefined;
+		this.answeredHere.add(target);
+		return `No need to ask: the tests of ${target.split("/").pop()!.replace(/(?:Test|IT)?\.\w+$/, "")} go in ${target}. ${files.includes(target) ? "Add them there" : "Create that file"} now, and leave the other test files as they are.`;
+	}
 
 	/** Unattended question answering: an injected dep answers the question and
 	 *  the run continues on the same user.input event resume uses; absent or

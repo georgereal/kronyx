@@ -16,6 +16,7 @@ import { neverThrownFacts } from "./neverThrown";
 import { javaMainClass, mainClassFile } from "./program";
 import { pomFacts, runProgramCommand, testOutline, unchangedApi } from "./project";
 import { testProcessDied } from "./testDied";
+import { unreadProcessOutput } from "./testOutput";
 import { renderUnread, unreadCollections } from "./unreadRows";
 
 /** The dependency jars' classes. It resolves the Maven classpath once per workspace, and nothing waits on it past a few
@@ -63,6 +64,7 @@ export const java: Language = {
 		names: (source) => testMethods(stripComments(source)).map((m) => m.name),
 		fileFor: (codePath) => mavenTestFile(codePath),
 		died: (output) => testProcessDied(output),
+		blind: (source) => unreadProcessOutput(source),
 	},
 	program: {
 		startedBy: (command) => javaMainClass(command),

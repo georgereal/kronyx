@@ -262,6 +262,32 @@ export interface ContextRepair { oldText: string; newText: string; note: string 
  * that leaves the place ambiguous, returns undefined and the edit fails with its message.
  */
 export function repairContext(content: string, oldText: string, newText: string): ContextRepair | undefined {
+	return sameWrongEnd(content, oldText, newText) ?? alignContext(content, oldText, newText);
+}
+
+/** old_text and new_text end in the same few characters, and the file's line ends in others: that tail is not the change,
+ *  it is how both strings were cut (nemotron adv-focus-r5 T27: both ended `",0 B",` where the file has `",0 B");`). */
+function sameWrongEnd(content: string, oldText: string, newText: string): ContextRepair | undefined {
+	const old = oldText.trimEnd();
+	const next = newText.trimEnd();
+	const lastOld = old.slice(old.lastIndexOf("\n") + 1).trim();
+	const near = content.split("\n").filter((l) => {
+		let n = 0;
+		while (n < lastOld.length && lastOld[n] === l.trim()[n]) n++;
+		return n >= 20 && lastOld.length - n <= 3 && l.trim().length - n <= 6;
+	});
+	if (near.length !== 1) return undefined;
+	const line = near[0]!.trim();
+	let n = 0;
+	while (n < lastOld.length && lastOld[n] === line[n]) n++;
+	const tail = lastOld.slice(n);
+	if (!tail || /\w/.test(tail + line.slice(n)) || !next.endsWith(tail) || next === old) return undefined;
+	const fixed = old.slice(0, old.length - tail.length) + line.slice(n);
+	if (findMatches(content, fixed).length !== 1) return undefined;
+	return { oldText: fixed, newText: next.slice(0, next.length - tail.length) + line.slice(n), note: `old_text and new_text both ended \`${tail}\` where the file's line ends \`${line.slice(n)}\`; the file's ending was kept.` };
+}
+
+function alignContext(content: string, oldText: string, newText: string): ContextRepair | undefined {
 	const O = trimBlankEdges(oldText.split("\n"));
 	const N = newText.split("\n");
 	if (O.length < 2) return undefined;
@@ -679,6 +705,8 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 		// A range whose lines the new_text would leave exactly as they are changes nothing: never suggested.
 		const bare = (ls: readonly string[]) => ls.map((l) => l.trim()).filter(Boolean).join("\n");
 		if (bare(nl) === bare(lines.slice(s - 1, e))) return false;
+		// Nor one that keeps, just above it, the declaration new_text writes again (adv-focus-r4 T21: "start_line 261").
+		if (lines.slice(start - 1, Math.max(start, s) - 1).some((l) => { const n = declares(l); return !!n && newNames.has(n); })) return false;
 		const inside = new Set(lines.slice(s - 1, e).map((l) => l.trim()));
 		const outside = new Set([...lines.slice(0, s - 1), ...lines.slice(e)].map((l) => l.trim()));
 		return nl.filter((l) => { const t = l.trim(); return t.length >= 8 && /\w/.test(t) && !inside.has(t) && outside.has(t); }).length < 2;
@@ -718,11 +746,14 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	const off = (ls: readonly string[]) => { const b = bracketBalance(ls.join("\n")); return b.brace !== 0 || b.paren !== 0 || b.square !== 0 || b.openStrings !== 0; };
 	if (off(lines)) return undefined;
 	const result = (s: number, e: number, text: readonly string[]) => [...lines.slice(0, s - 1), ...text, ...lines.slice(e)];
-	const broken = off(result(start, end, replacement));
-
 	const at = firstCode(replacement);
 	const name = at >= 0 ? declaredName(replacement[at]!) : undefined;
 	const own = firstCode(lines.slice(start - 1, end));
+	// The brackets can add up and the text still be in the wrong place: a method declared inside a method.
+	const inBody = !!name && blocksAt(lines, start).at(-1)?.type === false;
+	const broken = inBody || off(result(start, end, replacement));
+	const members = broken ? newMembers(lines, replacement, start, end) : undefined;
+	if (members) return members;
 	if (broken && name && !off(replacement) && own >= 0 && declaredName(lines[start - 1 + own]!) === name) {
 		let depth = 0;
 		let close = 0;
@@ -756,6 +787,9 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	}
 
 	if (!broken) return undefined;
+	const snapped = snapRange(lines, replacement, start, end, (s, e) => !off(result(s, e, replacement)));
+	if (snapped) return { ...snapped, replacement: replacement.map((l, i) => (i === 0 && /^\S/.test(l) ? /^\s*/.exec(lines[snapped.start - 1]!)![0] + l : l)), why: `your new_text begins and ends as lines ${snapped.start}-${snapped.end} do, so those were replaced, not ${start}-${end}` };
+	if (inBody) return undefined;
 	const fit = rangeFor(lines, replacement.join("\n"), start, end);
 	if (!fit) return undefined;
 	const held = new Set(replacement.map((l) => l.trim()));
@@ -765,6 +799,104 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	if (code(start, fit.s - 1).length || code(fit.e + 1, end).length) return undefined;
 	if ([...code(fit.s, start - 1), ...code(end + 1, fit.e)].filter((l) => !held.has(l.trim())).length > 2) return undefined;
 	return { start: fit.s, end: fit.e, replacement: [...replacement], why: `with lines ${start}-${end} the brackets would not have matched, so lines ${fit.s}-${fit.e}, which your new_text fits, were replaced` };
+}
+
+/** The blocks open where 1-based line n begins, outermost first: the line each closes on, and whether it is a type's
+ *  body. Comments and strings are blanked, so their braces do not count. */
+function blocksAt(lines: readonly string[], n: number): Array<{ type: boolean; close: number }> {
+	const text = blankKeepingLines(lines.join("\n"));
+	const stack: Array<{ type: boolean; close: number }> = [];
+	let found: Array<{ type: boolean; close: number }> | undefined;
+	let line = 1;
+	let head = "";
+	if (n <= 1) return [];
+	for (const c of text) {
+		if (c === "\n" && ++line === n) found = [...stack];
+		if (c === "{") { stack.push({ type: /\b(?:class|record|interface|enum)\s+\w/.test(head), close: 0 }); head = ""; }
+		else if (c === "}") { const b = stack.pop(); if (b) b.close = line; head = ""; }
+		else head = c === ";" ? "" : head + c;
+	}
+	return found ?? [];
+}
+
+const blankKeepingLines = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (m) => m.replace(/[^\n]/g, " "));
+
+/** The method a declaration names, from its text up to the `{`. */
+const methodHead = (head: string): string | undefined => {
+	const m = /^(?:@\w+(?:\s*\([^)]*\))?\s*)*([\w<>[\], .?]+)\s+(\w+)\s*\([^{}]*\)\s*(?:throws\s+[\w.,\s]+)?$/.exec(head.trim());
+	return m && !/^(?:if|for|while|switch|catch|synchronized|try)$/.test(m[2]!) && !/^(?:return|new|else|throw)\b/.test(m[1]!) ? m[2] : undefined;
+};
+
+/** The methods `text` declares when it is nothing but whole members of a class (methods, and fields between them). */
+function wholeMembers(text: string): string[] | undefined {
+	const names: string[] = [];
+	let depth = 0;
+	let head = "";
+	for (const c of blankKeepingLines(text)) {
+		if (c === "{") {
+			if (depth++ === 0) { const name = methodHead(head); if (!name) return undefined; names.push(name); }
+		} else if (c === "}") { if (--depth < 0) return undefined; head = ""; }
+		else if (depth === 0) {
+			if (c === ";" && !/^\s*(?:public|private|protected|static|final)\s/.test(head)) return undefined;
+			head = c === ";" ? "" : head + c;
+		}
+	}
+	return depth === 0 && !head.trim() && names.length ? names : undefined;
+}
+
+/** A new_text of whole new methods, sent for lines that are not a place for them: most often the last `}` or two of the
+ *  class, one brace off (nemotron adv-focus-r5 T4-T12: 60-80 lines sent for lines 90-91, `}` `}`, with the class's `}`
+ *  at the end of new_text and the last method's left out. Refused seven times, "no range fits", and the task and its
+ *  91-line file were put back). Only one place is right for them and nothing has to go: before the class's own `}`.
+ *  Undefined when the file declares one of them already, or the range starts at a declaration (then it is replaced). */
+function newMembers(lines: readonly string[], replacement: readonly string[], start: number, end: number): { start: number; end: number; replacement: string[]; why: string } | undefined {
+	const lone = (l: string) => !l.trim() || /^\s*}\s*$/.test(l);
+	const core = [...replacement];
+	while (core.length && lone(core[0]!)) core.shift();
+	let names: string[] | undefined;
+	while (core.length && !(names = wholeMembers(core.join("\n"))) && lone(core.at(-1)!)) core.pop();
+	if (!names) return undefined;
+	while (!core.at(-1)!.trim()) core.pop();
+	const first = firstCode(lines.slice(start - 1, end));
+	if (first >= 0 && declaredName(lines[start - 1 + first]!)) return undefined;
+	const has = blankKeepingLines(lines.join("\n"));
+	if (names.some((n) => new RegExp(`[\\w>\\]]\\s+${n}\\s*\\([^(){};]*\\)[^(){};]*\\{`).test(has))) return undefined;
+	const close = blocksAt(lines, start).filter((b) => b.type).at(-1)?.close;
+	if (!close || !/^\s*}\s*$/.test(lines[close - 1]!)) return undefined;
+	core[0] = `${/^\s*/.exec(core.at(-1)!)![0]}${core[0]!.trimStart()}`;
+	const many = names.length > 1;
+	return {
+		start: close, end: close,
+		replacement: [...(lines[close - 2]?.trim() ? [""] : []), ...core, lines[close - 1]!],
+		why: `your new_text is ${many ? "new methods" : "a new method"}, ${names.map((n) => `\`${n}\``).join(", ")}, so ${many ? "they were" : "it was"} added at the end of the class, before its closing \`}\`; ${start === end ? `line ${start} stays as it was` : `lines ${start}-${end} stay as they were`}`,
+	};
+}
+
+/** The range new_text's own first and last lines stand on, near the one sent. The start is the line new_text begins
+ *  with, or declares again with other parameters; the end is the line it ends with, or the end sent. Lines taken in
+ *  besides must be in new_text, and code left out must not be, so nothing is lost or written twice (nemotron
+ *  adv-focus-r4 T20-T24: a method's new first line and the two after it, sent for 14 lines, five refusals; adv-focus-r5
+ *  T37, T43: the range began one line early, at the method's declaration). The smallest change wins; a tie is no answer. */
+function snapRange(lines: readonly string[], replacement: readonly string[], start: number, end: number, fits: (s: number, e: number) => boolean): { start: number; end: number } | undefined {
+	const text = replacement.map((l) => l.trim()).filter(Boolean);
+	const [first, last] = [text[0], text.at(-1)];
+	if (!first || !last || text.length < 2) return undefined;
+	const code = (l: string) => /\w/.test(l);
+	const name = declaredName(replacement.find((l) => l.trim())!);
+	const starts = lines.flatMap((l, i) => i + 1 >= start - 3 && i + 1 <= end && (code(first) && l.trim() === first || !!name && declaredName(l) === name) ? [i + 1] : []);
+	const held = new Set(text);
+	const found: Array<{ start: number; end: number; moved: number }> = [];
+	for (const s of starts) for (let e = Math.max(s, start); e <= Math.min(lines.length, end + 3); e++) {
+		const ends = lines[e - 1]!.trim() === last && (code(last) || e >= end);
+		if (!ends && e !== end || e === end && s === start) continue;
+		const taken = [...lines.slice(s - 1, Math.max(s, start) - 1), ...lines.slice(end, Math.max(e, end))];
+		const left = [...lines.slice(start - 1, Math.max(s, start) - 1), ...lines.slice(e, Math.max(e, end))];
+		if (taken.some((l) => code(l) && !held.has(l.trim())) || left.some((l) => code(l) && held.has(l.trim()))) continue;
+		if (name && left.some((l) => declaredName(l) === name)) continue;
+		if (fits(s, e)) found.push({ start: s, end: e, moved: Math.abs(s - start) + Math.abs(e - end) });
+	}
+	found.sort((a, b) => a.moved - b.moved);
+	return found.length && found[1]?.moved !== found[0]!.moved ? { start: found[0]!.start, end: found[0]!.end } : undefined;
 }
 
 /** How many lines at the start of new_text are the lines just above the range, or at its end the lines just below it: two

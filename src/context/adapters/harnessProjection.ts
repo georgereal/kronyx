@@ -2971,6 +2971,11 @@ function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: n
 	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
 	// to ProcessBuilder, so the test ran with no arguments).
 	hints.push(...unreadNotes(state, inputs, true));
+	// Tests that cannot see the program's output fail whatever the program does: said first, before any of its results.
+	hints.unshift(...collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => isTestSourcePath(f.path) && digest.includes(f.path.split("/").pop()!.replace(/\.\w+$/, ""))).flatMap((f) => {
+		const why = languageOf(f.path)?.tests?.blind?.(f.lines.join("\n"));
+		return why ? [`${f.path.split("/").pop()} ${why} Fix the test file, not the program.`] : [];
+	}));
 	const count = failing ? `${failing} test${failing === 1 ? " fails" : "s fail"}` : "the run failed";
 	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
 }
