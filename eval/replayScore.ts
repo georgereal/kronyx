@@ -3,11 +3,12 @@
  * questions are asked of today's code, so a change is judged on hundreds of real situations instead of on one new run.
  * No model, no API cost, no Maven; `java` (a JDK) is needed for the edit question only.
  *
- *   npm run replay-score                          score every log under results/ide-matrix
- *   npm run replay-score -- --save                the same, and keep it as the baseline
- *   npm run replay-score -- --last=30             the 30 newest logs only
- *   npm run replay-score -- --only=adv-pkg-r42    logs whose folder contains this text
- *   npm run replay-score -- --latest=10           show and pack the 10 newest runs (default 5), pass or fail
+ *   npm run replay-score                          the runs made since the last time (the newest one when there are none)
+ *   npm run replay-score -- --only=adv-focus-r3   runs whose folder contains this text; several with commas
+ *   npm run replay-score -- --last=3              the 3 newest runs
+ *   npm run replay-score -- --all                 every log under results/ide-matrix, for judging a change to the harness
+ *   npm run replay-score -- --all --save          the same, and keep it as the baseline
+ *   npm run replay-score -- --latest=10           how many runs to list and pack (default: those scored, at most 5 with --all)
  *   npm run replay-score -- --results=<dir>       another folder, or one session.jsonl
  *
  * The rules (a case is one edit, request or requirement; ungraded cases are counted, never passed):
@@ -414,16 +415,46 @@ export function render(now: Report, base?: Report): string {
 	return out.join("\n");
 }
 
+export interface LogFile { file: string; run: string; t: number }
+
+/** The logs to score, oldest first. Old runs do not change, so scoring them again says something only about the harness:
+ *  that is asked for with `all`. Otherwise it is the runs named, the newest few, or those not scored before. */
+export function chooseLogs(logs: readonly LogFile[], o: { all?: boolean; only?: string; last?: number; scored?: Readonly<Record<string, number>> }): LogFile[] {
+	const sorted = [...logs].sort((a, b) => a.t - b.t);
+	const names = (o.only ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+	const named = names.length ? sorted.filter((l) => names.some((n) => l.run.includes(n))) : sorted;
+	if (o.last !== undefined) return o.last > 0 ? named.slice(-o.last) : [];
+	if (o.all || names.length) return named;
+	const fresh = named.filter((l) => o.scored?.[l.run] !== l.t);
+	return o.scored && fresh.length ? fresh : named.slice(-1);
+}
+
+/** A baseline cut down to the runs scored now, so the two columns are about the same logs. */
+export function baselineFor(base: Report | undefined, runs: ReadonlySet<string>): Report | undefined {
+	if (!base) return undefined;
+	const cases = base.cases.filter((c) => runs.has(c.id.slice(0, c.id.lastIndexOf("@"))));
+	return cases.length ? { ...base, cases, logs: new Set(cases.map((c) => c.id.slice(0, c.id.lastIndexOf("@")))).size } : undefined;
+}
+
 async function main(): Promise<void> {
 	const args = process.argv.slice(2);
 	const arg = (k: string) => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
 	const root = path.resolve(arg("results") ?? path.join("results", "ide-matrix"));
 	if (!existsSync(root)) throw new Error(`${root} does not exist. Run this from the kronyx folder that holds results/ide-matrix, or pass --results=<dir>.`);
-	let logs = statSync(root).isFile() ? [{ file: root, run: path.basename(path.dirname(root)) }] : logsUnder(root).map((l) => ({ file: l.file, run: l.run }));
+	const found = (statSync(root).isFile() ? [{ file: root, run: path.basename(path.dirname(root)) }] : logsUnder(root).map((l) => ({ file: l.file, run: l.run }))).map((l) => ({ ...l, t: statSync(l.file).mtimeMs }));
 	const only = arg("only");
-	if (only) logs = logs.filter((l) => l.run.includes(only));
-	logs = logs.map((l) => ({ ...l, t: statSync(l.file).mtimeMs })).sort((a, b) => b.t - a.t).slice(0, Number(arg("last") ?? Number.POSITIVE_INFINITY)).reverse();
+	const all = args.includes("--all");
+	const dir = arg("out") ?? path.join("results", "replay-score");
+	// Which runs were scored, by the time their log was last written: a run that went on since counts as new.
+	const scoredPath = path.join(dir, "scored.json");
+	// Before there was a record every time scored every run: what is older than the last report has been scored.
+	const lastReport = path.join(dir, "latest.json");
+	const scored = existsSync(scoredPath) ? (JSON.parse(readFileSync(scoredPath, "utf8")) as Record<string, number>)
+		: existsSync(lastReport) ? Object.fromEntries(found.filter((l) => l.t <= statSync(lastReport).mtimeMs).map((l) => [l.run, l.t])) : undefined;
+	const logs = chooseLogs(found, { all, ...(only ? { only } : {}), ...(arg("last") ? { last: Number(arg("last")) } : {}), ...(scored ? { scored } : {}) });
 	if (!logs.length) throw new Error(`No session.jsonl found under ${root}${only ? ` with "${only}" in its folder name` : ""}.`);
+	if (args.includes("--save") && !all) throw new Error("--save keeps a baseline of every run, so it goes with --all: npm run replay-score -- --all --save");
+	console.log(all ? `Scoring all ${logs.length} runs.` : `Scoring ${logs.length} of ${found.length} runs: ${logs.map((l) => l.run.split("/")[0]).join(", ")}. Add -- --all for every run.`);
 	const report: Report = { at: new Date().toISOString(), logs: 0, skipped: [], ungraded: {}, cases: [] };
 	const sent: SentEdit[] = [];
 	const project = arg("project") ?? loadProjectRepo();
@@ -448,20 +479,20 @@ async function main(): Promise<void> {
 	report.cases.push(...edits.cases);
 	add(edits.ungraded);
 
-	const dir = arg("out") ?? path.join("results", "replay-score");
 	const basePath = path.join(dir, "baseline.json");
 	mkdirSync(dir, { recursive: true });
 	const base = existsSync(basePath) ? (JSON.parse(readFileSync(basePath, "utf8")) as Report) : undefined;
-	const text = render(report, base);
+	const text = render(report, all ? base : baselineFor(base, new Set(logs.map((l) => l.run))));
 	// The report holds the newest examples of each kind of failure with their evidence, small enough to share.
 	const kinds = new Map<string, Case[]>();
 	for (const c of report.cases) if (!c.pass) kinds.set(`${c.rule}: ${c.why}`, [...(kinds.get(`${c.rule}: ${c.why}`) ?? []), c]);
 	const examples = [...kinds].map(([k, cs]) => `## ${k} (${cs.length})\n\n${cs.slice(-12).reverse().map((c) => `### ${c.id}\n${c.detail ?? ""}`).join("\n\n")}`).join("\n\n");
 	// The runs just made come first: whether they finished matters more than any score of older ones.
-	const latest = [...logs].reverse().slice(0, Number(arg("latest") ?? 5));
+	const latest = [...logs].reverse().slice(0, Number(arg("latest") ?? (all ? 5 : logs.length)));
 	const recent = renderLatest(latest.map((l) => summarize(l.run, l.file)));
 	writeFileSync(path.join(dir, "report.md"), `${recent}\n\n${text}\n\n# Examples\n\n${examples}\n`);
 	writeFileSync(path.join(dir, "latest.json"), JSON.stringify(report));
+	writeFileSync(scoredPath, JSON.stringify({ ...scored, ...(all || !scored ? Object.fromEntries(found.map((l) => [l.run, l.t])) : {}), ...Object.fromEntries(logs.map((l) => [l.run, l.t])) }));
 	if (args.includes("--save")) writeFileSync(basePath, JSON.stringify(report));
 	console.log(`${recent}\n\n${text}\n\nReport with examples: ${path.join(dir, "report.md")}${args.includes("--save") ? "\nSaved as the baseline." : ""}`);
 	if (args.includes("--no-pack")) return;

@@ -18,8 +18,15 @@ function edit(content: string, input: unknown) {
 }
 
 describe("an old_text cut off at a quote", () => {
-	it("is refused when new_text goes on past the cut (T8: applying it doubled the line's tail)", async () => {
+	it("replaces the whole line when new_text is that whole line (T8: applying it at the cut doubled the line's tail)", async () => {
 		const t = edit(`class T {\n${LINE}\n}\n`, { edits: [{ old_text: "boolean sortSize = (sort == null || sort.equals(", new_text: 'boolean sortSize = (sort == null || sort.equals("size"));' }] });
+		const out = await t.run();
+		expect(out).toMatch(/the whole line was replaced/);
+		expect(t.file()).toBe(`class T {\n${/^\s*/.exec(LINE)![0]}boolean sortSize = (sort == null || sort.equals("size"));\n}\n`);
+	});
+
+	it("is refused when new_text goes on past the cut and is no complete line", async () => {
+		const t = edit(`class T {\n${LINE}\n}\n`, { edits: [{ old_text: "boolean sortSize = (sort == null || sort.equals(", new_text: 'boolean sortSize = (sort == null || sort.equals("size") || other(' }] });
 		const out = await t.run();
 		expect(out).toMatch(/stops partway through line 2, right before a `"`/);
 		expect(out).toMatch(/nothing was changed/);

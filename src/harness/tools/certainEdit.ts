@@ -9,3 +9,8 @@ export function certainEdit(fix: string): { start: number; end: number; text: st
 	const text = lines[0]![2]!;
 	return text.endsWith("…") ? undefined : { start: Number(lines[0]![1]), end: Number(lines[0]![1]), text };
 }
+
+/** The import lines a hint tells the model to add, when it names one class for the error and not a choice of them. */
+export function importsOf(fix: string): string[] {
+	return [...fix.matchAll(/add `(import [\w.]+;?)` with the other imports/g)].map((m) => m[1]!);
+}

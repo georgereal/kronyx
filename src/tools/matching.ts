@@ -404,6 +404,34 @@ export function checkCutAtQuote(text: string, matches: readonly TextMatch[], old
 	return (after) => ` ${cutAtQuoteMessage(label, cut, lineOf(after, cut.line + shift))}`;
 }
 
+/** The whole-line edit behind an old_text cut at a quote: new_text starts with what old_text has and goes on to a complete
+ *  line, so it is that line's new text (nemotron adv-focus-r3 T22, T24: `System.out.println(r.githuburl() + ` for line 99,
+ *  with the whole corrected line as new_text; refused both times). The end of the match and new_text to write, else
+ *  undefined. */
+export function wholeLineEdit(content: string, match: TextMatch, oldText: string, newText: string): { end: number; newText: string } | undefined {
+	const cut = cutAtQuote(content, match, oldText, newText);
+	const next = newText.trim();
+	if (!cut?.refuse || oldText.trim().includes("\n") || next.includes("\n") || oldText.trim().length < 8 || !next.startsWith(oldText.trim())) return undefined;
+	const b = bracketBalance(next);
+	const tail = cut.rest.trimEnd();
+	if (b.paren || b.square || b.brace || b.openStrings || !/[;)]$/.test(next) || !/;$/.test(tail)) return undefined;
+	return { end: match.end + tail.length, newText: next.endsWith(";") ? newText : `${newText.trimEnd()};` };
+}
+
+/** One edit whose old_text ended with a \`}\` line more than its new_text: the text with that last line kept. The block it
+ *  closed is still there (nemotron adv-focus-r3 T14-T17: the same edit four times over, one \`}\` short). Undefined unless
+ *  that alone balances the file. */
+export function keepClosingBrace(file: string, before: string, after: string, oldText: string, newText: string): string | undefined {
+	if (!BRACKET_CHECKED.test(file)) return undefined;
+	const off = (t: string) => { const b = bracketBalance(t); return b.brace !== 0 || b.paren !== 0 || b.square !== 0 || b.openStrings !== 0; };
+	const last = oldText.trimEnd().split("\n").at(-1)!;
+	const at = newText.trim() ? after.indexOf(newText) : -1;
+	if (last.trim() !== "}" || at < 0 || after.indexOf(newText, at + 1) >= 0 || off(before) || bracketBalance(after).brace !== 1) return undefined;
+	const end = at + newText.trimEnd().length;
+	const text = `${after.slice(0, end)}\n${last}${after.slice(end)}`;
+	return off(text) ? undefined : text;
+}
+
 /** Source files whose brackets and string literals are checked after an edit (C-family syntax). */
 const BRACKET_CHECKED = /\.(?:java|kt|kts|scala|groovy|cs|c|cc|cpp|h|hpp|js|jsx|ts|tsx|mjs|cjs|go|rs|swift|dart)$/i;
 

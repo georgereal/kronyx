@@ -45,6 +45,8 @@ import {
  *  (planning/taskFocus.ts): set aside to go on with another task, and closed because its requirements are shown met. */
 export const SET_ASIDE = "set aside:";
 export const PROVEN = "proven:";
+/** How the reason of a set-aside task starts when a broken build was the trouble. */
+export const BUILD_FAILED_WAS = "The build failed:";
 /** A task the harness adds only to run a command (the request's example, the bare call): it owns no requirement that a
  *  task writing code covers as well, and it waits for the tasks set aside. */
 export const RUNS_ONLY = /^(?:example|noargs)(?:_\d+)?$/;

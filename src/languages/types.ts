@@ -96,6 +96,8 @@ export interface Language {
 	syntax?: SyntaxCheck;
 	/** A line the parser cannot read, corrected. `source` is the whole file. */
 	fixLine?(line: string, source: string): LineFix | undefined;
+	/** The text with this import line among its imports; unchanged when it has it, or the name comes from elsewhere. */
+	addImport?(text: string, statement: string): string;
 	/** Reads the files with the language's own tools, after a build. Undefined when they are not there or did not finish. */
 	inspect?(root: string, files: readonly string[]): Promise<CodeFinding[] | undefined>;
 	/** What a failed build says, and what it means. */

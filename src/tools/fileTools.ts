@@ -9,7 +9,7 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, meantRange, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, keepClosingBrace, meantRange, wholeLineEdit, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { languageOf, type Language, type SyntaxCheck } from "../languages";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
@@ -230,6 +230,11 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 	// Refusals in a row per file. The third time the edit is written as it came: two explanations did not change it, so
 	// holding it back again would only repeat the turn, and the build names what is wrong.
 	const heldBack = new Map<string, number>();
+	const parses = async (rel: string, text: string): Promise<boolean> => {
+		const language = languageOf(rel);
+		const parse = language && options.syntax?.(language);
+		return !parse || (await parse([text]))?.[0]?.count === 0;
+	};
 	const settle = async (rel: string, before: string, after: string): Promise<{ text: string; notes: string[] }> => {
 		const language = languageOf(rel);
 		const parse = language && options.syntax?.(language);
@@ -573,6 +578,12 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						);
 					}
 					const firstLine = lineNumberAt(text, matches[0].start);
+					const whole = matches.length === 1 ? wholeLineEdit(text, matches[0]!, oldText, newText) : undefined;
+					if (whole) {
+						matches = [{ ...matches[0]!, end: whole.end, strategy: "exact" }];
+						newText = whole.newText;
+						repairNote += ` old_text stopped at a quote inside line ${firstLine}; new_text is that whole line, so the whole line was replaced.`;
+					}
 					const cutNote = checkCutAtQuote(text, matches, oldText, newText, label);
 					for (const match of [...matches].reverse()) {
 						const replacement =
@@ -591,7 +602,15 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			// All-or-nothing preserved for the total miss — including the single-edit
 			// case, whose failure surface is byte-identical to before.
 			if (report.length === 0) throw new Error(skipped.join("\n"));
-			const damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(input.edits));
+			let damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(input.edits));
+			const only = input.edits.length === 1 ? input.edits[0] : undefined;
+			const kept = damage && only ? keepClosingBrace(guard.relative(abs), normalizeEol(original), text, normalizeEol(only.old_text ?? ""), normalizeEol(only.new_text ?? "")) : undefined;
+			// Only where the parser agrees: a brace in the wrong place balances too.
+			if (kept !== undefined && (await parses(guard.relative(abs), kept))) {
+				text = kept;
+				damage = undefined;
+				report.push("Your old_text ended with a `}` line that your new_text left out, and the block it closes is still open without it: the harness kept that line.");
+			}
 			if (damage) throw new Error(damage);
 
 			const settled = await settle(guard.relative(abs), normalizeEol(original), text);

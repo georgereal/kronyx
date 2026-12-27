@@ -114,8 +114,17 @@ describe("one task at a time, in the loop", () => {
 		const swap = r.last(7);
 		expect(swap).toMatch(/t2 \[set aside, comes back later\]/);
 		expect(swap).toMatch(/Next: (?:r3|t3)/);
-		expect(r.last(8)).toMatch(/You are back on t2 after it was set aside .*solve it a different way/);
+		expect(r.last(8)).toMatch(/t2 \[work on this one now\]/);
+		// It was set aside over a build that passes now, so nothing asks for "a different way".
+		expect(r.last(8)).not.toMatch(/You are back on t2/);
 		expect(project(r.events).ledger.tasks["t2"]!.status).toBe("done");
+	});
+	it("comes back before the tests, once another task has closed", async () => {
+		const broken = [1, 2, 3, 4, 5, 6].map((i) => ({ write: body(`BROKEN ${i}`) }));
+		const r = await go([...broken, { write: body("SORT") }, { write: body("SORT", "ROWS") }], 40, true);
+		expect(r.moves.slice(0, 3)).toEqual(["t1 set aside", "t2 done", "t1 done"]);
+		expect(r.last(8)).toMatch(/Next: r1 is not met/);
+		expect(r.last(8)).not.toMatch(/a different way/);
 	});
 	it("a new file that broke the build is taken out with it", async () => {
 		const extra = "src/main/java/x/Sorter.java";

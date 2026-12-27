@@ -128,7 +128,7 @@ describe("a log walked end to end", () => {
 		mkdirSync(path.join(home, "results/ide-matrix/m/r"), { recursive: true });
 		writeFileSync(path.join(home, "results/ide-matrix/m/r/session.jsonl"), events.map((e) => JSON.stringify(e)).join("\n"));
 		const repo = path.resolve(__dirname, "../..");
-		const out = execFileSync(process.execPath, [path.join(repo, "scripts/replay-score.mjs"), `--results=${path.join(home, "results/ide-matrix")}`, `--out=${path.join(home, "score")}`, "--save"], { cwd: repo, encoding: "utf8" });
+		const out = execFileSync(process.execPath, [path.join(repo, "scripts/replay-score.mjs"), `--results=${path.join(home, "results/ide-matrix")}`, `--out=${path.join(home, "score")}`, "--all", "--save"], { cwd: repo, encoding: "utf8" });
 		expect(out).toMatch(/\| edits \| 100% \| 2\/2 \|/);
 		expect(readFileSync(path.join(home, "score/report.md"), "utf8")).toContain("# Examples");
 	}, 120_000);

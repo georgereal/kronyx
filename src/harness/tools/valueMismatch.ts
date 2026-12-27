@@ -114,7 +114,10 @@ export function mismatchCause(
 		const diffs = valueDiffs(want, got);
 		if (!diffs.length) continue;
 		const mine = [...new Set(inputsOf(failing.command, defaultInput).map(ext))];
-		const right = others.find((o) => o.output.split("\n").some((l) => l.trim() === want.trim()));
+		// A run on another kind of input tells the most: the no-argument run reads the default file, the same kind as the
+		// failing one, and hid that every .csv run printed these rows right (nemotron adv-focus-r3).
+		const printedRight = others.filter((o) => o.output.split("\n").some((l) => l.trim() === want.trim()));
+		const right = printedRight.find((o) => { const e = inputsOf(o.command, defaultInput).map(ext); return e.length > 0 && !e.some((x) => mine.includes(x)); }) ?? printedRight[0];
 		const theirs = right ? [...new Set(inputsOf(right.command, defaultInput).map(ext))] : [];
 		const differ = mine.length === 1 && theirs.length >= 1 && !theirs.includes(mine[0]!);
 		return { want, got, diffs, ...(right && differ ? { rightIn: { command: right.command, ext: theirs.join("/") }, wrongExt: mine[0] } : {}) };

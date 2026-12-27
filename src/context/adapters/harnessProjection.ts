@@ -29,7 +29,7 @@ import { renderExcerpts } from "../../languages/excerpts";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
-import { activeTask, SET_ASIDE, tasksOfRun } from "../../harness/core/taskLedger";
+import { activeTask, BUILD_FAILED_WAS, SET_ASIDE, tasksOfRun } from "../../harness/core/taskLedger";
 import { focusOf, type Focus } from "../../harness/planning/taskFocus";
 import { parseAnalysis } from "../../harness/planning/planRequest";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
@@ -1642,7 +1642,7 @@ function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{
  *  why — so the plan's `covers` can name them and the model sees which ones its checks have not shown. */
 export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
-import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
+import { blankStringsAndComments, isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { findingsForRequirement, renderFinding } from "../../languages/findings";
 import type { CodeFinding } from "../../languages";
@@ -2477,6 +2477,9 @@ function secondTry(state: HarnessState, runId?: string): string {
 	const active = focusOf(state.ledger, state.requirements, runId)?.active;
 	if (!active?.parkedTimes) return "";
 	const why = [...active.evidence].reverse().find((e) => e.startsWith(SET_ASIDE))?.slice(SET_ASIDE.length).trim();
+	// Set aside over a build that has passed since: that trouble is over, and "a different way" would start it again.
+	const last = verificationTimeline(state, toolInputsByCallId(state)).runs.filter((r) => !r.masked).at(-1);
+	if (why?.includes(BUILD_FAILED_WAS) && last?.ok) return "";
 	return ` You are back on ${active.id} after it was set aside${active.parkedTimes > 1 ? ` ${active.parkedTimes} times` : ""}${why ? ` (${why.slice(0, 260).replace(/\.$/, "")})` : ""}: solve it a different way this time.`;
 }
 
@@ -2486,7 +2489,8 @@ export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, 
 	if (!core) return core;
 	const move = `${repeatedFailureMove(state, inputs, core) ?? core}${secondTry(state, runId)}`;
 	const again = repeatedCommand(state, inputs);
-	const elsewhere = testedElsewhere(state, inputs);
+	// Not beside a red test run: there the tests are what failed, and the sentence is about another check.
+	const elsewhere = /^Next: the test run /.test(core) ? undefined : testedElsewhere(state, inputs);
 	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
 	return elsewhere ? move.replace(/^Next: /, `Next: ${elsewhere} `) : move;
 }
@@ -3132,7 +3136,25 @@ function exitOnly(state: HarnessState, failing: { detail: string }, printed: rea
 function valueCause(state: HarnessState, failing: { command: string; detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
 	const a = valueAnalysis(state, failing, printed, inputs);
 	if (!a) return "";
-	return renderMismatch(a.cause, a.readers, a.printers, a.captures, valueTraceOf(state, a.cause, failing, printed, a.printers, a.held, a.factsText));
+	return `${renderMismatch(a.cause, a.readers, a.printers, a.captures, valueTraceOf(state, a.cause, failing, printed, a.printers, a.held, a.factsText))}${a.cause.wrongExt ? readingBranch(a.cause.wrongExt, a.own, a.cause.want) : ""}`;
+}
+
+/** The run's own code that reads one kind of input, when it is a branch of a shared method and not a file of its own:
+ *  the last block that tests for the extension, numbered. In adv-focus-r3 the rows of `.xlsx` lost their name in one
+ *  `substring`, and the model rebuilt the whole path three times in files of its own instead of reading those lines. */
+function readingBranch(ext: string, own: ReadonlyArray<{ path: string; lines: readonly string[] }>, want: string): string {
+	const test = new RegExp(`\\b(?:if|case)\\b.*"\\.?${ext}"`, "i");
+	const hits = own.flatMap((f) => f.lines.flatMap((l, i) => (test.test(l) && /\{\s*$/.test(l) && !/!/.test(l) ? [{ f, line: i + 1 }] : [])));
+	const at = hits.at(-1);
+	if (!at) return "";
+	const code = blankStringsAndComments(at.f.lines.join("\n")).split("\n");
+	let depth = 1;
+	let to = at.line;
+	while (to < code.length && depth > 0) for (const c of code[to++]!) depth += c === "{" ? 1 : c === "}" ? -1 : 0;
+	const block = { from: at.line, to: Math.min(to, at.line + 45) };
+	if (block.to - block.from < 4) return "";
+	const name = at.f.path.split("/").pop()!;
+	return `\n.${ext} rows are read here. Follow \`${want}\` through these lines, one cut at a time, and fix the one that loses a value (${name}, numbered for replace_lines):\n${at.f.lines.slice(block.from - 1, block.to).map((l, i) => `${String(block.from + i).padStart(4)}| ${l}`).join("\n")}\n`;
 }
 
 /** The trace of a failing run check's wrong value, as data, for the harness to measure (value.probe): the file,
@@ -3167,7 +3189,7 @@ function valueAnalysis(state: HarnessState, failing: { command: string; detail: 
 	const ownFile = (path: string) => written.some((w) => w === normPath(path) || w.endsWith(`/${normPath(path)}`) || normPath(path).endsWith(`/${w}`));
 	const captures = held.some((f) => ownFile(f.path) && f.lines.some((l) => /System\.setOut\s*\(/.test(l)));
 	const printers = rowPrinters(cause.want, held.filter((f) => !captures || ownFile(f.path)).map((f) => ({ path: f.path, lines: f.lines, own: written.some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)) })));
-	return { cause, readers, printers, captures, held, factsText: facts && "text" in facts ? facts.text : undefined };
+	return { cause, readers, printers, captures, held, own: held.filter((f) => ownFile(f.path) && !isTestSourcePath(f.path)), factsText: facts && "text" in facts ? facts.text : undefined };
 }
 
 /** Where the wrong value of a row is made: the path from the run's own print call back to the method that made it,

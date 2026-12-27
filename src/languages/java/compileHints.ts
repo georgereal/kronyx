@@ -1121,6 +1121,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 			// (nemotron adv-v10-plan-r20: `CellType.STRING` got "declare `CellType` first" for four builds; it is POI's).
 			const typeName = variable[1]!;
 			if (/^[A-Z]/.test(typeName) && new RegExp(`(?<![\\w.])${escapeRe(typeName)}\\.\\w`).test(src) && !declaredNames(text).includes(typeName)) {
+				const std = missingJdkImports(`cannot find symbol\nsymbol: class ${typeName}`);
+				if (std.length) return `\`${typeName}\` is a standard class that is not imported: add \`${std[0]}\` with the other imports.`;
 				const other = importedElsewhere(ws, typeName, e.path);
 				if (other) return `\`${typeName}\` is a class this file does not import; ${other.file}.java imports it as \`${other.name}\`: add \`import ${other.name};\` with the other imports.`;
 				const all = libraryClasses(ws, typeName);

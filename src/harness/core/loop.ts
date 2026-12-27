@@ -152,9 +152,10 @@ import { acceptanceProblem, repairAcceptanceCommand,
 	firstPlanTool,
 	PROVEN,
 	SET_ASIDE,
+	BUILD_FAILED_WAS,
 	type Ledger,
 } from "./taskLedger";
-import { certainEdit } from "../tools/certainEdit";
+import { certainEdit, importsOf } from "../tools/certainEdit";
 import { foldProgress, focusOf, GIVE_UP_FACTOR, MAX_SET_ASIDE, otherWork, ownersOf, STUCK_ROUNDS, STUCK_TURNS, type TaskProgress } from "../planning/taskFocus";
 
 /** Read-family tools: neutral for the negative-evidence streak (they neither count as misses nor break one). */
@@ -6121,6 +6122,7 @@ export class HarnessLoop {
 	private async closeProvenTasks(green: boolean): Promise<void> {
 		if (!green) return;
 		for (let guard = 0; guard < 20; guard++) {
+			await this.takeUpAgain();
 			const focus = this.focus();
 			if (!focus) return;
 			const { active, owned } = focus;
@@ -6140,6 +6142,25 @@ export class HarnessLoop {
 			await this.advanceBoard();
 		}
 	}
+
+	/** A task set aside over a broken build comes back as soon as a task has closed on a build that passes: what stopped it
+	 *  is gone, and the tasks after it, the tests above all, judge what it was to make. In adv-focus-r3 the `.xlsx` rows of
+	 *  the first task printed empty, the harness's own check said so from T21 on, and the model spent T28 to T37 on four
+	 *  tests that failed for it. Once per task; set aside a second time, it waits until the others are through. */
+	private async takeUpAgain(): Promise<void> {
+		const ids = tasksOfRun(this.state.ledger, this.deps.runId);
+		const back = ids.map((id) => this.state.ledger.tasks[id]).find((t) => t?.parked?.includes(BUILD_FAILED_WAS) && (t.parkedTimes ?? 0) < MAX_SET_ASIDE);
+		if (!back || !this.greenSinceAside(back) || !checkTransition(this.state.ledger, back.id, "in_progress").ok) return;
+		await this.emit({ type: "task.updated", id: back.id, to: "in_progress" });
+		this.taskMark = undefined;
+	}
+
+	/** Another task has been closed since this one was set aside (the restored files alone are green, and prove nothing). */
+	private greenSinceAside(task: Task): boolean {
+		const closed = tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.status === "done").length;
+		return closed > (this.closedAtAside.get(task.id) ?? closed);
+	}
+	private readonly closedAtAside = new Map<string, number>();
 
 	/** The edit the harness last ran the project's tests for. */
 	private testedAtEdit = -1;
@@ -6248,6 +6269,7 @@ export class HarnessLoop {
 		}
 		// Both sides of the swap are durable: the reason is what the model reads now, and what it is reminded of on return.
 		await this.emit({ type: "task.updated", id: active.id, to: "pending", reason: `${SET_ASIDE} ${rounds} rounds of edits and ${idle} turns did not move it. ${stuckOn}` });
+		this.closedAtAside.set(active.id, tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.status === "done").length);
 		if (next.parked && this.state.ledger.tasks[next.id]?.status === "pending") await this.emit({ type: "task.updated", id: next.id, to: "in_progress" });
 		this.taskMark = undefined;
 		await this.advanceBoard();
@@ -6258,7 +6280,7 @@ export class HarnessLoop {
 		const { runs } = verificationTimeline(this.state, toolInputsByCallId(this.state));
 		const last = runs.filter((r) => !r.masked).at(-1);
 		const err = last && !last.ok ? buildErrors(last.output)[0] : undefined;
-		if (err) return `The build failed: ${err.path.split("/").pop()} line ${err.line}, ${err.message}.`;
+		if (err) return `${BUILD_FAILED_WAS} ${err.path.split("/").pop()} line ${err.line}, ${err.message}.`;
 		const reqs = this.requirementsOfRun();
 		const failing = Object.entries(reqs?.checks ?? {}).find(([k, r]) => k.split("#")[0] === active.id && !r.ok)?.[1];
 		if (failing) return `Its check still fails: ${failing.detail.split("\n")[0]!.slice(0, 200)}.`;
@@ -6301,6 +6323,8 @@ export class HarnessLoop {
 		const restored = [...before.keys()].filter((p) => good.has(p));
 		await this.logOwnChange(restored.map((p) => [p, before.get(p), good.get(p)!]), removed);
 		for (const p of removed) this.builtPaths.delete(p);
+		this.errorSig = undefined;
+		this.errorStreak = 0;
 		this.harnessRed.set("build", false);
 		await this.emit({ type: "harness.check", check: "build", files: [...before.keys()], ...(again.command ? { command: again.command } : {}), ok: true, durationMs: Date.now() - started });
 		const cause = green ? `a later edit took away ${lost.join(", ")}` : "the build was failing";
@@ -6360,8 +6384,39 @@ export class HarnessLoop {
 	private async flushPostEditBuild(): Promise<void> {
 		const built = [...this.pendingBuildFiles];
 		await this.buildPending();
+		await this.addMissingImports();
 		await this.applyCertainFix();
 		await this.settleTask(built);
+	}
+
+	/** Imports the build asks for, where the hint names the one class it can be: the harness adds them and builds again, at
+	 *  once. adv-focus-r3 spent four turns, 30,000 tokens each, on `List`, `ArrayList`, `PrintStream`, `XSSFWorkbook`. */
+	private async addMissingImports(): Promise<void> {
+		const root = this.deps.workspaceRoot;
+		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck) return;
+		const added = new Map<string, string[]>();
+		// One build names a few classes; the next ones show once those are in.
+		for (let round = 0; round < 4; round++) {
+			const build = this.state.harnessBuilds?.at(-1);
+			if (!build || build.ok) break;
+			const wanted = new Map<string, Set<string>>();
+			for (const h of this.state.compileHints?.[build.seq] ?? []) for (const line of importsOf(h.fix)) wanted.set(h.path, (wanted.get(h.path) ?? new Set()).add(line));
+			let changed = false;
+			for (const [file, lines] of wanted) {
+				const before = readWorkspaceText(root, file);
+				let text = before;
+				for (const line of lines) text = text === undefined ? undefined : languageOf(file)?.addImport?.(text, line) ?? text;
+				if (before === undefined || text === undefined || text === before) continue;
+				writeFileSync(path.join(root, file), text);
+				await this.logOwnChange([[file, before, text]], []);
+				added.set(file, [...(added.get(file) ?? []), ...lines]);
+				this.pendingBuildFiles.add(file);
+				changed = true;
+			}
+			if (!changed) break;
+			await this.buildPending();
+		}
+		if (added.size) await this.emit({ type: "steer.note", rule: "implementation.fixed", text: [...added].map(([f, ls]) => `The harness added the missing imports to ${f}: ${ls.map((l) => `\`${l}\``).join(", ")}. The lines below them moved down.`).join("\n") });
 	}
 
 	private fixWatch: { sig: string; turn: number; builds: number } | undefined;
@@ -6490,7 +6545,10 @@ export class HarnessLoop {
 				text: `The same build error has come back after ${this.errorStreak} builds, with edits between them: ${sig}. Stop changing other lines. Replace only the line the error names, with the corrected line its hint gives, then build again.`,
 			});
 		}
-		if (sig && this.errorStreak >= 6) {
+		// With other work open the task is set aside in this same round (setAsideWhenStuck), and the run goes on.
+		const stuckTask = this.focus()?.active;
+		const canGoOn = !!stuckTask && (stuckTask.parkedTimes ?? 0) < MAX_SET_ASIDE && !!otherWork(this.state.ledger, stuckTask.id, this.deps.runId);
+		if (sig && this.errorStreak >= (canGoOn ? 8 : 6)) {
 			await this.pause(`stuck: the same build error after ${this.errorStreak} builds (${sig})`);
 			return;
 		}

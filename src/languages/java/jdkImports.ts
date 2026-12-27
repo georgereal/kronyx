@@ -55,3 +55,19 @@ export function missingImportHint(output: string): string {
 	const imports = missingJdkImports(output);
 	return imports.length ? ` These are standard classes: add ${imports.map((i) => `\`${i}\``).join(", ")} with the other imports.` : "";
 }
+
+/** `text` with `statement` after its last import, or after the package line. Unchanged when the file imports a class of
+ *  that name already: two of them do not compile. */
+export function addImport(text: string, statement: string): string {
+	const name = /\.(\w+);?$/.exec(statement)?.[1];
+	if (!name || new RegExp(`^\\s*import\\s+(?:[\\w.]+\\.)?${name}\\s*;`, "m").test(text)) return text;
+	const lines = text.split("\n");
+	const line = statement.endsWith(";") ? statement : `${statement};`;
+	const last = lines.findLastIndex((l) => /^\s*import\s+(?!static\b)[\w.*]+\s*;/.test(l));
+	if (last >= 0) lines.splice(last + 1, 0, line);
+	else {
+		const pkg = lines.findIndex((l) => /^\s*package\s+[\w.]+\s*;/.test(l));
+		lines.splice(pkg + 1, 0, ...(pkg >= 0 ? ["", line] : [line, ""]));
+	}
+	return lines.join("\n");
+}

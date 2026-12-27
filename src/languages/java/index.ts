@@ -11,7 +11,7 @@ import { javaDeclarations } from "../../context/ingest/signatureFacts";
 import { runJavaCheck } from "./javaCheck";
 import { stripComments, testMethods } from "./javaSource";
 import { javaSyntax } from "./javaSyntax";
-import { missingJdkImports } from "./jdkImports";
+import { addImport, missingJdkImports } from "./jdkImports";
 import { neverThrownFacts } from "./neverThrown";
 import { javaMainClass, mainClassFile } from "./program";
 import { pomFacts, runProgramCommand, testOutline, unchangedApi } from "./project";
@@ -33,6 +33,7 @@ export const java: Language = {
 		const fix = escapeFix(line);
 		return fix && { line: fix.line, bad: fix.bad, certain: fix.regex && !source.includes('"""') };
 	},
+	addImport: (text, statement) => addImport(text, statement),
 	// A dependency classpath that is slow to resolve only means a library's own types stay unresolved this time.
 	inspect: async (root, files) => {
 		const index = await indexSoon(root);
