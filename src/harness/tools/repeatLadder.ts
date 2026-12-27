@@ -130,6 +130,27 @@ export function lineFor(source: string, words: readonly string[]): number | unde
 	return best?.line;
 }
 
+/** Where to look when no literal holds the check's words: the loop that reads the arguments for a failure about an
+ *  option, else the print whose text made what the run showed, by its words or by its punctuation (`[%s](%s),%s` for
+ *  `[alpha](https://…),alpha`). Undefined when nothing matches: a guess would send the edit to the wrong code. */
+export function fallbackLine(source: string, aboutOption: boolean, printed: string): number | undefined {
+	const code = blankStringsAndComments(source).split("\n");
+	if (aboutOption) {
+		const at = code.findIndex((l) => /\b(?:for|while)\b.*\b(?:args|argv)\b/.test(l));
+		if (at >= 0) return at + 1;
+	}
+	const words = [...new Set((printed.replace(/\S*:\/\/\S*/g, " ").match(/[A-Za-z]{5,}/g) ?? []).map((w) => w.toLowerCase()))];
+	const marks = [...new Set(printed.match(/[^\w\s.:/\\"'-]{2,}/g) ?? [])];
+	let best: { line: number; score: number } | undefined;
+	source.split("\n").forEach((text, i) => {
+		if (!code[i]!.trim()) return;
+		const literals = (text.match(/"(?:[^"\\]|\\.)*"/g) ?? []).join(" ").toLowerCase();
+		const score = words.filter((w) => literals.includes(w)).length * 2 + marks.filter((m) => literals.includes(m)).length;
+		if (score > 0 && (!best || score > best.score)) best = { line: i + 1, score };
+	});
+	return best?.line;
+}
+
 export function renderBlock(source: string, b: Block): string {
 	const width = String(b.to).length;
 	return source.split("\n").slice(b.from - 1, b.to).map((l, i) => `${String(b.from + i).padStart(width)}| ${l}`).join("\n");

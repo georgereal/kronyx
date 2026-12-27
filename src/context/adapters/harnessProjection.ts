@@ -13,7 +13,7 @@
  * execution state rides as its own component.
  */
 
-import { blockAround, lineFor, renderBlock, roundsOf, rungFor, wordsOf } from "../../harness/tools/repeatLadder";
+import { blockAround, lineFor, fallbackLine, renderBlock, roundsOf, rungFor, wordsOf } from "../../harness/tools/repeatLadder";
 import { oneVoice } from "../ingest/oneVoice";
 import { renderRowProbe } from "../../languages/java/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
@@ -2330,7 +2330,10 @@ const buildFailure = (output: string): string | undefined => {
  *  Undefined when the failure is new, or when this round's approach is what Next says already. */
 export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unknown>, core: string): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
-	const edits = writes.filter((w) => isSourceEditPath(w.path)).map((w) => w.seq);
+	const sourceWrites = writes.filter((w) => isSourceEditPath(w.path)).map((w) => w.seq);
+	// The harness builds only after a change, so each of its builds ends a round even when the change came another way (a
+	// script, a restore) and left no counted edit: two rounds read as one gave the same Next twice (nemotron adv-pkg-r39).
+	const edits = [...sourceWrites, ...(state.harnessBuilds ?? []).map((b) => b.seq - 0.5)];
 	const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path));
 	const shown = (file: (typeof held)[number], line: number) => {
 		const source = file.lines.join("\n");
@@ -2352,13 +2355,19 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 		const first = buildErrors(lastRun.output)[0]!;
 		const file = held.find((f) => f.path.split("/").pop() === first.path.split("/").pop());
 		const at = file && shown(file, first.line);
-		if (!at) return undefined;
-		const hint = (state.compileHints?.[lastRun.seq] ?? []).find((h) => h.line === first.line && h.path.split("/").pop() === at.name);
+		const name = first.path.split("/").pop()!;
+		const hint = (state.compileHints?.[lastRun.seq] ?? []).find((h) => h.line === first.line && h.path.split("/").pop() === name);
+		// No block to show (the braces around the line do not pair up, or the text is not here): still one error, by line.
+		// Saying nothing here sent the round-before order again (nemotron adv-pkg-r41: "send the whole file" twice).
+		if (!at) {
+			const source = file?.lines[first.line - 1]?.trim();
+			return `Next: the same build error is back after ${rounds} rounds of edits: ${name} line ${first.line}, ${first.message}${first.detail.symbol ? ` (${first.detail.symbol})` : ""}.${source ? ` The line is \`${source.slice(0, 160)}\`.` : ""}${hint ? ` ${hint.fix}` : ""} Fix only this error, with one replace_lines on the lines it needs; the others are for after it. The harness builds again.`;
+		}
 		return `Next: the same build error is back after ${rounds} rounds of edits: ${at.name} line ${first.line}, ${first.message}${first.detail.symbol ? ` (${first.detail.symbol})` : ""}.${hint ? ` ${hint.fix}` : ""} Fix only this one, by replacing the block it is in: replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
 	}
 
 	// A program check: the failing one Next names.
-	const editSeq = Math.max(-1, ...edits);
+	const editSeq = Math.max(-1, ...sourceWrites);
 	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command));
 	const named = failing.find(([, c]) => core.includes(shortCommand(c.command)));
 	if (!named) return undefined;
@@ -2369,14 +2378,25 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 	const others = failing.filter(([, c]) => c.command !== mine.command).sort((a, b) => roundsFor(a[1].command) - roundsFor(b[1].command));
 	const rung = rungFor(rounds, others.length > 0);
 	if (rung === "core") return undefined;
-	if (rung === "aside") {
+	const aside = () => {
 		const [key, other] = others[0]!;
 		return `Next: leave \`${shortCommand(mine.command)}\` for now; ${rounds} rounds of edits have not changed it, and the harness will check it again. Work on \`${shortCommand(other.command)}\` instead: ${reasonOf(other).slice(0, 300)}.${failedCheckDetail(state, [], inputs, key)}`;
-	}
+	};
+	if (rung === "aside") return aside();
 	const words = wordsOf(mine.command, reasonOf(mine));
 	const places = held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => { const traced = new RegExp(`\\b${f.path.split("/").pop()!.replace(/\./g, "\\.")} line (\\d+)`).exec(core)?.[1]; const line = traced && Number(traced) <= f.lines.length ? Number(traced) : lineFor(f.lines.join("\n"), words); const at = line ? shown(f, line) : undefined; return at ? [{ ...at, line: line! }] : []; });
-	const at = places.find((x) => core.includes(x.name)) ?? places[0];
-	if (!at) return undefined;
+	const at = places.find((x) => core.includes(x.name)) ?? places[0] ?? held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => {
+		// The result's words are in no literal (a URL, `.txt`, an option's own name): the code that handles options for a
+		// failure about one, else the code that printed what the run showed. Silence here gave the last round's Next again (adv-rules-full-r36-b, -c).
+		const line = fallbackLine(f.lines.join("\n"), /\bthe option\b/.test(core), mine.detail.split("\n").slice(1, 6).join("\n"));
+		const s = line ? shown(f, line) : undefined;
+		return s ? [{ ...s, line: line! }] : [];
+	})[0];
+	// Nothing to show at all: another failing check, or this one traced before it is changed again.
+	if (!at) {
+		if (others.length) return aside();
+		return `Next: ${rounds} rounds of edits have not changed this result, so find where it is made before changing more. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}. Read the file that prints this output once, from its main method to the print, and send the one method that decides it, complete.`;
+	}
 	const printed = mine.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
 	const lacks = [...(/(?:^|; )output lacks (.*)$/.exec(reasonOf(mine))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	return `Next: ${rounds} rounds of small edits have not changed this result, so replace the code behind it as one block. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${rowGapFacts(lacks, printed)}${numberCause(state, mine, printed, inputs)} The likely place is ${at.name} line ${at.line}; if it is not, say which line it is. Send replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
@@ -2480,7 +2500,15 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	const ids = (runId === undefined ? state.ledger.order : tasksOfRun(state.ledger, runId)).filter((id) => state.ledger.tasks[id]?.origin !== "divergence");
 	const hasFacts = state.messages.some((m) => m.kind === "user" && m.text.startsWith("Project facts"));
 	// No board: a plan owed, or a failed build (its fix is the next move with or without a plan), or nothing.
-	if (!ids.length) return planFirstOwed(state) ? `Next: send your plan — one task_replace call.${hasFacts ? " The project facts above hold every file and input it needs; no read comes first." : ""}` : editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, 0));
+	// A plan is owed, but files have changed and the build is broken: the build comes first. The turns in which only a plan
+	// can be sent are over by then (nothing could be written in them), and asking again changed nothing (nemotron
+	// adv-v8-r1: "send your plan" through six failed builds).
+	const broken = (): boolean => {
+		const { runs, writes } = verificationTimeline(state, inputs);
+		const last = runs.filter((r) => !r.masked).at(-1);
+		return !!last && !last.ok && writes.some((w) => isSourceEditPath(w.path)) && !!failedBuildMove(state, inputs, 0);
+	};
+	if (!ids.length) return planFirstOwed(state) && !broken() ? `Next: send your plan — one task_replace call.${hasFacts ? " The project facts above hold every file and input it needs; no read comes first." : ""}` : editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, 0));
 	const tasks = ids.map((id) => state.ledger.tasks[id]!).filter((t) => t.status !== "stale");
 	const since = Math.min(...tasks.map((t) => t.createdSeq ?? 0));
 	const { runs, writes } = verificationTimeline(state, inputs);

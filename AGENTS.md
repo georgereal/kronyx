@@ -620,6 +620,11 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - No Next line, no change: the notes are then the only guidance.
 - **When adding a note:** state the fact. If the model must act on it, make it a case in `nextMoveCore`; an order in the note will not reach the model.
 
+**The repeat ladder never goes quiet** (2026-12-27; `repeatedFailureMove`, `fallbackLine` in `repeatLadder.ts`, tests `test/harness/repeatLadder.test.ts`). 14 of 51 recorded repeats still got the same Next twice, for three reasons:
+- **No place found.** The missing text was a URL, `.txt` or an option's name, so no code line matched and the ladder returned nothing. It now looks for the loop that reads the arguments (a failure about an option), then for the print that made what the run showed. With no match it says so and asks for the place first; it never points at an unrelated line. A build error whose block cannot be shown is named by its line.
+- **A round not counted.** A change made by a script left no counted edit. The harness builds only after a change, so each of its builds ends a round.
+- **The plan outranked a broken build.** Once files have changed and the build fails, Next is the build, plan owed or not.
+
 **Languages are modules** (2026-12-27; `src/languages/`, tests `test/languages/contract.test.ts`). `types.ts` is what the harness may ask a language: parse text, correct a line, inspect files after a build, name the tests in a file and where they go, name the program. `index.ts` is the registry; `java/` is the first module.
 - Shared code (`src/harness`, `src/tools`, `src/context`, `src/agent`) asks the registry (`languageOf`, `programStartedBy`, `entryFile`, `inspectSources`, `parserOf`) and never names a language. A capability a module leaves out means the harness is silent on that point; it never guesses.
 - **Where a fix goes:** a rule about plans, checks, loops, edits or wording is shared. A rule that reads source text, a compiler's message or a build tool goes in the language's folder.

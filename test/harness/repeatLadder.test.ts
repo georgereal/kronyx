@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { blockAround, lineFor, roundsOf, rungFor, wordsOf } from "../../src/harness/tools/repeatLadder";
+import { blockAround, fallbackLine, lineFor, roundsOf, rungFor, wordsOf } from "../../src/harness/tools/repeatLadder";
 import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
 import { splitOrders } from "../../src/context/ingest/oneVoice";
 import { initialState, reduce } from "../../src/harness/core/projections";
@@ -57,7 +57,7 @@ describe("the block to replace", () => {
 	});
 });
 
-const run = (o: { rounds: number; second?: boolean; build?: boolean }) => {
+const run = (o: { rounds: number; second?: boolean; build?: boolean; source?: string }) => {
 	let seq = 0;
 	let state = initialState();
 	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
@@ -68,8 +68,8 @@ const run = (o: { rounds: number; second?: boolean; build?: boolean }) => {
 	ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r5", text: "--format=csv prints a header line and plain-byte sizes", checks: [], protectedFiles: [] }] });
 	const said: string[] = [];
 	for (let i = 0; i < o.rounds; i++) {
-		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } }] });
-		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } });
+		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: o.source ?? SRC } }] });
+		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: o.source ?? SRC } });
 		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (${SRC.split("\n").length} lines).` });
 		if (o.build) {
 			const at = lineOf("duplicateCount++");
@@ -111,4 +111,85 @@ describe("Next for a failure that is back", () => {
 it("the plan note keeps the way to get the rows, not the order to add a step", () => {
 	const s = "r1 uses ExcelReader, which must stay unchanged and returns no data (it prints its rows): add a step that says how the code gets them: capture System.out around ExcelReader's call and parse each printed line (the project facts show the code).";
 	expect(splitOrders(s).facts).toBe("r1 uses ExcelReader, which must stay unchanged and returns no data (it prints its rows). The code gets them this way: capture System.out around ExcelReader's call and parse each printed line (the project facts show the code).");
+});
+
+/** One failing check, back after every round. `script`: the change came from a script, so no edit is counted. */
+const again = (o: { args: string; expect: string; detail: string; rounds: number; script?: boolean; source?: string }) => {
+	let seq = 0;
+	let state = initialState();
+	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
+	const command = `java -cp "target/classes:$(cat target/cp.txt)" com.threadestimator.ThreadEstimator ${o.args}`;
+	const content = o.source ?? SRC;
+	ev({ type: "user.input", text: "go" });
+	ev({ type: "task.created", task: { id: "t1", title: "x", acceptance: { kind: "none" }, dependsOn: [], covers: ["r1"], checks: [{ kind: "run", command, expect: [o.expect] }], status: "pending", evidence: [], runId: "r", steps: [{ id: "s1", text: "Write ThreadEstimator.java", status: "pending", callIds: [], signal: { tool: "write_file", path: MAIN } }] } });
+	ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r1", text: "main accepts one or more input paths", checks: [], protectedFiles: [] }] });
+	const said: string[] = [];
+	for (let i = 0; i < o.rounds; i++) {
+		if (!i || !o.script) {
+			ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content } }] });
+			ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content } });
+			ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (${content.split("\n").length} lines).` });
+		}
+		ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
+		ev({ type: "check.result", taskId: "t1", check: 0, command, ok: false, detail: o.detail });
+		ev({ type: "requirement.status", id: "r1", status: "unmet", reason: o.detail.split("\n")[0] });
+		said.push(nextMoveLine(state, toolInputsByCallId(state), "r")!);
+	}
+	return said;
+};
+
+describe("the ladder has something new to say in the cases that went quiet", () => {
+	const URLS = { args: "src/main/resources/tech_debt.xlsx", expect: "[alpha](https://github.com/acme/alpha),alpha,512.00 KB", detail: 'output lacks "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"\n[alpha](https://github.com/acme/alpha)),alpha,512.00 KB' };
+	const TXT = { args: "input.txt", expect: ".txt", detail: 'output lacks ".txt"\nUnsupported input' };
+	const OPT = { args: "--badopt", expect: "Unknown option", detail: 'output lacks "Unknown option"\nUnknown extension or flag: --badopt' };
+	it.each([["a URL", URLS], [".txt", TXT], ["an option taken for a file (adv-rules-full-r36-c)", OPT]])("%s", (_, c) => {
+		const said = again({ ...c, rounds: 7 });
+		expect(differs(said), said.map((s) => s.slice(0, 160)).join("\n")).toEqual([true, true, true, true, true]);
+	});
+	it("rounds whose change came from a script count too (adv-pkg-r39)", () => {
+		expect(differs(again({ ...URLS, rounds: 7, script: true }))).toEqual([true, true, true, true, true]);
+	});
+	it("a program with no print and no argument loop: trace it, then what Next says anyway", () => {
+		const said = again({ ...TXT, rounds: 5, source: "class ThreadEstimator {\n    int x;\n}\n" });
+		expect(differs(said)).toEqual([true, true, true]);
+		expect(said[2]).toContain("find where it is made before changing more");
+	});
+	it("the place to look: the argument loop for an option, else the print that made what was shown, else nowhere", () => {
+		const src = 'class T {\n  void m(String[] args) {\n    for (String a : args) { }\n    System.out.printf("[%s](%s),%s%n", n, u, n);\n    System.err.println("Unsupported input: " + p);\n    // "Unsupported input"\n    System.out.println("Processed " + n);\n  }\n}';
+		expect(fallbackLine(src, true, "")).toBe(3);
+		expect(fallbackLine(src, false, "Unsupported input")).toBe(5);
+		expect(fallbackLine(src, false, "[alpha](https://github.com/acme/alpha)),alpha,512.00 KB")).toBe(4);
+		expect(fallbackLine(src, false, "Exception 42")).toBeUndefined();
+	});
+	it("never points at a print that has nothing to do with the failure", () => {
+		const said = again({ ...TXT, detail: 'output lacks ".txt"\nzzz', rounds: 7 });
+		expect(differs(said)).toEqual([true, true, true, true, true]);
+		for (const s of said) expect(s).not.toContain("The likely place");
+	});
+	it("a build error in a file whose braces do not pair up names the one line (adv-pkg-r41)", () => {
+		const said = run({ rounds: 6, build: true, source: `${SRC}\n}}}` });
+		expect(differs(said)).toEqual([true, true, true, true]);
+	});
+});
+
+it("a broken build outranks a plan still owed (adv-v8-r1)", () => {
+	let seq = 0;
+	let state = initialState();
+	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
+	const next = () => nextMoveLine(state, toolInputsByCallId(state), "r")!;
+	ev({ type: "user.input", text: "go" });
+	ev({ type: "steer.note", rule: "plan.first", text: "Send your plan." });
+	expect(next()).toMatch(/^Next: send your plan/);
+	const said: string[] = [];
+	for (let i = 0; i < 5; i++) {
+		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } }] });
+		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } });
+		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (9 lines).` });
+		ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: false, output: `[ERROR] /w/${MAIN}:[${lineOf("duplicateCount++")},9] cannot find symbol\n  symbol:   variable seen\n  location: class com.threadestimator.ThreadEstimator` });
+		said.push(next());
+	}
+	for (const s of said) expect(s).not.toContain("send your plan");
+	expect(differs(said)).toEqual([true, true, true]);
+	ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
+	expect(next()).toMatch(/^Next: send your plan/);
 });
