@@ -58,7 +58,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, factsHeldBack, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, programRunsSpent, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, factsHeldBack, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -1809,7 +1809,9 @@ export class HarnessLoop {
 		for (const r of repaired.uncovered) {
 			const id = mint(`req${r.id}`);
 			const text = r.text.replace(/\s+/g, " ").trim();
-			const testFile = testsPred.isTestsRequirement(text) ? testFileFor(codeTarget) : undefined;
+			// The request's tests are about the program, whichever class the plan names first (nemotron adv-focus-r8: they
+			// were sent to ExcelReaderTest.java, 304 lines, which the model then wrote over).
+			const testFile = testsPred.isTestsRequirement(text) ? testFileFor(this.mainClassFile() ?? codeTarget) : undefined;
 			if (testFile) {
 				add.push({
 					id,
@@ -2181,6 +2183,9 @@ export class HarnessLoop {
 			// no-argument run, the request never asks for it, the rewritten main no longer printed it, and r1 read
 			// not met on it at T16, T25, T26 and T29).
 			const dropped = unprintedExpects(c.expect, output, request, c.command, (e) => statesData(e, allRows, header));
+			// The name of another input: this run is not given it, so nothing it prints can hold that name (solar adv-focus-r6:
+			// `repos.csv` was to print "repos_dupes.csv", and Next asked for it in five turns on a program that was right).
+			dropped.push(...c.expect.filter((e) => !dropped.includes(e) && !output.includes(e) && sim.inputs.some((f) => f.split("/").pop() === e.trim()) && !args!.some((a) => a.includes(e.trim()))));
 			const kept = c.expect.filter((e) => !dropped.includes(e));
 			// Only the rows it prints: a skipped row's report belongs to that requirement's own check, so each check
 			// fails for its own requirement only.
@@ -3263,7 +3268,12 @@ export class HarnessLoop {
 		// After an edit whose old_text was not found, the next move shows the lines numbered: that turn edits by line number,
 		// so a misremembered old_text cannot be sent again (nemotron adv-v10-plan-r18 T9-T13: five failed matches of one line).
 		const byNumber = !stripped && this.offered.some((t) => t.name === "replace_lines") && failedEditMove(this.state, toolInputsByCallId(this.state)) !== undefined;
-		const selected = byNumber
+		// The program was run twice on this code and a check that fails is named: the next thing is an edit, so commands
+		// come back with it (nemotron adv-focus-r7: 24 of 38 turns ran the program again, r8 T15-T22 eight in a row).
+		const runsSpent = !stripped && !byNumber && !editLocked && this.isWritable() && programRunsSpent(this.state, toolInputsByCallId(this.state), this.deps.runId) !== undefined;
+		const selected = runsSpent
+			? this.offered.filter((t) => !SHELL_TOOL_NAMES.has(t.name))
+			: byNumber
 			? this.offered.filter((t) => !TEXT_MATCH_EDITS.has(t.name))
 			: editLocked
 			// Language-intel lookups stay: they answer the API question the edit needs and never count
@@ -3318,7 +3328,7 @@ export class HarnessLoop {
 		// to write up may instead need the user, and that is a legitimate escape.
 		this.turnTools = new Set([...tools.map((t) => t.name), ...(planAsText ? [planTool!.name] : []), ASK_USER]);
 		// Only deliberate narrowing counts — not a search backend being down (web_search hidden for that reason).
-		this.turnNarrowed = stripped || byNumber || editLocked || implementationStartLocked || planForced || hiddenKey !== "";
+		this.turnNarrowed = stripped || byNumber || runsSpent || editLocked || implementationStartLocked || planForced || hiddenKey !== "";
 		// Recap triggers are consumed here and handed to the strategy, which decides whether they apply (the stateless lifecycle recaps; server-side lifecycles compact remotely).
 		const recap = { lastInputTokens: this.lastInputTokens, taskDone: this.taskRecapPending, forced: this.forceRecap };
 		this.taskRecapPending = false;
@@ -7607,6 +7617,13 @@ export class HarnessLoop {
 			}
 		}
 		this.snapshotForStructure(call);
+		const lost = this.testsLost(call);
+		if (lost) return { ok: false, output: lost };
+		const started = this.withRunCommand(call);
+		if (started) {
+			const result = await this.deps.tools.execute(call.name, started.input, call.callId, { signal: this.abort.signal }).catch((err: unknown) => ({ ok: false, output: `tool error: ${err instanceof Error ? err.message : String(err)}` }));
+			return { ...result, output: `${result.output}\n[harness: \`${started.bare}\` cannot find the program's classes on its own, so it was built and run with its classpath.]` };
+		}
 		const cleaned = this.withoutWorkingOut(call);
 		// A whole-file write that drops the Java package line gets the file's own (or its path's) back: a project fact the
 		// model need not know (nemotron adv-tdd-r37 seq 34). The log keeps the call as sent.
@@ -7621,6 +7638,37 @@ export class HarnessLoop {
 			// A failing tool is a result the model can react to, not a failed run.
 			return { ok: false, output: `tool error: ${err instanceof Error ? err.message : String(err)}` };
 		}
+	}
+
+	/** A write_file over a test file the project had, without some of its tests: nothing is written. New tests go in a file
+	 *  of their own (nemotron adv-focus-r8 T34: 432 lines became 159, and the tests that were there before were gone). */
+	private testsLost(call: ToolCall): string | undefined {
+		if (call.name !== "write_file") return undefined;
+		const input = call.input as { path?: unknown; content?: unknown } | undefined;
+		if (typeof input?.path !== "string" || typeof input.content !== "string" || !this.deps.workspaceRoot) return undefined;
+		const rel = normWorkspacePath(input.path, this.deps.workspaceRoot);
+		const names = languageOf(rel)?.tests?.names;
+		const before = this.originals.get(rel);
+		if (!names || before === undefined || !isTestSourcePath(rel)) return undefined;
+		const kept = new Set(names(input.content));
+		const gone = names(before).filter((n) => !kept.has(n));
+		if (!gone.length) return undefined;
+		const own = testFileFor(this.mainClassFile());
+		return `Nothing was written: ${rel} holds ${names(before).length} tests the project had before this task, and this text leaves out ${gone.length} of them (${gone.slice(0, 4).join(", ")}${gone.length > 4 ? ", …" : ""}). They stay. ${own && own !== rel ? `Write only the new tests, in a new file ${own}.` : "Add the new tests to it with replace_lines, before its last `}`."}`;
+	}
+
+	/** The model's command with the program started the way that finds its classes: messages name the program without its
+	 *  classpath, to be short, and the model runs what it reads (nemotron adv-focus-r7: five turns on "Could not find or
+	 *  load main class"). */
+	private withRunCommand(call: ToolCall): { input: Record<string, unknown>; bare: string } | undefined {
+		const input = call.input as Record<string, unknown> | undefined;
+		if (!SHELL_TOOL_NAMES.has(call.name) || typeof input?.command !== "string") return undefined;
+		const run = this.programRunCommand();
+		const bare = run ? shortCommand(run, Infinity) : undefined;
+		if (!run || !bare || bare === run) return undefined;
+		const at = new RegExp(`(^|&&|\\|\\||;)(\\s*)${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s|$|;)`, "g");
+		const command = input.command.replace(at, (_m, sep: string, gap: string) => `${sep}${gap}${run}`);
+		return command === input.command ? undefined : { input: { ...input, command }, bare };
 	}
 
 	/** Plan text plus workspace file paths the model has actually touched. Class-style
@@ -7747,7 +7795,17 @@ export class HarnessLoop {
 					const ordered: typeof tasks = [];
 					while (pending.length) {
 						const idx = pending.findIndex((t) => t.dependsOn.every((d) => emitted.has(d) || pending.every((p) => p.id !== d)));
-						if (idx < 0) return rejected(`replacement board has unsatisfiable dependsOn: ${pending.map((t) => t.id).join(", ")}`);
+						if (idx < 0) {
+							// Tasks that wait for each other: the plan is right but for one link, so the harness takes it out. The task
+							// that waits for the fewest goes first, tests after code (nemotron adv-focus-r8, solar r6: the plan was
+							// refused, and r8's second one was a single task for six requirements).
+							const waits = (t: (typeof pending)[number]) => t.dependsOn.filter((d) => !emitted.has(d)).length + (t.steps.some((st) => isTestWritingStep(st.text)) || /\btests?\b/i.test(t.title) ? 100 : 0);
+							const next = pending.reduce((a, b) => (waits(b) < waits(a) ? b : a));
+							const cut = next.dependsOn.filter((d) => !emitted.has(d));
+							next.dependsOn = next.dependsOn.filter((d) => emitted.has(d));
+							await this.emit({ type: "steer.note", rule: "plan.cycle", text: `${next.id} and ${cut.join(", ")} waited for each other, so none could start. The harness made ${next.id} go first.` });
+							continue;
+						}
 						const [t] = pending.splice(idx, 1);
 						ordered.push(t!);
 						emitted.add(t!.id);

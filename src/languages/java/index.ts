@@ -67,6 +67,7 @@ export const java: Language = {
 		blind: (source) => unreadProcessOutput(source),
 	},
 	program: {
+		capturesOutput: (source) => /\bSystem\.setOut\s*\(/.test(source) && /\bByteArrayOutputStream\b/.test(source),
 		startedBy: (command) => javaMainClass(command),
 		entryFile: (root, files) => mainClassFile(root, files),
 	},

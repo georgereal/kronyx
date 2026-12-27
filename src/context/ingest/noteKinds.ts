@@ -125,6 +125,7 @@ const STEER_RULES_LIST = [
 	"plan.returned",
 	"finish.requirements-met",
 	"plan.checks",
+	"plan.cycle",
 	"plan.owed",
 	"plan.retire",
 	"plan.reuse",

@@ -1,7 +1,7 @@
 /** A long check command as a short, recognizable label: the last command of the line, its classpath argument dropped
  *  (nemotron adv-v10-plan-r7: every requirement line, board check and plan gap was cut inside
  *  `mvn -q compile dependency:build-classpath … && java -cp "…"`, so all seven checks read the same). */
-export function shortCommand(command: string, max = 70): string {
+export function shortCommand(command: string, max = 160): string {
 	const last = command.split(/\s*&&\s*/).at(-1)!.replace(/\s-(?:cp|classpath)\s+("[^"]*"|'[^']*'|\S+)/g, "").replace(/\s+/g, " ").trim();
 	return last.length > max ? `${last.slice(0, max - 1)}…` : last;
 }

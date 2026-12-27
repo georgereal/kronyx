@@ -24,7 +24,7 @@ import { changesRun, isSourceEditPath } from "../../harness/tools/requirements";
 import { provesNothingNew } from "../../harness/planning/planChecks";
 import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
 import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
-import { buildErrors, languageOf, missingImports } from "../../languages";
+import { buildErrors, languageOf, missingImports, programStartedBy } from "../../languages";
 import { renderExcerpts } from "../../languages/excerpts";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
@@ -2490,15 +2490,29 @@ export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, 
 	const move = `${repeatedFailureMove(state, inputs, core) ?? core}${secondTry(state, runId)}`;
 	const again = repeatedCommand(state, inputs);
 	// Not beside a red test run: there the tests are what failed, and the sentence is about another check.
-	const elsewhere = /^Next: the test run /.test(core) ? undefined : testedElsewhere(state, inputs);
+	const elsewhere = /^Next: the test run /.test(core) ? undefined : testedElsewhere(state, inputs, core);
+	const spent = programRunsSpent(state, inputs, runId, core);
+	if (spent) return move.replace(/^Next: /, `Next: you have run the program ${spent} times since your last change, so commands are off until you change a file. `);
 	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
 	return elsewhere ? move.replace(/^Next: /, `Next: ${elsewhere} `) : move;
+}
+
+/** How many times the model started the program since the last change, once that is enough and a check the harness ran on
+ *  the same code says what is wrong. The harness runs every check after an edit, so a third run shows nothing new.
+ *  Undefined while Next itself asks for a run. */
+export function programRunsSpent(state: HarnessState, inputs: Map<string, unknown>, runId?: string, core = nextMoveCore(state, inputs, runId)): number | undefined {
+	if (!core || !/ is not met — |not changed this result|took away/.test(core)) return undefined;
+	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
+	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.map((w) => w.seq));
+	if (!Object.values(state.requirements?.checks ?? {}).some((r) => !r.ok && r.seq > lastWrite)) return undefined;
+	const runs = tools.filter((m) => m.seq > lastWrite && RUN_COMMAND_TOOLS.test(m.name) && programStartedBy(String(asRecord(inputs.get(m.callId))?.command ?? ""))).length;
+	return runs >= 2 ? runs : undefined;
 }
 
 /** The model's own latest run, when it is not a failing check's command and none of its inputs is one the failing
  *  check reads: what it shows is right, and the failure is elsewhere (nemotron adv-v10-plan-r30 T14–T26: it ran
  *  repos.csv ten times, saw right rows and blamed stale classes, while the failing check read tech_debt.xlsx). */
-export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown>, core?: string): string | undefined {
 	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
 	const lastWrite = Math.max(-1, ...tools.filter((m) => m.ok && isWriteToolCall(m.name, inputs.get(m.callId))).map((m) => m.seq));
 	const mine = [...tools].reverse().find((m) => m.seq > lastWrite && RUN_COMMAND_TOOLS.test(m.name) && typeof asRecord(inputs.get(m.callId))?.command === "string" && /\bjava\b/.test(String(asRecord(inputs.get(m.callId))!.command)));
@@ -2507,8 +2521,13 @@ export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown
 	if (!failing.length) return undefined;
 	const files = (c: string) => [...c.matchAll(/(?:^|\s)([\w./-]+\.(?:csv|xlsx|xls|tsv|txt|json))(?=\s|$)/g)].map((m) => m[1]!);
 	const ran = files(String(asRecord(inputs.get(mine.callId))!.command));
-	const theirs = failing.find((f) => files(f.command).some((x) => !ran.includes(x)));
-	if (!theirs || !ran.length) return undefined;
+	if (!ran.length) return undefined;
+	// It ran what one of the failing checks reads: that is the failure, and another check's input is no better (nemotron
+	// adv-focus-r7, r8: with two checks red each run was answered with the other one's file, twelve turns in turn).
+	if (failing.some((f) => files(f.command).length > 0 && files(f.command).every((x) => ran.includes(x)))) return undefined;
+	const apart = failing.filter((f) => files(f.command).some((x) => !ran.includes(x)));
+	const theirs = core ? apart.find((f) => core.includes(shortCommand(f.command))) : apart[0];
+	if (!theirs) return undefined;
 	const missing = files(theirs.command).filter((x) => !ran.includes(x));
 	return `Your run of ${ran.map((r) => `\`${r}\``).join(", ")} does not show the failure: the failing check runs \`${shortCommand(theirs.command)}\`, on ${missing.map((r) => `\`${r}\``).join(", ")}.`;
 }
@@ -2704,7 +2723,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const detail = failedCheckDetail(state, tasks.filter((t) => t.covers?.includes(unmet.id)).map((t) => t.id), inputs, one?.key);
 		// A traced cause already says where to change the code; "change the code so it does what rN says" would send
 		// the model back to the line that prints it.
-		const close = / where `[^`]*` belongs|Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
+		const close = / where `[^`]*` belongs|The cause: |Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
 		const why = one ? `\`${shortCommand(one.command)}\`: ${one.reason}` : clipReasons(shortenCommands(reqs!.status[unmet.id]!.reason));
 		const more = one && one.others ? ` (${one.others} more of its checks fail; Current state lists them)` : "";
 		// A sort the request says is case-insensitive, with a case-sensitive String key (nemotron adv-pkg-r39: the
@@ -2976,8 +2995,19 @@ function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: n
 		const why = languageOf(f.path)?.tests?.blind?.(f.lines.join("\n"));
 		return why ? [`${f.path.split("/").pop()} ${why} Fix the test file, not the program.`] : [];
 	}));
+	const proven = programShownRight(state) ? " The harness's checks show every requirement about the program met, so the program is right and these tests are not: change the test file only. A test that cuts a printed line apart to compare it is the usual fault: assert that the whole output contains the expected text instead." : "";
 	const count = failing ? `${failing} test${failing === 1 ? " fails" : "s fail"}` : "the run failed";
-	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
+	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}${proven ? `\n${proven.trim()}` : ""}`;
+}
+
+/** Every requirement a run of the program can show is met; what is open is the tests and the build (solar adv-focus-r6:
+ *  ten rounds on five tests that compared half a row with two thirds of one). */
+function programShownRight(state: HarnessState): boolean {
+	const reqs = state.requirements;
+	if (!reqs?.keyed) return false;
+	const tasks = Object.values(state.ledger.tasks);
+	const shown = reqs.items.filter((r) => r.id !== "done" && tasks.some((t) => t.covers?.includes(r.id) && t.checks?.some((c) => c.kind === "run" && (!c.for || c.for === r.id) && !runsTests(c.command))));
+	return shown.length >= 2 && shown.every((r) => reqs.status[r.id]?.status === "met");
 }
 
 export function runtimeErrorHint(line: string): string | undefined {
@@ -3027,6 +3057,38 @@ export function failingCheckOf(state: HarnessState, tasks: ReadonlyArray<{ id: s
 	return first ? { ...first, others: failing.length - 1 } : undefined;
 }
 
+/** The program's own files as they are now. */
+const programFiles = (state: HarnessState, inputs: Map<string, unknown>) => collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && !isTestSourcePath(f.path));
+
+/** An option of the failing run that no text in the program names, with the line that looks for its value alone: `--sort=size`
+ *  arrives as `sort=size`, and `flag.equals("size")` never sees it (nemotron adv-focus-r7: sorting and csv were wrong
+ *  for 20 turns, and every message named the output). */
+export function optionNeverRead(state: HarnessState, inputs: Map<string, unknown>, command: string): string {
+	const files = programFiles(state, inputs);
+	const options = [...command.matchAll(/(?<![\w-])--([a-z][\w-]*)=([^\s'"|;&]+)/gi)].map((m) => ({ name: m[1]!, value: m[2]! }));
+	const texts = files.flatMap((f) => f.lines.flatMap((l, i) => [...l.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => ({ said: m[1]!, line: l.trim(), n: i + 1, file: f.path.split("/").pop()! }))));
+	// A program that takes options at all: without one text about them it is not written yet.
+	if (!texts.some((t) => /^--/.test(t.said))) return "";
+	for (const o of options) {
+		if (texts.some((t) => new RegExp(`(?:^|[^\\w])${o.name}(?:$|[^\\w])`).test(t.said))) continue;
+		const alone = texts.find((t) => t.said === o.value && /equals|==|case/.test(t.line));
+		return ` The cause: the program never looks for \`--${o.name}\`.${alone ? ` ${alone.file} line ${alone.n} is \`${alone.line.slice(0, 120)}\`, but the argument is the whole text \`--${o.name}=${o.value}\`, so it never matches.` : ""} Take arguments that start with \`--${o.name}=\` and use what follows the \`=\`.`;
+	}
+	return "";
+}
+
+/** No expected row came out, and the program reads its rows back from what other code prints: one such line, cut at its
+ *  commas and numbered (nemotron adv-focus-r3, r5, r7, r8: the name taken for the size, "0 B" or no row at all, and
+ *  about ten turns each time). */
+function capturedRows(state: HarnessState, inputs: Map<string, unknown>, def: CompletionCheck | undefined, body: readonly string[]): string {
+	const row = def?.kind === "run" ? def.expect.find((e) => /\]\(.*\),.*,/.test(e)) : undefined;
+	// Rows of a text input are the program's own to parse; only what the other reader opens comes back through its output.
+	if (!row || def?.kind !== "run" || /\.(?:csv|tsv|txt|json)\b/i.test(def.command.split("&&").at(-1)!.replace(/target\/\S+/g, "")) || body.some((l) => /\]\(/.test(l))) return "";
+	if (!programFiles(state, inputs).some((f) => languageOf(f.path)?.program?.capturesOutput?.(f.lines.join("\n")))) return "";
+	const parts = row.split(",");
+	return ` The program reads its rows back from what the existing reader prints. One line of that is \`${row}\`. Split at the commas it is ${parts.map((p, i) => `[${i}] \`${p}\``).join(", ")}.`;
+}
+
 /** What a failing run check of these tasks printed (the one named by `key`, else the latest): the program's own lines
  *  (logging setup skipped), its failure place, and what that means where it is certain. */
 function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inputs?: Map<string, unknown>, key?: string): string {
@@ -3057,7 +3119,8 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	// Where the rows went, traced and measured by the harness after this check (probe.result).
 	const probe = state.requirements?.probes?.[results[0]![0]];
 	const dropped = probe && probe.seq > latest.seq ? ` ${renderRowProbe(probe)}` : "";
-	return `${printed}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
+	const unheard = inputs ? `${optionNeverRead(state, inputs, latest.command)}${capturedRows(state, inputs, def, body)}` : "";
+	return `${printed}${unheard}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
 }
 
 /** An expected literal with a number that printed with another number (`line 3` expected, `line 4` printed): the

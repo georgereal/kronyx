@@ -139,6 +139,8 @@ export interface Language {
 		fileFor(codePath: string): string | undefined;
 	};
 	program?: {
+		/** The source runs other code and reads back what it prints. */
+		capturesOutput?(source: string): boolean;
 		/** The program a command starts, by the name its source file has (`java -cp x com.t.Main a.csv` is `Main`). */
 		startedBy(command: string): string | undefined;
 		/** The file that holds the project's program. */
