@@ -11,6 +11,7 @@
  * - A task another task depends on can't be removed.
  */
 
+import { ANALYSIS_SCHEMA } from "../planning/planRequest";
 import { expandBraces, ownsMatch } from "../../agent/decompose";
 import { READ_FILES } from "../tools/batchReads";
 import { isSpecTestPath } from "../tools/specFiles";
@@ -751,6 +752,7 @@ const CHECK_SCHEMA = {
 	properties: {
 		kind: { type: "string", enum: ["run", "test", "build"] },
 		command: { type: "string" },
+		args: { type: "string", description: "For a run, instead of command: only the program's own arguments. The harness adds the command that starts the program." },
 		expect: { type: "array", items: { type: "string" } },
 		exit: { type: "string", enum: ["zero", "nonzero"] },
 		file: { type: "string" },
@@ -767,11 +769,40 @@ const TASK_ITEM_SCHEMA = {
 		acceptance: ACCEPTANCE_SCHEMA,
 		covers: { type: "array", items: { type: "string" }, description: "The request's requirement ids this task delivers (r1, r2…, as listed under Requirements in Current state)." },
 		checks: { type: "array", items: CHECK_SCHEMA, description: "How the covered requirements are shown met. Every behavior requirement needs a run or test check; a build check alone does not show a behavior." },
-		dependsOn: { type: "array", items: { type: "string" } },
+		dependsOn: { type: "array", items: { type: "string" }, description: "Only the tasks whose code this one calls or whose data it reads." },
+		needs: { type: "string", description: "What it uses from the tasks in dependsOn: the method or the data." },
 		steps: { type: "array", items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, signal: SIGNAL_SCHEMA }, required: ["id", "text"] } },
 	},
 	required: ["id", "title", "acceptance", "steps"],
 } as const;
+
+/** In a plan the checks say when a task is complete, so an acceptance command is optional. */
+const PLAN_ITEM_SCHEMA = { ...TASK_ITEM_SCHEMA, required: ["id", "title", "steps"] } as const;
+
+/** task_replace as the first call: the analysis is required and comes first, so it is written before the tasks; a task
+ *  has no acceptance command (its checks say when it is complete); and with `args`, a run check has no command to write,
+ *  which is what most of the recorded plans' output was. */
+export function firstPlanTool(spec: ToolSpec, args: boolean): ToolSpec {
+	const { acceptance: _acceptance, ...item } = PLAN_ITEM_SCHEMA.properties;
+	const { command, args: programArgs, ...check } = CHECK_SCHEMA.properties;
+	const how = args ? "args: the program's own arguments; the harness adds the command that starts it" : "command: starts the program on an input";
+	return {
+		...spec,
+		description: "Send the whole plan: the analysis, then the tasks.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				analysis: ANALYSIS_SCHEMA,
+				tasks: { type: "array", items: { ...PLAN_ITEM_SCHEMA, properties: { ...item, checks: { ...item.checks, items: {
+					...CHECK_SCHEMA,
+					description: `One way to see the work is done. run: the program's output must hold every expect string (${how}; exit says zero or nonzero). test: the test called name in file passes. build: command passes, which shows the build and not a behavior.`,
+					properties: { ...(args ? { kind: check.kind, args: programArgs, command: { type: "string", description: "For a build check." } } : { kind: check.kind, command }), expect: check.expect, exit: check.exit, file: check.file, name: check.name },
+				} } } } },
+			},
+			required: ["analysis", "tasks"],
+		},
+	};
+}
 
 export const TASK_TOOLS: readonly ToolSpec[] = [
 	{
@@ -784,7 +815,7 @@ export const TASK_TOOLS: readonly ToolSpec[] = [
 		description: "Replace the whole plan in one call: this run's unfinished tasks are marked stale (kept on the board as history) and the given tasks become the new active plan. Use when the board no longer matches the real work — preferred over removing and recreating tasks one by one. Completed tasks are untouched.",
 		inputSchema: {
 			type: "object",
-			properties: { tasks: { type: "array", items: TASK_ITEM_SCHEMA } },
+			properties: { analysis: ANALYSIS_SCHEMA, tasks: { type: "array", items: PLAN_ITEM_SCHEMA } },
 			required: ["tasks"],
 		},
 	},
@@ -849,6 +880,8 @@ export interface TaskCreateInput {
 	title: string;
 	acceptance: Acceptance;
 	dependsOn: string[];
+	/** What it uses from the tasks it depends on. */
+	needs?: string;
 	steps: Step[];
 	covers?: string[];
 	checks?: CompletionCheck[];
@@ -878,6 +911,7 @@ export function parseTaskCreateInput(value: unknown): TaskCreateInput {
 		title: expectString(o.title, "input.title"),
 		acceptance: parseAcceptance(o.acceptance, "input.acceptance"),
 		dependsOn: o.dependsOn === undefined ? [] : expectArray(o.dependsOn, "input.dependsOn").map((d, i) => expectString(d, `input.dependsOn[${i}]`)),
+		...(typeof o.needs === "string" && o.needs.trim() ? { needs: o.needs.replace(/\s+/g, " ").trim() } : {}),
 		...(o.covers === undefined ? {} : { covers: (typeof o.covers === "string" ? [o.covers] : expectArray(o.covers, "input.covers")).map((c, i) => expectString(c, `input.covers[${i}]`).trim()) }),
 		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, "input.checks").map((c, i) => parseCompletionCheck(c, `input.checks[${i}]`)) }),
 		steps: steps.map((s, i) => {
@@ -926,6 +960,14 @@ export function parseTaskStepUpdateInput(value: unknown): { taskId: string; step
 }
 
 
+/** A plan's task that says what it covers needs no acceptance command (its checks are the criterion) and no written
+ *  steps (its title is the step). One that covers nothing still has to say how it is shown complete. */
+function plannedTask(t: unknown): unknown {
+	const o = t as { acceptance?: unknown; covers?: unknown; steps?: unknown; title?: unknown } | undefined;
+	if (!o || typeof o !== "object" || !(Array.isArray(o.covers) ? o.covers.length : o.covers)) return t;
+	return { ...o, ...(o.acceptance === undefined ? { acceptance: { kind: "none" } } : {}), ...(o.steps === undefined && typeof o.title === "string" ? { steps: [{ id: "s1", text: o.title }] } : {}) };
+}
+
 export function parseTaskReplaceInput(value: unknown): { tasks: TaskCreateInput[] } {
 	const o = expectObject(value, "input");
 	// A task list sent as JSON text is read by the shared coercion (contracts/parse.ts).
@@ -934,7 +976,7 @@ export function parseTaskReplaceInput(value: unknown): { tasks: TaskCreateInput[
 		throw new SchemaError(
 			"input.tasks: expected a non-empty array of tasks — each task needs id (a fresh one like t5, not an existing board id), title, acceptance {kind: \"command\", command}, and steps [{id, text}].",
 		);
-	return { tasks: tasks.map((t, i) => { try { return parseTaskCreateInput(t); } catch (e) { throw new SchemaError(`input.tasks[${i}]: ${e instanceof Error ? e.message : String(e)}`); } }) };
+	return { tasks: tasks.map((t, i) => { try { return parseTaskCreateInput(plannedTask(t)); } catch (e) { throw new SchemaError(`input.tasks[${i}]: ${e instanceof Error ? e.message : String(e)}`); } }) };
 }
 
 export interface TaskUpdateInput {

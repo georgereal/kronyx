@@ -30,6 +30,7 @@ import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
+import { parseAnalysis } from "../../harness/planning/planRequest";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { unreadLocals } from "../../languages/java/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
@@ -181,7 +182,8 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		const checks = (task.checks ?? []).map((c) => `${boardCheck(c)}${c.kind === "build" ? already(c.command) : ""}`);
 		const acceptance = task.acceptance?.kind === "command" ? `acceptance \`${clip(task.acceptance.command, 100)}\`${already(task.acceptance.command)}` : undefined;
 		const detail = [...(checks.length ? [`checks: ${checks.join("; ")}`] : []), ...(acceptance ? [acceptance] : [])];
-		return `- ${task.id} [${task.status}] ${task.title}${covers}${detail.length ? `\n    ${detail.join(" · ")}` : ""}${steps ? `\n${steps}` : ""}`;
+		const needs = task.needs && task.dependsOn?.length ? `\n    after ${task.dependsOn.join(", ")}: ${clip(task.needs, 160)}` : "";
+		return `- ${task.id} [${task.status}] ${task.title}${covers}${needs}${detail.length ? `\n    ${detail.join(" · ")}` : ""}${steps ? `\n${steps}` : ""}`;
 	});
 	if (superseded.length) {
 		const planIds = [...new Set(superseded.map((id) => ledger.tasks[id]!.planId).filter((p): p is string => !!p))];
@@ -208,7 +210,11 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 	const owed = planOwedNow(state)
 		? `\n\nNo implementation plan exists yet: the investigation sketch is retired. Write your plan with one task_replace — the harness mints the task ids; the sketch ids above are history, and task_update on an id not listed here fails.${requirementsOf(state)}`
 		: !boardHasWork(state, ids) ? `\n\nThe board has no step that changes code yet. Before you write code, add the tasks that cover the task's requirements with one task_replace — the harness mints the task ids, and task_update on an id not listed here fails.${requirementsOf(state)}` : "";
-	return `Task board:\n${lines.join("\n")}${owed}${footer}`;
+	// The plan call itself leaves the history once it is on the board; what its author worked out about the code stays.
+	const planCall = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && m.name === "task_replace" && m.ok);
+	const analysis = planCall && parseAnalysis(toolInputsByCallId(state).get(planCall.callId));
+	const thought = analysis ? `\nFrom the plan's analysis: ${[analysis.reuse && `reuse: ${clip(analysis.reuse, 220)}`, analysis.shared && `shared: ${clip(analysis.shared, 220)}`, analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean).join(" · ")}` : "";
+	return `Task board:\n${lines.join("\n")}${thought}${owed}${footer}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1813,6 +1819,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		// A post-edit build note is the state of one build: the next build replaces it. Only the newest stays whole
 		// (r16: ten superseded build failures, 12k chars, each with line numbers of a file edited since, rode every request).
 		const latestBuildNote = Math.max(-1, ...state.messages.filter((m) => m.kind === "system" && m.rule === "implementation.build" && m.seq !== undefined).map((m) => m.seq!));
+		const planOwed = planFirstOwed(state);
 		const digested = state.messages.flatMap((m, idx): Message[] => {
 			if (m.kind === "user" && m.factsFiles) return [currentFacts(m, lastWrite, state, inputs)];
 			if (m.kind === "system" && m.seq !== undefined) {
@@ -1823,6 +1830,8 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 				if (kind === "fact") return [];
 				if (m.rule === "implementation.build" && (m.seq < latestBuildNote || (state.harnessBuilds ?? []).some((b) => b.seq > m.seq!))) return [{ ...m, text: earlierBuildMarker(m.text, m.seq) }];
 				if (kind === "error" && workOpen) return [m];
+				// What a plan must hold stays whole while the plan is owed: a plan that went back is corrected from it.
+				if (m.rule === "plan.first" && planOwed) return [m];
 				return [turnsAfterIdx[idx]! >= NOTE_KEEP_TURNS ? { ...m, text: noteMarker(m) } : m];
 			}
 			return [markStale(digestOne(m))];

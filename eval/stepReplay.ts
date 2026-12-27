@@ -294,7 +294,8 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	const recordedFacts = events.some((e) => e.type === "run.facts");
 	const withRecordedStart = <B extends { control?: { planning: { factsFirst?: "on" | "off" } } }>(b: B): B =>
 		b.control ? { ...b, control: { ...b.control, planning: { ...b.control.planning, factsFirst: recordedFacts ? "on" : "off" } } } : b;
-	const behaviorFor = () => withRecordedStart({ ...resolveBehaviorProfile({
+	// The recorded plan answered another request and cannot be sent again: it goes on the board, as it did then.
+	const behaviorFor = () => withRecordedStart({ planReview: "off" as const, ...resolveBehaviorProfile({
 		providerId: manifest?.providerId ?? "replay",
 		modelId: manifest?.modelId ?? "replay",
 		...(manifest?.contextWindow ? { contextWindow: manifest.contextWindow.tokens, contextWindowSource: manifest.contextWindow.source === "catalog" ? "catalog" : "settings" } : {}),

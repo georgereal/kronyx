@@ -93,6 +93,7 @@ import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { changesRun, checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
+import { parseAnalysis, planProblems, planRequest, planReturned, withRunCommands } from "../planning/planRequest";
 import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
@@ -146,6 +147,7 @@ import { acceptanceProblem, repairAcceptanceCommand,
 	TASK_TOOL_NAMES,
 	TASK_TOOL_SET,
 	TASK_TOOLS,
+	firstPlanTool,
 	type Ledger,
 } from "./taskLedger";
 
@@ -799,9 +801,27 @@ export class HarnessLoop {
 		await this.emit({
 			type: "steer.note",
 			rule: "plan.first",
-			text: `The project facts above were read for you, and they are current: do not read those files again. Your first call is the plan: one task_replace with a flat set of tasks that do the work, tests after the code they test (dependsOn), and where a requirement needs data from a file that must stay unchanged, a step that says how the code gets it (the facts say what that file returns)${keyed ? `, each task listing the requirement ids it delivers in "covers" and, in "checks", how each is shown: a run check (a command and text its output must contain) or a test check (test file and test name) for every behavior requirement, a build check for the build ones. One task with this project's values:\n${facts.checkExample}` : ", each with the files it changes and an acceptance command"}`,
+			text: keyed ? planRequest(this.programRunCommand()) : `The project facts above were read for you, and they are current: do not read those files again. Your first call is the plan: one task_replace with a flat set of tasks that do the work, tests after the code they test (dependsOn), and where a requirement needs data from a file that must stay unchanged, a step that says how the code gets it (the facts say what that file returns), each with the files it changes and an acceptance command`,
 		});
 		return true;
+	}
+
+	/** The command that starts this project's program, arguments at the end. */
+	private programRunCommand(): string | undefined {
+		const root = this.deps.workspaceRoot;
+		return root ? runProgramCommand(root, workspaceFiles(root)) : undefined;
+	}
+
+	/** The first plan went back once already. */
+	private planReturnedOnce = false;
+
+	/** What the first plan has to put right before it goes on the board, once per run (planRequest.ts). */
+	private firstPlanProblems(input: unknown, tasks: ReadonlyArray<ReturnType<typeof parseTaskReplaceInput>["tasks"][number]>): string[] {
+		const reqs = this.requirementsOfRun();
+		if (this.planReturnedOnce || this.behavior.planReview === "off" || !this.requirementChecksOn || !reqs?.keyed || this.runIntent === "answer" || !this.planFirstOwedInLog()) return [];
+		const problems = planProblems({ tasks, analysis: parseAnalysis(input), requirements: reqs.items.filter((r) => r.id !== "done" && (isBehaviorRequirement(r) || asksForTests(r.text))) });
+		if (problems.length) this.planReturnedOnce = true;
+		return problems;
 	}
 
 	/** The baseline check, run once before the model starts: whether the project builds and which tests pass today. */
@@ -3155,7 +3175,7 @@ export class HarnessLoop {
 		const planTool = this.offered.find((t) => t.name === TASK_TOOL_NAMES.replace);
 		const planForced = !stripped && !!planTool && this.behavior.control?.planning.factsFirst === "on" && this.planFirstOwedInLog() && this.planForcedTurns < PLAN_FORCED_TURNS;
 		if (planForced) this.planForcedTurns++;
-		const tools = planForced ? [planTool!] : unhidden;
+		const tools = planForced ? [this.requirementsOfRun()?.keyed ? firstPlanTool(planTool!, !!this.programRunCommand()) : planTool!] : unhidden;
 		const controls = this.requestControls(planForced);
 		this.turnOutputCap = controls.wire.maxOutputTokens;
 		this.stripOnce = false;
@@ -7107,7 +7127,10 @@ export class HarnessLoop {
 					// (csv-solar-v21: three replans after a passing build, ~500k tokens with no change).
 					// A repeat of the open plan, verified and unchanged, re-creates work already proven. A replacement
 					// with different tasks or steps is a real replan and goes through.
-					const replacement = parseTaskReplaceInput(call.input).tasks;
+					const planned = withRunCommands(call.input, this.programRunCommand());
+					const replacement = parseTaskReplaceInput(planned).tasks;
+					const returned = this.firstPlanProblems(planned, replacement);
+					if (returned.length) return rejected(planReturned(returned));
 					if (this.replanAddsNothing(replacement)) {
 						const open = tasksOfRun(this.state.ledger, this.deps.runId).flatMap((id) => {
 							const task = this.state.ledger.tasks[id];
@@ -7227,6 +7250,7 @@ export class HarnessLoop {
 							planId,
 							...(input.covers?.length ? { covers: input.covers } : {}),
 							...(input.checks?.length ? { checks: input.checks } : {}),
+							...(input.needs ? { needs: input.needs } : {}),
 						};
 						const check = checkCreate(sim, task);
 						if (!check.ok) return rejected(check.message);

@@ -111,6 +111,8 @@ export interface Task {
 	covers?: string[];
 	/** The checks that show the covered requirements are met. */
 	checks?: CompletionCheck[];
+	/** What the task uses from the tasks it depends on, in the model's words. */
+	needs?: string;
 }
 
 export function parseAcceptance(value: unknown, path = "acceptance"): Acceptance {
@@ -159,6 +161,7 @@ export function parseTask(value: unknown, path = "task"): Task {
 		...(o.adoptedFrom === undefined ? {} : { adoptedFrom: expectString(o.adoptedFrom, `${path}.adoptedFrom`) }),
 		...(o.origin === undefined ? {} : { origin: expectOneOf(o.origin, ["plan", "divergence"] as const, `${path}.origin`) }),
 		...(o.covers === undefined ? {} : { covers: expectStringArray(o.covers, `${path}.covers`) }),
+		...(typeof o.needs === "string" && o.needs ? { needs: o.needs } : {}),
 		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, `${path}.checks`).map((c, i) => parseCompletionCheck(c, `${path}.checks[${i}]`)) }),
 	};
 }

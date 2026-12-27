@@ -106,13 +106,17 @@ describe("facts-first start", () => {
 		expect(projected).toContain("public void read() {}");
 	});
 
-	it("the plan request and a gapped plan's note show one task in task_replace's JSON with this project's values", async () => {
+	it("a gapped plan's note shows one task in task_replace's JSON with this project's values; the plan request shows a whole plan", async () => {
 		const gap: ToolCall[] = [{ callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "All", covers: ["r1", "r2"], acceptance: { kind: "command", command: "mvn -q test" }, steps: [{ id: "s1", text: "Edit Main.java" }] }] } }];
 		const { loop, log } = run([gap]);
 		await loop.run(TASK, undefined, undefined, { plan: true });
 		const events = await log.read();
-		const note = notes(events, "plan.first")[0];
-		const example = note?.type === "steer.note" ? note.text.slice(note.text.indexOf("{")) : "";
+		const first = notes(events, "plan.first")[0];
+		const shown = first?.type === "steer.note" ? (JSON.parse(first.text.slice(first.text.indexOf("{"))) as { analysis: object; tasks: unknown[] }) : undefined;
+		expect(Object.keys(shown?.analysis ?? {})).toEqual(["reuse", "shared", "risk"]);
+		expect(shown!.tasks.length).toBeGreaterThan(2);
+		const facts = events.find((e) => e.type === "run.facts");
+		const example = facts?.type === "run.facts" ? facts.checkExample! : "";
 		const task = JSON.parse(example) as { covers: string[]; checks: Array<{ kind: string; command?: string; expect?: string[] }> };
 		expect(task.covers).toEqual(["r1"]);
 		expect(task.checks[0]).toMatchObject({ kind: "run", expect: ["not-a-size"] });

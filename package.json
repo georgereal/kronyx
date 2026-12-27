@@ -680,6 +680,7 @@
 		"trace-corpus": "node scripts/trace-corpus.mjs",
 		"cause-coverage": "node scripts/cause-coverage.mjs",
 		"replay-score": "node scripts/replay-score.mjs",
+		"plan-score": "node scripts/plan-score.mjs",
 		"shell-fixture": "tsx scripts/gen-real-shell-fixture.mts",
 		"post-run": "node scripts/post-run.mjs",
 		"check-rule-set": "node scripts/check-rule-set.mjs"

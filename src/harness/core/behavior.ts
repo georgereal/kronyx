@@ -59,6 +59,9 @@ export interface HarnessBehavior {
 	 *  "off" lets investigation continue on the sketch (nemotron-3.5-lightning, csv-r2: the model read
 	 *  and searched for 31 turns, never replanned, and the gate paused the run). Default "enforce". */
 	replanGate?: "enforce" | "off";
+	/** A first plan that is one task for many requirements, leaves one out or does not say what a dependency is for goes
+	 *  back once (planning/planRequest.ts). "off" takes it as sent: a replay's recorded plan cannot answer. Default on. */
+	planReview?: "off";
 	/** Ignored-steering circuit breaker (PLAN-024 6.6): counts notes per rule
 	 *  and escalates when a rule intervenes repeatedly with no change of
 	 *  approach —
