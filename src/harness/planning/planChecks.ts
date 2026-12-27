@@ -250,7 +250,7 @@ export function describingTask<T extends PlanTask>(requirement: string, tasks: r
 }
 
 /** How well one step's text describes a requirement: shared stems over the shorter text's stems. */
-function stepScore(requirement: string, step: string): { shared: number; score: number } {
+export function stepScore(requirement: string, step: string): { shared: number; score: number } {
 	const want = stems(requirement);
 	const have = stems(step);
 	const shared = [...want].filter((w) => have.has(w)).length;
@@ -327,7 +327,7 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 		const keep: T = { ...task, steps: task.steps.filter((_, i) => !movedSteps.has(i)), covers: (task.covers ?? []).filter((c) => !movedReqs.has(c)), ...(testChecks.length ? { checks: (task.checks ?? []).filter((c) => c.kind !== "test") } : {}) };
 		const added: T[] = moving.map(([rid, idx]) => {
 			const r = byId.get(rid)!;
-			return { ...task, id: mint(`${task.id}_${rid}`), title: r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text, steps: idx.map((i) => task.steps[i]!), covers: [rid], checks: [], dependsOn: [task.id], acceptance: { kind: "none" } } as T;
+			return { ...task, id: mint(`${task.id}_${rid}`), title: r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text, steps: idx.map((i) => task.steps[i]!), covers: [rid], checks: [], dependsOn: [task.id], needs: `the code of ${task.id}`, acceptance: { kind: "none" } } as T;
 		});
 		if (testsReq) {
 			// The test file: one the task's test checks name, else beside the production file any step names

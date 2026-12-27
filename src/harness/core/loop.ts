@@ -94,9 +94,9 @@ import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { changesRun, checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
-import { parsePlanText, planTextRequest } from "../planning/planText";
+import { completePlan, parsePlanText, planTextRequest, type PlanInput } from "../planning/planText";
 import { parseAnalysis, planProblems, planRequest, planReturned, withRunCommands } from "../planning/planRequest";
-import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
+import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, stepScore, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
 import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, testRunDied, type BuildError, type CodeFinding } from "../../languages";
@@ -822,22 +822,51 @@ export class HarnessLoop {
 	private planFromText(response: ModelResponse, turn: number): ModelResponse {
 		const run = this.programRunCommand();
 		const main = this.mainClassFile();
-		const input = parsePlanText(response.text, {
+		const read = parsePlanText(response.text, {
 			args: !!run,
 			...(main ? { program: sourceName(main) } : {}),
 			testFile: (name) => testFileFor(main)?.replace(/[^/]+(\.\w+)$/, `${name}$1`),
 		});
+		const reqs = (this.requirementsOfRun()?.items ?? []).filter((r) => r.id !== "done").map((r) => ({ id: r.id, text: r.text, tests: asksForTests(r.text) }));
+		// Completed again after the split: a tests task it made waits for the code too.
+		const input = read && completePlan(this.splitTextPlan(completePlan(read, reqs, stepScore), reqs), reqs, stepScore);
 		if (!input) {
 			this.planTextProblems = `That reply holds no plan. A plan has lines that start with "TASK 1:", "COVERS:", "NEEDS:" and "DO:", as in the form above; no code and no JSON.`;
 			return response;
 		}
+		const look = (plan: object) => planProblems({ tasks: parseTaskReplaceInput(withRunCommands(plan, run)).tasks, analysis: parseAnalysis(plan), requirements: this.planRequirements() });
 		const problems = this.firstPlanProblems(input, parseTaskReplaceInput(withRunCommands(input, run)).tasks);
 		if (problems.length) {
 			this.planTextProblems = planReturned(problems, true);
+			this.firstTextPlan = input;
 			return response;
 		}
+		// Written again, a plan is not always better: of the two, the one with less to put right.
+		const plan = this.firstTextPlan && look(this.firstTextPlan).length < look(input).length ? this.firstTextPlan : input;
 		const { providerItems: _items, ...rest } = response;
-		return { ...rest, text: "", toolCalls: [{ callId: `plan${turn}`, name: TASK_TOOL_NAMES.replace, input }] };
+		return { ...rest, text: "", toolCalls: [{ callId: `plan${turn}`, name: TASK_TOOL_NAMES.replace, input: plan }] };
+	}
+
+	/** The plan in text that went back. */
+	private firstTextPlan: object | undefined;
+
+	/** A task for many requirements whose DO lists the parts is split by them here, so it is not sent back for what its own
+	 *  words already say; a small task keeps its parts as one step. */
+	private splitTextPlan(plan: PlanInput, reqs: ReadonlyArray<{ id: string; text: string }>): PlanInput {
+		const taken = new Set(plan.tasks.map((t) => t.id));
+		const mint = (base: string) => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base}_${n}`; taken.add(id); return id; };
+		const split = splitPlan(reqs, plan.tasks as unknown as Task[], mint, (text) => asksForTests(text) || isTestWritingStep(text), isTestWritingStep, this.mainClassFile()).tasks;
+		return { ...plan, tasks: split.map((t) => ({
+			id: t.id, title: t.title, covers: t.covers ?? [], dependsOn: t.dependsOn, ...(t.needs ? { needs: t.needs } : {}),
+			steps: (t.covers ?? []).length < 3 && t.steps.length > 1 ? [{ id: "s1", text: t.steps.map((s) => s.text.replace(/[\s.;:]+$/, "")).join("; ") }] : t.steps.map((s, i) => ({ id: `s${i + 1}`, text: s.text })),
+			checks: [...(t.checks ?? [])],
+			acceptance: { kind: "none" as const },
+		})) };
+	}
+
+	/** The request's requirements about what the program does and its tests, not about the build. */
+	private planRequirements() {
+		return (this.requirementsOfRun()?.items ?? []).filter((r) => r.id !== "done" && (isBehaviorRequirement(r) || asksForTests(r.text)));
 	}
 
 	/** The first plan went back once already. */
@@ -847,7 +876,7 @@ export class HarnessLoop {
 	private firstPlanProblems(input: unknown, tasks: ReadonlyArray<ReturnType<typeof parseTaskReplaceInput>["tasks"][number]>): string[] {
 		const reqs = this.requirementsOfRun();
 		if (this.planReturnedOnce || this.behavior.planReview === "off" || !this.requirementChecksOn || !reqs?.keyed || this.runIntent === "answer" || !this.planFirstOwedInLog()) return [];
-		const problems = planProblems({ tasks, analysis: parseAnalysis(input), requirements: reqs.items.filter((r) => r.id !== "done" && (isBehaviorRequirement(r) || asksForTests(r.text))) });
+		const problems = planProblems({ tasks, analysis: parseAnalysis(input), requirements: this.planRequirements() });
 		if (problems.length) this.planReturnedOnce = true;
 		return problems;
 	}

@@ -157,7 +157,7 @@ export function render(scenario: string, model: string, tries: readonly PlanTry[
 		`Plan score: ${tries.length} plans of ${scenario} by ${model}`, "",
 		"| | plans |", "|---|---|", ...rows.map(([a, b]) => `| ${a} | ${b} |`), "",
 		`Middle values: ${median(ok.map((t) => t.tasks.length))} tasks, ${median(ok.map((t) => t.outputTokens))} tokens out, ${median(ok.map((t) => t.seconds))}s.`,
-		"Earlier: 20 of 21 recorded plans had one task; asked for in JSON with the new request, 0 of 10 were good.", "", "# The plans", "", plans.join("\n\n"),
+		"Earlier: one task in 20 of 21 recorded plans; 0 of 10 good asked for in JSON; 3 of 10 in plain text with the first, strict reader.", "", "# The plans", "", plans.join("\n\n"),
 	].join("\n");
 }
 

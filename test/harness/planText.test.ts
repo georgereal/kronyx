@@ -1,5 +1,5 @@
 /** A plan as plain lines, and a run that ends when its requirements are met (plan-score and csv-nemotron-r40, 2026-12-27). */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -112,7 +112,9 @@ describe("a plan in plain text", () => {
 	});
 	it("circles, unknown tasks, a plan started over, no reason, no plan", () => {
 		expect(parsePlanText("TASK 1: a\nNEEDS: task 2, for x data\nTASK 2: b\nNEEDS: task 1 for y data; task 9", options)!.tasks.map((t) => t.dependsOn)).toEqual([["t2"], []]);
-		expect(parsePlanText("TASK 1: old\nCOVERS: r1\nTASK 2: old\nTASK 1: new\nCOVERS: r2", options)!.tasks.map((t) => [t.title, t.covers.join()])).toEqual([["new", "r2"]]);
+		// Written twice: the fuller one, so a second copy that was cut short does not replace the plan.
+		expect(parsePlanText("TASK 1: old\nCOVERS: r1\nTASK 2: old\nTASK 1: cut\nCOVERS: r2", options)!.tasks.map((t) => t.title)).toEqual(["old", "old"]);
+		expect(parsePlanText("TASK 1: list\nTASK 2: list\nTASK 1: full\nCOVERS: r1\nTASK 2: full\nCOVERS: r2", options)!.tasks.map((t) => t.title)).toEqual(["full", "full"]);
 		expect(parsePlanText("TASK 1: a\nNEEDS: task 2\nTASK 2: b", options)!.tasks[0]!.needs).toBeUndefined();
 		expect(parsePlanText("I will first read the file, then write the code.", options)).toBeUndefined();
 	});
@@ -146,6 +148,36 @@ describe("a plan in plain text", () => {
 		const none = await planOnce({ model: modelOf(["Let me think.", "Hmm.", "Hmm.", "Hmm."]), behavior: behaviorOf() as never, root: workspace(), task: TASK });
 		expect(none.error).toBe("no plan was accepted");
 		expect(render("s", "m", [none])).toContain("Let me think.");
+	});
+});
+
+/** The advanced task's requirements, as the replies below answered them. */
+const ADVANCED = readFileSync("eval/scenarios.ts", "utf8").match(/id: "threadestimator-csv-advanced",[\s\S]*?task: `([\s\S]*?)`,/)![1]!;
+
+describe("what nemotron-3.5-lightning really wrote (plan-score, 2026-12-27: these seven of ten scored not good)", () => {
+	const replies = JSON.parse(readFileSync("test/fixtures/plan-replies.json", "utf8")) as Array<{ plan: number; replies: string[] }>;
+	const score = (texts: string[]) => {
+		const root = workspace();
+		writeFileSync(path.join(root, "src/main/java/x/ThreadEstimator.java"), "package x;\npublic class ThreadEstimator {\n  public static void main(String[] args) { }\n}\n");
+		return planOnce({ model: modelOf([...texts, texts.at(-1)!, texts.at(-1)!]), behavior: behaviorOf() as never, root, task: ADVANCED });
+	};
+	for (const c of replies) it(`plan ${c.plan}`, async () => {
+		const t = await score(c.replies);
+		expect(t.error).toBeUndefined();
+		expect(t.uncovered).toEqual([]);
+		expect(t.tasks.length).toBeGreaterThan(3);
+		// Plan 2 puts the whole program in one class and one task, twice.
+		expect(isGood(t)).toBe(c.plan !== 2);
+		// Tests never come before the code.
+		const tests = t.tasks.filter((x) => x.covers?.includes("r8"));
+		expect(tests.length && tests.every((x) => x.dependsOn?.length)).toBeTruthy();
+	});
+	it("a check keeps the arguments and drops what is only described", () => {
+		const o = { args: true, program: "ThreadEstimator" };
+		const check = (line: string) => parsePlanText(`TASK 1: a\nCHECK: ${line}`, o)!.tasks[0]!.checks;
+		expect(check('`java -jar target/... --format=csv repos.csv` -> header line + "a,b,c".')).toEqual([{ kind: "run", args: "--format=csv repos.csv", expect: ["a,b,c"] }]);
+		expect(check('`java ... x.ThreadEstimator repos.csv --top=3` prints 3 rows -> "Processed 3 repos, total size ..." appears')).toEqual([]);
+		expect(check("`mvn -q compile` -> exits 0")).toEqual([]);
 	});
 });
 
