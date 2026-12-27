@@ -10,7 +10,7 @@ import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
-import type { JavaFinding } from "../../../languages/java/javaCheck";
+import type { CodeFinding } from "../../../languages";
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
 /** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
@@ -161,12 +161,12 @@ export type EventBody =
 	 *  output as a fact, never a verdict (nemotron adv-v10-plan-r5: sizes printed 0 and --top=3 picked the wrong rows,
 	 *  and nothing showed the model the program's output). */
 	| { type: "example.result"; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite }
-	/** What a failed build's compile errors mean, read from the source (tools/compileHints.ts). `forSeq` is the failing
+	/** What a failed build's compile errors mean, read from the source (languages/java/compileHints.ts). `forSeq` is the failing
 	 *  build: the model's tool.finished or the harness's harness.check. */
 	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
-	/** What the JDK's compiler API says about the run's Java files after an edit (tools/javaCheck.ts): methods a type does
+	/** What the JDK's compiler API says about the run's Java files after an edit (languages/java/javaCheck.ts): methods a type does
 	 *  not have, and variables filled or updated and never read. Each event replaces the one before it; `files` is what was read. */
-	| { type: "java.findings"; files: string[]; findings: JavaFinding[]; durationMs?: number }
+	| { type: "java.findings"; files: string[]; findings: CodeFinding[]; durationMs?: number }
 	/** What a shell command's segments are for: one role per segment (verify, write, scratch, run, read, search, echo, other),
 	 *  with the workspace files and outside paths each writes. Recorded for every shell call so runs can be analysed by purpose. */
 	| { type: "shell.plan"; callId: string; command: string; roles: Array<{ text: string; role: string; writes: string[]; scratch: string[] }> }

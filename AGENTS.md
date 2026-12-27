@@ -620,6 +620,12 @@ Renderers: `media/webview.js` (`callKind`, `resolutionSummary`) and `web/compone
 - No Next line, no change: the notes are then the only guidance.
 - **When adding a note:** state the fact. If the model must act on it, make it a case in `nextMoveCore`; an order in the note will not reach the model.
 
+**Languages are modules** (2026-12-27; `src/languages/`, tests `test/languages/contract.test.ts`). `types.ts` is what the harness may ask a language: parse text, correct a line, inspect files after a build, name the tests in a file and where they go, name the program. `index.ts` is the registry; `java/` is the first module.
+- Shared code (`src/harness`, `src/tools`, `src/context`, `src/agent`) asks the registry (`languageOf`, `programStartedBy`, `entryFile`, `inspectSources`, `parserOf`) and never names a language. A capability a module leaves out means the harness is silent on that point; it never guesses.
+- **Where a fix goes:** a rule about plans, checks, loops, edits or wording is shared. A rule that reads source text, a compiler's message or a build tool goes in the language's folder.
+- **Guard:** `scripts/check-boundaries.mjs` counts the lines in shared files that still name a language (`scripts/language-debt.json`). A count may only go down; after moving some out, record it with `--write`. Still to move: compile hints as used by the loop and the Next line, `initialFacts`, `capabilities`, `outputFormat` (reads Java printf).
+- **Adding a language:** a folder with an `index.ts`, one line in `LANGUAGES`, and samples in the contract test. The event `java.findings` keeps its name so recorded logs still read.
+
 **An edit is settled before it is written** (2026-12-27; `src/tools/settleEdit.ts`, `src/languages/java/javaSyntax.ts`, tests `test/harness/settleEdit.test.ts`). Replay-score: 66 of 2189 recorded edits left a Java file broken (37) or with a block in it twice (29). For `edit_file`, `replace_lines` and `insert_lines` on `.java` files:
 - **Corrected, and said in the result:** a copy of the lines right beside the edit (one copy is kept, when the parser finds the file no worse), and a regex escape Java does not have (`"\["` in a regex call). Equal lines that are both in the model's new text stay.
 - **Held back:** an edit after which a file that parses would not. The message and Next name the line and javac's error. The third refusal in a row for a file lets the edit through, so a refusal cannot become a loop.

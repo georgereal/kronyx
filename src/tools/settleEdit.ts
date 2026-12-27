@@ -1,10 +1,9 @@
 /**
- * What an edit to a Java file is turned into before it is written. The harness corrects what has one certain answer (a
- * copy of the lines next to the edit, a regex escape Java does not have) and holds back an edit that would stop a file
- * from parsing. Measured on 260 recorded runs: 66 such edits were written, and each cost builds and repairs.
+ * What an edit is turned into before it is written, for a language with a parser (src/languages). The harness corrects
+ * what has one certain answer (a copy of the lines next to the edit, a line the language can fix) and holds back an edit
+ * that would stop a file from parsing. Measured on 260 recorded runs: 66 such edits were written, and each cost builds and repairs.
  */
-import { escapeFix } from "../languages/java/compileHints";
-import type { JavaSyntaxCheck } from "../languages/java/javaSyntax";
+import { languageOf, type SyntaxCheck } from "../languages";
 
 export interface Settled {
 	text: string;
@@ -56,23 +55,20 @@ export function copiedBlock(a: readonly string[], b: readonly string[]): { at: n
 
 const cut = (l: string) => (l.trim().length > 160 ? `${l.trim().slice(0, 157)}…` : l.trim());
 
-export async function settleEdit(rel: string, before: string, after: string, syntax: JavaSyntaxCheck): Promise<Settled> {
-	if (!rel.endsWith(".java") || before === after) return { text: after, notes: [] };
+export async function settleEdit(rel: string, before: string, after: string, syntax: SyntaxCheck): Promise<Settled> {
+	const language = languageOf(rel);
+	if (!language || before === after) return { text: after, notes: [] };
 	const a = before.split("\n");
 	let b = after.split("\n");
 	const notes: string[] = [];
 
-	// A regex escape written once where Java needs it twice. Only in a regex call, where doubling is the one reading, and
-	// never beside a text block, whose quotes this does not follow.
-	if (!after.includes('"""')) {
-		const c = changed(a, b);
-		b = b.map((l, i) => {
-			const fix = i >= c.from && i < c.to ? escapeFix(l) : undefined;
-			if (!fix?.regex) return l;
-			notes.push(`Line ${i + 1} held ${[...new Set(fix.bad)].map((x) => `\`${x}\``).join(", ")}, an escape Java does not have; the harness wrote it as \`${cut(fix.line)}\`.`);
-			return fix.line;
-		});
-	}
+	const c = changed(a, b);
+	b = b.map((l, i) => {
+		const fix = i >= c.from && i < c.to ? language.fixLine?.(l, after) : undefined;
+		if (!fix?.certain) return l;
+		notes.push(`Line ${i + 1} held ${[...new Set(fix.bad)].map((x) => `\`${x}\``).join(", ")}, an escape ${language.name} does not have; the harness wrote it as \`${cut(fix.line)}\`.`);
+		return fix.line;
+	});
 
 	const dropped = (() => {
 		const copy = copiedBlock(a, b);
@@ -93,10 +89,10 @@ export async function settleEdit(rel: string, before: string, after: string, syn
 	// Only a file that parses is protected. A broken one takes any edit: refusing the way back is what traps a run.
 	if (found && now && found[0]!.count === 0 && now.count > 0) {
 		const line = now.line ? b[now.line - 1] : undefined;
-		const fix = line ? escapeFix(line) : undefined;
+		const fix = line ? language.fixLine?.(line, text) : undefined;
 		return {
 			text, notes,
-			refusal: `${WOULD_NOT_PARSE} ${rel} would no longer parse, and it does now. Line ${now.line ?? "?"} would be \`${cut(line ?? "")}\`: ${now.error ?? "syntax error"}.${fix ? ` With escapes Java has it is \`${cut(fix.line)}\`.` : ""}${now.count > 1 ? ` ${now.count - 1} more error${now.count === 2 ? "" : "s"} follow${now.count === 2 ? "s" : ""}.` : ""}`,
+			refusal: `${WOULD_NOT_PARSE} ${rel} would no longer parse, and it does now. Line ${now.line ?? "?"} would be \`${cut(line ?? "")}\`: ${now.error ?? "syntax error"}.${fix ? ` With escapes ${language.name} has it is \`${cut(fix.line)}\`.` : ""}${now.count > 1 ? ` ${now.count - 1} more error${now.count === 2 ? "" : "s"} follow${now.count === 2 ? "s" : ""}.` : ""}`,
 		};
 	}
 	return { text, notes };

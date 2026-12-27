@@ -1599,7 +1599,8 @@ import { shortCommand } from "../../harness/tools/commandText";
 import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { missingJdkImports } from "../../languages/java/jdkImports";
-import { findingsForRequirement, renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
+import { findingsForRequirement, renderFinding } from "../../languages/findings";
+import type { CodeFinding } from "../../languages";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
 
@@ -2593,7 +2594,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const caseNote = /case-insensitive/i.test(unmet.text) ? caseOrderNote(state, inputs) : "";
 		// A counter or list the program keeps for this requirement and never reads: the likely cause, not only the symptom
 		// ("output lacks "1 duplicate"" while `duplicateCount` is counted and never printed).
-		const cause = findingsForRequirement(freshJavaFindings(state, inputs).filter((f) => !isTestSourcePath(f.path)), unmet.text).slice(0, 2).map((f) => ` Likely cause: ${renderJavaFinding(f)}`).join("");
+		const cause = findingsForRequirement(freshJavaFindings(state, inputs).filter((f) => !isTestSourcePath(f.path)), unmet.text).slice(0, 2).map((f) => ` Likely cause: ${renderFinding(f)}`).join("");
 		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${cause}${close}${already}`;
 	}
 	// A step held open by working-out or placeholders left in its file: say so, with the lines (nemotron adv-v10-plan-r8:
@@ -2775,7 +2776,7 @@ function staleTestMove(state: HarnessState, inputs: Map<string, unknown>, since:
 }
 
 /** The compiler API's findings that still describe the files: none of a file written after the check read it. */
-export function freshJavaFindings(state: HarnessState, inputs: Map<string, unknown>): JavaFinding[] {
+export function freshJavaFindings(state: HarnessState, inputs: Map<string, unknown>): CodeFinding[] {
 	const found = state.javaFindings;
 	if (!found?.findings.length) return [];
 	const { writes } = verificationTimeline(state, inputs);
@@ -2795,7 +2796,7 @@ function unreadNotes(state: HarnessState, inputs: Map<string, unknown>, test: bo
 	const checked = state.javaFindings;
 	const { writes } = verificationTimeline(state, inputs);
 	return collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path) && isTestSourcePath(f.path) === test).flatMap((f) => {
-		if (checked && !writes.some((w) => w.seq > checked.seq && samePath(w.path, f.path))) return checked.findings.filter((x) => x.kind !== "no-method" && samePath(x.path, f.path)).map(renderJavaFinding);
+		if (checked && !writes.some((w) => w.seq > checked.seq && samePath(w.path, f.path))) return checked.findings.filter((x) => x.kind !== "no-method" && samePath(x.path, f.path)).map(renderFinding);
 		return unreadLocals(f.lines.join("\n")).map((u) => `\`${u.name}\` (line ${u.declared}) is filled at lines ${u.filled.join(", ")} and never read: nothing it holds reaches ${test ? "the test's run" : "the output"}.`);
 	}).slice(0, 4);
 }

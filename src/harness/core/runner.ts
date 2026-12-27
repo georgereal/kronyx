@@ -10,7 +10,8 @@ import type { HarnessState } from "./projections";
 import { describeCheck } from "../tools/completionChecks";
 import type { Task } from "./contracts";
 import { shortCommand } from "../tools/commandText";
-import { renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
+import { renderFinding } from "../../languages/findings";
+import type { CodeFinding } from "../../languages";
 import { classifyRunError } from "../../agent/errorKind";
 import type { ImageInput, ModelPort, SessionEvent, ToolPort, Usage, VerifierPort } from "./contracts";
 import type { HarnessBehavior } from "./behavior";
@@ -66,8 +67,8 @@ export interface HarnessRunDeps {
 	verifier?: VerifierPort;
 	/** Post-edit compile check forwarded to the loop (see HarnessDeps.postEditCheck). */
 	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
-	/** Java source check forwarded to the loop (see HarnessDeps.javaCheck). */
-	javaCheck?: (files: readonly string[]) => Promise<JavaFinding[] | undefined>;
+	/** Java source check forwarded to the loop (see HarnessDeps.inspectSources). */
+	inspectSources?: (files: readonly string[]) => Promise<CodeFinding[] | undefined>;
 	limits?: Partial<HarnessLimits>;
 	/** Ask the host whether to continue when a run hits its turn limit. Absent → pause. */
 	onTurnLimit?: (used: number, limit: number) => Promise<boolean>;
@@ -536,7 +537,7 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 			return [{ type: "harness-step", kind: "hints", title: `Read the build errors: ${e.hints.map((h) => `line ${h.line}`).join(", ")}`, detail: e.hints.map((h) => `${h.path.split("/").pop()} line ${h.line} (${h.error}): ${h.fix}`).join("\n") }];
 		case "java.findings":
 			// Silent when it found nothing, like a passing build.
-			return e.findings.length ? [{ type: "harness-step", kind: "hints", title: `Checked the Java code: ${e.findings.length} finding${e.findings.length === 1 ? "" : "s"}`, detail: e.findings.map(renderJavaFinding).join("\n") }] : [];
+			return e.findings.length ? [{ type: "harness-step", kind: "hints", title: `Checked the Java code: ${e.findings.length} finding${e.findings.length === 1 ? "" : "s"}`, detail: e.findings.map(renderFinding).join("\n") }] : [];
 		case "example.result":
 			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
 		case "check.result":
@@ -677,7 +678,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		tools: deps.tools,
 		verifier: deps.verifier,
 		...(deps.postEditCheck ? { postEditCheck: deps.postEditCheck } : {}),
-		...(deps.javaCheck ? { javaCheck: deps.javaCheck } : {}),
+		...(deps.inspectSources ? { inspectSources: deps.inspectSources } : {}),
 		limits: deps.limits,
 		onTurnLimit: deps.onTurnLimit,
 		onSteerAsk: deps.onSteerAsk,

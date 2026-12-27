@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { failedEditMove } from "../../src/context/adapters/harnessProjection";
 import { createFileTools } from "../../src/tools/fileTools";
+import { parserOf } from "../../src/languages";
 import { javaSyntax } from "../../src/languages/java/javaSyntax";
 import { copiedBlock, settleEdit } from "../../src/tools/settleEdit";
 
@@ -23,7 +24,7 @@ const SRC = `class T {
 function workspace(src = SRC) {
 	const root = mkdtempSync(path.join(tmpdir(), "settle-"));
 	writeFileSync(path.join(root, "T.java"), src);
-	const tools = new Map(createFileTools({ root, javaSyntax }).map((t) => [t.name, t as unknown as { execute(i: unknown, c: unknown): Promise<unknown> }]));
+	const tools = new Map(createFileTools({ root, syntax: parserOf }).map((t) => [t.name, t as unknown as { execute(i: unknown, c: unknown): Promise<unknown> }]));
 	const call = async (name: string, input: object) => {
 		try { return { ok: true, out: String(await tools.get(name)!.execute({ path: "T.java", ...input }, {})) }; } catch (e) { return { ok: false, out: (e as Error).message }; }
 	};

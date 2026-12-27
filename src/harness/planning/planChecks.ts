@@ -12,6 +12,8 @@ import type { CompletionCheck, RequirementRecord, StepSignal } from "../core/con
 import { exercisesRequirement, isBehaviorRequirement, requirementFeatures } from "../tools/completionChecks";
 import { isTestPath } from "../tools/requirementCheck";
 import { COMPILE_ONLY_GOALS, isVerificationCommand, verificationFamily, verificationSegment } from "../tools/verification";
+import { languageOf, programStartedBy, sourceName } from "../../languages";
+import { mavenTestFile } from "../../languages/layouts";
 
 const WRITE_TOOLS = /^(write_file|edit_file|file_editor|create_file|replace_lines|insert_lines|append_file|apply_patch|patch_file)$/;
 
@@ -48,22 +50,6 @@ function editDistance(a: string, b: string): number {
 	return prev[b.length]!;
 }
 
-/** The class a `java` command starts, past its options (`-cp target/classes` takes the next word too). */
-export function javaMainClass(command: string): string | undefined {
-	// A quoted argument is one word: the classpath is often "target/classes:$(cat target/cp.txt)", with a space in it.
-	const words = command.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? [];
-	const at = words.findIndex((w) => w === "java");
-	if (at < 0) return undefined;
-	for (let i = at + 1; i < words.length; i++) {
-		const w = words[i]!;
-		if (w === "-cp" || w === "-classpath" || w === "--class-path") { i++; continue; }
-		if (w.startsWith("-")) continue;
-		const m = /^([A-Za-z_][\w.$]*)$/.exec(w);
-		return m ? m[1]!.split(".").pop()! : undefined;
-	}
-	return undefined;
-}
-
 /** A run check that starts a class no source file declares can never pass (nemotron adv-pkg-r40 plan: `ThreadEstimater`
  *  for `ThreadEstimator`). Named at plan time, with the class the workspace does declare when one is close. */
 export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlySet<string>): string[] {
@@ -71,7 +57,7 @@ export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlyS
 	const out: string[] = [];
 	for (const t of tasks) for (const c of t.checks ?? []) {
 		if (c.kind !== "run") continue;
-		const simple = javaMainClass(c.command);
+		const simple = programStartedBy(c.command)?.name;
 		if (!simple) continue;
 		if (declared.has(simple)) continue;
 		const near = [...declared].filter((d) => editDistance(d, simple) <= 2).sort((x, y) => editDistance(x, simple) - editDistance(y, simple))[0];
@@ -83,7 +69,7 @@ export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlyS
 /** The same checks with a misspelt class replaced by the one the workspace declares, when exactly one is close and no
  *  step of the plan writes a class of that name. The harness knows the right name, so the model is not asked for it. */
 export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declared: ReadonlySet<string>): { tasks: T[]; repairs: string[] } {
-	const written = new Set(tasks.flatMap(writePaths).map((p) => basename(p).replace(/\.java$/, "")));
+	const written = new Set(tasks.flatMap(writePaths).map((p) => sourceName(p) ?? basename(p)));
 	const stepText = tasks.flatMap((t) => t.steps.map((s) => s.text)).join("\n");
 	const fixed = new Map<string, string>();
 	const out = tasks.map((t) => {
@@ -91,8 +77,8 @@ export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declar
 		let changed = false;
 		const checks = t.checks.map((c) => {
 			if (c.kind !== "run") return c;
-			const simple = javaMainClass(c.command);
-			if (!simple || declared.has(simple) || written.has(simple) || new RegExp(`\\b${simple}\\.java\\b`).test(stepText)) return c;
+			const simple = programStartedBy(c.command)?.name;
+			if (!simple || declared.has(simple) || written.has(simple) || programStartedBy(c.command)!.language.extensions.some((e) => new RegExp(`\\b${simple}\\${e}\\b`).test(stepText))) return c;
 			// Three letters in a long name (`ThreadEstimerr`); never four, which is the word `Test`.
 			const near = [...declared].filter((d) => editDistance(d, simple) <= (simple.length >= 12 ? 3 : 2));
 			if (near.length !== 1) return c;
@@ -169,14 +155,12 @@ export interface PlanRepair<T extends PlanTask> {
  * requirement no task covers is returned for the caller to add a task for. Gaps that need the model's judgment
  * (a missing check, a run check whose expected output is unknown) are left for planGaps to report.
  */
-/** Where the tests of a production file go: Maven/Gradle `src/main/<lang>/…/X.ext` → `src/test/<lang>/…/XTest.ext`;
- *  otherwise `XTest.ext` beside it. Undefined without a production file. */
+/** Where the tests of a production file go, as its language places them; the Maven layout for a language without a
+ *  module. Undefined without a production file. */
 export function testFileFor(codePath: string | undefined): string | undefined {
-	if (!codePath || isTestPath(codePath)) return undefined;
-	const m = /^(.*?)([^/]+?)(\.[a-z0-9]+)$/i.exec(codePath.replace(/\\/g, "/"));
-	if (!m) return undefined;
-	const dir = m[1]!.replace(/(^|\/)src\/main\//, "$1src/test/");
-	return `${dir}${m[2]}Test${m[3]}`;
+	if (!codePath) return undefined;
+	const tests = languageOf(codePath)?.tests;
+	return tests ? tests.fileFor(codePath) : mavenTestFile(codePath);
 }
 
 export function repairPlan<T extends PlanTask>(requirements: readonly RequirementRecord[], tasks: readonly T[], tests?: { isTestsRequirement(text: string): boolean; isTestStep(text: string): boolean }): PlanRepair<T> {

@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { javaDeclarations } from "../../context/ingest/signatureFacts";
 import { methodsOf, stripComments } from "../../languages/java/javaSource";
+import { mainClass } from "../../languages/java/program";
 import { workspaceFiles } from "./pathResolve";
 
 export interface InitialFactsInput {
@@ -400,21 +401,6 @@ function scanData(root: string, files: readonly string[], request: string): { te
 		}
 	}
 	return { text: blocks.join("\n"), ...(malformed ? { malformed } : {}), ...(copies.length ? { copies } : {}) };
-}
-
-/** The project's main class, fully qualified: exec.mainClass, else the entry point's package and name. */
-export function mainClass(root: string, files: readonly string[]): string | undefined {
-	const pom = read(root, "pom.xml");
-	const declared = pom && /<exec\.mainClass>([^<]+)<\/exec\.mainClass>/.exec(pom)?.[1]?.trim();
-	if (declared) return declared;
-	for (const f of files) {
-		if (!f.endsWith(".java") || isTestPath(f)) continue;
-		const text = read(root, f);
-		if (!text || !/\bstatic\s+void\s+main\s*\(/.test(text)) continue;
-		const pkg = /^\s*package\s+([\w.]+)/m.exec(text)?.[1];
-		return pkg ? `${pkg}.${stem(f)}` : stem(f);
-	}
-	return undefined;
 }
 
 /** The input the program reads when it is given no arguments: a data-file string literal in the production sources,

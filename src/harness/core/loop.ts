@@ -99,11 +99,13 @@ import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement,
 import { collapseGaps, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
+import { entryFile, languageOf, sourceName, type CodeFinding } from "../../languages";
+import { mainClass } from "../../languages/java/program";
 import { compileErrors, compileFixHints, compileExcerpts } from "../../languages/java/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { restorePackageLine } from "../../languages/java/packageLine";
 import { failingProjectFile } from "../tools/failingFile";
-import { renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
+import { renderFinding } from "../../languages/findings";
 import { workspaceFiles } from "../tools/pathResolve";
 import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../../languages/java/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
@@ -112,7 +114,7 @@ import { paramCount, rememberSignatures, signatureChanges, signatureConflictText
 import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
 import { detectProjectTestCommand } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
-import { defaultInput, gatherInitialFacts, mainClass, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, runProgramCommand, type InitialFacts } from "../tools/initialFacts";
+import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, runProgramCommand, type InitialFacts } from "../tools/initialFacts";
 import { correctExpects, csvRows, parseSize, projectRowFormat, renderRow, xlsxRows, type DataRows, type RowFormat } from "../tools/outputFormat";
 import { expectedRun, programArgs, programRules, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
 import { acceptanceProblem, repairAcceptanceCommand,
@@ -446,9 +448,9 @@ export interface HarnessDeps {
 	 *  and returns the verdict with its output. It never emits a verifier result and never refuses a write;
 	 *  the loop turns a failure into a steer note naming the first errors. Absent = no build check. */
 	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
-	/** Reads the run's Java files with the JDK's compiler API after each post-edit build (tools/javaCheck.ts). Logged as
+	/** Reads the run's Java files with the JDK's compiler API after each post-edit build (languages/java/javaCheck.ts). Logged as
 	 *  java.findings; undefined = it could not run. Absent = no check. */
-	javaCheck?: (files: readonly string[]) => Promise<JavaFinding[] | undefined>;
+	inspectSources?: (files: readonly string[]) => Promise<CodeFinding[] | undefined>;
 	/** Optional pause before each model turn, so a person watching the run can read what just happened
 	 *  (tool results painted, the board updated) before the next action. Hosts set it for interactive
 	 *  runs only; unattended evals leave it unset. */
@@ -1678,7 +1680,7 @@ export class HarnessLoop {
 		const root = this.deps.workspaceRoot;
 		const fileExists = (rel: string) => !!root && readWorkspaceFile(root, rel) !== undefined;
 		// The classes the workspace declares, by file name (a run check naming another one can never pass).
-		const declared = new Set(root ? listWorkspaceFiles(root).filter((f) => f.endsWith(".java")).map((f) => f.split("/").pop()!.replace(/\.java$/, "")) : []);
+		const declared = new Set(root ? listWorkspaceFiles(root).flatMap((f) => sourceName(f) ?? []) : []);
 		const taken = new Set([...Object.keys(this.state.ledger.tasks), ...tasks.map((t) => t.id)]);
 		const mint = (base: string): string => {
 			let n = 1;
@@ -1931,7 +1933,7 @@ export class HarnessLoop {
 			const asked = (t.covers ?? []).filter((c) => testsReqs.has(c));
 			if (t.status === "stale" || !asked.length || t.checks?.some((c) => c.kind === "test")) return t;
 			// The path its write step signals, or the one a step names in words.
-			const file = [...t.steps.map((st) => st.signal?.path), ...t.steps.flatMap((st) => st.text.match(/[\w./-]+\.java\b/g) ?? [])].find((p): p is string => !!p && isTestSourcePath(p) && /\.java$/.test(p))
+			const file = [...t.steps.map((st) => st.signal?.path), ...t.steps.flatMap((st) => st.text.match(/[\w./-]+\.\w+\b/g) ?? [])].find((p): p is string => !!p && isTestSourcePath(p) && !!languageOf(p)?.tests)
 				// None named: the test file beside the program, where the harness's own tests task puts it.
 				?? (t.steps.some((st) => isTestWritingStep(st.text)) ? testFileFor(this.mainClassFile()) : undefined);
 			if (!file) return t;
@@ -2190,9 +2192,7 @@ export class HarnessLoop {
 	private mainClassFile(): string | undefined {
 		const root = this.deps.workspaceRoot;
 		if (!root) return undefined;
-		const files = workspaceFiles(root);
-		const main = mainClass(root, files);
-		return main ? files.find((f) => f.endsWith(`${main.replace(/\./g, "/")}.java`)) : undefined;
+		return entryFile(root, workspaceFiles(root));
 	}
 
 	/** A task whose run check runs the main program waits for the task that writes it: run alone it cannot pass
@@ -2200,11 +2200,11 @@ export class HarnessLoop {
 	private mainProgramOrder(tasks: Task[], root: string, files: readonly string[], repairs: string[]): Task[] {
 		const main = mainClass(root, files);
 		if (!main) return tasks;
-		const file = files.find((f) => f.endsWith(`${main.replace(/\./g, "/")}.java`));
+		const file = entryFile(root, files);
 		if (!file) return tasks;
 		const base = path.basename(file);
 		// A step naming the class writes it ("Rewrite ThreadEstimator.main …"); ThreadEstimatorTest is another class.
-		const cls = base.replace(/\.java$/, "");
+		const cls = sourceName(file)!;
 		const writes = (t: Task) => (t.steps ?? []).some((st) => (st.signal?.path && path.basename(st.signal.path) === base) || (!st.signal?.path && new RegExp(`\\b${cls}\\b`).test(st.text)));
 		const writers = tasks.filter((t) => t.status !== "stale" && writes(t));
 		if (!writers.length) return tasks;
@@ -5856,7 +5856,7 @@ export class HarnessLoop {
 			durationMs: Date.now() - started,
 			...(verdict && !verdict.ok ? { output: verdict.output.slice(0, 2000) } : {}),
 		});
-		await this.checkJava(files);
+		await this.inspectWritten(files);
 		// Every build is the rollback's record of the last green text; a red one may restore it (after its note, below).
 		if (verdict?.ok && this.rollbackOn) await this.rollbackAfterBuild(files, verdict);
 		// A passing build closes the write steps that were waiting on it.
@@ -5914,13 +5914,13 @@ export class HarnessLoop {
 		if (this.rollbackOn) await this.rollbackAfterBuild(files, verdict, fixes);
 	}
 
-	/** Every Java file the run wrote, read after its build: a finding in one file can come from an edit to another. */
-	private async checkJava(files: readonly string[]): Promise<void> {
-		if (!this.deps.javaCheck || !files.some((f) => f.endsWith(".java"))) return;
+	/** Every source file the run wrote whose language can read it, after its build: a finding in one file can come from an edit to another. */
+	private async inspectWritten(files: readonly string[]): Promise<void> {
+		if (!this.deps.inspectSources || !files.some((f) => languageOf(f)?.inspect)) return;
 		const root = this.deps.workspaceRoot;
-		const all = [...new Set([...files, ...this.writtenSourcePaths].map((f) => (root ? normWorkspacePath(f, root) : f)).filter((f) => f.endsWith(".java")))];
+		const all = [...new Set([...files, ...this.writtenSourcePaths].map((f) => (root ? normWorkspacePath(f, root) : f)).filter((f) => languageOf(f)?.inspect))];
 		const started = Date.now();
-		const findings = await this.deps.javaCheck(all).catch(() => undefined);
+		const findings = await this.deps.inspectSources(all).catch(() => undefined);
 		if (findings) await this.emit({ type: "java.findings", files: all, findings, durationMs: Date.now() - started });
 	}
 
@@ -5942,7 +5942,7 @@ export class HarnessLoop {
 	 *  names the line and prints the message, never what the line checks. Read from the output, not the exit
 	 *  code — `mvn test > log; grep …` exits 0 with the failures in hand. Only for a command that ran the tests
 	 *  now: an old log's line numbers may no longer match the edited file. Each statement is quoted once. */
-	/** Plain-words fixes for a failed build's compile errors, read from the source as it is now (tools/compileHints.ts),
+	/** Plain-words fixes for a failed build's compile errors, read from the source as it is now (languages/java/compileHints.ts),
 	 *  logged as compile.hints for the failing build so the next move and the repeated-read answer can state them.
 	 *  nemotron adv-v10-plan-r11: `} else ".xlsx".equals(extension) {` was reported as `';' expected`, and the model
 	 *  read the line three times without an edit. */
@@ -5958,7 +5958,7 @@ export class HarnessLoop {
 			const e = compileErrors(output).find((x) => x.line === f.line && x.path === f.path && /cannot find symbol/.test(x.message));
 			if (!e || hints.some((h) => h.path === f.path && (h.line === f.line || h.also?.includes(f.line)))) continue;
 			const source = read(f.path)?.split(/\r?\n/)[f.line - 1]?.trim().slice(0, 160);
-			hints.push({ path: f.path, line: f.line, error: e.message, fix: renderJavaFinding(f), ...(source ? { source } : {}) });
+			hints.push({ path: f.path, line: f.line, error: e.message, fix: renderFinding(f), ...(source ? { source } : {}) });
 		}
 		// The numbered lines those errors touch, and the leftover lines the board waits on in the same files.
 		const extra: Record<string, number[]> = {};

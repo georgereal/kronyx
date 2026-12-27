@@ -9,7 +9,7 @@ import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
-import type { JavaFinding } from "../../languages/java/javaCheck";
+import type { CodeFinding } from "../../languages";
 
 export type Message =
 	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */
@@ -122,7 +122,7 @@ export interface HarnessState {
 	compileExcerpts?: Record<number, Array<{ path: string; from: number; lines: string[] }>>;
 	/** compile.hints by the failing build's seq (the last 20). */
 	/** The latest java.findings: what the compiler API said about the run's Java files, and when. */
-	javaFindings?: { seq: number; findings: JavaFinding[] };
+	javaFindings?: { seq: number; findings: CodeFinding[] };
 	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>>;
 	/** Progress from checks (`progress.checked`), for the run that recorded them. */
 	progress?: ProgressState;

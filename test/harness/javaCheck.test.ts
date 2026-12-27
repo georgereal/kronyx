@@ -14,7 +14,9 @@ import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort } from 
 import { parseSessionEvent } from "../../src/harness/core/contracts/events";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
-import { findingsForRequirement, parseJavaCheck, renderJavaFinding, runJavaCheck, type JavaFinding } from "../../src/languages/java/javaCheck";
+import { findingsForRequirement, renderFinding } from "../../src/languages/findings";
+import type { CodeFinding } from "../../src/languages";
+import { parseJavaCheck, runJavaCheck } from "../../src/languages/java/javaCheck";
 
 const MAIN = "src/main/java/com/threadestimator/ThreadEstimator.java";
 const TEST = "src/test/java/com/threadestimator/ThreadEstimatorTest.java";
@@ -30,7 +32,7 @@ const workspace = (files: Record<string, string>): string => {
 	}
 	return root;
 };
-const brief = (f: JavaFinding[] | undefined) => (f ?? []).map((x) => `${x.kind} ${x.name} ${x.line}`).sort();
+const brief = (f: CodeFinding[] | undefined) => (f ?? []).map((x) => `${x.kind} ${x.name} ${x.line}`).sort();
 
 describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 	it("the run's own files: the counter that is never printed and the command that is never passed on", async () => {
@@ -71,7 +73,7 @@ describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 		expect(of("args").members).toContain("command(String[])");
 		expect(of("readLines").members!.join()).toContain("readAllLines(Path)");
 		expect(of("reponam")).toMatchObject({ type: "B", members: ["reponame()"] });
-		expect(renderJavaFinding(of("exitCode"))).toMatch(/^Line 11: `Process` has no method `exitCode`\. It has: `exitValue\(\)`/);
+		expect(renderFinding(of("exitCode"))).toMatch(/^Line 11: `Process` has no method `exitCode`\. It has: `exitValue\(\)`/);
 	}, 60_000);
 
 	it("a value that is used in any way is not reported", async () => {
@@ -98,7 +100,7 @@ describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 });
 
 describe("a finding is tied to the requirement it explains", () => {
-	const f = (name: string): JavaFinding => ({ path: MAIN, line: 1, kind: "updated-unread", name, lines: [2] });
+	const f = (name: string): CodeFinding => ({ path: MAIN, line: 1, kind: "updated-unread", name, lines: [2] });
 	it("by a word of the name, not by a common one", () => {
 		const r2 = "A githuburl that appears again is dropped and the number of dropped duplicates is reported on stderr.";
 		const r6 = "A trailing summary line counts only the printed rows";
@@ -108,7 +110,7 @@ describe("a finding is tied to the requirement it explains", () => {
 });
 
 describe("Next: a failing program check, then the tests", () => {
-	const FINDINGS: JavaFinding[] = [
+	const FINDINGS: CodeFinding[] = [
 		{ path: MAIN, line: 65, kind: "updated-unread", name: "duplicateCount", lines: [72] },
 		{ path: TEST, line: 88, kind: "filled-unread", name: "cmd", lines: [89, 90, 91, 92, 93] },
 	];
@@ -198,7 +200,7 @@ describe("the loop logs the findings after its build and hints with them", () =>
 		const loop = new HarnessLoop({
 			runId: "r", log, model, tools, workspaceRoot: root, writable: true,
 			postEditCheck: async () => ({ ok: false, command: "mvn -q test-compile", output: `[ERROR] ${root}/${file}:[3,22] cannot find symbol\n  symbol:   method exitCode()\n  location: class java.lang.Process` }),
-			javaCheck: (files) => runJavaCheck(root, files),
+			inspectSources: (files) => runJavaCheck(root, files),
 			behavior: { ...defaultBehavior(), planner: { plan: async () => ({ tasks: [], continueIds: [] }) } },
 		});
 		await loop.run("Fix A.");

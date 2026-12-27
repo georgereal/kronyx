@@ -12,23 +12,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-
-export type JavaFindingKind = "filled-unread" | "updated-unread" | "no-method";
-
-export interface JavaFinding {
-	/** Workspace-relative path. */
-	path: string;
-	/** 1-based: the variable's declaration, or the call that does not resolve. */
-	line: number;
-	kind: JavaFindingKind;
-	/** The variable, or the method the type does not have. */
-	name: string;
-	/** no-method: the receiver's type and the methods it has, closest name first. */
-	type?: string;
-	members?: string[];
-	/** filled/updated-unread: the lines that change it. */
-	lines?: number[];
-}
+import type { CodeFinding } from "../types";
 
 const MARK = "KRONYX_JAVA";
 const TIMEOUT_MS = 20_000;
@@ -162,10 +146,10 @@ public class KronyxJavaCheck {
 `;
 
 /** The checker's marked lines as findings; undefined when it did not finish (its silence would read as "all clear"). */
-export function parseJavaCheck(output: string, root: string): JavaFinding[] | undefined {
+export function parseJavaCheck(output: string, root: string): CodeFinding[] | undefined {
 	const rows = output.split(/\r?\n/).filter((l) => l.startsWith(`${MARK}\t`)).map((l) => l.split("\t"));
 	if (!rows.some((r) => r[1] === "done")) return undefined;
-	return rows.flatMap((r): JavaFinding[] => {
+	return rows.flatMap((r): CodeFinding[] => {
 		const [, kind, file, line, name, type, detail] = r;
 		if (kind !== "filled-unread" && kind !== "updated-unread" && kind !== "no-method") return [];
 		const at = Number(line);
@@ -183,7 +167,7 @@ export function parseJavaCheck(output: string, root: string): JavaFinding[] | un
 
 /** Runs the checker over workspace-relative Java files. `classpath` is the project's dependencies (its own classes are
  *  read from source, so this works on a build that failed). */
-export async function runJavaCheck(root: string, files: readonly string[], classpath = ""): Promise<JavaFinding[] | undefined> {
+export async function runJavaCheck(root: string, files: readonly string[], classpath = ""): Promise<CodeFinding[] | undefined> {
 	const existing = [...new Set(files)].filter((f) => f.endsWith(".java") && existsSync(path.join(root, f))).slice(0, MAX_FILES);
 	if (!existing.length) return undefined;
 	try {
@@ -197,25 +181,4 @@ export async function runJavaCheck(root: string, files: readonly string[], class
 	} catch {
 		return undefined;
 	}
-}
-
-const lineList = (lines: readonly number[]): string => `line${lines.length === 1 ? "" : "s"} ${lines.slice(0, 5).join(", ")}${lines.length > 5 ? ", …" : ""}`;
-
-/** The finding in plain words, with its lines. */
-export function renderJavaFinding(f: JavaFinding): string {
-	if (f.kind === "no-method") return `Line ${f.line}: \`${f.type}\` has no method \`${f.name}\`.${f.members?.length ? ` It has: ${f.members.map((m) => `\`${m}\``).join(", ")}.` : ""}`;
-	const base = f.path.split("/").pop();
-	return f.kind === "filled-unread"
-		? `In ${base}, \`${f.name}\` (line ${f.line}) is filled at ${lineList(f.lines ?? [])} and never read: nothing it holds is used.`
-		: `In ${base}, \`${f.name}\` (line ${f.line}) is updated at ${lineList(f.lines ?? [])} and never read: its value never reaches the output.`;
-}
-
-/** Words in a variable's name that say nothing about which requirement it serves. */
-const COMMON = new Set(["count", "counter", "total", "list", "rows", "size", "name", "names", "value", "values", "number", "index", "line", "lines", "file", "files", "text", "result", "results", "path", "paths", "args", "data", "item", "items", "input", "output", "temp", "current"]);
-
-/** The unread-variable findings whose name shares a word with a requirement (`duplicateCount`, "the number of dropped
- *  duplicates is reported"): the likely reason its check fails. */
-export function findingsForRequirement(findings: readonly JavaFinding[], requirement: string): JavaFinding[] {
-	const text = requirement.toLowerCase();
-	return findings.filter((f) => f.kind !== "no-method" && f.name.split(/(?=[A-Z])|_/).map((w) => w.toLowerCase()).some((w) => w.length >= 4 && !COMMON.has(w) && new RegExp(`\\b${w.replace(/(?:es|s|d|ed)$/, "")}`).test(text)));
 }

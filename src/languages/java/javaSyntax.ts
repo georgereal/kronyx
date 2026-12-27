@@ -8,16 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-
-export interface JavaSyntax {
-	/** How many errors the parser reports. */
-	count: number;
-	/** The first one: its 1-based line and javac's words. */
-	line?: number;
-	error?: string;
-}
-/** One result per text, in order; undefined when there is no JDK to ask. */
-export type JavaSyntaxCheck = (texts: readonly string[]) => Promise<JavaSyntax[] | undefined>;
+import type { SyntaxCheck } from "../types";
 
 const SOURCE = String.raw`import com.sun.source.util.JavacTask;
 import java.net.URI;
@@ -62,7 +53,7 @@ const classes = (): Promise<string | undefined> => (compiled ??= (async () => {
 	}
 })());
 
-export const javaSyntax: JavaSyntaxCheck = async (texts) => {
+export const javaSyntax: SyntaxCheck = async (texts) => {
 	if (!texts.length) return [];
 	const cp = await classes();
 	if (!cp) return undefined;

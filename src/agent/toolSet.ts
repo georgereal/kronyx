@@ -8,7 +8,7 @@
 
 import type { AgentTool } from "@cline/shared";
 import { createFileTools, WRITE_TOOL_NAMES } from "../tools/fileTools";
-import { javaSyntax } from "../languages/java/javaSyntax";
+import { parserOf } from "../languages";
 import { createFetchTools } from "../tools/fetchTools";
 import { isReadOnlyMcpTool } from "../tools/mcpTools";
 import { redactForModel } from "../tools/redact";
@@ -136,7 +136,7 @@ export async function assembleToolSet(host: RunnerHost, settings: ProviderSettin
 					onBeforeWrite: host.files?.onBeforeWrite,
 					execCommand: host.files?.execCommand,
 					planDir: host.planDir ? () => host.planDir! : undefined,
-					javaSyntax,
+					syntax: parserOf,
 					onMemoryFact: host.memory?.onFact,
 				}),
 				...createFetchTools(host.webSearch),

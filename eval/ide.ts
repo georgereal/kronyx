@@ -28,7 +28,7 @@ import { shellExec } from "../src/harness/tools/exec";
 import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint";
 import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 import { createFileTools } from "../src/tools/fileTools";
-import { javaSyntax } from "../src/languages/java/javaSyntax";
+import { parserOf } from "../src/languages";
 import { assembleToolSet } from "../src/agent/toolSet";
 import { assembleHarnessRun, composeHarnessUserContext } from "../src/harness/assemble";
 import { contextWindowIn } from "../src/context/knowledge/contextWindows";
@@ -80,7 +80,7 @@ export async function runLiveIDE(mode: "plan" | "code", task: string, scenario: 
 		},
 		emit: () => {},
 		ideTools: true,
-		tools: async () => createFileTools({ root, onFileChanged: () => {}, javaSyntax }),
+		tools: async () => createFileTools({ root, onFileChanged: () => {}, syntax: parserOf }),
 	};
 	const settings = {
 		providerId: PROVIDER,

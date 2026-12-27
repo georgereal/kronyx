@@ -12,7 +12,7 @@ import * as path from "node:path";
 import type { CompletionCheck, Task } from "../core/contracts";
 import { checksStatus, type CheckRun, provesFail, provesPass } from "./requirements";
 import { runsTests } from "./requirementCheck";
-import { testMethods, stripComments } from "../../languages/java/javaSource";
+import { languageOf } from "../../languages";
 
 export type CheckStatus = "met" | "unmet" | "open";
 
@@ -144,12 +144,13 @@ export function linesOutcome(lines: readonly string[], rows: readonly string[], 
 	return problems;
 }
 
-/** Whether `name` is a test in `source`: a @Test method for Java, else the name anywhere in the file. */
+/** Whether `name` is a test in `source`: one its language finds, else the name anywhere in the file. */
 export function hasTest(file: string, source: string, name: string): boolean {
 	// "*": the file has at least one test (the harness-added tests task names no test the model has not written).
-	if (name === "*") return /\.java$/.test(file) ? testMethods(stripComments(source)).length > 0 : /\b(?:test|it|describe|def test_\w+)\b/.test(source);
+	const tests = languageOf(file)?.tests?.names(source);
+	if (name === "*") return tests ? tests.length > 0 : /\b(?:test|it|describe|def test_\w+)\b/.test(source);
 	const bare = name.replace(/^.*[#.]/, "").replace(/\(\)$/, "");
-	if (/\.java$/.test(file)) return testMethods(stripComments(source)).some((m) => m.name === bare);
+	if (tests) return tests.includes(bare);
 	return new RegExp(`\\b${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(source);
 }
 

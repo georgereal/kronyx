@@ -10,7 +10,7 @@ import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
 import { bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
-import type { JavaSyntaxCheck } from "../languages/java/javaSyntax";
+import { languageOf, type Language, type SyntaxCheck } from "../languages";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
@@ -32,9 +32,9 @@ export interface FileToolOptions {
 	execCommand?: (command: string) => Promise<string | null>;
 	planDir?: () => string;
 	maxReadLines?: number;
-	/** Parses Java text. With it, an edit is settled before it is written (settleEdit.ts). Absent in a replay that must
+	/** The parser of a file's language (`parserOf`). With it, an edit is settled before it is written (settleEdit.ts). Absent in a replay that must
 	 *  write what the recorded run wrote. */
-	javaSyntax?: JavaSyntaxCheck;
+	syntax?: (language: Language) => SyntaxCheck | undefined;
 	/** Persist a durable fact (memory_write). Absent outside the extension. */
 	onMemoryFact?: (fact: string) => Promise<void>;
 }
@@ -231,8 +231,10 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 	// holding it back again would only repeat the turn, and the build names what is wrong.
 	const heldBack = new Map<string, number>();
 	const settle = async (rel: string, before: string, after: string): Promise<{ text: string; notes: string[] }> => {
-		if (!options.javaSyntax) return { text: after, notes: [] };
-		const s = await settleEdit(rel, before, after, options.javaSyntax);
+		const language = languageOf(rel);
+		const parse = language && options.syntax?.(language);
+		if (!parse) return { text: after, notes: [] };
+		const s = await settleEdit(rel, before, after, parse);
 		const times = heldBack.get(rel) ?? 0;
 		if (!s.refusal || times >= 2) {
 			heldBack.delete(rel);

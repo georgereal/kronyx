@@ -34,7 +34,8 @@ import { inputBudgetForWindow } from "../src/context/budget/allocate";
 import { compileErrors } from "../src/languages/java/compileHints";
 import { runsTests } from "../src/harness/tools/requirementCheck";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
-import { javaSyntax, type JavaSyntax, type JavaSyntaxCheck } from "../src/languages/java/javaSyntax";
+import type { SyntaxCheck, SyntaxResult } from "../src/languages";
+import { javaSyntax } from "../src/languages/java/javaSyntax";
 import { workspaceCopy } from "./engine";
 import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
 import { replayRun, turnsOf } from "./stepReplay";
@@ -101,14 +102,14 @@ const newRepeat = (before: string, after: string): string | undefined => {
 interface EditAttempt { id: string; path: string; before: string; after?: string; plain?: string; accepted: boolean; message: string }
 
 /** Today's tool, run for real on a copy of the file as it was. */
-async function attemptEdit({ id, path: file, before, name, input }: SentEdit, check: JavaSyntaxCheck): Promise<EditAttempt> {
+async function attemptEdit({ id, path: file, before, name, input }: SentEdit, check: SyntaxCheck): Promise<EditAttempt> {
 	const root = mkdtempSync(path.join(tmpdir(), "kronyx-replay-score-"));
 	try {
 		const abs = path.join(root, file);
 		mkdirSync(path.dirname(abs), { recursive: true });
 		writeFileSync(abs, before);
 		noteShownLines(root, file, 1, before.split("\n").length);
-		const tool = createFileTools({ root, javaSyntax: check }).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
+		const tool = createFileTools({ root, syntax: () => check }).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
 		let accepted = true, message = "";
 		try {
 			message = String(await tool.execute({ ...input, path: file }, {}));
@@ -125,8 +126,8 @@ async function attemptEdit({ id, path: file, before, name, input }: SentEdit, ch
 }
 
 /** The JDK parser with its answers kept, so a batch asked once is not asked again edit by edit. */
-export function keptSyntax(check: JavaSyntaxCheck = javaSyntax): JavaSyntaxCheck {
-	const kept = new Map<string, JavaSyntax>();
+export function keptSyntax(check: SyntaxCheck = javaSyntax): SyntaxCheck {
+	const kept = new Map<string, SyntaxResult>();
 	return async (texts) => {
 		const missing = [...new Set(texts)].filter((t) => !kept.has(t));
 		if (missing.length) {
@@ -142,7 +143,7 @@ export function keptSyntax(check: JavaSyntaxCheck = javaSyntax): JavaSyntaxCheck
 export interface SentEdit { id: string; path: string; before: string; name: string; input: Record<string, unknown> }
 
 /** Today's tool on every sent edit, and one verdict each. */
-export async function scoreEdits(sent: readonly SentEdit[], check: JavaSyntaxCheck = keptSyntax()): Promise<Scored> {
+export async function scoreEdits(sent: readonly SentEdit[], check: SyntaxCheck = keptSyntax()): Promise<Scored> {
 	await check(sent.flatMap((s) => { const plain = plainResult(s.before, s.name, s.input); return [s.before, ...(plain === undefined ? [] : [plain])]; }));
 	const attempts: EditAttempt[] = [];
 	for (const s of sent) attempts.push(await attemptEdit(s, check));
@@ -150,7 +151,7 @@ export async function scoreEdits(sent: readonly SentEdit[], check: JavaSyntaxChe
 }
 
 /** One verdict per attempted edit. A refused edit that matches no text was rightly refused; there is nothing to apply. */
-export async function gradeEdits(attempts: readonly EditAttempt[], check: JavaSyntaxCheck = keptSyntax()): Promise<Scored> {
+export async function gradeEdits(attempts: readonly EditAttempt[], check: SyntaxCheck = keptSyntax()): Promise<Scored> {
 	const texts = [...new Set(attempts.flatMap((a) => [a.before, ...(a.accepted ? [a.after!] : a.plain !== undefined ? [a.plain] : [])]))];
 	const found = await check(texts);
 	const errors = found && new Map(texts.map((t, i) => [t, found[i]!] as const));
