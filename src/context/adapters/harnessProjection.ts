@@ -29,7 +29,8 @@ import { renderExcerpts } from "../../languages/excerpts";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
-import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
+import { activeTask, SET_ASIDE, tasksOfRun } from "../../harness/core/taskLedger";
+import { focusOf, type Focus } from "../../harness/planning/taskFocus";
 import { parseAnalysis } from "../../harness/planning/planRequest";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { unreadLocals } from "../../languages/java/unreadRows";
@@ -174,8 +175,15 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		const target = st.signal.path ? normPath(st.signal.path) : undefined;
 		return target ? timeline.writes.some((w) => w.seq >= (task.createdSeq ?? 0) && (normPath(w.path) === target || normPath(w.path).endsWith(`/${target}`))) : true;
 	};
+	const focus = focusOf(ledger, state.requirements, runId);
 	const lines = live.map((id) => {
 		const task = ledger.tasks[id]!;
+		// One task in full, the rest a line each: the plan stays visible, the work in hand stands out.
+		if (focus && id !== focus.active.id) {
+			const waits = task.dependsOn.filter((d) => !["done", "stale"].includes(ledger.tasks[d]?.status ?? "done"));
+			const state = task.status === "done" ? "done" : task.parked ? "set aside, comes back later" : task.status === "blocked" ? "blocked" : `later${waits.length ? `, after ${waits.join(", ")}${task.needs ? `: ${clip(task.needs, 100)}` : ""}` : ""}`;
+			return `- ${id} [${state}] ${task.title}${task.covers?.length ? ` (covers ${task.covers.join(", ")})` : ""}`;
+		}
 		const steps = task.steps.map((s) => `    - ${s.id} [${written(task, s) ? "written — done when the build passes" : s.status}] ${s.text}`).join("\n");
 		// The plan's own commitments stay on the board: which requirements the task delivers and how each is shown.
 		// The task_replace that set them compacts out of history, and without them the board was titles and steps only.
@@ -187,7 +195,7 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		const acceptance = task.acceptance?.kind === "command" ? `acceptance \`${clip(task.acceptance.command, 100)}\`${already(task.acceptance.command)}` : undefined;
 		const detail = [...(checks.length ? [`checks: ${checks.join("; ")}`] : []), ...(acceptance ? [acceptance] : [])];
 		const needs = task.needs && task.dependsOn?.length ? `\n    after ${task.dependsOn.join(", ")}: ${clip(task.needs, 160)}` : "";
-		return `- ${task.id} [${task.status}] ${task.title}${covers}${needs}${detail.length ? `\n    ${detail.join(" · ")}` : ""}${steps ? `\n${steps}` : ""}`;
+		return `- ${task.id} [${focus ? "work on this one now" : task.status}] ${task.title}${covers}${needs}${detail.length ? `\n    ${detail.join(" · ")}` : ""}${steps ? `\n${steps}` : ""}`;
 	});
 	if (superseded.length) {
 		const planIds = [...new Set(superseded.map((id) => ledger.tasks[id]!.planId).filter((p): p is string => !!p))];
@@ -218,6 +226,7 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 	const planCall = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && m.name === "task_replace" && m.ok);
 	const analysis = planCall && parseAnalysis(toolInputsByCallId(state).get(planCall.callId));
 	const thought = analysis ? `\nFrom the plan's analysis: ${[analysis.reuse && `reuse: ${clip(analysis.reuse, 220)}`, analysis.shared && `shared: ${clip(analysis.shared, 220)}`, analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean).join(" · ")}` : "";
+	if (focus) lines.unshift(`${live.filter((id) => ledger.tasks[id]!.status === "done").length} of ${live.length} tasks done. One at a time: the harness closes a task when its check passes and brings up the next.`);
 	return `Task board:\n${lines.join("\n")}${thought}${owed}${footer}`;
 }
 
@@ -1627,12 +1636,19 @@ import type { CodeFinding } from "../../languages";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
 
-function requirementLines(state: HarnessState): string[] {
+function requirementLines(state: HarnessState, runId = state.requirements?.runId): string[] {
 	const reqs = state.requirements;
 	if (!reqs?.keyed || !reqs.items.length) return [];
 	const lines = ["- Requirements (a task's covers lists the ids it delivers; each needs a run or test check, the build ones a build check):"];
+	const focus = focusOf(state.ledger, reqs, runId);
 	for (const r of reqs.items) {
 		const st = reqs.status[r.id];
+		const later = focus?.later.get(r.id);
+		if (later) {
+			const aside = state.ledger.tasks[later]?.parked;
+			lines.push(`  ${r.id} [${aside ? "set aside" : "later"}, ${later}] ${r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text}`);
+			continue;
+		}
 		const status = st?.status === "met" ? "met" : st?.status === "unmet" ? "NOT MET" : "open";
 		const words = r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text;
 		lines.push(`  ${r.id} [${status}] ${words}${st && st.status !== "met" ? ` — ${shortenCommands(st.reason).slice(0, 160)}` : ""}`);
@@ -2394,7 +2410,9 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 
 	// A program check: the failing one Next names.
 	const editSeq = Math.max(-1, ...sourceWrites);
-	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command));
+	// "Work on another check instead" stays inside the task: moving to another task is the harness's call (setAsideWhenStuck).
+	const focus = focusOf(state.ledger, state.requirements, state.requirements?.runId);
+	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([k, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command) && (!focus || focus.now.has(k.split("#")[0]!)));
 	const named = failing.find(([, c]) => core.includes(shortCommand(c.command)));
 	if (!named) return undefined;
 	const reasonOf = (c: { detail: string }) => c.detail.split("\n")[0]!.trim();
@@ -2441,11 +2459,19 @@ export function allRequirementsMet(state: HarnessState, inputs: Map<string, unkn
  *  finished run. */
 const FINISH = "Next: the work is done. Every requirement is shown met by its check, and nothing has changed since. Reply with a short summary to finish; steps still open on the board need nothing more. Only if the request names something no check looks at, such as a test it asks for that is not there, add that first.";
 
+/** The task in focus was set aside before: what did not work then, so the same edits are not tried again. */
+function secondTry(state: HarnessState, runId?: string): string {
+	const active = focusOf(state.ledger, state.requirements, runId)?.active;
+	if (!active?.parkedTimes) return "";
+	const why = [...active.evidence].reverse().find((e) => e.startsWith(SET_ASIDE))?.slice(SET_ASIDE.length).trim();
+	return ` You are back on ${active.id} after it was set aside${active.parkedTimes > 1 ? ` ${active.parkedTimes} times` : ""}${why ? ` (${why.slice(0, 260).replace(/\.$/, "")})` : ""}: solve it a different way this time.`;
+}
+
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
 	if (allRequirementsMet(state, inputs)) return FINISH;
 	const core = nextMoveCore(state, inputs, runId);
 	if (!core) return core;
-	const move = repeatedFailureMove(state, inputs, core) ?? core;
+	const move = `${repeatedFailureMove(state, inputs, core) ?? core}${secondTry(state, runId)}`;
 	const again = repeatedCommand(state, inputs);
 	const elsewhere = testedElsewhere(state, inputs);
 	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
@@ -2470,14 +2496,18 @@ export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown
 	return `Your run of ${ran.map((r) => `\`${r}\``).join(", ")} does not show the failure: the failing check runs \`${shortCommand(theirs.command)}\`, on ${missing.map((r) => `\`${r}\``).join(", ")}.`;
 }
 
+/** The check results Next may be about: with one task in focus, that task's and the closed ones'. */
+const checksNow = (state: HarnessState, focus: Focus | undefined) =>
+	Object.entries(state.requirements?.checks ?? {}).filter(([k]) => !focus || focus.now.has(k.split("#")[0]!)).map(([, r]) => r);
+
 /** A failing check or the request's example, run on the current code, whose output reports one of its own `--`
  *  options as a file it could not use: the printed line, the command, and the code lines that take that option only
  *  as a whole argument (`equals("--top")`, `case "--top":`) when the command writes it with `=`. */
-export function optionMisreadMove(state: HarnessState, inputs: Map<string, unknown>, editSeq: number): string | undefined {
+export function optionMisreadMove(state: HarnessState, inputs: Map<string, unknown>, editSeq: number, focus?: Focus): string | undefined {
 	const runs: Array<{ command: string; output: string }> = [];
 	const ex = state.requirements?.example;
-	if (ex && !ex.ok && ex.seq > editSeq) runs.push({ command: ex.command, output: ex.output });
-	for (const r of Object.values(state.requirements?.checks ?? {})) if (!r.ok && r.seq > editSeq) runs.push({ command: r.command, output: r.detail });
+	if (ex && !ex.ok && ex.seq > editSeq && !focus?.later.size) runs.push({ command: ex.command, output: ex.output });
+	for (const r of checksNow(state, focus)) if (!r.ok && r.seq > editSeq) runs.push({ command: r.command, output: r.detail });
 	for (const run of runs) {
 		const options = [...new Set([...run.command.matchAll(/(?<![\w-])(--[a-z][\w-]*(?:=[^\s'"|;&]*)?)/gi)].map((m) => m[1]!))];
 		for (const line of run.output.split("\n").map((l) => l.trim())) {
@@ -2562,7 +2592,9 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// An edit that did not apply is the model's latest move, newer than the build it was fixing.
 	// A red test run is named before the build moves: failedBuildMove reads any failing run as a build (r39 T16–T26).
 	// A program check that fails on the current code comes before both: the tests judge the program, and are fixed after it.
-	const programFails = failingProgramRequirement(state, tasks, lastWrite?.seq ?? -1);
+	// One task at a time: a requirement whose task has not come up yet is not the move, however its check stands.
+	const focus = focusOf(state.ledger, state.requirements, runId);
+	const programFails = failingProgramRequirement(state, tasks, lastWrite?.seq ?? -1, focus);
 	const redFirst = programFails ? undefined : redTestMove(state, inputs, since);
 	if (redFirst) return redFirst;
 	const redTestsLast = !!programFails && !!lastRun && !lastRun.ok && !lastRun.harness && runsTests(lastRun.command);
@@ -2611,7 +2643,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// An option read as an input file breaks every check that passes it, whichever requirement Next would name: it
 	// leads (nemotron adv-v10-plan-r30: the example printed `Error: unknown file extension: --top=3` from T4 on, and
 	// Next named r1's check every turn).
-	const misread = optionMisreadMove(state, inputs, editSeq);
+	const misread = optionMisreadMove(state, inputs, editSeq, focus);
 	if (misread) return `${misread}${already}`;
 	// Option 1 (nemotron adv-tdd-r37): once the program compiles, the open step that writes the tests is named even
 	// while a functional check fails. Every Next in r37 from T2 to T34 pointed at the main class, so the tests task
@@ -2622,9 +2654,9 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// sort, csv and duplicate-count checks failed while Next named the test step).
 	// A requirement still unmet by its last evidence, even when that check ran before the last edit, comes first too
 	// (review of r39: the three program fixes sat behind the test step while their checks were stale).
-	const checkFailsNow = Object.values(state.requirements?.checks ?? {}).some((r) => !r.ok && r.seq > editSeq) || Object.values(state.requirements?.status ?? {}).some((r) => r.status === "unmet");
+	const checkFailsNow = checksNow(state, focus).some((r) => !r.ok && r.seq > editSeq) || Object.entries(state.requirements?.status ?? {}).some(([id, r]) => r.status === "unmet" && !focus?.later.has(id) && !(focus?.later.size && id === "done"));
 	if (compiles && !checkFailsNow) {
-		for (const t of tasks) {
+		for (const t of focus ? [focus.active] : tasks) {
 			if (t.status === "done" || t.status === "stale") continue;
 			const step = (t.steps ?? []).find((st) => (st.status === "in_progress" || st.status === "pending") && (isTestWritingStep(st.text) || /Test\.java$/.test(st.signal?.path ?? "")));
 			if (step) {
@@ -2640,13 +2672,14 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// the edit at seq 488 removed the summary's print, r6 went from met to not met, and Next said only "r6 is not met").
 	const back = regressionMove(state, inputs);
 	if (back) return `${back}${already}`;
-	const same = sameFailureMove(state, inputs);
+	const same = sameFailureMove(state, inputs, focus);
 	if (same) return `${same}${already}`;
 	const activeUnmet = act && reqs ? reqs.items.find((r) => r.id !== "done" && act.covers?.includes(r.id) && reqs.status[r.id]?.status === "unmet") : undefined;
-	const example = activeUnmet ? undefined : exampleFailedMove(state, lastWrite?.seq ?? -1, inputs);
+	// The example needs every part of the program: until the later tasks are in, its failure says nothing about this one.
+	const example = activeUnmet || focus?.later.size ? undefined : exampleFailedMove(state, lastWrite?.seq ?? -1, inputs);
 	if (example) return `${example}${already}`;
 	const activeProgram = activeUnmet && failingCheckOf(state, tasks, activeUnmet);
-	const unmet = (programFails && !activeProgram ? programFails : activeUnmet) ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet");
+	const unmet = (programFails && !activeProgram ? programFails : activeUnmet) ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet" && !focus?.later.has(r.id) && !(focus?.later.size && r.id === "done"));
 	if (unmet) {
 		// One failure: the first failing check that judges this requirement, its reason, its output and its fix (r25: Next
 		// named r3's "line 3" check, then showed another check's output and the hint for that one).
@@ -2675,7 +2708,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		if (file && !rewritten && lines.length) return `Next: the step for ${file.split("/").pop()} stays open only because lines ${lines.join(", ")} hold working-out or placeholders. Delete or replace just those lines (replace_lines), change nothing else; the build already passed.`;
 	}
 	const settled = (id: string) => ["done", "stale"].includes(state.ledger.tasks[id]?.status ?? "done");
-	const ready = tasks.filter((t) => t.status === "in_progress" || (t.status === "pending" && (t.dependsOn ?? []).every(settled)));
+	const ready = focus ? [focus.active] : tasks.filter((t) => t.status === "in_progress" || (t.status === "pending" && (t.dependsOn ?? []).every(settled)));
 	for (const t of ready) {
 		const step = (t.steps ?? []).find((st) => st.status !== "done" && st.status !== "failed");
 		if (!step) continue;
@@ -2884,10 +2917,10 @@ function caseOrderNote(state: HarnessState, inputs: Map<string, unknown>): strin
 /** The requirement whose own program check fails on the current code. It comes before the tests: a red or unrun test
  *  file kept Next off three one-line program fixes for 24 turns (nemotron, 2026-12-26). `mvn test` is not such a
  *  check: r7 and r8 are judged by the tests themselves. */
-function failingProgramRequirement(state: HarnessState, tasks: ReadonlyArray<Task>, editSeq: number): { id: string; text: string } | undefined {
+function failingProgramRequirement(state: HarnessState, tasks: ReadonlyArray<Task>, editSeq: number, focus?: Focus): { id: string; text: string } | undefined {
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
 	return reqs?.items.find((r) => {
-		if (r.id === "done" || reqs.status[r.id]?.status !== "unmet") return false;
+		if (r.id === "done" || focus?.later.has(r.id) || reqs.status[r.id]?.status !== "unmet") return false;
 		const one = failingCheckOf(state, tasks, r);
 		return !!one && !runsTests(one.command) && (reqs.checks?.[one.key]?.seq ?? -1) > editSeq;
 	});
@@ -2899,7 +2932,10 @@ function failingProgramRequirement(state: HarnessState, tasks: ReadonlyArray<Tas
 function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: number): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
 	const lastWrite = writes.filter((w) => w.seq >= since && changesRun(w.path)).at(-1);
-	const red = runs.filter((r) => r.seq >= since && !r.ok && !r.masked && !r.harness && runsTests(r.command)).at(-1);
+	// A test run the harness made to settle a task counts like the model's own; a later one that passed ends the red.
+	const own = state.verdicts.filter((v) => v.seq >= since && runsTests(v.command)).map((v) => ({ seq: v.seq, ok: v.ok, command: v.command, output: state.messages.flatMap((m) => (m.kind === "system" && m.seq === v.seq ? [m.text] : [])).join("\n") }));
+	const red = [...runs.filter((r) => r.seq >= since && !r.ok && !r.masked && !r.harness && runsTests(r.command)), ...own.filter((v) => !v.ok)].sort((a, b) => a.seq - b.seq).at(-1);
+	if (red && own.some((v) => v.ok && v.seq > red.seq)) return undefined;
 	if (!red || (lastWrite && lastWrite.seq > red.seq)) return undefined;
 	// The run's own totals; the markers appear once per class and again per test (csv-input run: "7 tests fail" over
 	// "Tests run: 4, Failures: 0, Errors: 2").
@@ -2910,7 +2946,7 @@ function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: n
 	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
 	// to ProcessBuilder, so the test ran with no arguments).
 	hints.push(...unreadNotes(state, inputs, true));
-	const count = failing ? `${failing} test${failing === 1 ? "" : "s"} fail` : "the run failed";
+	const count = failing ? `${failing} test${failing === 1 ? " fails" : "s fail"}` : "the run failed";
 	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
 }
 
@@ -3203,8 +3239,9 @@ export function isAssertionFailure(output: string): boolean {
  *  printed the same line each time). When a run check failed the same way on its last results and source files were
  *  written between them (2 or more edits), Next says so and shows the printed line next to the expected one. Counted
  *  from check results, not from file changes: the file changes every turn in such a loop. */
-export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
-	const hist = state.requirements?.checkHistory ?? [];
+export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown>, focus?: Focus): string | undefined {
+	const mine = focus && new Set(checksNow(state, focus).map((r) => r.command));
+	const hist = (state.requirements?.checkHistory ?? []).filter((h) => !mine || mine.has(h.command));
 	const last = [...hist].reverse().find((h) => !h.ok);
 	if (!last) return undefined;
 	const first = (d: string) => d.split("\n")[0]!.trim();

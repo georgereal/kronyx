@@ -41,6 +41,14 @@ import {
 	type ToolSpec,
 } from "./contracts";
 
+/** How a harness move of a task is marked in its durable reason, so a replayed log admits the same transitions
+ *  (planning/taskFocus.ts): set aside to go on with another task, and closed because its requirements are shown met. */
+export const SET_ASIDE = "set aside:";
+export const PROVEN = "proven:";
+/** A task the harness adds only to run a command (the request's example, the bare call): it owns no requirement that a
+ *  task writing code covers as well, and it waits for the tasks set aside. */
+export const RUNS_ONLY = /^(?:example|noargs)(?:_\d+)?$/;
+
 export interface Ledger {
 	order: string[];
 	tasks: Record<string, Task>;
@@ -310,8 +318,12 @@ export const tasksOfRun = (ledger: Ledger, runId: string): string[] => ledger.or
  *  build, about 55s each round, and the next move quoted r1 while the work was on t9). */
 export const activeTask = (ledger: Ledger, runId?: string): Task | undefined => {
 	const ids = (runId === undefined ? ledger.order : tasksOfRun(ledger, runId)).filter((id) => ledger.tasks[id] && ledger.tasks[id]!.origin !== "divergence" && ledger.tasks[id]!.status !== "stale");
-	const settled = (id: string) => ["done", "stale"].includes(ledger.tasks[id]?.status ?? "done");
-	const t = ids.find((id) => ledger.tasks[id]!.status === "in_progress") ?? ids.find((id) => ledger.tasks[id]!.status === "pending" && (ledger.tasks[id]!.dependsOn ?? []).every(settled));
+	const settled = (id: string) => ["done", "stale"].includes(ledger.tasks[id]?.status ?? "done") || !!ledger.tasks[id]?.parked;
+	const ready = ids.filter((id) => !ledger.tasks[id]!.parked);
+	// Tasks set aside come back when nothing else is left, the one set aside least often first.
+	const parked = ids.filter((id) => ledger.tasks[id]!.parked && ledger.tasks[id]!.status === "pending").sort((a, b) => (ledger.tasks[a]!.parkedTimes ?? 0) - (ledger.tasks[b]!.parkedTimes ?? 0));
+	const first = (of: string[]) => of.find((id) => ledger.tasks[id]!.status === "in_progress") ?? of.find((id) => ledger.tasks[id]!.status === "pending" && (ledger.tasks[id]!.dependsOn ?? []).every(settled));
+	const t = parked.length ? first(ready.filter((id) => !RUNS_ONLY.test(id))) ?? parked[0] : first(ready);
 	return t ? ledger.tasks[t] : undefined;
 };
 
@@ -429,11 +441,14 @@ export function checkCreate(ledger: Ledger, task: Pick<Task, "id" | "dependsOn" 
 	return { ok: true };
 }
 
-export function checkTransition(ledger: Ledger, id: string, to: TaskStatus): Check {
+export function checkTransition(ledger: Ledger, id: string, to: TaskStatus, reason?: string): Check {
 	const task = ledger.tasks[id];
 	if (!task) return unknownTask(ledger, id);
 	if (task.status === to) return invalid(`task ${id} is already ${to}`);
 	if (task.status === "stale") return invalid(`task ${id} is stale; superseded tasks are final`);
+	// The harness closes a task whose requirements its own checks show met on the current code. That is the evidence the
+	// steps and the acceptance command stand for; the durable reason admits it on replay, like `reconciled:` for a step.
+	if (to === "done" && reason?.startsWith(PROVEN) && (task.status === "pending" || task.status === "in_progress")) return { ok: true };
 	if (!TASK_NEXT[task.status].includes(to)) {
 		// Weak models shortcut pending→done to close work they have not done. The
 		// invariant is non-negotiable (done means verified), but a bare rejection
@@ -452,7 +467,8 @@ export function checkTransition(ledger: Ledger, id: string, to: TaskStatus): Che
 		// still depended on it — t1 could never start).
 		const pending = task.dependsOn.filter((dep) => {
 			const status = ledger.tasks[dep]?.status;
-			return status !== "done" && status !== "stale";
+			// Work set aside does not hold up what comes after it.
+			return status !== "done" && status !== "stale" && !ledger.tasks[dep]?.parked;
 		});
 		if (pending.length) return invalid(`task ${id} waits for ${pending.join(", ")} to be done`);
 	}
@@ -577,11 +593,13 @@ export function applyLedgerEvent(ledger: Ledger, body: EventBody & { runId?: str
 		}
 		case "task.updated": {
 			if (!relaxed) {
-				const check = checkTransition(ledger, body.id, body.to);
+				const check = checkTransition(ledger, body.id, body.to, body.reason);
 				if (!check.ok) throw new LedgerError(check.message);
 			}
-			const prev = ledger.tasks[body.id]!;
-			const task = { ...prev, status: body.to, ...(body.reason ? { evidence: [...prev.evidence, body.reason] } : {}) };
+			const { parked: _parked, ...prev } = ledger.tasks[body.id]!;
+			const aside = body.to === "pending" && body.reason?.startsWith(SET_ASIDE) ? { parked: body.reason.slice(SET_ASIDE.length).trim(), parkedTimes: (prev.parkedTimes ?? 0) + 1 } : {};
+			const proven = body.to === "done" && body.reason?.startsWith(PROVEN) ? { steps: prev.steps.map((s) => (stepSettled(s) ? s : { ...s, status: "done" as const, reason: body.reason })) } : {};
+			const task = { ...prev, ...aside, ...proven, status: body.to, ...(body.reason ? { evidence: [...prev.evidence, body.reason] } : {}) };
 			return { ...ledger, tasks: { ...ledger.tasks, [body.id]: task } };
 		}
 		case "task.removed": {

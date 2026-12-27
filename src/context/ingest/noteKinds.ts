@@ -47,6 +47,7 @@ const ERROR_RULES_LIST = [
 	"implementation.verify-failure-repair",
 	"implementation.leftovers",
 	"implementation.rollback",
+	"task.restored",
 ] as const;
 
 const STEER_RULES_LIST = [
@@ -131,6 +132,7 @@ const STEER_RULES_LIST = [
 	"plan.start",
 	"progress.idle",
 	"progress.stalled",
+	"task.stuck",
 	"call.not-made",
 	"provider.output-truncated",
 	"provider.oversized-reply",

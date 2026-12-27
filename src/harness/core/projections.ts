@@ -364,7 +364,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			ledger = applyLedgerEvent(ledger, event, outcomes);
 			if (event.to === "in_progress") ledger = markTaskStart(ledger, event.id, event.seq);
 			// Reason-bearing transitions are harness verdicts the board can't explain — tell the model.
-			if (event.reason) push({ kind: "system", text: `Task ${event.id} ${event.to}: ${event.reason}`, seq: event.seq });
+			if (event.reason) push({ kind: "system", text: /^(?:set aside|proven):/.test(event.reason) ? `Task ${event.id} ${event.reason.replace(/^proven:/, "done:")}` : `Task ${event.id} ${event.to}: ${event.reason}`, seq: event.seq });
 			break;
 		case "verifier.result":
 			ledger = applyLedgerEvent(ledger, event, outcomes);

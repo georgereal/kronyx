@@ -79,7 +79,7 @@ import { resolveStepPaths, workspaceFiles as listWorkspaceFiles } from "../tools
 import { classesInCompileErrors, classpathIndex } from "../../languages/java/classpathFacts";
 import { missingClassOf, withDependencyClasspath } from "../../languages/java/runClasspath";
 import * as path from "node:path";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ruleOffInArm } from "./arms";
 import { libraryContractFacts } from "../tools/contractFacts";
 import { missingPathFacts } from "../tools/pathFacts";
@@ -150,8 +150,11 @@ import { acceptanceProblem, repairAcceptanceCommand,
 	TASK_TOOL_SET,
 	TASK_TOOLS,
 	firstPlanTool,
+	PROVEN,
+	SET_ASIDE,
 	type Ledger,
 } from "./taskLedger";
+import { foldProgress, focusOf, GIVE_UP_FACTOR, MAX_SET_ASIDE, otherWork, ownersOf, STUCK_ROUNDS, STUCK_TURNS, type TaskProgress } from "../planning/taskFocus";
 
 /** Read-family tools: neutral for the negative-evidence streak (they neither count as misses nor break one). */
 const READ_NEUTRAL_FOR_STREAK = /^(read_file|read_files|open_file|log_slice|recall_context)$/;
@@ -2460,8 +2463,10 @@ export class HarnessLoop {
 		if (!reqs) return [];
 		const ctx = this.checkContext();
 		const tasks = this.liveRunTasks();
+		// With several tasks on one requirement, the last of them completes it: the others do not wait for it.
+		const owners = this.taskFocusOn ? ownersOf(reqs.items, tasks) : undefined;
 		return reqs.items
-			.filter((r) => r.id !== "done" && task.covers!.includes(r.id))
+			.filter((r) => r.id !== "done" && task.covers!.includes(r.id) && (!owners || (owners.get(r.id) ?? task.id) === task.id))
 			.map((r) => ({ id: r.id, v: judgeRequirement(r, tasks, ctx) }))
 			.filter((x) => x.v.status !== "met")
 			.map((x) => ({ id: x.id, reason: x.v.reason }));
@@ -2581,7 +2586,9 @@ export class HarnessLoop {
 		}
 		const active = scope === "active" ? activeTask(this.state.ledger, this.deps.runId) : undefined;
 		if (active && live.some((t) => t.id === active.id)) {
-			const mine = dueOf([active]);
+			// With them, what closed tasks showed: a change that breaks one is news now, not at the finish.
+			const closed = this.taskFocusOn ? live.filter((t) => t.status === "done") : [];
+			const mine = dueOf([active, ...closed]);
 			if (mine.length && !(await this.runChecks(mine))) return;
 			// The active task's run checks all pass on this code: the others run now, to catch what the change broke.
 		}
@@ -4961,6 +4968,8 @@ export class HarnessLoop {
 			const task = this.state.ledger.tasks[id];
 			if (!task || task.status === "done" || task.status === "blocked") return false;
 			if (task.status === "in_progress") return true;
+			// Set aside: it starts again only when its turn comes (settleTask).
+			if (task.parked) return false;
 			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
 				await this.emit({ type: "task.updated", id, to: "in_progress" });
 				return this.state.ledger.tasks[id]?.status === "in_progress";
@@ -6040,12 +6049,281 @@ export class HarnessLoop {
 		});
 	}
 
+	/** One task at a time (planning/taskFocus.ts): the harness closes the active task when its requirements are shown
+	 *  met, keeps the last good text of the run's files, and sets a task aside when it stops moving. */
+	private get taskFocusOn(): boolean {
+		return this.requirementChecksOn && this.behavior.control?.planning?.factsFirst === "on" && this.behavior.boardControl !== "none";
+	}
+
+	private safePoint = new Map<string, string>();
+	private safeMet = new Set<string>();
+	/** Every file built so far in the run; one the safe point does not hold cannot be put back. */
+	private readonly builtPaths = new Set<string>();
+	private taskMark: { id: string; best: TaskProgress; turn: number; rounds: number } | undefined;
+
+	private focus() {
+		return this.taskFocusOn && this.isWritable() ? focusOf(this.state.ledger, this.requirementsOfRun(), this.deps.runId) : undefined;
+	}
+
+	/** After every tool batch. `built`: the files whose change was just built. */
+	private async settleTask(built: readonly string[]): Promise<void> {
+		if (!this.taskFocusOn || this.finishing) return;
+		for (const p of built) this.builtPaths.add(p);
+		const green = this.harnessRed.get("build") !== true;
+		if (built.length) {
+			await this.refreshRequirements();
+			if (green) this.keepSafePoint();
+		}
+		await this.closeProvenTasks(green);
+		await this.setAsideWhenStuck(built.length > 0, green);
+	}
+
+	/** The text of the run's files while the build passes and nothing shown met has been lost. */
+	private keepSafePoint(): void {
+		const root = this.deps.workspaceRoot;
+		if (!root) return;
+		const status = this.requirementsOfRun()?.status ?? {};
+		if ([...this.safeMet].some((id) => status[id]?.status === "unmet")) return;
+		for (const [id, s] of Object.entries(status)) if (s.status === "met") this.safeMet.add(id);
+		for (const p of this.builtPaths) {
+			const text = readWorkspaceText(root, p);
+			if (text !== undefined) this.safePoint.set(p, text);
+		}
+	}
+
+	/** Closes the active task as soon as the checks show what it owns, then the next, as far as the evidence goes. A
+	 *  task that owns no requirement (shared groundwork) closes once its code is written and the build passes. */
+	private async closeProvenTasks(green: boolean): Promise<void> {
+		if (!green) return;
+		for (let guard = 0; guard < 20; guard++) {
+			const focus = this.focus();
+			if (!focus) return;
+			const { active, owned } = focus;
+			const reqs = this.requirementsOfRun()!;
+			let why: string | undefined;
+			if (owned.length) {
+				await this.runTestsFor(active, owned);
+				if (this.successfulMutations > 0 && this.coveredRequirementsNotMet(active).length === 0) why = `${owned.join(", ")} ${owned.length === 1 ? "is" : "are"} shown met by the harness's checks on the current code`;
+			} else if (!active.covers?.includes("done") && this.groundworkWritten(active)) {
+				why = "its code is written and the build passes; the tasks after it show it works";
+			} else if (active.covers?.length && active.covers.every((r) => reqs.status[r]?.status === "met")) {
+				why = "everything it covers is shown met";
+			}
+			if (!why) return;
+			if (active.status !== "in_progress" && checkTransition(this.state.ledger, active.id, "in_progress").ok) await this.emit({ type: "task.updated", id: active.id, to: "in_progress" });
+			await this.emit({ type: "task.updated", id: active.id, to: "done", reason: `${PROVEN} ${why}` });
+			await this.advanceBoard();
+		}
+	}
+
+	/** The edit the harness last ran the project's tests for. */
+	private testedAtEdit = -1;
+
+	/** When only the tests can still show what the active task owns, the harness runs them, once per change: the model
+	 *  need not spend a turn asking for a run it always has to make (csv-nemotron-r41: ten turns on `mvn test passes`). */
+	private async runTestsFor(task: Task, owned: readonly string[]): Promise<void> {
+		const ctx = this.checkContext();
+		if (!this.deps.verifier || this.successfulMutations === 0 || ctx.lastEditSeq < 0 || this.testedAtEdit === ctx.lastEditSeq) return;
+		const tasks = this.liveRunTasks();
+		const open = this.requirementsOfRun()!.items
+			.filter((r) => owned.includes(r.id))
+			.map((r) => judgeRequirement(r, tasks, ctx))
+			.filter((v) => v.status !== "met")
+			.map((v) => v.checks.filter((c) => c.verdict.status !== "met").map((c) => c.check));
+		const byTests = (c: CompletionCheck) => (c.kind === "test" ? ctx.readFile(c.file) !== undefined : c.kind === "build" && runsTests(c.command));
+		if (!open.length || !open.every((cs) => cs.length > 0 && cs.every(byTests))) return;
+		if (ctx.runs.some((r) => r.seq > ctx.lastEditSeq && runsTests(r.command))) return;
+		const named = open.flat().find((c) => c.kind === "build");
+		const command = (named?.kind === "build" ? named.command : undefined) ?? this.deps.projectTestCommand?.() ?? (this.deps.workspaceRoot ? detectProjectTestCommand(this.deps.workspaceRoot) : undefined);
+		if (!command) return;
+		this.testedAtEdit = ctx.lastEditSeq;
+		const verdict = await this.deps.verifier.check({ ...task, acceptance: { kind: "command", command } });
+		await this.emit({ type: "verifier.result", taskId: task.id, ok: verdict.ok, detail: verdict.ok ? `the harness ran \`${command}\`: all tests pass` : verdict.detail.slice(0, 8000), command });
+		await this.refreshRequirements();
+	}
+
+	/** The files its steps name were written since the plan, or, when they name none, some source since it began. */
+	private groundworkWritten(task: Task): boolean {
+		const { writes, runs } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		const mine = writes.filter((w) => w.seq > (task.createdSeq ?? 0) && isSourceEditPath(w.path));
+		const lastGreen = Math.max(-1, ...runs.filter((r) => r.ok && !r.masked).map((r) => r.seq));
+		if (!mine.length || mine.at(-1)!.seq > lastGreen) return false;
+		const base = (p: string) => p.split("/").pop()!;
+		const named = [...new Set(task.steps.flatMap((s) => [s.signal?.path ?? "", ...s.text.split(/[\s`"'(),]+/)]).filter((w) => languageOf(w)?.inspect).map(base))];
+		if (named.length) return named.every((n) => mine.some((w) => base(w.path) === n));
+		return mine.some((w) => w.seq > (task.startedSeq ?? 0));
+	}
+
+	/** What the active task has to show for its rounds. Edits alone are not progress; a requirement met for the first
+	 *  time, a check that passes, a new file, fewer errors, fewer failing tests or fewer missing lines are. */
+	private taskProgress(active: Task, owned: readonly string[]): TaskProgress {
+		const reqs = this.requirementsOfRun();
+		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		const mine = Object.entries(reqs?.checks ?? {}).filter(([k]) => k.split("#")[0] === active.id).map(([, r]) => r);
+		const commands = new Set(mine.map((r) => r.command));
+		const passed = new Set((reqs?.checkHistory ?? []).filter((h) => h.ok && commands.has(h.command)).map((h) => h.command));
+		const down: Record<string, number> = {};
+		for (const r of mine) down[`check ${r.command}`] = r.ok ? 0 : 1 + [...(/(?:^|; )output lacks (.*)$/.exec(r.detail.split("\n")[0]!)?.[1] ?? "").matchAll(/"(?:[^"\\]|\\.)*"/g)].length;
+		const last = runs.filter((r) => !r.masked).at(-1);
+		const rank = last ? rankCheck(last.ok, last.output) : undefined;
+		return {
+			up: {
+				met: Object.keys(reqs?.metAt ?? {}).length,
+				owned: owned.filter((r) => reqs?.metAt?.[r] !== undefined).length,
+				passed: passed.size,
+				...(rank ? { [runsTests(last!.command) ? "tests" : "build"]: rank[0] * 1000 + rank[1] } : {}),
+				files: new Set(writes.filter((w) => w.seq > (active.createdSeq ?? 0)).map((w) => w.path)).size,
+			},
+			down,
+		};
+	}
+
+	/** A task that has not moved for several rounds is set aside while other work is open, so one problem cannot use the
+	 *  whole budget (nemotron adv-v10-plan-r29 T8-T25, r32 T17-T32). The run's files go back to the last good text when
+	 *  the build is broken or a requirement was lost: the next task starts from code that works. */
+	private async setAsideWhenStuck(builtNow: boolean, green: boolean): Promise<void> {
+		const focus = this.focus();
+		if (!focus || this.successfulMutations === 0) return;
+		const { active, owned } = focus;
+		const turn = this.state.counters.turns;
+		const now = this.taskProgress(active, owned);
+		if (this.taskMark?.id !== active.id) {
+			this.taskMark = { id: active.id, best: now, turn, rounds: 0 };
+			return;
+		}
+		const { best, moved } = foldProgress(this.taskMark.best, now);
+		this.taskMark.best = best;
+		if (moved) {
+			this.taskMark.turn = turn;
+			this.taskMark.rounds = 0;
+			return;
+		}
+		if (builtNow) this.taskMark.rounds++;
+		const { rounds } = this.taskMark;
+		const idle = turn - this.taskMark.turn;
+		if (rounds < STUCK_ROUNDS && idle < STUCK_TURNS) return;
+		const next = (active.parkedTimes ?? 0) < MAX_SET_ASIDE ? otherWork(this.state.ledger, active.id, this.deps.runId) : undefined;
+		if (!next) {
+			if (rounds < STUCK_ROUNDS * GIVE_UP_FACTOR && idle < STUCK_TURNS * GIVE_UP_FACTOR) return;
+			this.taskMark = undefined;
+			const reason = `no progress on "${active.title}" in ${rounds} rounds of edits and ${idle} turns`;
+			await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}, and no other open task to go on with. The run is paused.` });
+			await this.askToContinue(reason, `The agent is stuck on "${active.title}": ${this.stuckOn(active, owned)}`, "Keep going?");
+			return;
+		}
+		const stuckOn = this.stuckOn(active, owned);
+		if (!(await this.restoreSafePoint(green))) return;
+		// Both sides of the swap are durable: the reason is what the model reads now, and what it is reminded of on return.
+		await this.emit({ type: "task.updated", id: active.id, to: "pending", reason: `${SET_ASIDE} ${rounds} rounds of edits and ${idle} turns did not move it. ${stuckOn}` });
+		if (next.parked && this.state.ledger.tasks[next.id]?.status === "pending") await this.emit({ type: "task.updated", id: next.id, to: "in_progress" });
+		this.taskMark = undefined;
+		await this.advanceBoard();
+	}
+
+	/** The failure a stuck task stands on, in one line. */
+	private stuckOn(active: Task, owned: readonly string[]): string {
+		const { runs } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		const last = runs.filter((r) => !r.masked).at(-1);
+		const err = last && !last.ok ? buildErrors(last.output)[0] : undefined;
+		if (err) return `The build failed: ${err.path.split("/").pop()} line ${err.line}, ${err.message}.`;
+		const reqs = this.requirementsOfRun();
+		const failing = Object.entries(reqs?.checks ?? {}).find(([k, r]) => k.split("#")[0] === active.id && !r.ok)?.[1];
+		if (failing) return `Its check still fails: ${failing.detail.split("\n")[0]!.slice(0, 200)}.`;
+		const open = owned.find((r) => reqs?.status[r]?.status !== "met");
+		return open ? `${open} is not shown met: ${(reqs?.status[open]?.reason ?? "no passing check").slice(0, 200)}.` : "Its steps are still open.";
+	}
+
+	/** Leaves the files in a state the next task can build on. False when that is not possible: the build is broken and
+	 *  no earlier good text brings it back, so the task keeps the run. */
+	private async restoreSafePoint(green: boolean): Promise<boolean> {
+		const root = this.deps.workspaceRoot;
+		const status = this.requirementsOfRun()?.status ?? {};
+		const lost = [...this.safeMet].filter((id) => status[id]?.status === "unmet");
+		if (green && !lost.length) return true;
+		if (!root || !this.safePoint.size || !this.deps.postEditCheck) return green;
+		const before = new Map<string, string | undefined>();
+		const change = (p: string, text: string | undefined): void => {
+			before.set(p, readWorkspaceText(root, p));
+			const abs = path.join(root, p);
+			if (text === undefined) rmSync(abs, { force: true });
+			else writeFileSync(abs, text);
+		};
+		for (const [p, text] of this.safePoint) if (readWorkspaceText(root, p) !== text) change(p, text);
+		// A file the run made since, and never got to build, goes too; its text stays in the log.
+		const created = this.createdByRun();
+		for (const p of this.builtPaths) if (!this.safePoint.has(p) && created.has(p) && readWorkspaceText(root, p) !== undefined) change(p, undefined);
+		if (!before.size) return green;
+		const started = Date.now();
+		const again = await this.deps.postEditCheck().catch(() => undefined);
+		if (!again?.ok) {
+			for (const [p, text] of before) {
+				if (text === undefined) rmSync(path.join(root, p), { force: true });
+				else writeFileSync(path.join(root, p), text);
+			}
+			return green;
+		}
+		const removed = [...before.keys()].filter((p) => !this.safePoint.has(p));
+		const restored = [...before.keys()].filter((p) => this.safePoint.has(p));
+		await this.logOwnChange(restored.map((p) => [p, before.get(p), this.safePoint.get(p)!]), removed);
+		for (const p of removed) this.builtPaths.delete(p);
+		this.harnessRed.set("build", false);
+		await this.emit({ type: "harness.check", check: "build", files: [...before.keys()], ...(again.command ? { command: again.command } : {}), ok: true, durationMs: Date.now() - started });
+		const cause = green ? `a later edit took away ${lost.join(", ")}` : "the build was failing";
+		await this.emit({
+			type: "steer.note",
+			rule: "task.restored",
+			text: `Because ${cause}, the harness put the files back to the last text that built with every met requirement in place${restored.length ? `: ${restored.join(", ")}` : ""}.${removed.length ? ` ${removed.join(", ")}, made since then, ${removed.length === 1 ? "was" : "were"} taken out.` : ""} The build passes on it. Edits made after that point are not in the files.`,
+		});
+		await this.runRequirementRunChecks("all");
+		await this.refreshRequirements();
+		return true;
+	}
+
+	private createdByRun(): Set<string> {
+		const inputs = toolInputsByCallId(this.state);
+		const out = new Set<string>();
+		for (const m of this.state.messages) {
+			const p = m.kind === "tool" && m.ok && WRITE_ISH.has(m.name) && m.output.startsWith("Created ") ? (inputs.get(m.callId) as { path?: unknown } | undefined)?.path : undefined;
+			if (typeof p === "string") out.add(normWorkspacePath(p, this.deps.workspaceRoot));
+		}
+		return out;
+	}
+
+	/** The harness's own file changes, logged like any other so Working files shows the new text and earlier reads go stale. */
+	private async logOwnChange(restored: ReadonlyArray<readonly [string, string | undefined, string]>, removed: readonly string[]): Promise<void> {
+		const root = this.deps.workspaceRoot;
+		const seen = await this.deps.workspaceObserver?.observe([...restored.map(([p]) => p), ...removed], this.observeContentCap()).catch(() => [] as import("./policies/workspace").FileObservation[]) ?? [];
+		const hashes = new Map<string, string>();
+		for (const o of seen) {
+			const key = normWorkspacePath(o.path, root);
+			this.observedHashes.set(key, o.exists ? o.hash ?? null : null);
+			if (o.exists && o.hash) hashes.set(key, o.hash);
+			if (o.exists && typeof o.content === "string") this.observedText.set(key, o.content);
+			else this.observedText.delete(key);
+		}
+		this.stateEpoch++;
+		await this.emit({
+			type: "workspace.changed",
+			by: "harness",
+			changes: [
+				...restored.map(([p, prior, text]) => ({ path: p, kind: "modified" as const, ...(hashes.has(p) ? { hash: hashes.get(p)! } : {}), content: text, ...(prior !== undefined ? lineStats(prior, text) : {}) })),
+				...removed.map((p) => ({ path: p, kind: "deleted" as const })),
+			],
+		});
+	}
+
 	/** Java files changed in the current tool batch, awaiting the one combined build. */
 	private pendingBuildFiles = new Set<string>();
 
 	/** Runs the project's compile check once over everything the batch changed. Silent when it passes, so
 	 *  a green build costs no model tokens; a failure becomes one steer note naming the first errors. */
 	private async flushPostEditBuild(): Promise<void> {
+		const built = [...this.pendingBuildFiles];
+		await this.buildPending();
+		await this.settleTask(built);
+	}
+
+	private async buildPending(): Promise<void> {
 		const files = [...this.pendingBuildFiles];
 		this.pendingBuildFiles = new Set();
 		if (!files.length || !this.deps.postEditCheck) return;
@@ -7909,7 +8187,7 @@ export class HarnessLoop {
 		// The invariant enforces verification only where a criterion exists.
 		const unverified = tasksOfRun(ledger, this.deps.runId).filter((id) => {
 			const t = ledger.tasks[id];
-			return t?.status === "done" && t.acceptance.kind !== "none" && !ledger.verified.includes(id);
+			return t?.status === "done" && t.acceptance.kind !== "none" && !ledger.verified.includes(id) && !t.evidence.some((e) => e.startsWith(PROVEN));
 		});
 		if (unverified.length && this.behavior.boardControl !== "none") throw new Error(`invariant: done without a passing check: ${unverified.join(", ")}`);
 		this.enter("Done");
