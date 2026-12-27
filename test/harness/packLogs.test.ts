@@ -28,8 +28,11 @@ it("packs the failing logs, the report and the project, without dot files or bui
 	for (const p of ["proj/pom.xml", "proj/src/A.java", "proj/.env", "proj/.git/config.md", "proj/target/B.java", "proj/notes.bin"]) put(p, "x");
 	expect(projectFiles(path.join(root, "proj")).sort()).toEqual(["pom.xml", "src/A.java"]);
 	const out = path.join(root, "failed-logs.zip");
-	const r = packLogs({ out, report: put("report.md", "r"), kinds: new Map([["k", ["m/r1", "m/gone"]]]), fileOf: new Map([["m/r1", put("logs/r1.jsonl", "{}\n")]]), project: path.join(root, "proj") });
+	const r = packLogs({ out, report: put("report.md", "r"), kinds: new Map([["k", ["m/r1", "m/gone"]]]), fileOf: new Map([["m/r1", put("logs/r1.jsonl", `{"type":"user.input","text":"go"}\n{"type":"model.wire","body":"model.wire"}\n{"type":"tool.finished","output":"says \\"type\\":\\"model.wire\\", here"}\n`)]]), project: path.join(root, "proj") });
 	expect(r).toMatchObject({ logs: 1, of: 2, projectFiles: 2 });
 	const names = execFileSync("unzip", ["-Z1", out], { encoding: "utf8" }).split("\n").filter((n) => n && !n.endsWith("/")).sort();
-	expect(names).toEqual(["logs/m/r1/session.jsonl", "project/pom.xml", "project/src/A.java", "report.md"]);
+	expect(names).toEqual(["logs.tar.xz", "project/pom.xml", "project/src/A.java", "report.md"]);
+	execFileSync("unzip", ["-q", out, "logs.tar.xz", "-d", root]);
+	const log = execFileSync("tar", ["-xJOf", path.join(root, "logs.tar.xz"), "logs/m/r1/session.jsonl"], { encoding: "utf8" });
+	expect(log.trim().split("\n").map((l) => JSON.parse(l).type)).toEqual(["user.input", "tool.finished"]);
 });

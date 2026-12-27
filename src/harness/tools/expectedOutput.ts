@@ -48,7 +48,7 @@ export function programRules(texts: readonly string[]): ProgramRules {
 		top: /--top=N keeps (?:only )?the first N rows/i.test(all),
 		...(csvHeader ? { csvHeader } : {}),
 		...(summary ? { summary } : {}),
-		noArgsDefault: /with no arguments it uses/i.test(all),
+		noArgsDefault: /with no arguments? it uses/i.test(all),
 		reportDropped: /number of dropped duplicates is reported/i.test(all),
 	};
 }
@@ -220,7 +220,12 @@ export function rowPrefixes(
  *  expected "Hello World!" from the no-argument run; the request never asks for it, the rewritten main no longer
  *  printed it, and r1 read not met on it at T16, T25, T26 and T29). */
 export function unprintedExpects(expect: readonly string[], output: string, request: string, command: string, isData: (e: string) => boolean): string[] {
-	const stated = (e: string) => request.toLowerCase().includes(e.trim().toLowerCase()) || command.split(/\s+/).includes(e.trim());
+	// The request states it as output: quoted, or in a sentence about what is printed or reported. A word that only says
+	// how to do it ("sorts by reponame case-insensitively") is printed by nothing, and held r4 open whatever the code did
+	// (nemotron adv-v10-plan-r23 expected "case-insensitive" from the --sort=name run).
+	const sentences = request.split(/(?<=[.;:!?])\s+|\n/).map((x) => x.toLowerCase());
+	const asOutput = (e: string) => sentences.some((x) => x.includes(e) && (/\b(?:message|report|error|warn|stderr|stdout|print|output|show|say)/.test(x) || new RegExp(`["'\`][^"'\`]*${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(x)));
+	const stated = (e: string) => asOutput(e.trim().toLowerCase()) || command.split(/\s+/).includes(e.trim());
 	return expect.filter((e) => !output.includes(e) && (isData(e) || !stated(e)));
 }
 

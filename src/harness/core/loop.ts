@@ -93,7 +93,7 @@ import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
-import { collapseGaps, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
+import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
 import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, type BuildError, type CodeFinding } from "../../languages";
@@ -1689,7 +1689,9 @@ export class HarnessLoop {
 		const split = splitPlan(reqs.items, tasks, mint, (text) => asksForTests(text) || isTestWritingStep(text), isTestWritingStep, this.mainClassFile());
 		const normalized = split.tasks.map((t) => ({ ...t, steps: t.steps.map((st, i) => (st.id ? st : { id: `s${i + 1}`, text: st.text, status: "pending" as const, callIds: [] })) })) as Task[];
 		// Facts the harness can supply itself: expected output as the existing code prints it, and the request's own example as a check.
-		const factual = this.factualCheckRepairs(reqs.items, normalized, mint);
+		const failable = dropUnfailable(normalized);
+		split.repairs.push(...failable.repairs);
+		const factual = this.factualCheckRepairs(reqs.items, failable.tasks, mint);
 		const named = repairClassNames(factual.tasks, declared);
 		const splitTasks = named.tasks;
 		split.repairs.push(...named.repairs);
@@ -1878,7 +1880,7 @@ export class HarnessLoop {
 			const run = runProgramCommand(root, files);
 			const rows = sim.rowsOf(sim.defaultInput);
 			const printed = rows ? rows.rows.map((r) => renderRow(sim.fmt, r.values)).filter((x): x is string => !!x) : [];
-			const covers = requirements.find((r) => r.id !== "done" && /no arguments/i.test(r.text))?.id;
+			const covers = requirements.find((r) => r.id !== "done" && /no arguments?\b/i.test(r.text))?.id;
 			if (run && printed.length && covers && !out.some((t) => (t.checks ?? []).some((c) => c.kind === "run" && runsWithoutArgs(c.command, sim.main) && printed.every((p) => c.expect.includes(p))))) {
 				const id = mint("noargs");
 				const template = out[0];
@@ -1938,12 +1940,21 @@ export class HarnessLoop {
 		});
 	}
 
+	/** The one requirement a check shows. A run with no arguments shows the one about running without any: it has no flag
+	 *  and no quoted text to tell by. */
+	private judgedBy(check: CompletionCheck, covered: Parameters<typeof checkRequirement>[1]): string | undefined {
+		const root = this.deps.workspaceRoot;
+		const main = check.kind === "run" && covered.length > 1 && root ? mainClass(root, workspaceFiles(root)) : undefined;
+		const none = main && check.kind === "run" && runsWithoutArgs(check.command, main) ? covered.find((r) => r.id !== "done" && /\bno arguments?\b/i.test(r.text)) : undefined;
+		return none?.id ?? checkRequirement(check, covered);
+	}
+
 	/** Each run check judges one requirement: the plan's own checks get the one they show. */
 	private tagChecks(requirements: ReadonlyArray<{ id: string; text: string }>, tasks: Task[]): Task[] {
 		return tasks.map((t) => {
 			const covered = requirements.filter((r) => t.covers?.includes(r.id)).map((r) => ({ id: r.id, text: r.text, checks: (r as { checks?: readonly string[] }).checks ?? [] }));
 			if (!t.checks?.some((c) => c.kind === "run" && !c.for) || covered.length < 2) return t;
-			const checks = t.checks.map((c) => (c.kind === "run" && !c.for ? (((id) => (id ? { ...c, for: id } : c))(checkRequirement(c, covered))) : c));
+			const checks = t.checks.map((c) => (c.kind === "run" && !c.for ? (((id) => (id ? { ...c, for: id } : c))(this.judgedBy(c, covered))) : c));
 			// Never leave a covered requirement with no check that judges it, here or on another task that covers it. Then one
 			// check stays shared, and the others keep their tags: all of them once lost theirs for the sake of one
 			// requirement, and r4, r5 and r6 failed together (nemotron adv-rules-minimal-r36-a).
@@ -2055,7 +2066,13 @@ export class HarnessLoop {
 			// the requirement names, and each count it says is reported, needs a check of its own.
 			// A check made for another requirement does not judge this one, whatever its output also holds: the summary line
 			// was only on the sort's check, so nothing judged the summary's own requirement.
-			const runs = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run" && (!c.for || c.for === req.id)));
+			const runs = covering.flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => {
+				if (c.kind !== "run") return false;
+				// The plan's own checks get their tag after this step, so the one they would get counts here: a --sort check that
+				// expects the whole output holds the summary line too, and left the summary with no check (adv-rules-minimal-r36-a).
+				const judges = c.for ?? this.judgedBy(c, requirements.filter((x) => t.covers?.includes(x.id)).map((x) => ({ id: x.id, text: x.text, checks: (x as { checks?: readonly string[] }).checks ?? [] })));
+				return !judges || judges === req.id;
+			}));
 			const uses = (flag: string) => runs.some((c) => c.command.includes(flag));
 			const made: Array<CompletionCheck | undefined> = [];
 			if (/--sort=size/.test(req.text) && sim.rules.sortSize && sim.rules.top && !uses("--sort=size")) made.push(check([...inputs, "--sort=size", "--top=1"], rowsOnly));
@@ -2064,6 +2081,9 @@ export class HarnessLoop {
 			if (/--format=csv/.test(req.text) && sim.rules.csvHeader && !uses("--format=csv")) made.push(check([...inputs, "--format=csv"], (r) => r.stdout));
 			const summaryHead = sim.rules.summary?.split("<")[0]!.trim();
 			if (summaryHead && req.text.includes(summaryHead) && !runs.some((c) => c.expect.some((e) => e.toLowerCase().startsWith(summaryHead.toLowerCase()) && /\d/.test(e)))) made.push(check([...inputs], (r) => r.stdout.slice(-1)));
+			// A requirement about reading CSV by its header: the request's CSV input, with the rows it must print. The example
+			// runs it too, but for "done means"; r3 of the CSV request had no check of its own (ab2-full, ab2-minimal).
+			if (/\bcsv\b/i.test(req.text) && /\bheader (?:row|name)/i.test(req.text) && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([...inputs], rowsOnly));
 			// The request says the count is reported, not how: the check asks for "<N> duplicate", which every plain
 			// wording carries ("Dropped 1 duplicate", "1 duplicate githuburl dropped"), and the note states it up front.
 			if (sim.rules.dedupe && sim.rules.reportDropped && /appears again is dropped/i.test(req.text)) {
@@ -2076,7 +2096,7 @@ export class HarnessLoop {
 			if (/\.xlsx\b/i.test(req.text) && sim.defaultInput && /\.xlsx$/i.test(sim.defaultInput) && !runs.some((c) => /\.xlsx\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([sim.defaultInput], rowsOnly));
 			// "Any other extension is a clear error with non-zero exit": a path with an extension the request does not
 			// name, expected to fail and to name the path (r25: the eval runs one, the plan never did).
-			if (/\bother extension\b/i.test(req.text) && /non-?zero exit/i.test(req.text)) {
+			if (/\bother extension\b/i.test(req.text) && /non-?zero exit|\bexits? (?:with )?(?:a )?non-?zero/i.test(req.text)) {
 				const known = new Set([...req.text.matchAll(/\.([a-z0-9]{2,5})\b/gi)].map((m) => m[1]!.toLowerCase()));
 				const odd = (arg: string) => { const ext = /\.([a-z0-9]+)$/i.exec(arg)?.[1]?.toLowerCase(); return !!ext && !known.has(ext); };
 				if (!runs.some((c) => (programArgs(c.command, sim.main) ?? []).some(odd))) {

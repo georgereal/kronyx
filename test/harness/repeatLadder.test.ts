@@ -226,3 +226,8 @@ describe("the round count holds over a long run", () => {
 		expect(differs(said), said.map((x) => x.slice(0, 130)).join("\n")).not.toContain(false);
 	});
 });
+
+it("the whole file is asked for every third failed build, not every time (adv-pkg-r41: ten requests in a row)", () => {
+	const whole = run({ rounds: 9, build: true }).map((s) => /Send the whole file once/.test(s));
+	expect(whole).toEqual([false, false, true, false, false, true, false, false, true]);
+});

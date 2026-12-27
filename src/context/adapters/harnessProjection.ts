@@ -2352,10 +2352,10 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 		if (!lastRun || lastRun.ok) return undefined;
 		const builds = roundBuilds(runs.filter((x) => !x.masked));
 		const rounds = roundsOf(builds.map((x) => ({ seq: x.seq, failure: x.ok ? undefined : buildFailure(x.output) })), edits);
-		// Two of failedBuildMove's own approaches first appear at the third failed build ("replace only the line the
-		// error names", "send the whole file once"). There they are the new approach, and the block comes a round later.
-		const green = builds.map((x) => x.ok).lastIndexOf(true);
-		const newAtThree = / has stayed through /.test(core) || (/ builds in a row, and range edits/.test(core) && roundsOf(builds.slice(green + 1).map((x) => ({ seq: x.seq, failure: "red" })), edits) === rounds);
+		// "Send the whole file" comes every third failed build: that round's new approach.
+		if (/ builds in a row, with small edits/.test(core)) return undefined;
+		// "Replace only the line the error names" first appears at the third failed build; the block comes a round later.
+		const newAtThree = / has stayed through /.test(core);
 		if (rungFor(rounds - (newAtThree ? 1 : 0), false) !== "block") return undefined;
 		const first = buildErrors(lastRun.output)[0]!;
 		const file = held.find((f) => f.path.split("/").pop() === first.path.split("/").pop());
@@ -3336,9 +3336,11 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 		let streak = 0;
 		const rounds = roundBuilds(runs);
 		for (let i = rounds.length - 1; i >= 0 && !rounds[i]!.ok && !rounds[i]!.masked; i--) streak++;
-		const wholeFile = streak >= 3 ? distinct[0]!.path.split("/").pop() : undefined;
+		// Once, then again every third round: a model that keeps sending small edits is not moved by the same order, and was
+		// given it ten requests in a row while its errors changed (nemotron adv-pkg-r41). The error list serves in between.
+		const wholeFile = streak >= 3 && streak % 3 === 0 ? distinct[0]!.path.split("/").pop() : undefined;
 		const head = wholeFile
-			? `Next: ${cmd} has failed ${streak} builds in a row, and range edits keep breaking ${wholeFile}. Send the whole file once with write_file, with every fix below applied, then build again:`
+			? `Next: ${cmd} has failed ${streak} builds in a row, with small edits to ${wholeFile} in between. Send the whole file once with write_file, with every fix below applied, then build again:`
 			: `Next: ${cmd} failed with ${distinct.length} errors. Fix them all in one edit call (edit_file takes several edits; replace_lines takes a line range; each the smallest change), then build again:`;
 		return `${head}\n${shown.join("\n")}${more}${stuck}${excerpt}`;
 	}

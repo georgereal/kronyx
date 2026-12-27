@@ -88,3 +88,11 @@ it("the request a model gets holds one instruction; the log keeps the note", () 
 	expect(JSON.stringify(state.messages)).toContain("pick a different mechanism");
 	expect(events.reduce(reduce, initialState()).lastSeq).toBe(4);
 });
+
+it("the harness goes on speaking after build output and numbered lines", () => {
+	const note = "The build failed after this round of edits (A.java):\n[ERROR] /w/A.java:[2,3] cannot find symbol\n  2| foo();\n   ⋮\nFix all 3 errors in one edit_file call (it takes several edits; each the smallest change), then the build will be rerun.";
+	const { facts, orders } = splitOrders(note);
+	expect(facts).toContain("[ERROR] /w/A.java:[2,3] cannot find symbol\n  2| foo();");
+	expect(facts).not.toContain("Fix all 3 errors");
+	expect(orders.join(" ")).toContain("Fix all 3 errors");
+});

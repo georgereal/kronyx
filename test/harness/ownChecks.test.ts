@@ -10,6 +10,7 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { project } from "../../src/harness/core/projections";
 import { repairClassNames } from "../../src/harness/planning/planChecks";
+import { unprintedExpects } from "../../src/harness/tools/expectedOutput";
 import { asksForTests } from "../../src/harness/tools/requirementCheck";
 import { judgeRequirement } from "../../src/harness/tools/completionChecks";
 import { resolveRunControl } from "../../src/harness/control/resolve";
@@ -133,6 +134,40 @@ describe("one requirement without a check does not untag the others", () => {
 		const plan = [{ ...t1, covers: ["r1", "r2", "r3"], checks: [t1!.checks[1]] }, { ...t1, id: "t2", title: "Options" }];
 		const tasks = await board(plan);
 		for (const id of ["r4", "r5", "r6"]) expect(tasks.flatMap((t) => t.checks ?? []).some((c) => c.kind === "run" && c.for === id), id).toBe(true);
+	});
+});
+
+describe("found by replaying the recorded plans", () => {
+	it("a sort check that expects the whole output does not stand in for the summary (adv-rules-minimal-r36-a)", async () => {
+		const plan = [{ ...ONE_TASK[0]!, checks: [ONE_TASK[0]!.checks[0], { ...ONE_TASK[0]!.checks[1], expect: ["not-a-size"] }] }];
+		const own = runsFor(await board(plan), "r6");
+		expect(own.flatMap((c) => c.expect).some((e) => /^Processed \d/.test(e))).toBe(true);
+	});
+	it("a check that cannot fail is removed, and its class name does not matter (adv-nemotron-v10-plan-r23)", async () => {
+		const plan = [{ ...ONE_TASK[0]!, checks: [...ONE_TASK[0]!.checks, { kind: "run", command: `${JAVA} x.Estimerr repos.csv 2>&1 | grep -i error || true`, expect: [] }] }];
+		const all = (await board(plan)).flatMap((t) => t.checks ?? []);
+		expect(JSON.stringify(all)).not.toContain("|| true");
+	});
+	it("a word that only says how is not expected output", () => {
+		const request = "--sort=name sorts by reponame case-insensitively. A bad row is reported on stderr as malformed. The header is `githuburl`.";
+		expect(unprintedExpects(["case-insensitive", "malformed", "githuburl"], "alpha\nbeta", request, "java x.E a.csv --sort=name", () => false)).toEqual(["case-insensitive"]);
+	});
+	it("the older CSV request: no argument, and CSV by header, each have their own check (ab2-full-r1)", async () => {
+		mkdirSync(path.join(root, "data"));
+		writeFileSync(path.join(root, "data/in.csv"), "githuburl,reponame,filesize\nhttps://g/zed,zed,1 KB\n");
+		writeFileSync(path.join(root, "src/main/java/x/Config.java"), 'package x;\npublic class Config { public static final String DEFAULT_INPUT = "data/in.csv"; }\n');
+		writeFileSync(path.join(root, MAIN), "package x;\npublic class Estimator {\n  public static void main(String[] args) { new Reader().read(Config.DEFAULT_INPUT); }\n}\n");
+		const task = `Add CSV input. Reader.java stays unchanged. Requirements:
+1. Estimator.main accepts an optional input path as its first CLI argument; with no argument it uses Config.DEFAULT_INPUT exactly as today.
+2. CSV files have a header row with the columns githuburl, reponame, filesize, matched by header name case-insensitively.
+3. Any other extension prints a clear error message and exits non-zero.
+Done means: running the program on repos.csv prints the expected rows.`;
+		const plan = [{ id: "t1", title: "CSV", acceptance: { kind: "none" }, covers: ["r1", "r2", "r3"], steps: [STEP], checks: [{ kind: "run", command: `${JAVA} x.Estimator`, expect: ["Hello World!"] }] }];
+		const tasks = await board(plan, task);
+		expect(JSON.stringify(tasks)).not.toContain("Hello World!");
+		expect(runsFor(tasks, "r1").flatMap((c) => c.expect).join()).toContain("zed");
+		expect(runsFor(tasks, "r2").map((c) => c.command).join()).toContain("repos.csv");
+		expect(runsFor(tasks, "r3").map((c) => [c.command.split(" ").pop(), c.exit])).toContainEqual(["input.txt", "nonzero"]);
 	});
 });
 

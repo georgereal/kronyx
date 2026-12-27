@@ -78,7 +78,12 @@ function orderAfterColon(sentence: string): number {
 }
 
 /** Where quoted file text or program output begins: nothing past it is the harness speaking. */
-const QUOTED_FROM = /^(?:Current content of |<<<|Working-files copy|\s*>?\s*\d+\| |\[original command output follows\]|--- |```|\[ERROR\])/;
+const QUOTED_FROM = /^(?:Current content of |<<<|Working-files copy|\[original command output follows\]|--- |```)/;
+
+/** A numbered file line, the `⋮` between two ranges, or a line of build output: quoted on its own. The harness goes on
+ *  speaking after it ("Fix all 3 errors in one edit call" closed 365 recorded build notes, unseen, because the first
+ *  `[ERROR]` was read as the end of its words). */
+const QUOTED_LINE = /^\s*(?:>?\s*\d+\| ?|⋮|\[(?:ERROR|WARNING|INFO)\])/;
 
 /** `text` split into what it states and what it orders. An order `keep` rewords stays among the facts. */
 export function splitOrders(text: string, keep?: (order: string) => string | undefined): { facts: string; orders: string[] } {
@@ -87,7 +92,7 @@ export function splitOrders(text: string, keep?: (order: string) => string | und
 	const own = cut < 0 ? lines : lines.slice(0, cut);
 	const orders: string[] = [];
 	const kept = own.flatMap((line) => {
-		if (!line.trim()) return [line];
+		if (!line.trim() || QUOTED_LINE.test(line)) return [line];
 		const facts = sentencesOf(line).flatMap((s) => {
 			if (!isOrder(s)) {
 				// "r4 has no check with --sort: add a run check that passes it." states, then orders.

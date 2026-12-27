@@ -66,6 +66,22 @@ export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlyS
 	return out;
 }
 
+/** The plan without checks that pass whatever the program does: no expected output, and an exit code thrown away
+ *  (`… | grep -i error || true`, nemotron adv-v10-plan-r23). The requirement it stood for then counts as unchecked, so
+ *  the harness gives it a real one. */
+export function dropUnfailable<T extends PlanTask>(tasks: readonly T[]): { tasks: T[]; repairs: string[] } {
+	const repairs: string[] = [];
+	const out = tasks.map((t) => {
+		const checks = t.checks?.filter((c) => {
+			const never = c.kind === "build" && /(?:\|\||;)\s*(?:true|:|exit 0)\s*$/.test(c.command);
+			if (never) repairs.push(`${t.id}'s check \`${c.command.length > 120 ? `…${c.command.slice(-117)}` : c.command}\` passes whatever the program does, so the harness removed it.`);
+			return !never;
+		});
+		return checks && checks.length !== t.checks!.length ? { ...t, checks } : t;
+	});
+	return { tasks: out, repairs };
+}
+
 /** The same checks with a misspelt class replaced by the one the workspace declares, when exactly one is close and no
  *  step of the plan writes a class of that name. The harness knows the right name, so the model is not asked for it. */
 export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declared: ReadonlySet<string>): { tasks: T[]; repairs: string[] } {
@@ -73,10 +89,10 @@ export function repairClassNames<T extends PlanTask>(tasks: readonly T[], declar
 	const stepText = tasks.flatMap((t) => t.steps.map((s) => s.text)).join("\n");
 	const fixed = new Map<string, string>();
 	const out = tasks.map((t) => {
-		if (!t.checks?.some((c) => c.kind === "run")) return t;
+		if (!t.checks?.some((c) => c.kind !== "test")) return t;
 		let changed = false;
 		const checks = t.checks.map((c) => {
-			if (c.kind !== "run") return c;
+			if (c.kind === "test") return c;
 			const simple = programStartedBy(c.command)?.name;
 			if (!simple || declared.has(simple) || written.has(simple) || programStartedBy(c.command)!.language.extensions.some((e) => new RegExp(`\\b${simple}\\${e}\\b`).test(stepText))) return c;
 			// Three letters in a long name (`ThreadEstimerr`); never four, which is the word `Test`.

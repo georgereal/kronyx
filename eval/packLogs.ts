@@ -49,26 +49,33 @@ export function projectFiles(root: string): string[] {
 /** An attachment has to fit in a chat. */
 const MAX_ZIP = 20 * 1024 * 1024;
 
+/** A copy of each request as it went over the wire: more than half of a log, and nothing replays it. */
+const withoutWire = (log: string): string => log.split("\n").filter((l) => !/^\{"type":"model\.wire"|"type":"model\.wire",/.test(l.slice(0, 200))).join("\n");
+
 export interface Packed { file: string; logs: number; of: number; bytes: number; projectFiles: number }
 
 export function packLogs(o: { out: string; report: string; kinds: ReadonlyMap<string, readonly string[]>; fileOf: ReadonlyMap<string, string>; project?: string }): Packed | string {
 	const of = new Set([...o.kinds.values()].flat()).size;
 	const sizeOf = (run: string) => (o.fileOf.has(run) ? statSync(o.fileOf.get(run)!).size : 0);
 	const files = o.project ? projectFiles(o.project) : [];
-	for (let max = 400 * 1024 * 1024; max > 1024 * 1024; max /= 2) {
+	for (let max = 4096 * 1024 * 1024; max > 1024 * 1024; max /= 2) {
 		const dir = mkdtempSync(path.join(tmpdir(), "kronyx-pack-"));
 		try {
 			const runs = pickLogs(o.kinds, sizeOf, max).filter((r) => o.fileOf.has(r));
 			for (const run of runs) {
 				const to = path.join(dir, "logs", run, "session.jsonl");
 				mkdirSync(path.dirname(to), { recursive: true });
-				writeFileSync(to, redact(readFileSync(o.fileOf.get(run)!, "utf8")));
+				writeFileSync(to, redact(withoutWire(readFileSync(o.fileOf.get(run)!, "utf8"))));
 			}
 			for (const f of files) {
 				mkdirSync(path.dirname(path.join(dir, "project", f)), { recursive: true });
 				copyFileSync(path.join(o.project!, f), path.join(dir, "project", f));
 			}
 			copyFileSync(o.report, path.join(dir, "report.md"));
+			// Each request repeats the one before it. zip looks 32 KB back and cannot see that; xz can (51 MB of logs: 10.7 MB as
+			// a zip, 0.35 MB as tar.xz). The zip around it is what a chat accepts.
+			execFileSync("tar", ["-cJf", "logs.tar.xz", "logs"], { cwd: dir, env: { ...process.env, XZ_OPT: "-6 -T0" } });
+			rmSync(path.join(dir, "logs"), { recursive: true, force: true });
 			const zip = path.resolve(o.out);
 			rmSync(zip, { force: true });
 			execFileSync("zip", ["-q", "-r", "-9", zip, "."], { cwd: dir });
