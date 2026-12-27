@@ -687,6 +687,7 @@ The same request also showed: a cause from another failure in Next (r2 lacked "1
 
 - *Imports.* Where a hint names the one class, the harness adds the import and builds again in the same turn (`importsOf`, `Language.addImport`). Four turns there. `Set.of(…)` is a missing import, not a variable near `e`.
 - *Clear edits.* An `old_text` cut at a quote whose `new_text` is the whole corrected line replaces the line (`wholeLineEdit`); a closing `}` line that `new_text` left out is kept when the file parses only with it (`keepClosingBrace`).
+- *A range that starts too late.* T13 sent two lines that stood just above its range again; the brackets added up, so it went in, and T14 to T18 were spent on what it left. `repeatedEdge` refuses two or more such lines, one of them code, and names them.
 - *Where a value goes wrong.* The comparison is a run on another kind of input, not the no-argument run on the same kind, and Next shows the branch that reads the failing kind (`readingBranch`).
 - *One stop rule.* The pause on the sixth identical build error came in the round the task was to be set aside; with other work open it now waits.
 

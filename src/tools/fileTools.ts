@@ -9,7 +9,7 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, keepClosingBrace, meantRange, wholeLineEdit, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, keepClosingBrace, meantRange, repeatedEdge, wholeLineEdit, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { languageOf, type Language, type SyntaxCheck } from "../languages";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
@@ -408,6 +408,14 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				const to = Math.min(lines.length, end + 3);
 				noteView(views, rel, text, from, to);
 				throw new Error(`Nothing was written: new_text ${dupe.where === "first" ? "begins" : "ends"} with \`${dupe.line.trim()}\`, which is already line ${dupe.at} of ${rel}, just ${dupe.where === "first" ? "above" : "below"} lines ${start}-${end}. The file would hold it twice. Remove that line from new_text, or start the range at line ${dupe.at}${dupe.where === "first" ? "" : " / end it at that line"} if you mean to replace it. Lines ${from}-${to} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
+			}
+			const edge = repeatedEdge(lines, replacement, start, end);
+			if (edge) {
+				const from = Math.max(1, edge.from - 2);
+				const to = Math.min(lines.length, Math.max(end, edge.to) + 3);
+				noteView(views, rel, text, from, to);
+				const above = edge.where === "above";
+				throw new Error(`Nothing was written: new_text ${above ? "begins" : "ends"} with lines ${edge.from}-${edge.to} of ${rel}, just ${above ? "above" : "below"} lines ${start}-${end}, so the file would hold them twice. To replace them too, ${above ? `start the range at line ${edge.from}` : `end the range at line ${edge.to}`}; to keep them, leave them out of new_text. Every line in the range goes unless new_text has it.\n${numberedRegion(rel, lines, from, to)}`);
 			}
 			const damage = lineRangeDamage(rel, text, out, lines.slice(start - 1, end).join("\n"), replacement.join("\n"), start, end);
 			if (damage) {

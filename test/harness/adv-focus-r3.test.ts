@@ -11,6 +11,7 @@ import { mismatchCause } from "../../src/harness/tools/valueMismatch";
 import { compileFixHints } from "../../src/languages/java/compileHints";
 import { addImport } from "../../src/languages/java/jdkImports";
 import { createFileTools } from "../../src/tools/fileTools";
+import { repeatedEdge } from "../../src/tools/matching";
 
 const BODY = `class T {
     void a(boolean csv) {
@@ -52,6 +53,18 @@ describe("edits with one reading are made", () => {
 		const r = await edit(old, "// Summary line\n        if (!csv) {\n            double total = sum();\n            print((long) total);\n        }");
 		expect(r.said).toMatch(/the harness kept that line/);
 		expect(r.text).toBe(BODY.replace("print(total);\n        }\n            print(total);\n", "print((long) total);\n        }\n"));
+	});
+});
+
+describe("a range that starts below lines new_text repeats", () => {
+	const FILE = ["// Apply sorting", 'if ("size".equals(mode)) {', "    sortBySize(rows);", "}", "print(rows);", "done();"];
+	it("is seen when the copy is two lines or more, one of them code", () => {
+		expect(repeatedEdge(FILE, ["// Apply sorting", 'if ("size".equals(mode)) {', "    sortDown(rows);", "}"], 3, 4)).toEqual({ where: "above", from: 1, to: 2 });
+		expect(repeatedEdge(FILE, ["check(rows);", "}", "print(rows);", "done();"], 3, 4)).toMatchObject({ where: "below", to: 6 });
+	});
+	it("not for new lines, nor for lines the range replaces itself", () => {
+		expect(repeatedEdge(FILE, ["    sortDown(rows);", "}"], 3, 4)).toBeUndefined();
+		expect(repeatedEdge(FILE, FILE.slice(0, 4), 1, 4)).toBeUndefined();
 	});
 });
 

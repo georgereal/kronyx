@@ -758,6 +758,22 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	return { start: fit.s, end: fit.e, replacement: [...replacement], why: `with lines ${start}-${end} the brackets would not have matched, so lines ${fit.s}-${fit.e}, which your new_text fits, were replaced` };
 }
 
+/** How many lines at the start of new_text are the lines just above the range, or at its end the lines just below it: two
+ *  or more, one of them code, is a range that starts too late or ends too early. The brackets can still add up
+ *  (nemotron adv-focus-r3 T13: `// Apply sorting` and `if ("size".equals(sortMode)) {` written a second time under
+ *  themselves; four refused edits and a task set aside came of it). */
+export function repeatedEdge(lines: readonly string[], replacement: readonly string[], start: number, end: number): { where: "above" | "below"; from: number; to: number } | undefined {
+	const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((l, i) => l.trim() === b[i]!.trim()) && a.some((l) => l.trim().length >= 12 && /\w/.test(l) && !/^\s*(?:\/\/|\/?\*)/.test(l));
+	const old = lines.slice(start - 1, end).map((l) => l.trim());
+	// Lines the range holds as well are being moved or kept, not copied.
+	const isNew = (block: readonly string[]) => !old.includes(block.find((l) => /\w/.test(l))!.trim());
+	for (let k = Math.min(8, replacement.length - 1); k >= 2; k--) {
+		if (start - 1 >= k && same(replacement.slice(0, k), lines.slice(start - 1 - k, start - 1)) && isNew(replacement.slice(0, k))) return { where: "above", from: start - k, to: start - 1 };
+		if (end + k <= lines.length && same(replacement.slice(-k), lines.slice(end, end + k)) && isNew(replacement.slice(-k))) return { where: "below", from: end + 1, to: end + k };
+	}
+	return undefined;
+}
+
 /** A new_text of nothing but `}` lines asks for the range to go, and only miscounts the braces to keep (nemotron
  *  adv-focus-r1: `}` `}` for a stray empty method, refused in six forms over 25 turns). The lines are taken out and exactly
  *  the braces they closed stay; a range that ends inside an empty block takes its `}` too. Undefined when the braces are
