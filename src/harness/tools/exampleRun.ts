@@ -6,7 +6,7 @@
  * --top=3 rows with a green build, and nothing showed it the program's output.
  */
 import path from "node:path";
-import { runProgramCommand } from "./initialFacts";
+import { runProgramCommand } from "../../languages";
 
 /** Data inputs a request names, in order: files of the workspace matched by name (`repos.csv`, `data/x.tsv`). */
 function namedInputs(text: string, files: readonly string[]): string[] {

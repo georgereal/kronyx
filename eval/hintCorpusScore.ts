@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { compileFixHints, type CompileError } from "../src/languages/java/compileHints";
+import type { BuildError as CompileError } from "../src/languages";
+import { compileFixHints } from "../src/languages/java/compileHints";
 
 export const CORPUS_DIR = path.resolve("eval/hint-corpus");
 export const CASES = path.join(CORPUS_DIR, "cases");

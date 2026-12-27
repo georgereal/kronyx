@@ -21,7 +21,8 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { compileErrors, type CompileError } from "../src/languages/java/compileHints";
+import type { BuildError as CompileError } from "../src/languages";
+import { compileErrors } from "../src/languages/java/compileHints";
 import { leftoversIn, stripWorkingOutInput } from "../src/harness/tools/leftovers";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
 import { workspaceCopy } from "./engine";

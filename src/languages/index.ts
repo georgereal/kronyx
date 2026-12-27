@@ -3,9 +3,9 @@
  * in `LANGUAGES`, and its samples in test/languages/contract.test.ts. Shared code imports this file and nothing below it.
  */
 import { java } from "./java";
-import type { Language, SyntaxCheck } from "./types";
+import type { BuildError, BuildHint, Language, ReadText, SourceExcerpt, SyntaxCheck } from "./types";
 
-export type { CodeFinding, Language, LineFix, SyntaxCheck, SyntaxResult } from "./types";
+export type { BuildError, BuildHint, CodeFinding, Language, LineFix, SourceExcerpt, SyntaxCheck, SyntaxResult } from "./types";
 
 export const LANGUAGES: readonly Language[] = [java];
 
@@ -35,6 +35,34 @@ export function entryFile(root: string, files: readonly string[]): string | unde
 	}
 	return undefined;
 }
+
+/** Runs the project's program, arguments at the end. */
+export function runProgramCommand(root: string, files: readonly string[]): string | undefined {
+	for (const l of LANGUAGES) {
+		const command = l.project?.runCommand(root, files);
+		if (command) return command;
+	}
+	return undefined;
+}
+
+const builds = () => LANGUAGES.flatMap((l) => l.build ?? []);
+
+/** The errors a build's output holds, in whichever language they are. */
+export const buildErrors = (output: string): BuildError[] => builds().flatMap((b) => b.errors(output));
+
+/** What those errors mean, read from the sources alone. */
+export const buildHints = (output: string, readText: ReadText, max?: number): BuildHint[] => builds().flatMap((b) => b.hints(output, readText, max));
+
+/** The same, with the project's other sources and libraries looked up. */
+export const buildHintsIn = async (root: string, output: string, readText: ReadText, max: number, sources: readonly string[]): Promise<BuildHint[]> =>
+	(await Promise.all(builds().map((b) => b.hintsIn(root, output, readText, max, sources)))).flat().slice(0, max);
+
+export const buildExcerpts = (output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[] => builds().flatMap((b) => b.excerpts(output, readText, extra));
+
+export const missingImports = (output: string): string[] => builds().flatMap((b) => b.missingImports(output));
+
+/** Facts about a failed build that need the workspace. */
+export const buildFacts = async (root: string, output: string): Promise<string[]> => (await Promise.all(builds().map((b) => b.facts?.(root, output) ?? []))).flat();
 
 /** The parser of each language, for a host that settles edits before writing them. */
 export const parserOf = (l: Language): SyntaxCheck | undefined => l.syntax;

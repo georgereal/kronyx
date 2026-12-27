@@ -1,4 +1,4 @@
-import { compileFixHints } from "../../languages/java/compileHints";
+import { buildHints } from "../../languages";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";
@@ -456,7 +456,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					if (currentHash !== undefined && currentHash === nextHash) {
 						// Say what the change is when the build's error tells it (r14 T14-T15: the same no-op edit twice,
 						// while the line had one `)` too many).
-						const hint = compileFixHints(unrepairedFailure, (p) => readWorkspaceFile(workspaceRoot, p)).find((h) => h.path === path || path.endsWith(h.path) || h.path.endsWith(path));
+						const hint = buildHints(unrepairedFailure, (p) => readWorkspaceFile(workspaceRoot, p)).find((h) => h.path === path || path.endsWith(h.path) || h.path.endsWith(path));
 						return { kind: "deny", reason: `This edit leaves ${path} unchanged, so the failing verification would run the same code again. Change the code before rerunning it.${hint ? ` The error: ${hint.fix}` : ""}` };
 					}
 					if (failedStates.get(failureKey)?.has(nextHash)) {

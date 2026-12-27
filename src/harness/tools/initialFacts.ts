@@ -15,8 +15,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { javaDeclarations } from "../../context/ingest/signatureFacts";
-import { methodsOf, stripComments } from "../../languages/java/javaSource";
+import { stripComments } from "../../languages/java/javaSource";
+import { LANGUAGES, languageOf, runProgramCommand } from "../../languages";
 import { mainClass } from "../../languages/java/program";
 import { workspaceFiles } from "./pathResolve";
 
@@ -132,30 +132,9 @@ export function fileListing(root: string, files: readonly string[]): string {
 
 /** Maven/npm/gradle facts: language level, dependencies with versions, test framework, plugins and the main class. */
 export function buildFacts(root: string): { text?: string; command?: string } {
-	const pom = read(root, "pom.xml");
-	if (pom) {
-		const props = new Map<string, string>();
-		const propsBlock = /<properties>([\s\S]*?)<\/properties>/.exec(pom)?.[1] ?? "";
-		for (const m of propsBlock.matchAll(/<([\w.-]+)>([^<]*)<\/\1>/g)) props.set(m[1]!, m[2]!.trim());
-		const resolve = (v: string): string => v.replace(/\$\{([^}]+)\}/g, (_, k: string) => props.get(k) ?? `\${${k}}`);
-		const deps = [...pom.matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)].map((m) => {
-			const tag = (t: string) => new RegExp(`<${t}>([^<]*)</${t}>`).exec(m[1]!)?.[1]?.trim();
-			const scope = tag("scope");
-			return `${tag("groupId")}:${tag("artifactId")}:${resolve(tag("version") ?? "(managed)")}${scope ? ` (${scope})` : ""}`;
-		});
-		const plugins = [...pom.matchAll(/<plugin>[\s\S]*?<artifactId>([^<]+)<\/artifactId>/g)].map((m) => m[1]!);
-		const level = props.get("maven.compiler.release") ?? props.get("maven.compiler.source") ?? /<release>([^<]+)<\/release>/.exec(pom)?.[1];
-		const junit = deps.find((d) => /junit-jupiter/.test(d)) ? "JUnit 5 (org.junit.jupiter)" : deps.find((d) => /^junit:junit/.test(d)) ? "JUnit 4" : undefined;
-		const main = props.get("exec.mainClass");
-		const wrapper = existsSync(path.join(root, "mvnw"));
-		const lines = [
-			`Maven project${wrapper ? " (./mvnw wrapper present)" : ""}.${level ? ` Java release ${level}.` : ""}`,
-			...(deps.length ? [`Dependencies: ${deps.join(", ")}`] : []),
-			...(junit ? [`Tests: ${junit}, run by \`mvn test\` (surefire).`] : []),
-			`Plugins declared: ${plugins.length ? plugins.join(", ") : "none (Maven defaults only; exec:java is not configured as a plugin, though exec.mainClass may be set)"}.`,
-			...(main ? [`exec.mainClass: ${main}`] : []),
-		];
-		return { text: lines.join("\n"), command: `${wrapper ? "./mvnw" : "mvn"} -q test` };
+	for (const l of LANGUAGES) {
+		const facts = l.project?.facts(root);
+		if (facts) return facts;
 	}
 	const pkg = read(root, "package.json");
 	if (pkg) {
@@ -228,7 +207,8 @@ function wholeBlock(rel: string, text: string, label: string): string {
 }
 function signatureBlock(rel: string, text: string, label: string): string {
 	const lines = linesOf(text);
-	const decls = rel.endsWith(".java") ? javaDeclarations(lines).map((d) => `  ${d.text}`) : lines.filter((l) => /^\s*(?:export\s+)?(?:async\s+)?(?:function|class|def|interface|type)\b/.test(l)).map((l) => `  ${l.trim()}`);
+	const outline = languageOf(rel)?.outline;
+	const decls = outline ? outline(lines).map((d) => `  ${d}`) : lines.filter((l) => /^\s*(?:export\s+)?(?:async\s+)?(?:function|class|def|interface|type)\b/.test(l)).map((l) => `  ${l.trim()}`);
 	return `${rel} (${lines.length} lines; signatures only — read_file for the text)${label}:\n${decls.slice(0, 30).join("\n") || "  (no declarations found)"}`;
 }
 
@@ -240,13 +220,9 @@ export function testStructure(root: string, files: readonly string[]): string | 
 	for (const f of tests.slice(0, 12)) {
 		const text = read(root, f);
 		if (!text) continue;
-		if (f.endsWith(".java")) {
-			const pkg = /^\s*package\s+([\w.]+)/m.exec(text)?.[1];
-			const methods = methodsOf(text);
-			const named = methods.filter((m) => m.test).map((m) => m.name);
-			// Test-ness by the parsed method (an inline `@Test void a() {}` line would otherwise mark the next declaration).
-			const helpers = javaDeclarations(linesOf(text)).filter((d) => !named.includes(d.name)).map((d) => `${d.text}${d.visibility === "private" ? " [private to this class]" : ""}`);
-			blocks.push(`${f}${pkg ? ` (package ${pkg})` : ""}: tests ${named.length ? named.join(", ") : "(none)"}${helpers.length ? `; helpers: ${helpers.join("; ")}` : ""}`);
+		const outline = languageOf(f)?.testOutline;
+		if (outline) {
+			blocks.push(`${f}${outline(text)}`);
 		} else {
 			const named = [...text.matchAll(/\b(?:it|test)\(\s*["'`]([^"'`]+)/g)].map((m) => m[1]!).slice(0, 20);
 			blocks.push(`${f}: tests ${named.length ? named.map((n) => `"${n}"`).join(", ") : "(none found)"}`);
@@ -256,63 +232,14 @@ export function testStructure(root: string, files: readonly string[]): string | 
 	return `${blocks.join("\n")}${dir ? `\nNew tests in the same package go in ${dir}.` : ""}`;
 }
 
-/** What a must-stay-unchanged Java class gives other classes: its public constructors and methods, and, when none
- *  of them returns anything while the class prints, where its output goes. Measured nemotron adv-v10-plan-r5: the
- *  model needed ExcelReader's rows, found only after writing that read() returns nothing, and left 38 lines of
- *  deliberation and a `return emptyList(); // placeholder` — the facts showed the file but never said this. */
+/** What each must-stay-unchanged file gives other code, as its language reads it. */
 export function protectedApiFacts(root: string, protectedPaths: readonly string[]): string | undefined {
-	const out: string[] = [];
-	for (const f of protectedPaths) {
-		if (!f.endsWith(".java")) continue;
-		const text = read(root, f);
-		if (!text) continue;
-		const lines = linesOf(text);
-		const cls = stem(f);
-		const pub = javaDeclarations(lines).filter((d) => d.visibility === "public");
-		if (!pub.length) continue;
-		const sig = (d: { text: string }) => d.text.replace(/^(?:(?:public|static|final|synchronized)\s+)+/, "");
-		const isCtor = (d: { text: string; name: string }) => d.name === cls && !new RegExp(`\\S\\s+${cls}\\s*\\(`).test(sig(d));
-		const methods = pub.filter((d) => !isCtor(d));
-		const ctors = pub.filter(isCtor);
-		const surface = [...ctors.map((d) => `new ${sig(d)}`), ...methods.map(sig)].join("; ");
-		const returnsNothing = methods.length > 0 && methods.every((d) => /^void\s/.test(sig(d)) || d.name === "main");
-		const prints = lines.map((l, i) => ({ l: l.trim(), n: i + 1 })).filter(({ l }) => /\bSystem\.(?:out|err)\.print(?:ln|f)?\s*\(/.test(l))
-			.sort((a, b) => Number(/System\.err/.test(a.l)) - Number(/System\.err/.test(b.l)));
-		let line = `${cls} (${f}, must stay unchanged) — what other classes can call: ${surface}.`;
-		if (returnsNothing && prints.length) {
-			line += ` None of these returns data: ${methods.filter((d) => d.name !== "main").map((d) => `${d.name}()`).join(", ")} print${methods.length === 1 ? "s" : ""} it, at ${prints.slice(0, 3).map(({ l, n }) => `line ${n}: \`${l.length > 120 ? `${l.slice(0, 117)}…` : l}\``).join("; ")}. Code that needs those values from ${cls} gets them from that output: capture System.out around the call and parse each printed line.${captureExample(cls, methods.find((d) => d.name !== "main"), ctors, sig)}`;
-		}
-		out.push(line);
-	}
+	const out = protectedPaths.flatMap((f) => {
+		const read1 = languageOf(f)?.unchangedApi;
+		const text = read1 && read(root, f);
+		return (text && read1!(f, text)) || [];
+	});
 	return out.length ? out.join("\n") : undefined;
-}
-
-/** A few lines that get a printing method's rows as strings (nemotron adv-v10-plan-r15: the fact said "the plan's step
- *  says how", no step did, and the model quoted that sentence three times while going round in circles). */
-function captureExample(cls: string, method: { name: string; text: string } | undefined, ctors: ReadonlyArray<{ text: string }>, sig: (d: { text: string }) => string): string {
-	if (!method) return "";
-	const s = sig(method);
-	const params = /\(([^)]*)\)/.exec(s)?.[1]?.split(",").map((p) => p.trim().split(/\s+/).pop()!).filter(Boolean) ?? [];
-	const isStatic = /\bstatic\b/.test(method.text);
-	const noArgCtor = !ctors.length || ctors.some((c) => /\(\s*\)/.test(sig(c)));
-	const ctorArgs = /\(([^)]*)\)/.exec(sig(ctors[0] ?? { text: "()" }))?.[1]?.split(",").map((p) => p.trim().split(/\s+/).pop()!).filter(Boolean) ?? [];
-	const target = isStatic ? cls : noArgCtor ? `new ${cls}()` : `new ${cls}(${ctorArgs.join(", ")})`;
-	const throwsClause = /\bthrows\s+([\w., ]+)/.exec(s)?.[1]?.trim();
-	return ` For example:
-\`\`\`java
-java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-java.io.PrintStream old = System.out;
-System.setOut(new java.io.PrintStream(buf, true));
-try {
-    ${target}.${method.name}(${params.join(", ")});
-} finally {
-    System.setOut(old);
-}
-for (String row : buf.toString().split("\\\\R")) {
-    if (row.isBlank()) continue;
-    // one row, printed as shown in "How rows print today"
-}
-\`\`\`${throwsClause ? `\n${method.name} throws ${throwsClause}: declare it on the calling method or catch it there.` : ""}`;
 }
 
 /** Shape class of one field value: what kind of thing it is, so the odd row in a column stands out. */
@@ -427,17 +354,6 @@ export function runsWithoutArgs(command: string, main: string): boolean {
 	const at = command.lastIndexOf(main);
 	if (at < 0) return false;
 	return command.slice(at + main.length).replace(/\s*\d?>&?\d?\s*\S*|\s*\|.*$/g, "").trim() === "";
-}
-
-/** How to run a Maven project's program with its dependencies on the classpath (exec:java is not declared in most
- *  poms, and `java -cp target/classes` alone misses the dependencies). Arguments go at the end. */
-export function runProgramCommand(root: string, files: readonly string[]): string | undefined {
-	if (!existsSync(path.join(root, "pom.xml"))) return undefined;
-	const main = mainClass(root, files);
-	if (!main) return undefined;
-	const mvn = existsSync(path.join(root, "mvnw")) ? "./mvnw" : "mvn";
-	const sep = process.platform === "win32" ? ";" : ":";
-	return `${mvn} -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp "target/classes${sep}$(cat target/cp.txt)" ${main}`;
 }
 
 /** One whole task in task_replace's JSON with real project values, so the shape of `covers` and `checks` is shown, not

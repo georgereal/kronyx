@@ -3,6 +3,7 @@
  * and does without what the answer leaves out. Every capability is optional. A missing one means the harness stays
  * silent on that point; it never guesses.
  */
+import type { ToolCapability, ValidationScope } from "../harness/tools/capabilities";
 
 export interface SyntaxResult {
 	/** How many errors the parser reports. */
@@ -28,6 +29,54 @@ export interface CodeFinding {
 	lines?: number[];
 }
 
+/** One error of a failed build. */
+export interface BuildError {
+	path: string;
+	line: number;
+	column: number;
+	message: string;
+	/** What the compiler prints under the error, by its label (javac: symbol, location, required, found, cause). */
+	detail: Record<string, string>;
+}
+
+/** What a build error means, and the edit that fixes it. */
+export interface BuildHint {
+	/** Workspace-relative path the error names. */
+	path: string;
+	line: number;
+	/** The compiler's own message, as reported. */
+	error: string;
+	/** What it means and what to change, one or two sentences. */
+	fix: string;
+	/** Other lines of the same file the same fix covers (one missing import, used on several lines). */
+	also?: number[];
+	/** The erroring line as it is now, trimmed, so the fix can be made without reading the file. */
+	source?: string;
+}
+
+export interface SourceExcerpt {
+	path: string;
+	/** 1-based line of `lines[0]`. */
+	from: number;
+	lines: string[];
+}
+
+/** Reads a workspace file as it is now. */
+export type ReadText = (path: string) => string | undefined;
+
+/** What a command of a build tool does, and whether its exit code proves anything. */
+export interface CapabilityEntry {
+	/** Executable basename, e.g. `mvn`. */
+	executable: string;
+	/** The goal as it appears after the executable: a Maven goal/phase, a Gradle task, or the npm subcommand (`test`, `run build`). */
+	goal: string;
+	capability: ToolCapability;
+	validates: boolean;
+	scope: ValidationScope;
+	/** Why this entry is classified this way — the reason to keep it when a future change is tempting. */
+	note: string;
+}
+
 /** A line with one certain correction. */
 export interface LineFix {
 	line: string;
@@ -49,6 +98,34 @@ export interface Language {
 	fixLine?(line: string, source: string): LineFix | undefined;
 	/** Reads the files with the language's own tools, after a build. Undefined when they are not there or did not finish. */
 	inspect?(root: string, files: readonly string[]): Promise<CodeFinding[] | undefined>;
+	/** What a failed build says, and what it means. */
+	build?: {
+		errors(output: string): BuildError[];
+		/** Read from the source alone, at most `max`. An error no rule explains is left out. */
+		hints(output: string, readText: ReadText, max?: number): BuildHint[];
+		/** The same, with the project's other sources and its libraries looked up. */
+		hintsIn(root: string, output: string, readText: ReadText, max: number, sources: readonly string[]): Promise<BuildHint[]>;
+		/** The lines the errors touch, as the files are now, with `extra` lines by path. */
+		excerpts(output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[];
+		/** Import lines for the standard classes the errors name. */
+		missingImports(output: string): string[];
+		/** Facts about the errors that need the workspace (what a called method declares it throws). */
+		facts?(root: string, output: string): Promise<string[]>;
+	};
+	/** A sentence for each collection the text fills and never reads. */
+	unread?(path: string, text: string): string[];
+	project?: {
+		/** What the build file says, and the command that runs the tests. */
+		facts(root: string): { text: string; command: string } | undefined;
+		/** Runs the program with its dependencies; arguments go at the end. */
+		runCommand(root: string, files: readonly string[]): string | undefined;
+	};
+	/** The declarations in a source, one line each. */
+	outline?(lines: readonly string[]): string[];
+	/** What a test file holds: its tests and helpers, on one line. */
+	testOutline?(text: string): string;
+	/** What a class that must stay unchanged offers other code. */
+	unchangedApi?(path: string, text: string): string | undefined;
 	tests?: {
 		/** The names of the tests in a source text. */
 		names(source: string): string[];

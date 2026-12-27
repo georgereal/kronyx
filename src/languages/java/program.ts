@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { isTestPath } from "../../harness/tools/requirementCheck";
 
-const read = (root: string, rel: string): string | undefined => {
+export const read = (root: string, rel: string): string | undefined => {
 	try {
 		const abs = path.join(root, rel);
 		return statSync(abs).size > 400_000 ? undefined : readFileSync(abs, "utf8");
@@ -11,7 +11,7 @@ const read = (root: string, rel: string): string | undefined => {
 		return undefined;
 	}
 };
-const stem = (p: string): string => path.basename(p).replace(/\.[^.]+$/, "");
+export const stem = (p: string): string => path.basename(p).replace(/\.[^.]+$/, "");
 
 /** The project's main class, fully qualified: exec.mainClass, else the entry point's package and name. */
 export function mainClass(root: string, files: readonly string[]): string | undefined {

@@ -12,30 +12,8 @@ import { bracketBalance as bracketBalanceOf } from "../../tools/matching";
 import { jdkClassFq, missingJdkImports, nearJdkClass } from "./jdkImports";
 import { packageUsedAsClass } from "../../context/ingest/failureDigest";
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
+import type { BuildError, BuildHint, SourceExcerpt } from "../types";
 import { jdkMembers, resolveJdkType } from "./jdkMembers";
-
-export interface CompileHint {
-	/** Workspace-relative path the error names. */
-	path: string;
-	line: number;
-	/** javac's own message, as reported. */
-	error: string;
-	/** What it means and what to change, one or two sentences. */
-	fix: string;
-	/** Other lines of the same file the same fix covers (one missing import, used on several lines). */
-	also?: number[];
-	/** The erroring line as it is now, trimmed, so the fix can be made without reading the file. */
-	source?: string;
-}
-
-export interface CompileError {
-	path: string;
-	line: number;
-	column: number;
-	message: string;
-	/** The `symbol:` / `location:` / `required:` / `found:` lines javac prints under the error. */
-	detail: Record<string, string>;
-}
 
 /** Maven's form: `/abs/src/x/A.java:[70,45] ';' expected`. */
 const MAVEN_ERROR = /(?:^|\s)(\/?[\w./ -]*?\.java):\[(\d+),(\d+)\]\s*(.*)$/;
@@ -43,11 +21,11 @@ const MAVEN_ERROR = /(?:^|\s)(\/?[\w./ -]*?\.java):\[(\d+),(\d+)\]\s*(.*)$/;
 const JAVAC_ERROR = /^(\/?[\w./ -]*?\.java):(\d+): error: (.*)$/;
 
 /** javac errors in a Maven/Gradle/javac output, in order, deduplicated by place and message. */
-export function compileErrors(output: string): CompileError[] {
+export function compileErrors(output: string): BuildError[] {
 	// Output normalization marks a line repeated 4+ times with "  [× N occurrences in output]" (normalizeOutput): it is
 	// not javac's text, and left on `symbol: class List` it hid the name from every rule (56 corpus errors).
 	const lines = output.split("\n").map((l) => l.replace(/^\[(?:ERROR|WARNING)\]\s?/, "").replace(/\s+\[× \d+ occurrences in output\]$/, ""));
-	const out: CompileError[] = [];
+	const out: BuildError[] = [];
 	const seen = new Set<string>();
 	for (let i = 0; i < lines.length; i++) {
 		const maven = MAVEN_ERROR.exec(lines[i]!);
@@ -672,7 +650,7 @@ function blockEnd(text: string, line: number): number | undefined {
 
 /** Errors about the names of a whole import line (`import a.b.C;`): wrong package, class that does not exist, package
  *  no dependency provides. */
-function importHint(e: CompileError, text: string, src: string, ws: Workspace | undefined): string | undefined {
+function importHint(e: BuildError, text: string, src: string, ws: Workspace | undefined): string | undefined {
 	const imp = /^\s*import\s+(?:static\s+)?([\w.]+)\.(\w+)\s*;/.exec(src);
 	if (!imp) return undefined;
 	const [, pkg, name] = imp as unknown as [string, string, string];
@@ -742,7 +720,7 @@ function standardMemberHint(method: string, loc: string, src: string, at: string
 }
 
 /** The hint for one error, or undefined when no rule can tell what it means. */
-function hintFor(e: CompileError, text: string | undefined, all: CompileError[], ws?: Workspace): string | undefined {
+function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?: Workspace): string | undefined {
 	const lines = text?.replace(/\r\n/g, "\n").split("\n");
 	const src = lines?.[e.line - 1] ?? "";
 	const at = (n: number) => `line ${n}`;
@@ -1147,9 +1125,9 @@ function hintFor(e: CompileError, text: string | undefined, all: CompileError[],
 
 /** Hints for the first errors of a build, at most `max`, each tied to its file and line. Errors no rule explains
  *  are skipped, so an empty list means: nothing to add to javac's own message. */
-export function compileFixHints(output: string, readText: (path: string) => string | undefined, max = 6, sources?: readonly string[], library?: { bySimple: ReadonlyMap<string, readonly string[]>; complete: boolean }): CompileHint[] {
+export function compileFixHints(output: string, readText: (path: string) => string | undefined, max = 6, sources?: readonly string[], library?: { bySimple: ReadonlyMap<string, readonly string[]>; complete: boolean }): BuildHint[] {
 	const errors = compileErrors(output);
-	const out: CompileHint[] = [];
+	const out: BuildHint[] = [];
 	const texts = new Map<string, string | undefined>();
 	// The workspace's other Java sources, read once and only when a rule asks (a type nested in another class, a
 	// method another class declares, an import another file has).
@@ -1164,7 +1142,7 @@ export function compileFixHints(output: string, readText: (path: string) => stri
 	const lazy: Workspace = { get files() { return workspace().files; }, ...(library ? { library: library.bySimple, libraryComplete: library.complete } : {}) };
 	// Corrected lines so far, by path and line: a second error on a line is hinted against the line the first fix
 	// gives, and both hints then name the whole corrected line (`List<ReportRow>` and `java.io.StringBuilder` on one).
-	const corrected = new Map<string, { hint: CompileHint; line: string; original: string }>();
+	const corrected = new Map<string, { hint: BuildHint; line: string; original: string }>();
 	const correctedLine = (fix: string) => /[Ll]ine \d+ becomes `([^`]+)`/.exec(fix)?.[1];
 	for (const e of errors) {
 		if (!texts.has(e.path)) texts.set(e.path, readText(e.path));
@@ -1207,18 +1185,11 @@ export function compileFixHints(output: string, readText: (path: string) => stri
 		}
 		if (out.length >= max) continue;
 		const src = texts.get(e.path)?.replace(/\r\n/g, "\n").split("\n")[e.line - 1]?.trim();
-		const hint: CompileHint = { path: e.path, line: e.line, error: e.message, fix, ...(src ? { source: src.length > 160 ? `${src.slice(0, 159)}…` : src } : {}) };
+		const hint: BuildHint = { path: e.path, line: e.line, error: e.message, fix, ...(src ? { source: src.length > 160 ? `${src.slice(0, 159)}…` : src } : {}) };
 		out.push(hint);
 		if (now && !corrected.has(key)) corrected.set(key, { hint, line: now, original: fix });
 	}
 	return out;
-}
-
-export interface SourceExcerpt {
-	path: string;
-	/** 1-based line of `lines[0]`. */
-	from: number;
-	lines: string[];
 }
 
 /** The lines a build's errors touch, numbered from the file as it is now: each error line with 2 around it, then
@@ -1279,22 +1250,8 @@ export function compileExcerpts(output: string, readText: (path: string) => stri
 	return out;
 }
 
-/** Excerpts as numbered lines, `⋮` between ranges of one file. */
-export function renderExcerpts(excerpts: readonly SourceExcerpt[]): string {
-	const width = String(Math.max(...excerpts.map((x) => x.from + x.lines.length - 1), 1)).length;
-	const parts: string[] = [];
-	let last: string | undefined;
-	for (const x of excerpts) {
-		if (x.path !== last) parts.push(`${x.path}:`);
-		else parts.push(" ".repeat(width) + " ⋮");
-		last = x.path;
-		x.lines.forEach((l, i) => parts.push(`${String(x.from + i).padStart(width)}| ${l}`));
-	}
-	return parts.join("\n");
-}
-
 /** One line per hint, for notes: `File.java line N: fix`. */
-export function renderCompileHints(hints: readonly CompileHint[]): string {
+export function renderCompileHints(hints: readonly BuildHint[]): string {
 	return hints.map((h) => `${h.path.split("/").pop()} line ${h.line}${h.also?.length ? ` (and lines ${h.also.join(", ")})` : ""}: ${h.fix}`).join("\n");
 }
 

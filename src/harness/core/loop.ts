@@ -76,8 +76,6 @@ import { inferStepSignal, IMPLEMENTATION_ACTION, normalizeStepSignals, OPERATION
 import { compilesTestSources, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationOutcomeHidden } from "../tools/verification";
 import { resolveStepPaths, workspaceFiles as listWorkspaceFiles } from "../tools/pathResolve";
 import { classesInCompileErrors, classpathIndex } from "../../languages/java/classpathFacts";
-/** How long a compile hint waits for the dependency class index (it resolves the Maven classpath once per workspace). */
-const LIBRARY_INDEX_WAIT_MS = 5000;
 import { missingClassOf, withDependencyClasspath } from "../../languages/java/runClasspath";
 import * as path from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -88,7 +86,6 @@ import { extractForbiddenIds } from "../defaults/doneCriteria";
 import { asksForTests, forbiddenHits, isTestPath, isTestWritingStep, reintroducedForbidden, requirementFailure, runsTests, taskAcceptanceCommand, unmetRequirements } from "../tools/requirementCheck";
 import { extractUnresolvedSymbols } from "../tools/symbolFacts";
 import { LANGUAGE_INTEL_TOOLS, SHELL_TOOL_NAMES } from "../tools/readOnly";
-import { neverThrownFacts } from "../../languages/java/neverThrown";
 import { existingTestContracts, unitPrecisionConflicts, unitQuantityConflicts, writtenFacts } from "../tools/formatContracts";
 import { fileSyntaxIssues, readWorkspaceText, structureIssues } from "../tools/structure";
 import { isTestSourcePath } from "../tools/verification";
@@ -99,9 +96,8 @@ import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement,
 import { collapseGaps, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
-import { entryFile, languageOf, sourceName, type CodeFinding } from "../../languages";
+import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, type BuildError, type CodeFinding } from "../../languages";
 import { mainClass } from "../../languages/java/program";
-import { compileErrors, compileFixHints, compileExcerpts } from "../../languages/java/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
 import { restorePackageLine } from "../../languages/java/packageLine";
 import { failingProjectFile } from "../tools/failingFile";
@@ -114,7 +110,7 @@ import { paramCount, rememberSignatures, signatureChanges, signatureConflictText
 import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
 import { detectProjectTestCommand } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
-import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, runProgramCommand, type InitialFacts } from "../tools/initialFacts";
+import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, type InitialFacts } from "../tools/initialFacts";
 import { correctExpects, csvRows, parseSize, projectRowFormat, renderRow, xlsxRows, type DataRows, type RowFormat } from "../tools/outputFormat";
 import { expectedRun, programArgs, programRules, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
 import { acceptanceProblem, repairAcceptanceCommand,
@@ -5781,7 +5777,7 @@ export class HarnessLoop {
 		// A repair that leaves fewer errors than the build before it is progress, not a second failure: it keeps the change
 		// being repaired (nemotron adv-v10-plan-r28 T32: 4 errors on one regex line became 2, the rollback undid the whole
 		// readXlsx edit with them, and T34 re-sent it with the same 2 errors).
-		const errorCount = compileErrors(verdict.output).length;
+		const errorCount = buildErrors(verdict.output).length;
 		const repairing = this.redErrors !== undefined && errorCount > 0 && errorCount < this.redErrors;
 		this.redErrors = errorCount || undefined;
 		if (repairing) this.redBuilds = 1;
@@ -5875,7 +5871,7 @@ export class HarnessLoop {
 		}
 		if (!verdict || verdict.ok) return;
 		this.armEditLock(verdict.output);
-		const parsed = compileErrors(verdict.output);
+		const parsed = buildErrors(verdict.output);
 		// Each error once, by file and line (Maven repeats them in its summary with the full workspace path).
 		const errors = parsed.length
 			? sameLineErrors(parsed).slice(0, 6)
@@ -5948,35 +5944,26 @@ export class HarnessLoop {
 	 *  read the line three times without an edit. */
 	private async emitCompileHints(forSeq: number, output: string): Promise<Array<{ path: string; line: number; error: string; fix: string; source?: string }>> {
 		const root = this.deps.workspaceRoot;
-		if (!root || !/\.java:(?:\[\d+,\d+\]|\d+: error:)/.test(output)) return [];
+		if (!root || !buildErrors(output).length) return [];
 		const read = (p: string) => readWorkspaceText(root, p);
-		const hints = compileFixHints(output, read, 6, workspaceFiles(root), await this.libraryClassesFor(root, output));
+		const hints = await buildHintsIn(root, output, read, 6, workspaceFiles(root));
 		// A call no text rule explained, whose receiver the compiler API resolved (a chained or static call, a project
 		// type): the type's real methods. An error that already has a hint keeps it.
 		for (const f of freshJavaFindings(this.state, toolInputsByCallId(this.state))) {
 			if (f.kind !== "no-method" || !f.members?.length || hints.length >= 6) continue;
-			const e = compileErrors(output).find((x) => x.line === f.line && x.path === f.path && /cannot find symbol/.test(x.message));
+			const e = buildErrors(output).find((x) => x.line === f.line && x.path === f.path && /cannot find symbol/.test(x.message));
 			if (!e || hints.some((h) => h.path === f.path && (h.line === f.line || h.also?.includes(f.line)))) continue;
 			const source = read(f.path)?.split(/\r?\n/)[f.line - 1]?.trim().slice(0, 160);
 			hints.push({ path: f.path, line: f.line, error: e.message, fix: renderFinding(f), ...(source ? { source } : {}) });
 		}
 		// The numbered lines those errors touch, and the leftover lines the board waits on in the same files.
 		const extra: Record<string, number[]> = {};
-		for (const e of compileErrors(output)) if (!extra[e.path]) extra[e.path] = this.leftoversOf(e.path).map((l) => l.line);
-		const excerpts = compileExcerpts(output, read, extra);
+		for (const e of buildErrors(output)) if (!extra[e.path]) extra[e.path] = this.leftoversOf(e.path).map((l) => l.line);
+		const excerpts = buildExcerpts(output, read, extra);
 		// The next move shows these lines numbered "for replace_lines", so replace_lines must take their numbers.
 		for (const x of excerpts) noteShownLines(root, x.path, x.from, x.from + x.lines.length - 1);
 		if (hints.length || excerpts.length) await this.emit({ type: "compile.hints", forSeq, hints, ...(excerpts.length ? { excerpts } : {}) });
 		return hints;
-	}
-
-	/** The dependency jars' classes by simple name, for a build whose errors name a class javac could not find (an
-	 *  import from the wrong package, a library class never imported). The index resolves the Maven classpath once per
-	 *  workspace; a hint never waits on it past a few seconds. */
-	private async libraryClassesFor(root: string, output: string): Promise<{ bySimple: ReadonlyMap<string, readonly string[]>; complete: boolean } | undefined> {
-		if (!/symbol:\s+class\s|package [\w.]+ does not exist|cannot find symbol/.test(output)) return undefined;
-		const index = await Promise.race([classpathIndex(root).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), LIBRARY_INDEX_WAIT_MS).unref?.())]);
-		return index ? { bySimple: index.bySimple, complete: index.complete === true } : undefined;
 	}
 
 	/** compile.hints for a failed build the model ran. */
@@ -6081,7 +6068,7 @@ export class HarnessLoop {
 		if (ok || this.neverThrownNotes >= 4 || !SHELL_TOOL_NAMES.has(call.name)) return;
 		const command = String((call.input as { command?: unknown } | undefined)?.command ?? "");
 		if (!command || !isCheckCommand(command, this.deps.workspaceRoot)) return;
-		const facts = (await neverThrownFacts(this.deps.workspaceRoot ?? "", output)).filter((f) => !this.neverThrownNoted.has(f));
+		const facts = (await buildFacts(this.deps.workspaceRoot ?? "", output)).filter((f) => !this.neverThrownNoted.has(f));
 		if (!facts.length) return;
 		for (const f of facts) this.neverThrownNoted.add(f);
 		this.neverThrownNotes++;
@@ -7804,13 +7791,13 @@ export function rolledBackFailure(output: string, fixes: ReadonlyArray<{ path: s
 		.replace(/\s*\((?:replace_lines|lines?) [^)]*\)/g, "")
 		.replace(/\b([Ll])ines? \d+(?:-\d+)?\b/g, (_m, l: string) => (l === "L" ? "That line" : "that line"));
 	if (items.length) return ` What failed in those edits, to get right when you make the change again:${items.map((f) => `\n- \`${f.source!.trim()}\` (${f.error}): ${unnumbered(f.fix).slice(0, 600)}`).join("")}`;
-	const e = compileErrors(output)[0];
+	const e = buildErrors(output)[0];
 	return e ? ` Their first error: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""} in ${e.path.split("/").pop()}, on a line of the text that failed.` : "";
 }
 
 /** The build note's error list: one line per file, line and message, with the columns when javac reported it more than
  *  once there (r28: "Parser.java line 205: illegal escape character" four times, once per escape). */
-export function sameLineErrors(errors: ReadonlyArray<import("../../languages/java/compileHints").CompileError>): string[] {
+export function sameLineErrors(errors: ReadonlyArray<BuildError>): string[] {
 	const groups = new Map<string, { text: string; columns: number[] }>();
 	for (const e of errors) {
 		const text = `${e.path.split("/").pop()} line ${e.line}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""}`;

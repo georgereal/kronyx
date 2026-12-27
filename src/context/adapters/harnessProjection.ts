@@ -24,13 +24,14 @@ import { isSourceEditPath } from "../../harness/tools/requirements";
 import { provesNothingNew } from "../../harness/planning/planChecks";
 import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
 import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
-import { compileErrors, renderExcerpts } from "../../languages/java/compileHints";
+import { buildErrors, languageOf, missingImports } from "../../languages";
+import { renderExcerpts } from "../../languages/excerpts";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
-import { renderUnread, unreadCollections, unreadLocals } from "../../languages/java/unreadRows";
+import { unreadLocals } from "../../languages/java/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
 import { exercisesRequirement, hasOwnCheck, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -1598,7 +1599,6 @@ export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
 import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
-import { missingJdkImports } from "../../languages/java/jdkImports";
 import { findingsForRequirement, renderFinding } from "../../languages/findings";
 import type { CodeFinding } from "../../languages";
 
@@ -2322,7 +2322,7 @@ export function clipReasons(reason: string, max = 360): string {
 }
 
 const buildFailure = (output: string): string | undefined => {
-	const errors = compileErrors(output).map((e) => `${e.path.split("/").pop()} ${e.message} ${e.detail.symbol ?? ""}`.replace(/\d+/g, "#"));
+	const errors = buildErrors(output).map((e) => `${e.path.split("/").pop()} ${e.message} ${e.detail.symbol ?? ""}`.replace(/\d+/g, "#"));
 	return errors.length ? [...new Set(errors)].sort().join(" | ") : undefined;
 };
 
@@ -2331,7 +2331,7 @@ const buildFailure = (output: string): string | undefined => {
 export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unknown>, core: string): string | undefined {
 	const { runs, writes } = verificationTimeline(state, inputs);
 	const edits = writes.filter((w) => isSourceEditPath(w.path)).map((w) => w.seq);
-	const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path));
+	const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path));
 	const shown = (file: (typeof held)[number], line: number) => {
 		const source = file.lines.join("\n");
 		const b = blockAround(source, line);
@@ -2349,7 +2349,7 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 		const green = builds.map((x) => x.ok).lastIndexOf(true);
 		const newAtThree = / has stayed through /.test(core) || (/ builds in a row, and range edits/.test(core) && roundsOf(builds.slice(green + 1).map((x) => ({ seq: x.seq, failure: "red" })), edits) === rounds);
 		if (rungFor(rounds - (newAtThree ? 1 : 0), false) !== "block") return undefined;
-		const first = compileErrors(lastRun.output)[0]!;
+		const first = buildErrors(lastRun.output)[0]!;
 		const file = held.find((f) => f.path.split("/").pop() === first.path.split("/").pop());
 		const at = file && shown(file, first.line);
 		if (!at) return undefined;
@@ -2424,7 +2424,7 @@ export function optionMisreadMove(state: HarnessState, inputs: Map<string, unkno
 			const option = options.find((o) => line.includes(o));
 			if (!option || !PATH_REJECTED.test(line)) continue;
 			const name = option.split("=")[0]!;
-			const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path));
+			const held = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path));
 			const whole = held.flatMap((f) => f.lines.map((text, i) => ({ file: f.path.split("/").pop()!, n: i + 1, text: text.trim() })))
 				.filter((x) => new RegExp(`(?:equals(?:IgnoreCase)?\\(\\s*"${name}"\\s*\\)|case\\s+"${name}"\\s*:)`).test(x.text))
 				.slice(0, 2);
@@ -2795,7 +2795,7 @@ const samePath = (a: string, b: string): boolean => {
 function unreadNotes(state: HarnessState, inputs: Map<string, unknown>, test: boolean): string[] {
 	const checked = state.javaFindings;
 	const { writes } = verificationTimeline(state, inputs);
-	return collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path) && isTestSourcePath(f.path) === test).flatMap((f) => {
+	return collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && isTestSourcePath(f.path) === test).flatMap((f) => {
 		if (checked && !writes.some((w) => w.seq > checked.seq && samePath(w.path, f.path))) return checked.findings.filter((x) => x.kind !== "no-method" && samePath(x.path, f.path)).map(renderFinding);
 		return unreadLocals(f.lines.join("\n")).map((u) => `\`${u.name}\` (line ${u.declared}) is filled at lines ${u.filled.join(", ")} and never read: nothing it holds reaches ${test ? "the test's run" : "the output"}.`);
 	}).slice(0, 4);
@@ -2804,7 +2804,7 @@ function unreadNotes(state: HarnessState, inputs: Map<string, unknown>, test: bo
 /** The case-sensitive sort key in the program's current text. */
 function caseOrderNote(state: HarnessState, inputs: Map<string, unknown>): string {
 	for (const f of collectWorkingFiles(state, inputs, HELD_FILES)) {
-		if (!/\.java$/.test(f.path) || isTestSourcePath(f.path)) continue;
+		if (!languageOf(f.path) || isTestSourcePath(f.path)) continue;
 		const found = caseSensitiveKeyLines(f.lines.join("\n"))[0];
 		if (found) return ` Line ${found.line} orders \`${found.key}\` case-sensitively: ${found.fix}.`;
 	}
@@ -2909,7 +2909,7 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	const def = state.ledger.tasks[checkTask ?? ""]?.checks?.[Number(checkIndex)];
 	const expectsRows = !def || def.kind !== "run" || (def.exit !== "nonzero" && (!!def.lines?.length || def.expect.some((e) => /\]\(|,/.test(e))));
 	const rowless = expectsRows && !body.some((l) => /\]\(|,/.test(l) && !/^(?:error|warning|filesize|skipp|bad|line)\b/i.test(l));
-	const unread = rowless && inputs ? collectWorkingFiles(state, inputs, HELD_FILES).flatMap((f) => (/\.java$/.test(f.path) ? unreadCollections(f.lines.join("\n")).map((u) => renderUnread(f.path, u)) : [])).slice(0, 2).join("") : "";
+	const unread = rowless && inputs ? collectWorkingFiles(state, inputs, HELD_FILES).flatMap((f) => languageOf(f.path)?.unread?.(f.path, f.lines.join("\n")) ?? []).slice(0, 2).join("") : "";
 	// The example printed the same line and the harness found where (r19: every Next quoted "Error: Unknown file
 	// extension:" from r1's check, while the example's site, the line and the option that reached it, went unshown).
 	const ex = state.requirements?.example;
@@ -2952,7 +2952,7 @@ export function numberCause(state: HarnessState, failing: { detail: string }, pr
 		const head = ` It printed \`${num[1]}${got}${num[3]}\` where the check expects \`${want}\` (${Math.abs(diff)} ${diff > 0 ? "more" : "less"}): the number is off, the text around it is right.`;
 		if (!inputs) return head;
 		const written = new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)));
-		const own = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path) && [...written].some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)));
+		const own = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && [...written].some((w) => w === normPath(f.path) || w.endsWith(`/${normPath(f.path)}`) || normPath(f.path).endsWith(`/${w}`)));
 		// The print call: a print line whose string literals (3+ chars) all occur in the printed line, in order.
 		const sites = own.flatMap((f) => f.lines.map((text, i) => ({ path: f.path, n: i + 1, text, lines: f.lines }))).filter((x) => {
 			if (!/\b(?:println|printf|print|format)\s*\(/.test(x.text)) return false;
@@ -2989,7 +2989,7 @@ function exitOnly(state: HarnessState, failing: { detail: string }, printed: rea
 	const rows = printed.filter((l) => /^\[.*\]\(.*\),/.test(l)).length;
 	if (!rows) return "";
 	const exits = collectWorkingFiles(state, inputs, HELD_FILES)
-		.filter((f) => /\.java$/.test(f.path))
+		.filter((f) => languageOf(f.path))
 		.flatMap((f) => f.lines.map((l, i) => ({ f: f.path, n: i + 1, l })).filter((x) => /System\.exit\s*\(/.test(x.l)))
 		.slice(0, 6);
 	const where = exits.length ? ` It sets its exit code here:\n${exits.map((x) => `${x.f.split("/").pop()} ${String(x.n).padStart(4)}| ${x.l.trim()}`).join("\n")}\n` : " ";
@@ -3029,9 +3029,9 @@ function valueAnalysis(state: HarnessState, failing: { command: string; detail: 
 	const word = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /excel|xlsx|sheet|workbook/i : cause.wrongExt ? new RegExp(cause.wrongExt, "i") : undefined;
 	const written = inputs ? [...new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)).filter(isSourceEditPath))] : [];
 	const readers = word ? written.filter((p) => word.test(p.split("/").pop() ?? "")) : [];
-	const held: Array<{ path: string; lines: readonly string[] }> = inputs ? collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => /\.java$/.test(f.path)) : [];
+	const held: Array<{ path: string; lines: readonly string[] }> = inputs ? collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path)) : [];
 	// Files the run never wrote are whole in the project facts (ExcelReader, which prints its own rows).
-	if (facts && "text" in facts) for (const [p, lines] of fullFileBlocks(facts.text)) if (/\.java$/.test(p) && !held.some((h) => normPath(h.path) === p)) held.push({ path: p, lines });
+	if (facts && "text" in facts) for (const [p, lines] of fullFileBlocks(facts.text)) if (languageOf(p) && !held.some((h) => normPath(h.path) === p)) held.push({ path: p, lines });
 	// When the run's code captures System.out around the unchanged reader, that reader's rows reach the output through
 	// the run's own print call (adv-solar-v10-plan-r1), so only the run's printers count.
 	const ownFile = (path: string) => written.some((w) => w === normPath(path) || w.endsWith(`/${normPath(path)}`) || normPath(path).endsWith(`/${w}`));
@@ -3257,7 +3257,7 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 	// Several errors are fixed in one edit: edit_file takes several edits, so one turn per error is waste (nemotron
 	// adv-v10-plan-r12: 5 listed errors, one fixed per turn). Each error is listed with its fix where a rule
 	// explains it, else javac's own message.
-	const errors = compileErrors(lastRun.output);
+	const errors = buildErrors(lastRun.output);
 	const excerpt = excerptMove(state, inputs, lastRun.seq);
 	const stuck = stuckErrorMove(state, runs, writes, lastRun, since, errors);
 	const planned = plannedClassMove(state, inputs, cmd, errors, fixes);
@@ -3321,7 +3321,7 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 	}
 	const first = (failureDigest(lastRun.output, 1).lines[0] ?? renderFailureDigest(lastRun.output).split("\n")[0])?.replace(/\s+/g, " ").trim().slice(0, 200);
 	const at = first ? /([\w./-]+\.\w+):\[(\d+),\d+\]/.exec(first) : null;
-	const imports = missingJdkImports(lastRun.output);
+	const imports = missingImports(lastRun.output);
 	return imports.length
 		? `Next: ${cmd} failed: missing import${imports.length === 1 ? "" : "s"} — add ${imports.map((i) => `\`${i}\``).join(", ")} with the other imports (one edit), then build again.${excerpt}`
 		: isAssertionFailure(lastRun.output)
@@ -3339,7 +3339,7 @@ export function plannedClassMove(
 	state: HarnessState,
 	inputs: Map<string, unknown>,
 	cmd: string,
-	errors: ReturnType<typeof compileErrors>,
+	errors: ReturnType<typeof buildErrors>,
 	fixes: ReadonlyArray<{ path: string; line: number; fix: string }>,
 ): string | undefined {
 	if (!errors.length) return undefined;
@@ -3400,7 +3400,7 @@ function stuckErrorMove(
 	writes: ReadonlyArray<{ seq: number; path: string }>,
 	last: { seq: number },
 	since: number,
-	errors: ReturnType<typeof compileErrors>,
+	errors: ReturnType<typeof buildErrors>,
 ): string {
 	const key = (e: { path: string; message: string; detail: Record<string, string> }) => `${e.path.split("/").pop()}|${e.message}|${e.detail.symbol ?? ""}`;
 	const earlier = runs.filter((r) => r.seq < last.seq && r.seq >= since && !r.masked).sort((a, b) => b.seq - a.seq);
@@ -3409,7 +3409,7 @@ function stuckErrorMove(
 		let edits = 0;
 		let next = last.seq;
 		for (const r of earlier) {
-			if (r.ok || !compileErrors(r.output).some((x) => key(x) === key(e))) break;
+			if (r.ok || !buildErrors(r.output).some((x) => key(x) === key(e))) break;
 			if (!writes.some((w) => w.seq > r.seq && w.seq < next && isSourceEditPath(w.path))) break;
 			edits++;
 			next = r.seq;
@@ -3470,7 +3470,7 @@ export function nextStepLine(state: HarnessState, inputs: Map<string, unknown>, 
 		// The first failing test or compile error itself — not the totals line.
 		const first = (failureDigest(lastRun.output, 1).lines[0] ?? renderFailureDigest(lastRun.output).split("\n")[0])?.trim().slice(0, 220);
 		const fix = state.compileHints?.[lastRun.seq]?.[0];
-		const many = compileErrors(lastRun.output).length;
+		const many = buildErrors(lastRun.output).length;
 		if (many > 1) return `Next step: fix the ${many} errors from ${cmd} in one edit call (edit_file takes several edits; replace_lines takes a line range), starting with: ${first ?? ""}.${fix ? ` ${fix.fix}` : ""} Then run ${cmd} again.`;
 		return `Next step: fix the first error from ${cmd}${first ? `: ${first}` : ""}.${fix ? ` ${fix.fix}` : ""} Change only what it names, then run ${cmd} again.`;
 	}
