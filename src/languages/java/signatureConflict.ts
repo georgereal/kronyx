@@ -8,7 +8,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { testFiles } from "./formatContracts";
+import { testFiles } from "../../harness/tools/formatContracts";
 
 export interface SignatureChange {
 	name: string;

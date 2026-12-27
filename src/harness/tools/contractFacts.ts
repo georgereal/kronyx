@@ -16,8 +16,8 @@
  */
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
-import { type ClasspathIndex, classpathIndex } from "./classpathFacts";
-import { cleanJavadoc, type MemberDoc, sourceDocs, type TypeDocs } from "./javadoc";
+import { type ClasspathIndex, classpathIndex } from "../../languages/java/classpathFacts";
+import { cleanJavadoc, type MemberDoc, sourceDocs, type TypeDocs } from "../../languages/java/javadoc";
 
 export interface ContractSite {
 	file: string;

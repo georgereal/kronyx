@@ -11,7 +11,7 @@
 import { bracketBalance as bracketBalanceOf } from "../../tools/matching";
 import { jdkClassFq, missingJdkImports, nearJdkClass } from "./jdkImports";
 import { packageUsedAsClass } from "../../context/ingest/failureDigest";
-import { blankStringsAndComments } from "./requirementCheck";
+import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 import { jdkMembers, resolveJdkType } from "./jdkMembers";
 
 export interface CompileHint {

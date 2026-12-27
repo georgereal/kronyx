@@ -10,8 +10,8 @@
  * when the model ran javap itself.
  */
 import type { AgentTool } from "@cline/shared";
-import { type ClasspathIndex, classpathIndex, displaySignature, memberName, memberSimilarity, publicSignatures } from "../harness/tools/classpathFacts";
-import { cleanJavadoc, docForSignature, sourceDocs, type TypeDocs, withParamNames } from "../harness/tools/javadoc";
+import { type ClasspathIndex, classpathIndex, displaySignature, memberName, memberSimilarity, publicSignatures } from "../languages/java/classpathFacts";
+import { cleanJavadoc, docForSignature, sourceDocs, type TypeDocs, withParamNames } from "../languages/java/javadoc";
 
 export const TYPE_API_TOOL = "get_type_api";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileErrors, compileFixHints } from "../../src/harness/tools/compileHints";
+import { compileErrors, compileFixHints } from "../../src/languages/java/compileHints";
 
 // nemotron ab2-minimal-r2 seq 90/99: `header = Arrays.asList(cells)` with `cells` a String[] and `header` declared
 // List<String[]>. javac's inference error had no hint; the model then added a cast, and the next hint only quoted it.

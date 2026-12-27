@@ -15,7 +15,7 @@
 
 import { blockAround, lineFor, renderBlock, roundsOf, rungFor, wordsOf } from "../../harness/tools/repeatLadder";
 import { oneVoice } from "../ingest/oneVoice";
-import { renderRowProbe } from "../../harness/tools/rowDrop";
+import { renderRowProbe } from "../../languages/java/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
 import { renderSite } from "../../harness/tools/printSites";
 import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
@@ -24,13 +24,13 @@ import { isSourceEditPath } from "../../harness/tools/requirements";
 import { provesNothingNew } from "../../harness/planning/planChecks";
 import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
 import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
-import { compileErrors, renderExcerpts } from "../../harness/tools/compileHints";
+import { compileErrors, renderExcerpts } from "../../languages/java/compileHints";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, tasksOfRun } from "../../harness/core/taskLedger";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
-import { renderUnread, unreadCollections, unreadLocals } from "../../harness/tools/unreadRows";
+import { renderUnread, unreadCollections, unreadLocals } from "../../languages/java/unreadRows";
 import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
 import { exercisesRequirement, hasOwnCheck, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
@@ -1598,8 +1598,8 @@ export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
 import { isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
-import { missingJdkImports } from "../../harness/tools/jdkImports";
-import { findingsForRequirement, renderJavaFinding, type JavaFinding } from "../../harness/tools/javaCheck";
+import { missingJdkImports } from "../../languages/java/jdkImports";
+import { findingsForRequirement, renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
 

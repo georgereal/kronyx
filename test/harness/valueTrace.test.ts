@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { javaLiteral, methodProbeCommand, parseProbe, staticSignature } from "../../src/harness/tools/rowDrop";
+import { javaLiteral, methodProbeCommand, parseProbe, staticSignature } from "../../src/languages/java/rowDrop";
 import { printedAsDouble, printPattern, renderMismatch, renderTrace, rowPrinters, soleOperand, statementAt, traceValue, type MethodCheck } from "../../src/harness/tools/valueMismatch";
 
 // A value trace says where a wrong printed value came from. It names a culprit only when it reached where the value is

@@ -10,7 +10,7 @@ import type { HarnessState } from "./projections";
 import { describeCheck } from "../tools/completionChecks";
 import type { Task } from "./contracts";
 import { shortCommand } from "../tools/commandText";
-import { renderJavaFinding, type JavaFinding } from "../tools/javaCheck";
+import { renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
 import { classifyRunError } from "../../agent/errorKind";
 import type { ImageInput, ModelPort, SessionEvent, ToolPort, Usage, VerifierPort } from "./contracts";
 import type { HarnessBehavior } from "./behavior";

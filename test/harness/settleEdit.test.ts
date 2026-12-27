@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { failedEditMove } from "../../src/context/adapters/harnessProjection";
 import { createFileTools } from "../../src/tools/fileTools";
-import { javaSyntax } from "../../src/tools/javaSyntax";
+import { javaSyntax } from "../../src/languages/java/javaSyntax";
 import { copiedBlock, settleEdit } from "../../src/tools/settleEdit";
 
 const SRC = `class T {

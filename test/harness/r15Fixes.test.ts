@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFileTools, noteShownLines } from "../../src/tools/fileTools";
 import { printSiteOf } from "../../src/harness/tools/printSites";
-import { compileFixHints } from "../../src/harness/tools/compileHints";
+import { compileFixHints } from "../../src/languages/java/compileHints";
 import { stripWorkingOut } from "../../src/harness/tools/leftovers";
 import { protectedApiFacts } from "../../src/harness/tools/initialFacts";
 import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolResult, ToolSpec } from "../../src/harness/core/contracts";

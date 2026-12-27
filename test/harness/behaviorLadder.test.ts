@@ -3,7 +3,7 @@ import { DEFAULT_LIMITS, HarnessLoop, failingTestName, isBehaviorFailure, stuckF
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort, ToolResult, ToolSpec } from "../../src/harness/core/contracts";
 import { contractSites, deadPrivateMethodRanges, renderContractFacts } from "../../src/harness/tools/contractFacts";
-import { parseJavadocs } from "../../src/harness/tools/javadoc";
+import { parseJavadocs } from "../../src/languages/java/javadoc";
 
 /**
  * The behaviour-failure rungs and the reworked question rung, on the qwen 2m-r2 shape: the build is green,

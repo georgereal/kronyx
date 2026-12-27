@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFileTools } from "../../src/tools/fileTools";
-import { compileFixHints, leftoverTail } from "../../src/harness/tools/compileHints";
+import { compileFixHints, leftoverTail } from "../../src/languages/java/compileHints";
 
 // nemotron adv-v10-plan-r18: an unescaped `"` ended old_text at `sort.equals(` (strict decoding dropped the rest).
 const LINE = '        boolean sortSize = (sort == null || sort.equals("size");';

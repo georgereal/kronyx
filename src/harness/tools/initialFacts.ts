@@ -16,7 +16,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { javaDeclarations } from "../../context/ingest/signatureFacts";
-import { methodsOf, stripComments } from "./javaSource";
+import { methodsOf, stripComments } from "../../languages/java/javaSource";
 import { workspaceFiles } from "./pathResolve";
 
 export interface InitialFactsInput {

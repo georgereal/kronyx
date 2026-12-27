@@ -5,7 +5,7 @@
  * write; the model's judgment is not needed.
  */
 import { describe, expect, it } from "vitest";
-import { packageFromPath, packageOf, restorePackageLine } from "../../src/harness/tools/packageLine";
+import { packageFromPath, packageOf, restorePackageLine } from "../../src/languages/java/packageLine";
 
 const LICENSE = "/*\n * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license\n */\n";
 const MAIN = "src/main/java/com/threadestimator/ThreadEstimator.java";

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import fixtures from "./fixtures/javacErrors.json";
-import { compileErrors, compileFixHints } from "../../src/harness/tools/compileHints";
+import { compileErrors, compileFixHints } from "../../src/languages/java/compileHints";
 import type { ModelPort, ModelRequest, ModelResponse, SessionEvent, ToolCall, ToolPort, ToolResult } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";

@@ -204,7 +204,7 @@ describe("r13: a failed example is the next move", () => {
 });
 
 // ---- r13 T4: the model re-read the file because the request had no numbered copy of it ----
-import { compileErrors as parseCompileErrors, compileExcerpts, compileFixHints as fixHints } from "../../src/harness/tools/compileHints";
+import { compileErrors as parseCompileErrors, compileExcerpts, compileFixHints as fixHints } from "../../src/languages/java/compileHints";
 import { failureDigest } from "../../src/context/ingest/failureDigest";
 
 describe("r13 T4: a failed build after a whole-file write carries what the fix needs", () => {

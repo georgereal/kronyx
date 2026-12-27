@@ -6,7 +6,7 @@ import { HarnessLoop, rolledBackFailure, sameLineErrors } from "../../src/harnes
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolResult, ToolSpec } from "../../src/harness/core/contracts";
-import { compileErrors, escapeFix } from "../../src/harness/tools/compileHints";
+import { compileErrors, escapeFix } from "../../src/languages/java/compileHints";
 import { renderTrace, traceValue } from "../../src/harness/tools/valueMismatch";
 
 // nemotron adv-v10-plan-r28 T17-T24: Next quoted only the print line; the value went wrong in parseSizeToBytes, two

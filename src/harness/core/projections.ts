@@ -9,7 +9,7 @@ import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
-import type { JavaFinding } from "../tools/javaCheck";
+import type { JavaFinding } from "../../languages/java/javaCheck";
 
 export type Message =
 	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */

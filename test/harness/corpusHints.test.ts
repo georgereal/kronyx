@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeOutput } from "../../src/context/ingest/normalizeOutput";
-import { compileFixHints, renderCompileHints } from "../../src/harness/tools/compileHints";
-import { nearJdkClass } from "../../src/harness/tools/jdkImports";
+import { compileFixHints, renderCompileHints } from "../../src/languages/java/compileHints";
+import { nearJdkClass } from "../../src/languages/java/jdkImports";
 
 // Rules written from the hint corpus (eval/hint-corpus): the errors with an approved fix that got no hint, 2026-12-24.
 const P = "src/main/java/x/";

@@ -12,7 +12,7 @@ import * as path from "node:path";
 import type { CompletionCheck, Task } from "../core/contracts";
 import { checksStatus, type CheckRun, provesFail, provesPass } from "./requirements";
 import { runsTests } from "./requirementCheck";
-import { testMethods, stripComments } from "./javaSource";
+import { testMethods, stripComments } from "../../languages/java/javaSource";
 
 export type CheckStatus = "met" | "unmet" | "open";
 

@@ -3,8 +3,8 @@
  * copy of the lines next to the edit, a regex escape Java does not have) and holds back an edit that would stop a file
  * from parsing. Measured on 260 recorded runs: 66 such edits were written, and each cost builds and repairs.
  */
-import { escapeFix } from "../harness/tools/compileHints";
-import type { JavaSyntaxCheck } from "./javaSyntax";
+import { escapeFix } from "../languages/java/compileHints";
+import type { JavaSyntaxCheck } from "../languages/java/javaSyntax";
 
 export interface Settled {
 	text: string;

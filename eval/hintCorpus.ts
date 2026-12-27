@@ -21,12 +21,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { compileErrors, type CompileError } from "../src/harness/tools/compileHints";
+import { compileErrors, type CompileError } from "../src/languages/java/compileHints";
 import { leftoversIn, stripWorkingOutInput } from "../src/harness/tools/leftovers";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
 import { workspaceCopy } from "./engine";
 import { loadProjectRepo } from "./scenarios";
-import { classpathIndex } from "../src/harness/tools/classpathFacts";
+import { classpathIndex } from "../src/languages/java/classpathFacts";
 import { BASELINE, CASES, CLASSPATH, CORPUS_DIR, blob, loadCases, loadFixes, putBlob, saveFixes, scoreCorpus, sha, summarize, messageClass, type CorpusCase, type CorpusFix, type ErrorScore, fixAt, fixRelevant } from "./hintCorpusScore";
 
 // ── Harvest ─────────────────────────────────────────────────────────────────────────────────────────────────────

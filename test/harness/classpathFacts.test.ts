@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { classEntriesToFqcns, classesInCompileErrors, classLikeIdentifiers, classpathIndex, importedFqcns, publicSignatures } from "../../src/harness/tools/classpathFacts";
+import { classEntriesToFqcns, classesInCompileErrors, classLikeIdentifiers, classpathIndex, importedFqcns, publicSignatures } from "../../src/languages/java/classpathFacts";
 import { classpathFactsRule } from "../../src/harness/defaults/classpathFacts";
 
 const PROJECT = process.env.KRONYX_TEST_MAVEN_PROJECT ?? "/Users/jacobgeorge/Projects/ThreadEstimator";

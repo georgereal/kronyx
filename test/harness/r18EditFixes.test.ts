@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bracketDamage, lineRangeDamage } from "../../src/tools/matching";
-import { compileErrors, compileFixHints, escapeFix, plausibleLine } from "../../src/harness/tools/compileHints";
-import { unreadCollections } from "../../src/harness/tools/unreadRows";
+import { compileErrors, compileFixHints, escapeFix, plausibleLine } from "../../src/languages/java/compileHints";
+import { unreadCollections } from "../../src/languages/java/unreadRows";
 import { failureDigest } from "../../src/context/ingest/failureDigest";
 import { leftoversIn } from "../../src/harness/tools/leftovers";
 import { UpstreamPin, openRouterGenerationLookup, pinsUpstream } from "../../src/harness/adapters/openai/upstreamPin";

@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { compileExcerpts, compileFixHints, extraBraceLine } from "../../src/harness/tools/compileHints";
-import { nearJdkClass } from "../../src/harness/tools/jdkImports";
+import { compileExcerpts, compileFixHints, extraBraceLine } from "../../src/languages/java/compileHints";
+import { nearJdkClass } from "../../src/languages/java/jdkImports";
 import { createFileTools } from "../../src/tools/fileTools";
 import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolResult, ToolSpec } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
@@ -195,7 +195,7 @@ describe("r16: only the newest post-edit build note stays whole", () => {
 
 describe("r16 follow-up: no guesses, stuck errors, code that computes nothing", () => {
 	it("an undeclared name gets what the file shows, not 'declare it before this line'", async () => {
-		const { compileFixHints } = await import("../../src/harness/tools/compileHints");
+		const { compileFixHints } = await import("../../src/languages/java/compileHints");
 		const src = "class A {\n  void f() {\n    if (true) { int n = 1; }\n    int k = n + 1;\n    int j = zz;\n  }\n}\n";
 		const out = "[ERROR] /w/src/A.java:[4,13] cannot find symbol\n[ERROR]   symbol:   variable n\n[ERROR]   location: class A\n[ERROR] /w/src/A.java:[5,13] cannot find symbol\n[ERROR]   symbol:   variable zz\n[ERROR]   location: class A";
 		const hints = compileFixHints(out, () => src);

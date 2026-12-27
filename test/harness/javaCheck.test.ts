@@ -14,7 +14,7 @@ import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort } from 
 import { parseSessionEvent } from "../../src/harness/core/contracts/events";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
-import { findingsForRequirement, parseJavaCheck, renderJavaFinding, runJavaCheck, type JavaFinding } from "../../src/harness/tools/javaCheck";
+import { findingsForRequirement, parseJavaCheck, renderJavaFinding, runJavaCheck, type JavaFinding } from "../../src/languages/java/javaCheck";
 
 const MAIN = "src/main/java/com/threadestimator/ThreadEstimator.java";
 const TEST = "src/test/java/com/threadestimator/ThreadEstimatorTest.java";

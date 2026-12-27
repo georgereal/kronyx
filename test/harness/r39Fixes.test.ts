@@ -215,7 +215,7 @@ describe("r36/r39 review: the failing file is a project file, not a JDK frame", 
 	});
 });
 
-import { unreadLocals } from "../../src/harness/tools/unreadRows";
+import { unreadLocals } from "../../src/languages/java/unreadRows";
 describe("r36/r39 review: a local list that is filled and never read", () => {
 	it("names the list the test helper fills and never passes on (`cmd` in capture)", () => {
 		const text = [
@@ -264,8 +264,8 @@ describe("r36/r39 review: the red run names a test-file list that is filled and 
 	});
 });
 
-import { compileFixHints } from "../../src/harness/tools/compileHints";
-import { jdkMembers, parseJavapMethods } from "../../src/harness/tools/jdkMembers";
+import { compileFixHints } from "../../src/languages/java/compileHints";
+import { jdkMembers, parseJavapMethods } from "../../src/languages/java/jdkMembers";
 describe("r36/r39 review: a missing method on a JDK type names the real ones", () => {
 	it("parses javap's public methods with their parameter counts", () => {
 		const javap = [

@@ -1,4 +1,4 @@
-import { compileFixHints } from "../tools/compileHints";
+import { compileFixHints } from "../../languages/java/compileHints";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";

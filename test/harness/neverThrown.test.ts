@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { neverThrownFacts, neverThrownSites, tryBodyCalls } from "../../src/harness/tools/neverThrown";
+import { neverThrownFacts, neverThrownSites, tryBodyCalls } from "../../src/languages/java/neverThrown";
 
 const OUT = "[ERROR] /w/src/main/java/com/threadestimator/ThreadEstimator.java:[33,19] exception java.io.IOException is never thrown in body of corresponding try statement";
 
@@ -35,7 +35,7 @@ describe("never-thrown facts", () => {
 
 describe("relativeToRoot", () => {
 	it("strips the workspace root, or the recorded root from the first src/", async () => {
-		const { relativeToRoot } = await import("../../src/harness/tools/neverThrown");
+		const { relativeToRoot } = await import("../../src/languages/java/neverThrown");
 		expect(relativeToRoot("/w/proj", "/w/proj/src/main/A.java")).toBe("src/main/A.java");
 		expect(relativeToRoot("/w/other", "/private/var/old/src/main/A.java")).toBe("src/main/A.java");
 	});

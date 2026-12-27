@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingClassOf, withDependencyClasspath } from "../../src/harness/tools/runClasspath";
+import { missingClassOf, withDependencyClasspath } from "../../src/languages/java/runClasspath";
 
 // The exact command adv-nemotron-v2 repeated seven times (T29, T32–T38).
 const V2 = "cd /ws && java -cp target/classes com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv repos_more.csv --sort=size --top=3 2>&1";

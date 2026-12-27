@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFileTools } from "../../src/tools/fileTools";
-import { compileErrors, compileFixHints, parenFix } from "../../src/harness/tools/compileHints";
+import { compileErrors, compileFixHints, parenFix } from "../../src/languages/java/compileHints";
 import { prescriptionFor } from "../../src/harness/defaults/loopControl";
 import { project } from "../../src/harness/core/projections";
 

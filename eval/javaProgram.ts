@@ -112,4 +112,4 @@ export function scratchFile(name: string, text: string): string {
 	return file;
 }
 
-export { methodsOf, stripComments, testMethods } from "../src/harness/tools/javaSource";
+export { methodsOf, stripComments, testMethods } from "../src/languages/java/javaSource";

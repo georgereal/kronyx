@@ -20,7 +20,7 @@ import { E2bSandbox, sandboxBackend, sandboxEnabled } from "./e2b";
 import { appendFact, createIdeRecallScorer, embedTexts, embeddingModel, indexFile, loadMemoryContext, logEpisode } from "./memory";
 import { buildRunIndex, indexRunDigests, searchRunDigests } from "./runMemory";
 import { createFileTools } from "../tools/fileTools";
-import { javaSyntax } from "../tools/javaSyntax";
+import { javaSyntax } from "../languages/java/javaSyntax";
 import { FileEventLog } from "../harness/core/eventLog";
 import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";

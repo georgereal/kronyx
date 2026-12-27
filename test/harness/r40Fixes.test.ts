@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionEvent } from "../../src/harness/core/contracts";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
-import { compileFixHints } from "../../src/harness/tools/compileHints";
+import { compileFixHints } from "../../src/languages/java/compileHints";
 import { unknownClassGaps } from "../../src/harness/planning/planChecks";
 
 const MAIN = "src/main/java/com/threadestimator/ThreadEstimator.java";

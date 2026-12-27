@@ -10,7 +10,7 @@
  */
 import type { HookRule } from "../core/contracts";
 import type { SteerContext } from "./steering";
-import { classesInCompileErrors, classpathIndex, classLikeIdentifiers, displaySignature, failingMembers, importedFqcns, publicSignatures } from "../tools/classpathFacts";
+import { classesInCompileErrors, classpathIndex, classLikeIdentifiers, displaySignature, failingMembers, importedFqcns, publicSignatures } from "../../languages/java/classpathFacts";
 import { isVerificationCommand } from "../tools/verification";
 import { extractForbiddenIds } from "./doneCriteria";
 

@@ -19,7 +19,7 @@ import { confirmJvmPass, ideStubClasses } from "../../src/tools/staleBuild";
 import { runsTests } from "../../src/harness/tools/requirementCheck";
 import { resolveStepPaths } from "../../src/harness/tools/pathResolve";
 import { existingTestContracts } from "../../src/harness/tools/formatContracts";
-import { missingJdkImports } from "../../src/harness/tools/jdkImports";
+import { missingJdkImports } from "../../src/languages/java/jdkImports";
 import { printedRowsFacts } from "../../src/harness/tools/outputFormat";
 
 const STUB = (msg: string) => Buffer.concat([Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0, 1]), Buffer.from(`Unresolved compilation problem: \n\t${msg}`), Buffer.from([0, 7, 0])]);

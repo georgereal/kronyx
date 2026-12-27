@@ -75,10 +75,10 @@ import { applyRuleMode } from "../rules/applyMode";
 import { inferStepSignal, IMPLEMENTATION_ACTION, normalizeStepSignals, OPERATION_ACTION } from "../planning/stepSignals";
 import { compilesTestSources, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationOutcomeHidden } from "../tools/verification";
 import { resolveStepPaths, workspaceFiles as listWorkspaceFiles } from "../tools/pathResolve";
-import { classesInCompileErrors, classpathIndex } from "../tools/classpathFacts";
+import { classesInCompileErrors, classpathIndex } from "../../languages/java/classpathFacts";
 /** How long a compile hint waits for the dependency class index (it resolves the Maven classpath once per workspace). */
 const LIBRARY_INDEX_WAIT_MS = 5000;
-import { missingClassOf, withDependencyClasspath } from "../tools/runClasspath";
+import { missingClassOf, withDependencyClasspath } from "../../languages/java/runClasspath";
 import * as path from "node:path";
 import { readFileSync, writeFileSync } from "node:fs";
 import { ruleOffInArm } from "./arms";
@@ -88,7 +88,7 @@ import { extractForbiddenIds } from "../defaults/doneCriteria";
 import { asksForTests, forbiddenHits, isTestPath, isTestWritingStep, reintroducedForbidden, requirementFailure, runsTests, taskAcceptanceCommand, unmetRequirements } from "../tools/requirementCheck";
 import { extractUnresolvedSymbols } from "../tools/symbolFacts";
 import { LANGUAGE_INTEL_TOOLS, SHELL_TOOL_NAMES } from "../tools/readOnly";
-import { neverThrownFacts } from "../tools/neverThrown";
+import { neverThrownFacts } from "../../languages/java/neverThrown";
 import { existingTestContracts, unitPrecisionConflicts, unitQuantityConflicts, writtenFacts } from "../tools/formatContracts";
 import { fileSyntaxIssues, readWorkspaceText, structureIssues } from "../tools/structure";
 import { isTestSourcePath } from "../tools/verification";
@@ -98,17 +98,17 @@ import { checksStatus, currentFileHash, currentTextHash, extractRequirements, is
 import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
 import { collapseGaps, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
-import { missingImportHint } from "../tools/jdkImports";
-import { compileErrors, compileFixHints, compileExcerpts } from "../tools/compileHints";
+import { missingImportHint } from "../../languages/java/jdkImports";
+import { compileErrors, compileFixHints, compileExcerpts } from "../../languages/java/compileHints";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
-import { restorePackageLine } from "../tools/packageLine";
+import { restorePackageLine } from "../../languages/java/packageLine";
 import { failingProjectFile } from "../tools/failingFile";
-import { renderJavaFinding, type JavaFinding } from "../tools/javaCheck";
+import { renderJavaFinding, type JavaFinding } from "../../languages/java/javaCheck";
 import { workspaceFiles } from "../tools/pathResolve";
-import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../tools/rowDrop";
+import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../../languages/java/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
 
-import { paramCount, rememberSignatures, signatureChanges, signatureConflictText, testCallsOf } from "../tools/signatureConflict";
+import { paramCount, rememberSignatures, signatureChanges, signatureConflictText, testCallsOf } from "../../languages/java/signatureConflict";
 import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
 import { detectProjectTestCommand } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
@@ -7810,7 +7810,7 @@ export function rolledBackFailure(output: string, fixes: ReadonlyArray<{ path: s
 
 /** The build note's error list: one line per file, line and message, with the columns when javac reported it more than
  *  once there (r28: "Parser.java line 205: illegal escape character" four times, once per escape). */
-export function sameLineErrors(errors: ReadonlyArray<import("../tools/compileHints").CompileError>): string[] {
+export function sameLineErrors(errors: ReadonlyArray<import("../../languages/java/compileHints").CompileError>): string[] {
 	const groups = new Map<string, { text: string; columns: number[] }>();
 	for (const e of errors) {
 		const text = `${e.path.split("/").pop()} line ${e.line}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""}`;

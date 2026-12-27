@@ -10,7 +10,7 @@
  * what the method returns. Nothing here rewrites the model's code.
  */
 
-import type { RowProbe } from "../core/contracts/events";
+import type { RowProbe } from "../../harness/core/contracts/events";
 
 export type { RowProbe };
 

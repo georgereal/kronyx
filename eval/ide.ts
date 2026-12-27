@@ -28,7 +28,7 @@ import { shellExec } from "../src/harness/tools/exec";
 import { createGitCheckpointProvider } from "../src/harness/tools/gitCheckpoint";
 import { createFsReferenceProbe } from "../src/harness/tools/referenceProbe";
 import { createFileTools } from "../src/tools/fileTools";
-import { javaSyntax } from "../src/tools/javaSyntax";
+import { javaSyntax } from "../src/languages/java/javaSyntax";
 import { assembleToolSet } from "../src/agent/toolSet";
 import { assembleHarnessRun, composeHarnessUserContext } from "../src/harness/assemble";
 import { contextWindowIn } from "../src/context/knowledge/contextWindows";

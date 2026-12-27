@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import * as path from "node:path";
-import { cleanJavadoc, docForSignature, javapParamTypes, parseJavadocs, simpleType, sourceDocs, sourcesJarFor, withParamNames } from "../../src/harness/tools/javadoc";
+import { cleanJavadoc, docForSignature, javapParamTypes, parseJavadocs, simpleType, sourceDocs, sourcesJarFor, withParamNames } from "../../src/languages/java/javadoc";
 import { createTypeApiTool } from "../../src/tools/typeApiTool";
 import { apiFactLines } from "../../src/context/ingest/apiLookupFacts";
-import type { ClasspathIndex } from "../../src/harness/tools/classpathFacts";
+import type { ClasspathIndex } from "../../src/languages/java/classpathFacts";
 
 // Shaped like POI's CellReference.java (doc text verbatim from poi-5.2.5-sources.jar), plus the
 // hazards a light scanner must survive: braces in strings/chars/comments, generics, a nested type.

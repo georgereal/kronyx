@@ -8,7 +8,7 @@
 
 import type { AgentTool } from "@cline/shared";
 import { createFileTools, WRITE_TOOL_NAMES } from "../tools/fileTools";
-import { javaSyntax } from "../tools/javaSyntax";
+import { javaSyntax } from "../languages/java/javaSyntax";
 import { createFetchTools } from "../tools/fetchTools";
 import { isReadOnlyMcpTool } from "../tools/mcpTools";
 import { redactForModel } from "../tools/redact";

@@ -6,8 +6,8 @@ import { isCallInput, unitPrecisionConflicts } from "../../src/harness/tools/for
 import { droppedStatements } from "../../src/tools/fileTools";
 import { repairPlan, splitPlan } from "../../src/harness/planning/planChecks";
 import { leftoversIn, leftoversNote } from "../../src/harness/tools/leftovers";
-import { findRowDrop, gateHolds, javaClasspath, parseProbe, probeCommand, renderRowProbe } from "../../src/harness/tools/rowDrop";
-import { compileFixHints } from "../../src/harness/tools/compileHints";
+import { findRowDrop, gateHolds, javaClasspath, parseProbe, probeCommand, renderRowProbe } from "../../src/languages/java/rowDrop";
+import { compileFixHints } from "../../src/languages/java/compileHints";
 import { asksForTests, isTestWritingStep } from "../../src/harness/tools/requirementCheck";
 import { repeatedCommand } from "../../src/context/adapters/harnessProjection";
 

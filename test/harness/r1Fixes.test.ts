@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { failureSignature, primaryErrorLine } from "../../src/harness/core/projections";
 import { repairMissingClosers } from "../../src/agent/jsonSalvage";
-import { classEntriesToFqcns, classesInCompileErrors, classpathIndex, publicSignatures } from "../../src/harness/tools/classpathFacts";
+import { classEntriesToFqcns, classesInCompileErrors, classpathIndex, publicSignatures } from "../../src/languages/java/classpathFacts";
 
 const mvn = (err: string) => `tool error: exit 1\n[harness: removed 1 IDE-compiled class file(s)]\n[ERROR] COMPILATION ERROR : \n[INFO] -------------------------------------------------------------\n[ERROR] /ws/src/main/java/x/ExcelReader.java:[121,116] ${err}\n[INFO] BUILD FAILURE`;
 

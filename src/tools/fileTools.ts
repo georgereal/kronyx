@@ -10,7 +10,7 @@ import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
 import { bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
-import type { JavaSyntaxCheck } from "./javaSyntax";
+import type { JavaSyntaxCheck } from "../languages/java/javaSyntax";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";

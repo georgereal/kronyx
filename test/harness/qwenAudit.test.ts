@@ -81,7 +81,7 @@ describe("F7a — repair notes quote the compiler's first error, not the exit ba
 	});
 });
 
-import { failingMembers, memberName, memberSimilarity, rankSignatures, type ClasspathIndex } from "../../src/harness/tools/classpathFacts";
+import { failingMembers, memberName, memberSimilarity, rankSignatures, type ClasspathIndex } from "../../src/languages/java/classpathFacts";
 import { createTypeApiTool, resolveType, splitTypeAndMember } from "../../src/tools/typeApiTool";
 
 // Real javap -public lines for OPCPackage (poi-ooxml 5.2.5), declaration order, trimmed.

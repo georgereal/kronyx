@@ -10,7 +10,7 @@ import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
-import type { JavaFinding } from "../../tools/javaCheck";
+import type { JavaFinding } from "../../../languages/java/javaCheck";
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
 /** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
