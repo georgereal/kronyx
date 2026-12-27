@@ -14,14 +14,6 @@ const ctx = { agentId: "test", iteration: 1 } as AgentToolContext;
 let root: string;
 let tools: Map<string, AgentTool<any, string>>;
 const run = (name: string, input: unknown) => Promise.resolve(tools.get(name)!.execute(input, ctx));
-const fail = async (name: string, input: unknown): Promise<string> => {
-	try {
-		await run(name, input);
-	} catch (err) {
-		return err instanceof Error ? err.message : String(err);
-	}
-	throw new Error(`${name} was expected to fail`);
-};
 const disk = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 // Shaped like the r40 method: the loop header sits just above the range the model edited.
 const BODY = [
@@ -40,19 +32,18 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe("r40: replace_lines refuses new_text that repeats the line above its range", () => {
-	it("a new_text starting with the line just above the range is refused, and that line is named", async () => {
+describe("r40: replace_lines never writes the line just outside its range a second time", () => {
+	it("a new_text starting with the line just above the range", async () => {
 		await run("read_file", { path: "T.java" });
-		const refused = await fail("replace_lines", { path: "T.java", start_line: 3, end_line: 3, new_text: "    for (String file : files) {\n      rows.addAll(readFile(file));\n      rows.addAll(readFile(file));" });
-		expect(refused).toMatch(/Nothing was written: new_text begins with `for \(String file : files\) \{`, which is already line 2/);
-		expect(disk("T.java")).toBe(BODY);
+		await run("replace_lines", { path: "T.java", start_line: 3, end_line: 3, new_text: "    for (String file : files) {\n      check(file);\n      rows.addAll(readFile(file));" });
+		expect(disk("T.java")).toBe(BODY.replace("      rows.addAll", "      check(file);\n      rows.addAll"));
 	});
 
-	it("a new_text ending with the line just below the range is refused", async () => {
+	it("a new_text ending with the line just below the range", async () => {
 		await run("read_file", { path: "T.java" });
-		const refused = await fail("replace_lines", { path: "T.java", start_line: 3, end_line: 4, new_text: "      rows.addAll(readFile(file)); // skip\n    }\n    return rows;" });
-		expect(refused).toMatch(/ends with `return rows;`, which is already line 5/);
-		expect(disk("T.java")).toBe(BODY);
+		const said = await run("replace_lines", { path: "T.java", start_line: 3, end_line: 4, new_text: "      rows.addAll(readFile(file)); // skip\n    }\n    return rows;" });
+		expect(said).toMatch(/The harness corrected the range: the last line of your new_text is line 5 already/);
+		expect(disk("T.java")).toBe(BODY.replace("(file));", "(file)); // skip"));
 	});
 
 	it("a short line like a closing brace is not treated as a copy", async () => {

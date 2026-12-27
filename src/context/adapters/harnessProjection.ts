@@ -17,7 +17,7 @@ import { blockAround, lineFor, fallbackLine, renderBlock, roundsOf, rungFor, wor
 import { oneVoice } from "../ingest/oneVoice";
 import { renderRowProbe } from "../../languages/java/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
-import { renderSite } from "../../harness/tools/printSites";
+import { printedAt, renderSite } from "../../harness/tools/printSites";
 import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
 import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
 import { changesRun, isSourceEditPath } from "../../harness/tools/requirements";
@@ -3044,7 +3044,7 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	// extension:" from r1's check, while the example's site, the line and the option that reached it, went unshown).
 	const ex = state.requirements?.example;
 	const exLines = new Set((ex?.output ?? "").split("\n").map((l) => l.trim()).filter(Boolean));
-	const site = ex && !ex.ok && ex.site && body.some((l) => exLines.has(l)) ? renderSite(ex.site) : "";
+	const site = ex && !ex.ok && ex.site && body.some((l) => exLines.has(l) && printedAt(ex.site!, l)) ? renderSite(ex.site) : "";
 	// Where the rows went, traced and measured by the harness after this check (probe.result).
 	const probe = state.requirements?.probes?.[results[0]![0]];
 	const dropped = probe && probe.seq > latest.seq ? ` ${renderRowProbe(probe)}` : "";

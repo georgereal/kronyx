@@ -184,7 +184,9 @@ export function stepConflict(stepText: string, protectedFiles: readonly Protecte
 	for (const f of protectedFiles) {
 		if (!new RegExp(`\\b${f.name}\\b`).test(stepText)) continue;
 		if (KEEP_WORDS.test(stepText) || NEGATED.test(stepText)) continue;
-		if (MODIFY.test(stepText)) return f;
+		// The change has to be to the file: a modify verb with its name close behind, or work placed in it. "Add a parser in
+		// ThreadEstimator …, converting sizes like ExcelReader" was reported as a change to ExcelReader in every live run.
+		if (new RegExp(`(?:${MODIFY.source})(?:(?:\\W+\\w+){0,4}?\\W+(?:of|the|existing|class|both|and))?\\W+${f.name}\\b|\\b(?:to|in|into|inside)\\s+(?:the\\s+)?\\W?${f.name}\\b`, "i").test(stepText)) return f;
 	}
 	return undefined;
 }

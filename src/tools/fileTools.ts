@@ -9,7 +9,7 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, meantRange, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
 import { languageOf, type Language, type SyntaxCheck } from "../languages";
 import { settleEdit } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
@@ -362,7 +362,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const eol = original.includes("\r\n") ? "\r\n" : "\n";
 			const text = normalizeEol(original);
 			const lines = fileLines(text);
-			const start = Number(input.start_line);
+			let start = Number(input.start_line);
 			let end = Number(input.end_line);
 			if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start)
 				throw new Error(`replace_lines needs whole line numbers with 1 <= start_line <= end_line (got ${input.start_line}-${input.end_line}).`);
@@ -390,6 +390,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const braces = braceOnlyEdit(rel, lines, replacement, start, end);
 			const asked = end;
 			if (braces) { end = braces.end; replacement = braces.replacement; }
+			const meant = braces ? undefined : meantRange(rel, lines, replacement, start, end);
+			if (meant) ({ start, end, replacement } = meant);
 			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
 			let out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
 			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
@@ -415,7 +417,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const lastNew = start + Math.max(replacement.length, 1) - 1;
 			const dropped = droppedStatements(lines.slice(start - 1, end), replacement);
 			return withCurrentContent(
-				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${braces ? ` Your new_text was only \`}\` lines, one count off: the harness took lines ${start}-${end} out${end > asked ? ` (line ${end} closes the block line ${start} opens)` : ""} and kept the \`}\` the blocks around them need.` : ""}${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${braces ? ` Your new_text was only \`}\` lines, one count off: the harness took lines ${start}-${end} out${end > asked ? ` (line ${end} closes the block line ${start} opens)` : ""} and kept the \`}\` the blocks around them need.` : ""}${meant ? ` The harness corrected the range: ${meant.why}.` : ""}${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
 				rel,
 				out,
 				start,

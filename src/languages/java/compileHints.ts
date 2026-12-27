@@ -892,6 +892,14 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		return `\`${name}\` has no value on every path to ${at(e.line)}: give it one where it is declared (\`= null\`, \`= 0\`), or assign it on every branch before this line.`;
 	}
 	const twice = /^variable (\w+) is already defined in (.+)$/.exec(msg);
+	if (twice && lines) {
+		// Declared above, given its value there, and declared again further down: what is left when options are parsed in a
+		// new block and the old lines stay (adv-focus-r2: 22,000 characters of thought over three such lines).
+		const name = twice[1]!;
+		const first = lines.slice(0, e.line - 1).map((l, i) => ({ l, n: i + 1 })).reverse().find(({ l }) => new RegExp(`^\\s*(?:final\\s+)?\\w[\\w.<>\\[\\], ]*\\s${name}\\s*(?:=[^=]|;)`).test(l) && !/^\s*return\b/.test(l));
+		const set = first && lines.slice(first.n, e.line - 1).findIndex((l) => new RegExp(`(?:^|[^.\\w])${name}\\s*=[^=]`).test(l));
+		if (first && set !== undefined && set >= 0 && /;\s*$/.test(src)) return `\`${name}\` is already declared on line ${first.n} and gets its value on line ${first.n + set + 1}, so ${at(e.line)} is left over from before. Take ${at(e.line)} out (${quote(src.trim(), 120)}); the code after it then uses that value.`;
+	}
 	if (twice) return `\`${twice[1]}\` is declared twice in ${twice[2]}: on ${at(e.line)} drop the type to reuse the existing variable, or give the new one another name.`;
 	const nonStatic = /^non-static (method|variable) (\S+?)(?:\(.*\))? cannot be referenced from a static context$/.exec(msg);
 	if (nonStatic) return `\`${nonStatic[2]}\` is an instance ${nonStatic[1]} used from static code on ${at(e.line)}: declare it \`static\`, or use it through an instance.`;

@@ -673,6 +673,63 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 	return undefined;
 }
 
+const DECLARES = /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+[\w<>[\], .?]+\s+(\w+)\s*\(/;
+const declaredName = (l: string) => DECLARES.exec(blankForCount(l))?.[1];
+const firstCode = (ls: readonly string[]) => ls.findIndex((l) => l.trim() && !/^\s*(?:\/\/|\/?\*|@)/.test(l));
+
+/** The range a replace_lines was meant for, when the lines themselves leave one answer. Each case was a refusal that
+ *  told the model what to send, and cost a turn or more each time:
+ *  - new_text is a whole method, and the range starts at that method's declaration and ends inside it: the method's own
+ *    end (nemotron adv-focus-r2 sent the corrected main() for lines 52-136 six times; main ended at line 184);
+ *  - new_text starts or ends with the line just outside the range: that line is the same one, not a second copy;
+ *  - one range fits new_text's own first and last lines (`rangeFor`), and what it adds or keeps is braces, or at most two
+ *    lines more.
+ *  Undefined when the range is fine as sent, or more than one reading is left. */
+export function meantRange(file: string, lines: readonly string[], replacement: readonly string[], start: number, end: number): { start: number; end: number; replacement: string[]; why: string } | undefined {
+	if (!BRACKET_CHECKED.test(file)) return undefined;
+	const off = (ls: readonly string[]) => { const b = bracketBalance(ls.join("\n")); return b.brace !== 0 || b.paren !== 0 || b.square !== 0 || b.openStrings !== 0; };
+	if (off(lines)) return undefined;
+	const result = (s: number, e: number, text: readonly string[]) => [...lines.slice(0, s - 1), ...text, ...lines.slice(e)];
+	const broken = off(result(start, end, replacement));
+
+	const at = firstCode(replacement);
+	const name = at >= 0 ? declaredName(replacement[at]!) : undefined;
+	const own = firstCode(lines.slice(start - 1, end));
+	if (broken && name && !off(replacement) && own >= 0 && declaredName(lines[start - 1 + own]!) === name) {
+		let depth = 0;
+		let close = 0;
+		for (let i = start - 1 + own; i < lines.length && !close; i++) for (const c of blankForCount(lines[i]!)) {
+			if (c === "{") depth++;
+			else if (c === "}" && --depth === 0) { close = i + 1; break; }
+		}
+		// Another method in new_text that the file also holds outside the range would be there twice.
+		const rest = new Set([...lines.slice(0, start - 1), ...lines.slice(close)].flatMap((l) => declaredName(l) ?? []));
+		if (close > end && !replacement.slice(at + 1).some((l) => { const n = declaredName(l); return !!n && rest.has(n); }) && !off(result(start, close, replacement)))
+			return { start, end: close, replacement: [...replacement], why: `your new_text is the whole of \`${name}\`, which ends at line ${close}, so lines ${start}-${close} were replaced` };
+	}
+
+	const same = (a: string | undefined, b: string | undefined) => !!a && !!b && a.trim().length >= 12 && a.trim() === b.trim();
+	const inside = new Set(lines.slice(start - 1, end).map((l) => l.trim()));
+	const trimmed = [...replacement];
+	while (trimmed.length && !trimmed.at(-1)!.trim()) trimmed.pop();
+	if (trimmed.length > 1 && same(trimmed.at(-1), lines[end]) && !inside.has(trimmed.at(-1)!.trim()) && !off(result(start, end, trimmed.slice(0, -1))))
+		return { start, end, replacement: trimmed.slice(0, -1), why: `the last line of your new_text is line ${end + 1} already, so it was not written a second time` };
+	const head = replacement.findIndex((l) => l.trim());
+	if (head >= 0 && head < trimmed.length - 1 && same(replacement[head], lines[start - 2]) && !inside.has(replacement[head]!.trim()) && !off(result(start, end, replacement.slice(head + 1))))
+		return { start, end, replacement: replacement.slice(head + 1), why: `the first line of your new_text is line ${start - 1} already, so it was not written a second time` };
+
+	if (!broken) return undefined;
+	const fit = rangeFor(lines, replacement.join("\n"), start, end);
+	if (!fit) return undefined;
+	const held = new Set(replacement.map((l) => l.trim()));
+	const code = (from: number, to: number) => lines.slice(from - 1, Math.max(from - 1, to)).filter((l) => /\w/.test(l));
+	// Lines the range sent and this one leaves: only braces may be left behind. Lines it takes in besides: new_text holds
+	// them, but for two at most (the line the edit is about).
+	if (code(start, fit.s - 1).length || code(fit.e + 1, end).length) return undefined;
+	if ([...code(fit.s, start - 1), ...code(end + 1, fit.e)].filter((l) => !held.has(l.trim())).length > 2) return undefined;
+	return { start: fit.s, end: fit.e, replacement: [...replacement], why: `with lines ${start}-${end} the brackets would not have matched, so lines ${fit.s}-${fit.e}, which your new_text fits, were replaced` };
+}
+
 /** A new_text of nothing but `}` lines asks for the range to go, and only miscounts the braces to keep (nemotron
  *  adv-focus-r1: `}` `}` for a stray empty method, refused in six forms over 25 turns). The lines are taken out and exactly
  *  the braces they closed stay; a range that ends inside an empty block takes its `}` too. Undefined when the braces are

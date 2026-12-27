@@ -24,6 +24,20 @@ export interface PrintSite {
 const LITERAL = /"((?:[^"\\\n]|\\.)*)"/g;
 const PRINT = /\b(?:System\.(?:out|err)\.(?:println|printf|print|format)|String\.format|\.printf|\.println)\s*\(/;
 
+/** Whether a printed line came from this site: it starts with the site's own literal. */
+export function printedAt(site: { line: number; from: number; lines: readonly string[] }, printed: string): boolean {
+	const raw = site.lines[site.line - site.from] ?? "";
+	const first = /"((?:[^"\\\n]|\\.)*)"/.exec(raw)?.[1]?.replace(/\\(["\\'])/g, "$1").split(/%[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z%]|\\n/)[0]!.trimEnd();
+	return !!first && first.length >= 6 && printed.trim().startsWith(first);
+}
+
+/** The code line that takes an option only as a whole argument, when the message shows it written with `=`. */
+function wholeArgument(all: readonly string[], flag: string, msg: string): string | undefined {
+	const written = new RegExp(`${flag}=[^\\s'"]*`).exec(msg)?.[0];
+	const i = written ? all.findIndex((l) => new RegExp(`equals(?:IgnoreCase)?\\(\\s*"${flag}"\\s*\\)|case\\s+"${flag}"`).test(l)) : -1;
+	return i < 0 ? undefined : `Line ${i + 1} (\`${all[i]!.trim().slice(0, 120)}\`) takes \`${flag}\` only as a whole argument, and it is written \`${written}\`: test \`startsWith("${flag}=")\` there and take what follows the \`=\`.`;
+}
+
 /** The print statement whose leading literal starts `message`, in the given Java sources. Only a literal of at least
  *  6 characters that is the first argument text of a print call on that line counts. Unique sites only. */
 export function printSiteOf(message: string, sources: ReadonlyArray<{ path: string; text: string }>, sizeBase?: number, flags: readonly string[] = [], args: readonly string[] = []): PrintSite | undefined {
@@ -61,7 +75,7 @@ export function printSiteOf(message: string, sources: ReadonlyArray<{ path: stri
 		value !== undefined && bytes !== undefined
 			? `\`${value}\` is a valid size (${Math.round(bytes)} bytes), so the check that sent it here rejects a good value.`
 			: flag
-				? `\`${flag}\` is one of the request's options, so it reached this code as if it were an input: take the options out of the arguments before the input paths are read.`
+				? wholeArgument(all, flag, msg) ?? `\`${flag}\` is one of the request's options, so it reached this code as if it were an input: take the options out of the arguments before the input paths are read.`
 				: emptyValue && args.length
 					? `The value printed after \`${msg.replace(/\s*:\s*$/, "").slice(-40)}:\` is empty. The example also passes ${args.map((a) => `\`${a}\``).join(", ")}, which have no file extension: if the code reads every argument as an input path, they reach this line. Take the options out of the arguments before the input paths are read.`
 					: undefined;

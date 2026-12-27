@@ -6084,7 +6084,7 @@ export class HarnessLoop {
 	private safeMet = new Set<string>();
 	/** Every file built so far in the run; one the safe point does not hold cannot be put back. */
 	private readonly builtPaths = new Set<string>();
-	private taskMark: { id: string; best: TaskProgress; turn: number; rounds: number } | undefined;
+	private taskMark: { id: string; best: TaskProgress; turn: number; rounds: number; builtAt?: number } | undefined;
 
 	private focus() {
 		return this.taskFocusOn && this.isWritable() ? focusOf(this.state.ledger, this.requirementsOfRun(), this.deps.runId) : undefined;
@@ -6223,10 +6223,15 @@ export class HarnessLoop {
 			this.taskMark.rounds = 0;
 			return;
 		}
-		if (builtNow) this.taskMark.rounds++;
+		if (builtNow) {
+			this.taskMark.rounds++;
+			this.taskMark.builtAt = turn;
+		}
 		const { rounds } = this.taskMark;
 		const idle = turn - this.taskMark.turn;
-		if (rounds < STUCK_ROUNDS && idle < STUCK_TURNS) return;
+		// An edit that has just gone in gets a look at its build before the turns count against it (adv-focus-r2: ten turns of
+		// refused edits, one that landed, and it was undone in the same turn over three leftover lines).
+		if (rounds < STUCK_ROUNDS && (idle < STUCK_TURNS || turn - (this.taskMark.builtAt ?? -9) < 3)) return;
 		const next = (active.parkedTimes ?? 0) < MAX_SET_ASIDE ? otherWork(this.state.ledger, active.id, this.deps.runId) : undefined;
 		const stuckOn = this.stuckOn(active, owned);
 		// Broken files that no earlier text brings back leave nothing for another task to build on.
@@ -6343,6 +6348,8 @@ export class HarnessLoop {
 				...removed.map((p) => ({ path: p, kind: "deleted" as const })),
 			],
 		});
+		// The request shows this text whole from here on, so replace_lines takes its numbers.
+		if (root) for (const [p, , text] of restored) noteShownLines(root, p, 1, text.split("\n").length);
 	}
 
 	/** Java files changed in the current tool batch, awaiting the one combined build. */
