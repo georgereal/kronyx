@@ -16,6 +16,8 @@
  *            does neither. The file is the run's own text just before the edit. Java files only.
  *  - voice   the request holds one instruction: Next. A note or a refused call beside it that also says what to do fails.
  *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
+ *  - tools   every failed tool call (an edit refused, a write or a run that errored) reaches the next request with its
+ *            opening words, and the model does not send the same call again unchanged. Ungraded when the run ends first.
  *  - checks  a requirement has a check of its own (made for it, or on a task that covers it alone), and every check runs
  *            a class the project has. Checks worked out from the input rows need the project the run worked on: a copy of
  *            KRONYX_EVAL_PROJECT_REPO (.env.eval, or --project=<dir>) with the scenario's input files.
@@ -43,8 +45,8 @@ import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
 import { packLogs, renderLatest, summarize } from "./packLogs";
 import { replayRun, turnsOf } from "./stepReplay";
 
-export type Rule = "edits" | "voice" | "loops" | "checks";
-export const RULES: readonly Rule[] = ["edits", "voice", "loops", "checks"];
+export type Rule = "edits" | "voice" | "loops" | "tools" | "checks";
+export const RULES: readonly Rule[] = ["edits", "voice", "loops", "tools", "checks"];
 export interface Case { id: string; rule: Rule; pass: boolean; why: string; detail?: string }
 export interface Scored { cases: Case[]; ungraded: Record<string, number> }
 
@@ -208,6 +210,47 @@ export function gradeVoice(id: string, messages: readonly Message[], next: strin
 	return { id, rule: "voice", pass: false, why: next ? "instructions beside Next" : "instructions with no Next", detail: `${next ? clip(next, 400) : "(no Next)"}\n${extra.slice(0, 6).map((e) => `  ${clip(e, 220)}`).join("\n")}` };
 }
 
+// ── Tool errors ──────────────────────────────────────────────────────────────────────
+
+/** The opening words of a failed result, as the model should see them: the error's first line without its label. */
+export const errorMarker = (output: string): string => output.replace(/^tool error:\s*/i, "").split("\n")[0]!.trim().slice(0, 40);
+
+/** One failed call at a time: it is graded at the next model request (did the error reach it?) and at the next call
+ *  (was the same call sent again, unchanged?). */
+export class ToolErrorTrack {
+	private open: { id: string; name: string; key: string; marker: string; surfaced?: boolean } | undefined;
+	readonly cases: Case[] = [];
+	ungraded = 0;
+
+	failed(id: string, name: string, input: unknown, output: string): void {
+		this.finish();
+		const marker = errorMarker(output);
+		if (marker.length < 8) { this.ungraded++; return; }
+		this.open = { id, name, key: `${name} ${JSON.stringify(input ?? null)}`, marker };
+	}
+	/** The projected messages of a model request that comes after a failure. */
+	request(messages: readonly Message[]): void {
+		if (this.open && this.open.surfaced === undefined) this.open.surfaced = messages.some((m) => m.kind === "tool" && !m.ok && m.output.includes(this.open!.marker));
+	}
+	requested(name: string, input: unknown): void {
+		if (!this.open) return;
+		const repeat = `${name} ${JSON.stringify(input ?? null)}` === this.open.key;
+		this.finish(repeat);
+	}
+	/** The run's end: a failure with no later request is not graded. */
+	end(): void { this.finish(); }
+
+	private finish(repeat = false): void {
+		const o = this.open;
+		this.open = undefined;
+		if (!o) return;
+		if (o.surfaced === undefined) { this.ungraded++; return; }
+		const pass = o.surfaced && !repeat;
+		const why = !o.surfaced ? "error text missing from the next request" : repeat ? "same call sent again unchanged" : "error reached the next request; the call changed or stopped";
+		this.cases.push({ id: o.id, rule: "tools", pass, why, ...(pass ? {} : { detail: `${o.name}: ${clip(o.marker, 200)}` }) });
+	}
+}
+
 // ── Loops ────────────────────────────────────────────────────────────────────────────
 
 const shape = (s: string) => s.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
@@ -339,6 +382,7 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 	const ungraded: Record<string, number> = {};
 	const skip = (why: string) => { ungraded[why] = (ungraded[why] ?? 0) + 1; };
 	const track = new FailureTrack();
+	const errors = new ToolErrorTrack();
 	const budget = inputBudgetForWindow(256_000);
 	const task = events.flatMap((e) => (e.type === "user.input" ? [e.text] : e.type === "run.facts" ? [e.text] : [])).join("\n");
 	const written = new Map<string, string>();
@@ -352,13 +396,19 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 			const id = `${run}@${e.seq}`;
 			const byCall = toolInputsByCallId(state);
 			const next = nextMoveLine(state, byCall, e.runId);
-			if (state.messages.some((m) => m.kind === "assistant")) cases.push(gradeVoice(id, buildHarnessContextProjection(state, [], "", e.runId, budget).messages, next));
+			const projected = () => buildHarnessContextProjection(state, [], "", e.runId, budget).messages;
+			errors.request(projected());
+			if (state.messages.some((m) => m.kind === "assistant")) cases.push(gradeVoice(id, projected(), next));
 			const loop = track.request(id, next);
 			if (loop) cases.push(loop);
 		}
-		if (e.type === "tool.requested") inputs.set(e.callId, { name: e.name, input: (e.input && typeof e.input === "object" ? e.input : {}) as Record<string, unknown> });
+		if (e.type === "tool.requested") {
+			errors.requested(e.name, e.input);
+			inputs.set(e.callId, { name: e.name, input: (e.input && typeof e.input === "object" ? e.input : {}) as Record<string, unknown> });
+		}
 		if (e.type === "tool.finished") {
 			const call = inputs.get(e.callId);
+			if (!e.ok) errors.failed(`${run}@${e.seq}`, call?.name ?? "tool", call?.input, e.output);
 			const file = typeof call?.input.path === "string" ? call.input.path.replace(/^.*?\/kronyx-eval-ws-[^/]+\//, "").replace(/^\.\//, "") : "";
 			if (call && EDIT_TOOLS.has(call.name) && file) {
 				const held = collectWorkingFiles(state, toolInputsByCallId(state), HELD).find((f) => f.path === file || f.path.endsWith(`/${file}`));
@@ -389,6 +439,9 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 			if (typeof today !== "string") cases.push(...gradeChecks(run, today, `${task}\n${[...written.keys()].join("\n")}`));
 		}
 	}
+	errors.end();
+	cases.push(...errors.cases);
+	if (errors.ungraded) ungraded["tools: the run ended before the model's next request, or the error had no opening words"] = errors.ungraded;
 	return { cases, ungraded, sent };
 }
 
