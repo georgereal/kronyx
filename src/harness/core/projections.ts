@@ -3,7 +3,7 @@
  * same events always yields the same state; nothing else is authoritative.
  */
 
-import type { ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
+import type { StoppedRun, ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
 import type { ExampleSite, RowProbe } from "./contracts/events";
 import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
@@ -140,7 +140,7 @@ export interface RequirementsState {
 	/** Judged by covering tasks' checks (PLAN-026): every requirement is shown with its id and status. */
 	keyed?: boolean;
 	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
-	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string }>;
+	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string; stopped?: StoppedRun }>;
 	/** Each run check's last results in order (capped): the same failing output over several edits is the loop Next names. */
 	checkHistory?: Array<{ seq: number; ok: boolean; detail: string; command: string }>;
 	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
@@ -482,7 +482,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.site ? { site: event.site } : {}) } };
 			break;
 		case "check.result":
-			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command } }, checkHistory: withResult(requirements.checkHistory, { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }) };
+			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command, ...(event.stopped ? { stopped: event.stopped } : {}) } }, checkHistory: withResult(requirements.checkHistory, { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }) };
 			break;
 		case "value.probe":
 			if (requirements) {

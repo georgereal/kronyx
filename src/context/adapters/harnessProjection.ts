@@ -31,10 +31,11 @@ import { signatureFacts } from "../ingest/signatureFacts";
 import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "../../tools/matching";
 import { activeTask, BUILD_FAILED_WAS, SET_ASIDE, tasksOfRun } from "../../harness/core/taskLedger";
 import { focusOf, type Focus } from "../../harness/planning/taskFocus";
+import { RUNS_ONLY } from "../../harness/core/taskLedger";
 import { parseAnalysis } from "../../harness/planning/planRequest";
 import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
 import { unreadLocals } from "../../languages/java/unreadRows";
-import type { CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
+import type { StoppedRun, CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
 import { exercisesRequirement, hasOwnCheck, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
@@ -180,11 +181,12 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		const task = ledger.tasks[id]!;
 		// One task in full, the rest a line each: the plan stays visible, the work in hand stands out.
 		if (focus && id !== focus.active.id) {
+			if (task.status !== "done" && !task.parked && task.status !== "blocked") return undefined;
 			const waits = task.dependsOn.filter((d) => !["done", "stale"].includes(ledger.tasks[d]?.status ?? "done"));
 			const state = task.status === "done" ? "done" : task.parked ? "set aside, comes back later" : task.status === "blocked" ? "blocked" : `later${waits.length ? `, after ${waits.join(", ")}${task.needs ? `: ${clip(task.needs, 100)}` : ""}` : ""}`;
 			return `- ${id} [${state}] ${task.title}${task.covers?.length ? ` (covers ${task.covers.join(", ")})` : ""}`;
 		}
-		const steps = task.steps.map((s) => `    - ${s.id} [${written(task, s) ? "written — done when the build passes" : s.status}] ${s.text}`).join("\n");
+		const steps = task.steps.map((s) => `    - ${s.id}${focus ? "" : ` [${written(task, s) ? "written — done when the build passes" : s.status}]`} ${s.text}`).join("\n");
 		// The plan's own commitments stay on the board: which requirements the task delivers and how each is shown.
 		// The task_replace that set them compacts out of history, and without them the board was titles and steps only.
 		const covers = task.covers?.length ? ` (covers ${task.covers.join(", ")})` : "";
@@ -196,7 +198,7 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		const detail = [...(checks.length ? [`checks: ${checks.join("; ")}`] : []), ...(acceptance ? [acceptance] : [])];
 		const needs = task.needs && task.dependsOn?.length ? `\n    after ${task.dependsOn.join(", ")}: ${clip(task.needs, 160)}` : "";
 		return `- ${task.id} [${focus ? "work on this one now" : task.status}] ${task.title}${covers}${needs}${detail.length ? `\n    ${detail.join(" · ")}` : ""}${steps ? `\n${steps}` : ""}`;
-	});
+	}).filter((l): l is string => l !== undefined);
 	if (superseded.length) {
 		const planIds = [...new Set(superseded.map((id) => ledger.tasks[id]!.planId).filter((p): p is string => !!p))];
 		const of = planIds.length ? ` from earlier plan versions (${planIds.join(", ")})` : " from earlier plan versions";
@@ -226,8 +228,10 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 	const planCall = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && m.name === "task_replace" && m.ok);
 	const analysis = planCall && parseAnalysis(toolInputsByCallId(state).get(planCall.callId));
 	const thought = analysis ? `\nFrom the plan's analysis: ${[analysis.reuse && `reuse: ${clip(analysis.reuse, 220)}`, analysis.shared && `shared: ${clip(analysis.shared, 220)}`, analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean).join(" · ")}` : "";
+	const left = focus ? live.filter((id) => id !== focus.active.id && ["pending", "in_progress"].includes(ledger.tasks[id]!.status) && !ledger.tasks[id]!.parked).length : 0;
+	if (left) lines.push(`${left} more ${left === 1 ? "task follows" : "tasks follow"}. The harness brings each up when this one's check passes; write no code for them now.`);
 	if (focus) lines.unshift(`${live.filter((id) => ledger.tasks[id]!.status === "done").length} of ${live.length} tasks done. One at a time: the harness closes a task when its check passes and brings up the next.`);
-	return `Task board:\n${lines.join("\n")}${thought}${owed}${footer}`;
+	return `Task board:\n${lines.join("\n")}${focus ? "" : `${thought}${owed}`}${footer}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1401,6 +1405,38 @@ function currentFacts(m: Extract<Message, { kind: "user" }>, lastWrite: Map<stri
 	return { ...rest, text };
 }
 
+/** The request as the current task sees it: its own requirement and the ones that already work. The others follow one at
+ *  a time. Shown all eight, the model wrote all eight in its first call, whatever the board said (nemotron adv-focus-r9,
+ *  r10). Text the harness cannot match to the requirements stays as the user wrote it. */
+export function requestForTask(text: string, state: HarnessState, focus: Focus): string {
+	const items = state.requirements?.items ?? [];
+	const plain = (s: string) => s.replace(/\s+/g, " ").trim();
+	const lines = text.split("\n");
+	const starts = lines.flatMap((l, i) => { const m = /^\s*(?:\d+[.)]|[-*])\s+(.*)$/.exec(l); const r = m && items.find((x) => x.id !== "done" && plain(m[1]!).length >= 12 && plain(x.text).startsWith(plain(m[1]!).slice(0, 60))); return r ? [{ i, id: r.id }] : []; });
+	const wanted = items.filter((r) => r.id !== "done");
+	if (starts.length < 2 || starts.length !== wanted.length) return text;
+	const now = new Set([...focus.owned, ...(focus.active.covers ?? [])]);
+	const met = (id: string) => state.requirements?.status[id]?.status === "met";
+	const hidden = starts.filter((s) => !now.has(s.id) && !(met(s.id) && !focus.later.has(s.id)));
+	// Nothing to show for the current task (it names no requirement): then the whole request stands.
+	if (!hidden.length || !starts.some((s) => now.has(s.id))) return text;
+	const drop = new Set<number>();
+	for (const s of hidden) {
+		const next = starts.find((x) => x.i > s.i)?.i ?? lines.findIndex((l, i) => i > s.i && (!l.trim() || /^\S/.test(l)));
+		for (let i = s.i; i < (next < 0 ? lines.length : next); i++) drop.add(i);
+	}
+	// How the finished program is judged is about all of them.
+	lines.forEach((l, i) => { if (/^\s*done means\b/i.test(l)) drop.add(i); });
+	const out = lines.filter((_, i) => !drop.has(i)).join("\n").trimEnd();
+	return `${out}\n(${hidden.length} more ${hidden.length === 1 ? "requirement follows" : "requirements follow"}, one at a time, each after the one before it works. Write only what the requirement${now.size === 1 ? "" : "s"} above ask${now.size === 1 ? "s" : ""}, in small methods the next ones can build on.)`;
+}
+
+/** The plan call with the tasks that are due or done, by title. */
+function planForTask(input: unknown, state: HarnessState, focus: Focus): unknown {
+	const ids = state.ledger.order.filter((id) => id === focus.active.id || state.ledger.tasks[id]?.status === "done");
+	return { tasks: ids.map((id) => ({ id, title: state.ledger.tasks[id]!.title })) };
+}
+
 /** Identifiers in the latest failing check's error lines — the symbols a repair is about. */
 export function failureFocus(run: { ok: boolean; output: string } | undefined): Set<string> {
 	if (!run || run.ok) return new Set();
@@ -1642,7 +1678,7 @@ function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{
  *  why — so the plan's `covers` can name them and the model sees which ones its checks have not shown. */
 export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
-import { blankStringsAndComments, isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
+import { asksForTests, blankStringsAndComments, isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { findingsForRequirement, renderFinding } from "../../languages/findings";
 import type { CodeFinding } from "../../languages";
@@ -1659,6 +1695,7 @@ function requirementLines(state: HarnessState, runId = state.requirements?.runId
 		const later = focus?.later.get(r.id);
 		if (later) {
 			const aside = state.ledger.tasks[later]?.parked;
+			if (!aside) continue;
 			lines.push(`  ${r.id} [${aside ? "set aside" : "later"}, ${later}] ${r.text.length > 90 ? `${r.text.slice(0, 87)}…` : r.text}`);
 			continue;
 		}
@@ -1853,8 +1890,13 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		// (r16: ten superseded build failures, 12k chars, each with line numbers of a file edited since, rode every request).
 		const latestBuildNote = Math.max(-1, ...state.messages.filter((m) => m.kind === "system" && m.rule === "implementation.build" && m.seq !== undefined).map((m) => m.seq!));
 		const planOwed = planFirstOwed(state);
+		const onTask = focusOf(state.ledger, state.requirements, state.requirements?.runId);
 		const digested = state.messages.flatMap((m, idx): Message[] => {
 			if (m.kind === "user" && m.factsFiles) return [currentFacts(m, lastWrite, state, inputs)];
+			if (m.kind === "user" && onTask) return [{ ...m, text: requestForTask(m.text, state, onTask) }];
+			// The plan and what the harness changed in it hold every later task: the board shows what is due.
+			if (m.kind === "system" && onTask && m.rule === "plan.checks" && !m.text.includes("Still open")) return [];
+			if (m.kind === "assistant" && onTask && m.toolCalls.some((c) => c.name === "task_replace")) return [{ ...m, toolCalls: m.toolCalls.map((c) => (c.name === "task_replace" ? { ...c, input: planForTask(c.input, state, onTask) } : c)) }];
 			if (m.kind === "system" && m.seq !== undefined) {
 				// Facts live in the Facts block. Errors (output of a failing check) stay in full until the work is complete:
 				// dropping them makes the model re-derive the failure and re-run the check. Steer notes are shown in full
@@ -2641,6 +2683,14 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	const stale = programFails ? undefined : staleTestMove(state, inputs, since);
 	if (stale) return stale;
 	if (lastWrite && (!lastRun || lastWrite.seq > lastRun.seq)) return `Next: build — run ${cmd}; your change to ${normPath(lastWrite.path)} has not been built yet.`;
+	// A task that has just come up has no code yet: its red check is the work to do, not a failure to look into.
+	const up = focus?.active;
+	const upStep = up?.steps.find((st) => st.signal?.tool !== "run_command");
+	if (up && upStep && !up.parkedTimes && !RUNS_ONLY.test(up.id) && sourceWrites.length && !sourceWrites.some((w) => w.seq > (up.startedSeq ?? Infinity)) && focus.owned.some((r) => state.requirements!.status[r]?.status !== "met")) {
+		const file = normPath(sourceWrites.at(-1)!.path).split("/").pop();
+		const tests = isTestWritingStep(upStep.text) || asksForTests(upStep.text);
+		return `Next: ${up.id}, the task that is up now. ${upStep.text.replace(/\s+/g, " ").trim().replace(/[.]?$/, ".")} ${tests ? "Write it now." : `Add it to the code that is there (${file}) with edit_file or replace_lines, and leave what works as it is.`} The harness builds and runs its check after your edit.`;
+	}
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
 	// What the harness already ran on the current code, so the model does not run it again (r13 T13-14: it rebuilt
 	// with `mvn -q compile` and re-ran the example the harness had just run).
@@ -3057,6 +3107,9 @@ export function failingCheckOf(state: HarnessState, tasks: ReadonlyArray<{ id: s
 	return first ? { ...first, others: failing.length - 1 } : undefined;
 }
 
+const renderStop = (s: StoppedRun): string =>
+	`The harness ran it again and stopped it where it gave up: ${s.path.split("/").pop()} line ${s.line}, in \`${s.method}\`. The variables there held:\n${s.values.map((v) => `  ${v.name} = ${v.value}`).join("\n")}\nThe lines that led there (numbered for replace_lines):\n${s.lines.map((l, i) => `${s.from + i === s.line ? "> " : "  "}${s.from + i}| ${l}`).join("\n")}\nThe cause: with these values the code takes the branch that ends at line ${s.line}. Change the lines so that these values go the right way.\n`;
+
 /** The program's own files as they are now. */
 const programFiles = (state: HarnessState, inputs: Map<string, unknown>) => collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && !isTestSourcePath(f.path));
 
@@ -3119,6 +3172,8 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	// Where the rows went, traced and measured by the harness after this check (probe.result).
 	const probe = state.requirements?.probes?.[results[0]![0]];
 	const dropped = probe && probe.seq > latest.seq ? ` ${renderRowProbe(probe)}` : "";
+	// The run itself, stopped where it gave up: nothing guessed from the text stands beside it.
+	if (latest.stopped) return `${printed} ${renderStop(latest.stopped)}`;
 	const unheard = inputs ? `${optionNeverRead(state, inputs, latest.command)}${capturedRows(state, inputs, def, body)}` : "";
 	return `${printed}${unheard}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
 }

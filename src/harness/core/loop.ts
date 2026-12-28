@@ -13,6 +13,7 @@
 const ROLLBACK_ENABLED = false;
 
 export { isBehaviorFailure } from "../tools/failureKind";
+import { stagePlan } from "../planning/stages";
 import { failingAssertionSites } from "../tools/assertionSource";
 import { clearJvmClassOutputs } from "../../tools/staleBuild";
 import { noteShownLines } from "../../tools/fileTools";
@@ -37,6 +38,7 @@ import {
 	type ToolSpec,
 	type Usage,
 	type VerifierPort,
+	type StoppedRun,
 } from "./contracts";
 import { callFingerprint, hashText, normalizeCallInputPaths, normWorkspacePath, shellWriteTargets, shellWriteUnknown } from "./canonical";
 import { classifyRunError } from "../../agent/errorKind";
@@ -839,7 +841,7 @@ export class HarnessLoop {
 			this.planTextProblems = `That reply holds no plan. A plan has lines that start with "TASK 1:", "COVERS:", "NEEDS:" and "DO:", as in the form above; no code and no JSON.`;
 			return response;
 		}
-		const look = (plan: object) => planProblems({ tasks: parseTaskReplaceInput(withRunCommands(plan, run)).tasks, analysis: parseAnalysis(plan), requirements: this.planRequirements() });
+		const look = (plan: object) => planProblems({ tasks: parseTaskReplaceInput(withRunCommands(plan, run)).tasks, analysis: parseAnalysis(plan), requirements: this.planRequirements(), staged: this.taskFocusOn });
 		const problems = this.firstPlanProblems(input, parseTaskReplaceInput(withRunCommands(input, run)).tasks);
 		if (problems.length) {
 			this.planTextProblems = planReturned(problems, true);
@@ -881,7 +883,7 @@ export class HarnessLoop {
 	private firstPlanProblems(input: unknown, tasks: ReadonlyArray<ReturnType<typeof parseTaskReplaceInput>["tasks"][number]>): string[] {
 		const reqs = this.requirementsOfRun();
 		if (this.planReturnedOnce || this.behavior.planReview === "off" || !this.requirementChecksOn || !reqs?.keyed || this.runIntent === "answer" || !this.planFirstOwedInLog()) return [];
-		const problems = planProblems({ tasks, analysis: parseAnalysis(input), requirements: this.planRequirements() });
+		const problems = planProblems({ tasks, analysis: parseAnalysis(input), requirements: this.planRequirements(), staged: this.taskFocusOn });
 		if (problems.length) this.planReturnedOnce = true;
 		return problems;
 	}
@@ -1754,6 +1756,24 @@ export class HarnessLoop {
 	 *  refused: the harness fixes what it can (`repairPlan`), adds a task for each requirement no task covers, and
 	 *  names what is still open with the example that closes it. The stop gate holds until every requirement is met. */
 	private async validatePlanChecks(tasks: readonly Task[]): Promise<{ tasks: Task[]; add: Task[]; accepted?: string }> {
+		const plan = await this.repairedPlan(tasks);
+		const reqs = this.requirementsOfRun();
+		if (!plan.accepted || !this.taskFocusOn || !reqs?.keyed) return plan;
+		const taken = new Set([...Object.keys(this.state.ledger.tasks), ...plan.tasks.map((t) => t.id), ...plan.add.map((t) => t.id)]);
+		const staged = stagePlan([...plan.tasks, ...plan.add], {
+			requirements: reqs.items,
+			isTests: (text) => asksForTests(text) || isTestWritingStep(text),
+			isBuildOnly: (r) => !isBehaviorRequirement({ id: r.id, checks: reqs.items.find((x) => x.id === r.id)?.checks ?? [] }) && !asksForTests(r.text),
+			judge: (c, among) => (c.kind === "run" ? this.judgedBy(c, among.map((r) => ({ ...r, checks: reqs.items.find((x) => x.id === r.id)?.checks ?? [] }))) : undefined),
+			mint: (base) => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base}_${n}`; taken.add(id); return id; },
+			...(this.mainClassFile() ? { programFile: this.mainClassFile()! } : {}),
+		});
+		if (!staged) return plan;
+		const board = this.ownSummaryOnly(reqs.items, staged);
+		return { tasks: board, add: [], accepted: `${plan.accepted.split("\n").filter((l) => !/^Next: /.test(l)).join("\n")}\nThe board has one task per requirement, in the order they build on each other.\n${this.planNextMove(board)}` };
+	}
+
+	private async repairedPlan(tasks: readonly Task[]): Promise<{ tasks: Task[]; add: Task[]; accepted?: string }> {
 		const reqs = this.requirementsOfRun();
 		if (!this.requirementChecksOn || !reqs || this.runIntent === "answer") return { tasks: [...tasks], add: [] };
 		const root = this.deps.workspaceRoot;
@@ -2026,7 +2046,10 @@ export class HarnessLoop {
 	/** The harness's own check for each requirement that has none, then every check tagged with the one it judges: once
 	 *  each requirement has its own, no plan check is needed by several. */
 	private ownChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[]): Task[] {
-		const out = this.tagChecks(requirements, this.testFileChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs), repairs));
+		return this.ownSummaryOnly(requirements, this.tagChecks(requirements, this.testFileChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs), repairs)));
+	}
+
+	private ownSummaryOnly(requirements: Parameters<HarnessLoop["simulation"]>[0], out: Task[]): Task[] {
 		// The summary line belongs to its own requirement's check: on the sort's check too, a wrong total read as a wrong sort.
 		const head = this.simulation(requirements)?.rules.summary?.split("<")[0]?.trim();
 		const owner = head ? requirements.find((r) => r.id !== "done" && r.text.includes(head))?.id : undefined;
@@ -2243,6 +2266,12 @@ export class HarnessLoop {
 			// A requirement about reading CSV by its header: the request's CSV input, with the rows it must print. The example
 			// runs it too, but for "done means"; r3 of the CSV request had no check of its own (ab2-full, ab2-minimal).
 			if (/\bcsv\b/i.test(req.text) && /\bheader (?:row|name)/i.test(req.text) && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([...inputs], rowsOnly));
+			// A requirement that says how a .csv path is read, and no run of it on one (nemotron adv-focus-r9's plan in stages:
+			// the first task closed on the .xlsx input with `.csv` still refused).
+			if (/(?<![\w-])\.csv\b/i.test(req.text) && !made.length && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) {
+				const whole = inputs.find((f) => /\.csv$/i.test(f) && !(expectedRun(sim.rules, sim.fmt, sim.rowsOf, [f], sim.defaultInput)?.reported.length));
+				if (whole) made.push(check([whole], rowsOnly));
+			}
 			// Header names in another case: no input the project has holds that either (csv-focus-r1 finished with every
 			// requirement "met" and the header matched exactly).
 			if (/\bcsv\b/i.test(req.text) && /\bheader\b/i.test(req.text) && /case-insensitive/i.test(req.text)) {
@@ -2647,6 +2676,7 @@ export class HarnessLoop {
 		let allOk = true;
 		let probed = false;
 		let valueProbed = false;
+		let stopTried = false;
 		for (const d of due) {
 			const key = norm(d.check.command);
 			let r = results.get(key);
@@ -2667,7 +2697,10 @@ export class HarnessLoop {
 			const outcome = runCheckOutcome(d.check, r.ok, r.output);
 			const shown = r.output.trim().slice(0, 1200);
 			this.harnessRed.set(`check:${d.task.id}:${d.index}`, !outcome.ok);
-			await this.emit({ type: "check.result", taskId: d.task.id, check: d.index, command: d.check.command, ok: outcome.ok, detail: outcome.ok ? shown : `${outcome.reason}\n${shown}` });
+			// It ended with an error no check asked for: the values where it gave up say more than what it printed.
+			const stopped = !outcome.ok && !r.ok && d.check.exit !== "nonzero" && !stopTried ? await this.stoppedRun(d.task, d.check.command, r.output) : undefined;
+			if (stopped) stopTried = true;
+			await this.emit({ type: "check.result", taskId: d.task.id, check: d.index, command: d.check.command, ok: outcome.ok, detail: outcome.ok ? shown : `${outcome.reason}\n${shown}`, ...(stopped ? { stopped } : {}) });
 			if (!outcome.ok) {
 				allOk = false;
 				this.armEditLock(`${outcome.reason}\n${shown}`, true);
@@ -2678,6 +2711,26 @@ export class HarnessLoop {
 		// A new result changes what the requirements' statuses are, whichever path asked for it.
 		await this.refreshRequirements();
 		return allOk;
+	}
+
+	/** Runs a failing command of the program once more, stopped where it gave up, and reads its variables there. */
+	private async stoppedRun(task: Task, command: string, output: string): Promise<StoppedRun | undefined> {
+		const root = this.deps.workspaceRoot;
+		const file = this.mainClassFile();
+		const program = file ? languageOf(file)?.program : undefined;
+		const text = root && file ? readWorkspaceText(root, file) : undefined;
+		if (!text || !program?.stopPlan || !program.readStop) return undefined;
+		try {
+			const plan = await program.stopPlan(command, text, output);
+			if (!plan) return undefined;
+			const verdict = await this.deps.verifier!.check({ ...task, acceptance: { kind: "command", command: plan.command } });
+			const at = program.readStop(verdict.detail);
+			if (!at) return undefined;
+			const from = Math.max(1, at.line - 9);
+			return { path: file!, ...at, from, lines: text.split("\n").slice(from - 1, at.line + 1) };
+		} catch {
+			return undefined;
+		}
 	}
 
 	/** Checks the method a failing check's value trace names before Next blames it (nemotron adv-v10-plan-r30: Next said
@@ -4918,6 +4971,9 @@ export class HarnessLoop {
 		if (TASK_TOOL_SET.has(call.name) || call.name === LOG_SLICE) return;
 		if (callIsReadOnly(call.name, call.input)) return;
 		if (!HarnessLoop.DIVERGENCE_WRITES.has(call.name)) return;
+		// The harness picks the task, so what the model does belongs to it: a look at the program's output was "Unplanned
+		// work" four times in adv-focus-r10, a task of its own on the board each time.
+		if (this.taskFocusOn && focusOf(this.state.ledger, this.state.requirements, this.deps.runId)) return;
 		// Resume-safe: the episode lives in the ledger, so rebuild the in-memory
 		// pointer once rather than trusting constructor state.
 		if (!this.divergenceScanned) {
@@ -5017,7 +5073,9 @@ export class HarnessLoop {
 	private async advanceBoard(call?: ToolCall, ok = false): Promise<void> {
 		if (this.behavior.boardControl === "none") return;
 		// The board is run-scoped: only this run's tasks (incl. adopted ones) advance.
-		const runTasks = () => tasksOfRun(this.state.ledger, this.deps.runId);
+		// With one task at a time, only that one opens: r10 had t2 to t7 in progress together, all on one file.
+		const only = this.taskFocusOn ? focusOf(this.state.ledger, this.state.requirements, this.deps.runId)?.active.id : undefined;
+		const runTasks = () => (only ? [only] : tasksOfRun(this.state.ledger, this.deps.runId));
 		// Steps only move on tasks that are actually running — a dep-blocked
 		// task can't start, so its steps can't either (keeps startedSeq honest).
 		const running = async (id: string): Promise<boolean> => {

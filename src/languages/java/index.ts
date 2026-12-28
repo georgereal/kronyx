@@ -16,6 +16,7 @@ import { neverThrownFacts } from "./neverThrown";
 import { javaMainClass, mainClassFile } from "./program";
 import { pomFacts, runProgramCommand, testOutline, unchangedApi } from "./project";
 import { testProcessDied } from "./testDied";
+import { readStop, stopPlan } from "./stopValues";
 import { unreadProcessOutput } from "./testOutput";
 import { renderUnread, unreadCollections } from "./unreadRows";
 
@@ -67,6 +68,8 @@ export const java: Language = {
 		blind: (source) => unreadProcessOutput(source),
 	},
 	program: {
+		stopPlan,
+		readStop,
 		capturesOutput: (source) => /\bSystem\.setOut\s*\(/.test(source) && /\bByteArrayOutputStream\b/.test(source),
 		startedBy: (command) => javaMainClass(command),
 		entryFile: (root, files) => mainClassFile(root, files),

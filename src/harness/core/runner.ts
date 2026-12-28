@@ -5,6 +5,7 @@
  * same plan the model is held to.
  */
 
+import { focusOf } from "../planning/taskFocus";
 import type { PlanTableTask, RunOutcomeSummary, RunViewEvent } from "../../agent/types";
 import type { HarnessState } from "./projections";
 import { describeCheck } from "../tools/completionChecks";
@@ -541,6 +542,9 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 		case "example.result":
 			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
 		case "check.result":
+			// A task that has not come up yet is not failing, it is not written: its red checks filled the chat after every
+			// edit (user review of adv-focus-r9, r10: "it seems like all round work and failures").
+			if (notYet(st, e.taskId)) return [];
 			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
 		case "value.probe":
 			return [{ type: "harness-step", kind: "check", title: `Checked \`${e.method}\` on the right value: ${e.right ? "it is right" : "it gives the wrong value"}`, ok: e.right, detail: `${e.method}(${e.input}) returned ${e.returned}; ${e.expected} belongs there` }];
@@ -550,7 +554,7 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 		}
 		case "requirement.status":
 			// Open is the starting state of every requirement: only verdicts are steps.
-			return e.status === "open" ? [] : [{ type: "harness-step", kind: "requirement", title: `Requirement ${e.id} ${e.status === "met" ? "met" : "not met"}`, ok: e.status === "met", detail: e.reason }];
+			return e.status === "open" || (e.status === "unmet" && (e.id === "done" || !!st.state && !!focusOf(st.state.ledger, st.state.requirements, e.runId)?.later.has(e.id))) ? [] : [{ type: "harness-step", kind: "requirement", title: `Requirement ${e.id} ${e.status === "met" ? "met" : "not met"}`, ok: e.status === "met", detail: e.reason }];
 		case "research.requested":
 			return [{ type: "harness-step", kind: "research", title: `Looking up: ${e.subject}`, detail: e.trigger }];
 		case "research.facts":
@@ -657,6 +661,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		}
 		for (const view of toViewEvents(e, st, limit, deps.debug === true)) deps.emit(view);
 	});
+	let shownProgress = "";
 	const loop = new HarnessLoop({
 		runId: deps.runId,
 		...(deps.modelTraits ? { modelTraits: deps.modelTraits } : {}),
@@ -691,6 +696,12 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		onReasoningDelta: (text) => deps.emit({ type: "reasoning-delta", text }),
 		onTextDelta: (text) => deps.emit({ type: "assistant-delta", text }),
 		onState: (state, event) => {
+			st.state = state;
+			if (LEDGER_EVENTS.has(event.type)) {
+				const progress = planProgress(state, deps.runId);
+				const now = JSON.stringify(progress);
+				if (progress && now !== shownProgress) { shownProgress = now; deps.emit(progress); }
+			}
 			// The board is harness-internal state — only kronyx.harness.debug surfaces it to the chat.
 			if (deps.debug === true && LEDGER_EVENTS.has(event.type)) deps.emit({ type: "task-board", tasks: boardOf(state, deps.runId) });
 		},
@@ -707,6 +718,23 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 	// down or report completion before the extraction write has settled.
 	await Promise.allSettled(closeoutWrites);
 	return outcome;
+}
+
+/** The check belongs to a task that waits its turn. */
+const notYet = (st: Tracker, taskId: string): boolean => {
+	const focus = st.state && focusOf(st.state.ledger, st.state.requirements, st.state.requirements?.runId);
+	return !!focus && !focus.now.has(taskId) && !st.state!.ledger.tasks[taskId]?.parked;
+};
+
+/** The plan as the chat's progress strip shows it. Undefined for a plan of one task, or none. */
+export function planProgress(state: HarnessState, runId?: string): Extract<RunViewEvent, { type: "plan-progress" }> | undefined {
+	const tasks = state.ledger.order.map((id) => state.ledger.tasks[id]!).filter((t) => (runId === undefined || t.runId === runId) && t.status !== "stale" && t.origin !== "divergence");
+	if (tasks.length < 2) return undefined;
+	const now = focusOf(state.ledger, state.requirements, runId)?.active.id;
+	return {
+		type: "plan-progress",
+		tasks: tasks.map((t) => ({ id: t.id, title: t.title, status: t.status === "done" ? "done" as const : (now ? t.id === now : t.status === "in_progress") ? "now" as const : t.parked || t.status === "blocked" ? "aside" as const : "later" as const })),
+	};
 }
 
 /** Task board snapshot for the UI: this run's tasks in creation order with their steps. */

@@ -79,14 +79,43 @@ export function unchangedApi(f: string, text: string): string | undefined {
 		.sort((a, b) => Number(/System\.err/.test(a.l)) - Number(/System\.err/.test(b.l)));
 	let line = `${cls} (${f}, must stay unchanged) — what other classes can call: ${surface}.`;
 	if (returnsNothing && prints.length) {
-		line += ` None of these returns data: ${methods.filter((d) => d.name !== "main").map((d) => `${d.name}()`).join(", ")} print${methods.length === 1 ? "s" : ""} it, at ${prints.slice(0, 3).map(({ l, n }) => `line ${n}: \`${l.length > 120 ? `${l.slice(0, 117)}…` : l}\``).join("; ")}. Code that needs those values from ${cls} gets them from that output: capture System.out around the call and parse each printed line.${captureExample(cls, methods.find((d) => d.name !== "main"), ctors, sig)}`;
+		line += ` None of these returns data: ${methods.filter((d) => d.name !== "main").map((d) => `${d.name}()`).join(", ")} print${methods.length === 1 ? "s" : ""} it, at ${prints.slice(0, 3).map(({ l, n }) => `line ${n}: \`${l.length > 120 ? `${l.slice(0, 117)}…` : l}\``).join("; ")}. Code that needs those values from ${cls} gets them from that output: capture System.out around the call and parse each printed line.${captureExample(cls, methods.find((d) => d.name !== "main"), ctors, sig, prints.find(({ l }) => /System\.out\.printf/.test(l))?.l)}`;
 	}
 	return line;
 }
 
+/** The lines that take a printed row apart again, made from the printf that prints it: `[%s](%s),%s,%s` with its four
+ *  arguments. Written by hand from the printed text it was wrong in four runs of six (nemotron adv-focus-r3, r5, r7, r8:
+ *  the name read as the size; r9: 40 lines of comments on how to do it). Undefined when a part has no name to give. */
+export function rowReader(printed: string | undefined): string | undefined {
+	const call = /printf\s*\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*(.*)\)\s*;\s*$/.exec(printed ?? "");
+	if (!call) return undefined;
+	const names = call[2]!.split(",").map((a) => a.trim());
+	const format = call[1]!.replace(/(?:\\r)?\\n$|%n$/, "");
+	const parts = format.split(/%[-\d.]*[sdf]/);
+	if (parts.length !== names.length + 1 || names.length < 2 || names.some((n) => !/^\w+$/.test(n)) || /[%\\]/.test(parts.join(""))) return undefined;
+	const at = new Map<string, number>();
+	let regex = "";
+	names.forEach((n, i) => {
+		regex += parts[i]!.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&");
+		if (at.has(n)) regex += `\\\\${at.get(n)}`;
+		else { at.set(n, at.size + 1); regex += i === names.length - 1 ? "(.*)" : "(.*?)"; }
+	});
+	regex += parts.at(-1)!.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&");
+	return [
+		`java.util.regex.Pattern printed = java.util.regex.Pattern.compile("${regex}");`,
+		'for (String row : buf.toString().split("\\\\R")) {',
+		"    java.util.regex.Matcher m = printed.matcher(row);",
+		"    if (!m.matches()) continue;",
+		...[...at].map(([n, g]) => `    String ${n} = m.group(${g});`),
+		"    // use them here: these are the values of one row",
+		"}",
+	].join("\n");
+}
+
 /** A few lines that get a printing method's rows as strings (nemotron adv-v10-plan-r15: the fact said "the plan's step
  *  says how", no step did, and the model quoted that sentence three times while going round in circles). */
-function captureExample(cls: string, method: { name: string; text: string } | undefined, ctors: ReadonlyArray<{ text: string }>, sig: (d: { text: string }) => string): string {
+function captureExample(cls: string, method: { name: string; text: string } | undefined, ctors: ReadonlyArray<{ text: string }>, sig: (d: { text: string }) => string, printed?: string): string {
 	if (!method) return "";
 	const s = sig(method);
 	const params = /\(([^)]*)\)/.exec(s)?.[1]?.split(",").map((p) => p.trim().split(/\s+/).pop()!).filter(Boolean) ?? [];
@@ -95,6 +124,7 @@ function captureExample(cls: string, method: { name: string; text: string } | un
 	const ctorArgs = /\(([^)]*)\)/.exec(sig(ctors[0] ?? { text: "()" }))?.[1]?.split(",").map((p) => p.trim().split(/\s+/).pop()!).filter(Boolean) ?? [];
 	const target = isStatic ? cls : noArgCtor ? `new ${cls}()` : `new ${cls}(${ctorArgs.join(", ")})`;
 	const throwsClause = /\bthrows\s+([\w., ]+)/.exec(s)?.[1]?.trim();
+	const reader = rowReader(printed);
 	return ` For example:
 \`\`\`java
 java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
@@ -105,9 +135,10 @@ try {
 } finally {
     System.setOut(old);
 }
-for (String row : buf.toString().split("\\\\R")) {
+${reader ? `${reader}
+` : `for (String row : buf.toString().split("\\\\R")) {
     if (row.isBlank()) continue;
     // one row, printed as shown in "How rows print today"
 }
-\`\`\`${throwsClause ? `\n${method.name} throws ${throwsClause}: declare it on the calling method or catch it there.` : ""}`;
+`}\`\`\`${throwsClause ? `\n${method.name} throws ${throwsClause}: declare it on the calling method or catch it there.` : ""}`;
 }

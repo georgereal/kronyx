@@ -261,6 +261,9 @@
 	/** @type {any} */
 	/** @type {any} */
 	let boardEl = null;
+	/** The run's progress strip: which task of the plan is up, kept in view while the work scrolls by. */
+	/** @type {any} */ let stripEl = null;
+	let stripNow = "";
 	let boardSig = "";
 	/** True once the current run has emitted a board — stats read it, so a
 	 *  plan-reuse run doesn't inherit the previous run's blocked counts. */
@@ -2098,6 +2101,8 @@
 				// Each run owns one plan board (debug mode) and one progress
 				// card; refs persist so narration can resolve ids between boards.
 				boardEl = null;
+				stripEl = null;
+				stripNow = "";
 				boardSig = "";
 				boardActive = false;
 				callGuess.clear();
@@ -2469,6 +2474,41 @@
 				boardEl.replaceChildren(head, ...rows);
 				markCards();
 				scrollMaybe(true);
+				break;
+			}
+			case "plan-progress": {
+				ensureSegment();
+				/** @type {any[]} */ const tasks = Array.isArray(msg.tasks) ? msg.tasks : [];
+				const at = tasks.findIndex((t) => t.status === "now");
+				const done = tasks.filter((t) => t.status === "done").length;
+				const wasOpen = !!stripEl?.open;
+				if (!stripEl || !stripEl.isConnected) {
+					stripEl = el("details", "plan-strip");
+					(runEl ?? timeline).prepend(stripEl);
+					const bubble = runEl?.querySelector(".step.task");
+					if (bubble) bubble.after(stripEl);
+				}
+				stripEl.open = wasOpen;
+				const head = el("summary", "strip-head");
+				head.appendChild(el("span", "twisty", "›"));
+				head.appendChild(el("span", "strip-count", `${done} of ${tasks.length} done`));
+				head.appendChild(el("span", "strip-now", at >= 0 ? `Task ${at + 1}: ${tasks[at].title}` : done === tasks.length ? "All tasks done" : ""));
+				const bar = el("div", "strip-bar");
+				for (const t of tasks) bar.appendChild(el("span", `strip-cell ${t.status}`));
+				const list = el("ol", "strip-list");
+				const marks = /** @type {Record<string, string>} */ ({ done: "✓", now: "▸", aside: "↷", later: "○" });
+				for (const t of tasks) {
+					const li = el("li", `strip-task ${t.status}`);
+					li.appendChild(el("span", "strip-mark", marks[t.status] ?? "○"));
+					li.appendChild(el("span", "", `${t.title}${t.status === "aside" ? " (set aside, comes back later)" : ""}`));
+					list.appendChild(li);
+				}
+				stripEl.replaceChildren(head, bar, list);
+				// The work that follows belongs to this task: a heading in the flow says so.
+				if (at >= 0 && tasks[at].id !== stripNow) {
+					stripNow = tasks[at].id;
+					add(el("div", "step task-heading", `Task ${at + 1} of ${tasks.length}: ${tasks[at].title}`));
+				}
 				break;
 			}
 			case "task-progress": {

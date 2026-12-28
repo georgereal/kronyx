@@ -103,6 +103,8 @@ export type RunViewEvent =
 	| { type: "task-board"; tasks: Array<{ id: string; title: string; status: string; steps: Array<{ id: string; text: string; status: string }> }> }
 	// Lightweight ledger names (always emitted, debug-independent) so the view can
 	// resolve t1/s3 refs in narration to task titles without the full board.
+	/** Where the run is in its plan, each time a task opens, closes or is set aside. */
+	| { type: "plan-progress"; tasks: Array<{ id: string; title: string; status: "done" | "now" | "aside" | "later" }> }
 	| { type: "task-named"; id: string; title?: string; steps?: { id: string; text: string }[] }
 	| { type: "task-progress"; objective: string; completed: string[]; inProgress: string[]; next: string[]; blockers: string[] }
 	| { type: "permission-request"; id: string; tool: string; path: string; command?: string; input?: unknown; diff?: string; callId?: string }

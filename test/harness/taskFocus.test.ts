@@ -99,7 +99,7 @@ describe("one task at a time, in the loop", () => {
 		expect(r.moves.slice(0, 3)).toEqual(["t1 done", "t2 done", "t3 done"]);
 		expect(r.last(2)).toMatch(/t2 \[work on this one now\]/);
 		expect(r.last(2)).toMatch(/t1 \[done\]/);
-		expect(r.last(2)).toMatch(/Next: r2 is not met/);
+		expect(r.last(2)).toMatch(/Next: t2, the task that is up now\. Add --sort to \S*Main\.java\. Add it to the code that is there/);
 		expect(r.outcome.status).toBe("completed");
 	});
 	it("one write that does it all closes them all", async () => {

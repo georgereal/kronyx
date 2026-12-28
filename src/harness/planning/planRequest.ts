@@ -106,13 +106,16 @@ export function planProblems(o: {
 	analysis: PlanAnalysis | undefined;
 	/** The request's requirements about what the program does and its tests, not about the build. */
 	requirements: ReadonlyArray<{ id: string; text: string }>;
+	/** The harness splits big tasks itself (stages.ts): their size is no reason to ask again. */
+	staged?: boolean;
 }): string[] {
 	if (o.requirements.length < NEEDS_PARTS) return [];
 	const ids = new Set(o.requirements.map((r) => r.id));
 	const covered = (t: { covers?: string[] }) => (t.covers ?? []).filter((c) => ids.has(c));
 	const problems: string[] = [];
 	const big = o.tasks.filter((t) => covered(t).length > MAX_COVERED);
-	if (o.tasks.length === 1) problems.push(`The plan is one task for ${o.requirements.length} requirements, so nothing can be finished before everything is. Split it into the parts that can be written and run one after another.`);
+	if (o.staged) { /* one task per requirement is made from any plan */ }
+	else if (o.tasks.length === 1) problems.push(`The plan is one task for ${o.requirements.length} requirements, so nothing can be finished before everything is. Split it into the parts that can be written and run one after another.`);
 	else for (const t of big) problems.push(`${t.id} covers ${covered(t).join(", ")}: split it into the parts that can be written and run on their own.`);
 	const missing = o.requirements.filter((r) => !o.tasks.some((t) => t.covers?.includes(r.id)));
 	if (missing.length) problems.push(`No task covers ${missing.map((r) => r.id).join(", ")}.`);

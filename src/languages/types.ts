@@ -86,6 +86,11 @@ export interface LineFix {
 	certain: boolean;
 }
 
+export interface StopPlan { command: string }
+
+/** A run stopped where it gave up: the line, its method, and the variables in scope there. */
+export interface StopValues { line: number; method: string; values: Array<{ name: string; value: string }> }
+
 export interface Language {
 	id: string;
 	/** As written in a message to the model. */
@@ -139,6 +144,10 @@ export interface Language {
 		fileFor(codePath: string): string | undefined;
 	};
 	program?: {
+		/** Runs a failing command again so that it stops where the program gave up. */
+		stopPlan?(command: string, text: string, output: string): Promise<StopPlan | undefined>;
+		/** What the stopped run said its variables held. */
+		readStop?(output: string): StopValues | undefined;
 		/** The source runs other code and reads back what it prints. */
 		capturesOutput?(source: string): boolean;
 		/** The program a command starts, by the name its source file has (`java -cp x com.t.Main a.csv` is `Main`). */

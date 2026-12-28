@@ -50,6 +50,19 @@ describe("chat webview smoke", () => {
 		expect(assistantIdx).toBeGreaterThan(-1);
 	});
 
+	it("the plan stays in view: a strip with where the run is, and a heading when the next task comes up", async () => {
+		const { post, timeline } = bootChat();
+		const at = (...status: string[]) => post({ type: "plan-progress", tasks: status.map((st, i) => ({ id: `t${i + 1}`, title: `Part ${i + 1}`, status: st })) });
+		post({ type: "run-started" });
+		at("now", "later", "later");
+		at("done", "now", "later");
+		await flush();
+		expect(timeline.querySelectorAll(".plan-strip")).toHaveLength(1);
+		expect(timeline.querySelector(".strip-head")!.textContent).toContain("1 of 3 doneTask 2: Part 2");
+		expect([...timeline.querySelectorAll(".task-heading")].map((h) => h.textContent)).toEqual(["Task 1 of 3: Part 1", "Task 2 of 3: Part 2"]);
+		expect([...timeline.querySelectorAll(".strip-mark")].map((m) => m.textContent).join("")).toBe("✓▸○");
+	});
+
 	it("permission cards show the diff before the decision and name the tool", async () => {
 		const { post, timeline } = bootChat();
 		post({ type: "run-started" });

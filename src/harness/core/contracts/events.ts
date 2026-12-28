@@ -80,6 +80,16 @@ export type RunStatus = (typeof RUN_STATUSES)[number];
 export const LOOP_LEVELS = ["none", "warn", "block", "strip", "pause"] as const;
 export type LoopLevel = (typeof LOOP_LEVELS)[number];
 
+/** A run of the program stopped where it gave up: the file and lines around it, and the variables in scope there. */
+export interface StoppedRun { path: string; line: number; method: string; from: number; lines: string[]; values: Array<{ name: string; value: string }> }
+
+const stoppedRun = (v: unknown): { stopped: StoppedRun } | undefined => {
+	const s = v as Partial<StoppedRun> | undefined;
+	if (!s || typeof s !== "object" || typeof s.path !== "string" || typeof s.line !== "number" || typeof s.from !== "number" || !Array.isArray(s.lines) || !Array.isArray(s.values)) return undefined;
+	const values = s.values.filter((x) => x && typeof x.name === "string" && typeof x.value === "string").map((x) => ({ name: x.name, value: x.value }));
+	return { stopped: { path: s.path, line: s.line, method: String(s.method ?? ""), from: s.from, lines: s.lines.map(String), values } };
+};
+
 /** Durable facts about a session. Everything else the harness knows is a projection of these. */
 export type EventBody =
 	| { type: "user.input"; text: string; prompt?: string; images?: ImageInput[] }
@@ -148,7 +158,7 @@ export type EventBody =
 	| { type: "requirement.status"; id: string; status: "open" | "met" | "unmet"; reason: string }
 	/** The harness ran a task's `run` completion check (PLAN-026): `ok` is whether its output and exit met the
 	 *  check's expectation, `detail` the output it judged. `check` is the check's index in the task's checks. */
-	| { type: "check.result"; taskId: string; check: number; command: string; ok: boolean; detail: string }
+	| { type: "check.result"; taskId: string; check: number; command: string; ok: boolean; detail: string; /** Where the run gave up, and what its variables held (a failed check of the program). */ stopped?: StoppedRun }
 	/** Where a failing run check's rows were dropped (tools/rowDrop.ts): the loop over the printed rows, the method
 	 *  called on each, the condition deciding `.add(`, and what the harness got calling that method on the real rows
 	 *  (nemotron adv-v10-plan-r29: every row dropped by `parseFormattedSizeBack(line) >= 0`, and nothing said so). */
@@ -823,6 +833,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				command: expectString(o.command, "event.command"),
 				ok: o.ok === true,
 				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
+				...(stoppedRun(o.stopped) ?? {}),
 			};
 		case "value.probe":
 			return {

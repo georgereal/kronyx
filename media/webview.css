@@ -492,6 +492,81 @@ input.perm-path-input {
 	padding: 0;
 	font-size: 0.92em;
 }
+.plan-strip {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	margin: 6px 0;
+	padding: 6px 10px;
+	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
+	border-radius: 6px;
+	background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+	font-size: 0.92em;
+}
+.strip-head {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	list-style: none;
+	cursor: pointer;
+}
+.strip-count {
+	flex: none;
+	font-weight: 600;
+}
+.strip-now {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--vscode-descriptionForeground);
+}
+.strip-bar {
+	display: flex;
+	gap: 3px;
+	margin-top: 6px;
+}
+.strip-cell {
+	flex: 1;
+	height: 4px;
+	border-radius: 2px;
+	background: rgba(128, 128, 128, 0.3);
+}
+.strip-cell.done {
+	background: var(--vscode-testing-iconPassed, #3fa05a);
+}
+.strip-cell.now {
+	background: var(--vscode-charts-blue, #4682c8);
+}
+.strip-cell.aside {
+	background: var(--vscode-editorWarning-foreground, #c8a03c);
+}
+.strip-list {
+	margin: 8px 0 2px;
+	padding: 0;
+	list-style: none;
+}
+.strip-task {
+	display: flex;
+	gap: 8px;
+	padding: 1px 0;
+}
+.strip-task.now {
+	font-weight: 600;
+}
+.strip-task.later {
+	color: var(--vscode-descriptionForeground);
+}
+.strip-mark {
+	flex: none;
+	width: 1em;
+}
+.step.task-heading {
+	margin-top: 12px;
+	font-weight: 600;
+}
+
 .taskboard {
 	border: 1px solid var(--vscode-widget-border, rgba(128, 128, 128, 0.25));
 	border-radius: 6px;

@@ -83,15 +83,14 @@ describe("a first plan gets one look", () => {
 	it("one task for everything goes back once, with the request still whole; the second plan is taken", async () => {
 		const { events, requests, results } = await run([ONE, PARTS], { planForm: "json" });
 		expect(results.map((r) => r.ok)).toEqual([false, true]);
-		expect(results[0]!.output).toMatch(/one task for 5 requirements/);
+		expect(results[0]!.output).not.toMatch(/one task for 5 requirements/);
 		expect(results[0]!.output).toContain("No task covers r5");
 		expect(JSON.stringify(requests[1]!.messages)).toContain("One task per building block");
 		const tasks = Object.values(project(events).ledger.tasks);
 		expect(tasks.find((t) => t.id === "t2")).toMatchObject({ dependsOn: ["t1"], needs: "List<Row> from t1" });
 		expect(tasks.find((t) => t.id === "t3")!.checks!.some((c) => c.kind === "run" && /x\.Main repos\.csv --sort=size --top=1$/.test(c.command))).toBe(true);
 		const shown = JSON.stringify(buildHarnessContextProjection(project(events), [], "sys", "r").messages);
-		expect(shown).toContain("after t1: List<Row> from t1");
-		expect(shown).toContain("reuse: Reader.read() prints rows and returns nothing.");
+		expect(shown).toContain("The harness brings each up when this one's check passes");
 	});
 	it("a second poor plan is taken and repaired: a weak model is never stuck at the plan", async () => {
 		const { events, results } = await run([ONE, ONE]);

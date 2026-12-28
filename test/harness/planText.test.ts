@@ -134,7 +134,7 @@ describe("a plan in plain text", () => {
 	});
 	it("a poor plan goes back once in the same form; a reply with no plan is asked again", async () => {
 		const poor = await run(["TASK 1: Everything\nCOVERS: r1, r2, r3, r4\nDO: Rewrite Main.java", TEXT]);
-		expect(poor.notes("plan.returned")[0]).toMatch(/one task for 5 requirements[\s\S]*every task, in the same form/);
+		expect(poor.notes("plan.returned")[0]).toMatch(/No task covers r5[\s\S]*every task, in the same form/);
 		expect(JSON.stringify(poor.requests[1]!.messages)).toContain("TASK 2: Read a .gz file");
 		expect(poor.plans.map((r) => r.ok)).toEqual([true]);
 		const chat = await run(["Sure, let me look at the code first.", TEXT]);
@@ -166,8 +166,9 @@ describe("what nemotron-3.5-lightning really wrote (plan-score, 2026-12-27: thes
 		expect(t.error).toBeUndefined();
 		expect(t.uncovered).toEqual([]);
 		expect(t.tasks.length).toBeGreaterThan(3);
-		// Plan 2 puts the whole program in one class and one task, twice.
-		expect(isGood(t)).toBe(c.plan !== 2);
+		// Plan 2 puts the whole program in one class and one task, plan 4 most of it: the board is split either way
+		// (stages.ts), so neither is asked for again on that account.
+		expect(isGood(t)).toBe(![2, 4].includes(c.plan));
 		// Tests never come before the code.
 		const tests = t.tasks.filter((x) => x.covers?.includes("r8"));
 		expect(tests.length && tests.every((x) => x.dependsOn?.length)).toBeTruthy();
