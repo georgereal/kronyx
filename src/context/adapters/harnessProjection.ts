@@ -229,7 +229,7 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 	const analysis = planCall && parseAnalysis(toolInputsByCallId(state).get(planCall.callId));
 	const thought = analysis ? `\nFrom the plan's analysis: ${[analysis.reuse && `reuse: ${clip(analysis.reuse, 220)}`, analysis.shared && `shared: ${clip(analysis.shared, 220)}`, analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean).join(" · ")}` : "";
 	const left = focus ? live.filter((id) => id !== focus.active.id && ["pending", "in_progress"].includes(ledger.tasks[id]!.status) && !ledger.tasks[id]!.parked).length : 0;
-	if (left) lines.push(`${left} more ${left === 1 ? "task follows" : "tasks follow"}. The harness brings each up when this one's check passes; write no code for them now.`);
+	if (left) lines.push(`${left} more ${left === 1 ? "task follows" : "tasks follow"}. The harness brings each up when this one's check passes.`);
 	if (focus) lines.unshift(`${live.filter((id) => ledger.tasks[id]!.status === "done").length} of ${live.length} tasks done. One at a time: the harness closes a task when its check passes and brings up the next.`);
 	return `Task board:\n${lines.join("\n")}${focus ? "" : `${thought}${owed}`}${footer}`;
 }
@@ -1428,7 +1428,7 @@ export function requestForTask(text: string, state: HarnessState, focus: Focus):
 	// How the finished program is judged is about all of them.
 	lines.forEach((l, i) => { if (/^\s*done means\b/i.test(l)) drop.add(i); });
 	const out = lines.filter((_, i) => !drop.has(i)).join("\n").trimEnd();
-	return `${out}\n(${hidden.length} more ${hidden.length === 1 ? "requirement follows" : "requirements follow"}, one at a time, each after the one before it works. Write only what the requirement${now.size === 1 ? "" : "s"} above ask${now.size === 1 ? "s" : ""}, in small methods the next ones can build on.)`;
+	return `${out}\n(${hidden.length} more ${hidden.length === 1 ? "requirement follows" : "requirements follow"}, one at a time, each after the one before it works. Write complete, working code for the requirement${now.size === 1 ? "" : "s"} above.)`;
 }
 
 /** The plan call with the tasks that are due or done, by title. */
@@ -2689,7 +2689,7 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	if (up && upStep && !up.parkedTimes && !RUNS_ONLY.test(up.id) && sourceWrites.length && !sourceWrites.some((w) => w.seq > (up.startedSeq ?? Infinity)) && focus.owned.some((r) => state.requirements!.status[r]?.status !== "met")) {
 		const file = normPath(sourceWrites.at(-1)!.path).split("/").pop();
 		const tests = isTestWritingStep(upStep.text) || asksForTests(upStep.text);
-		return `Next: ${up.id}, the task that is up now. ${upStep.text.replace(/\s+/g, " ").trim().replace(/[.]?$/, ".")} ${tests ? "Write it now." : `Add it to the code that is there (${file}) with edit_file or replace_lines, and leave what works as it is.`} The harness builds and runs its check after your edit.`;
+		return `Next: ${up.id}, the task that is up now. ${upStep.text.replace(/\s+/g, " ").trim().replace(/[.]?$/, ".")} ${tests ? "Write it now." : `Add it to the code that is there in ${file}, by edits or as the whole file with write_file, and keep what works.`} The harness builds and runs its check after your edit.`;
 	}
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
 	// What the harness already ran on the current code, so the model does not run it again (r13 T13-14: it rebuilt

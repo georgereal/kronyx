@@ -803,6 +803,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const { unclosed } = braceFacts(text);
 		return unclosed.length ? `The file opens ${unclosed.length} more \`{\` than it closes; the last unclosed one is at line ${unclosed.at(-1)}. Add the missing \`}\`.` : "The file ends inside a statement: add the missing closing `}`.";
 	}
+	const text2 = msg === "unclosed character literal" ? quotedAsText(src) : undefined;
+	if (text2) return `Single quotes hold one character in Java; longer text takes double quotes. ${at(e.line)} becomes \`${text2}\`.`;
 	if (/^unclosed (?:string|character) literal$/.test(msg)) return `${at(e.line)} opens a quote it never closes: ${quote(src)}. Close it on the same line.`;
 
 	// Types and values.
@@ -1144,6 +1146,20 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		}
 	}
 	return undefined;
+}
+
+/** The line with each `'…'` of two or more characters written as a string: `indexOf('](')`. Undefined when it has none, or
+ *  a quote is really left open (nemotron adv-focus-r9 T4-T8: the hint said "opens a quote it never closes" of a line whose
+ *  quotes were closed, and the same line was sent back three times, then twice mangled). */
+export function quotedAsText(line: string): string | undefined {
+	let changed = false;
+	const out = line.replace(/"(?:[^"\\]|\\.)*"|'((?:[^'\\]|\\.)+)'/g, (whole, inner: string | undefined) => {
+		if (inner === undefined || /^(?:[^\\]|\\(?:[btnfrs"'\\]|u+[0-9a-fA-F]{4}|[0-7]{1,3}))$/.test(inner)) return whole;
+		changed = true;
+		return `"${inner.replace(/\\'/g, "'").replace(/(?<!\\)"/g, '\\"')}"`;
+	});
+	const rest = out.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)+'/g, "").replace(/\/\/.*$/, "");
+	return changed && !/["'`]/.test(rest) && !out.includes("`") ? out.trim() : undefined;
 }
 
 /** Hints for the first errors of a build, at most `max`, each tied to its file and line. Errors no rule explains

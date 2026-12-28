@@ -94,6 +94,12 @@ async function go(turns: Turn[], maxTurns = 40, withTests = false) {
 }
 
 describe("one task at a time, in the loop", () => {
+	it("the whole program in one write closes every task it does, with no turn in between", async () => {
+		const r = await go([{ write: body("ROWS", "SORT", "TOP") }]);
+		expect(r.moves.slice(0, 3)).toEqual(["t1 done", "t2 done", "t3 done"]);
+		expect(r.outcome.status).toBe("completed");
+		expect(r.requests.length).toBeLessThanOrEqual(3);
+	});
 	it("closes each task when its check passes, then shows the next", async () => {
 		const r = await go([{ write: body("ROWS") }, { write: body("ROWS", "SORT") }, { write: body("ROWS", "SORT", "TOP") }]);
 		expect(r.moves.slice(0, 3)).toEqual(["t1 done", "t2 done", "t3 done"]);

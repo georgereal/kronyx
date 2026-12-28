@@ -109,10 +109,10 @@ describe("in the loop", () => {
 		const text = (i: number) => requests[i]!.messages.map((m) => (m as { text?: string }).text ?? "").join("\n");
 		return { outcome, events: await log.read(), requests, text, main: () => readFileSync(path.join(root, MAIN), "utf8") };
 	}
-	it("Next carries the hint the harness worked out, and after three turns the harness makes the edit itself", async () => {
+	it("a fix the harness is certain of is made before the model has its next turn", async () => {
 		const r = await go(FILE.join("\n"), 7);
-		expect(r.text(2)).toMatch(/Next: .*delete lines 6-7/);
-		expect(r.text(2)).not.toContain("No hint for this error");
+		expect(r.text(2)).toContain("The harness made this fix itself");
+		expect(r.text(2)).not.toMatch(/Next: .*delete lines 6-7/);
 		expect(r.main()).toBe(CLEAN.join("\n"));
 		expect(r.events.some((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toBe(true);
 	});

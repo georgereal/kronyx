@@ -49,7 +49,7 @@ describe("the request, as the current task sees it", () => {
 		return requestForTask(text, { requirements: { items: REQS, status: Object.fromEntries(met.map((m) => [m, { status: "met" }])) } } as never, { active: { covers: [id] }, owned: [id], later, now: new Set() } as never);
 	};
 	it("holds its requirement and what works already", () => {
-		expect(at("r1", [])).toBe("Extend Main into a report tool. Requirements:\n1. main reads the .csv paths it is given and prints one line per row.\n(5 more requirements follow, one at a time, each after the one before it works. Write only what the requirement above asks, in small methods the next ones can build on.)");
+		expect(at("r1", [])).toBe("Extend Main into a report tool. Requirements:\n1. main reads the .csv paths it is given and prints one line per row.\n(5 more requirements follow, one at a time, each after the one before it works. Write complete, working code for the requirement above.)");
 		expect(at("r2", ["r1"])).toMatch(/1\. main reads[\s\S]*2\. A githuburl/);
 		expect(at("r2", ["r1"])).not.toMatch(/--sort/);
 	});

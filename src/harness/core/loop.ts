@@ -6511,38 +6511,36 @@ export class HarnessLoop {
 		if (added.size) await this.emit({ type: "steer.note", rule: "implementation.fixed", text: [...added].map(([f, ls]) => `The harness added the missing imports to ${f}: ${ls.map((l) => `\`${l}\``).join(", ")}. The lines below them moved down.`).join("\n") });
 	}
 
-	private fixWatch: { sig: string; turn: number; builds: number } | undefined;
 	private certainFixes = 0;
 
-	/** A build error whose fix is certain and spelled out in Next, still there two builds or three turns later: the harness
-	 *  makes the edit itself (nemotron adv-focus-r1 spent 36 turns on one stray line). Kept only when the build has fewer
-	 *  errors for it. */
+	/** A build error whose fix is certain: the harness makes the edit itself, at once, and the next ones that show up behind
+	 *  it. It used to spell the edit out and wait for the model to send it, two builds or three turns (nemotron adv-focus-r1
+	 *  spent 36 turns on one stray line; r9 five refused edits on one pair of quotes). Kept only when the build has fewer
+	 *  errors for it, and never tried twice on the same line. */
 	private async applyCertainFix(): Promise<void> {
+		for (let n = 0; n < 4 && (await this.applyOneCertainFix()); n++);
+	}
+
+	private readonly fixesTried = new Set<string>();
+
+	private async applyOneCertainFix(): Promise<boolean> {
 		const root = this.deps.workspaceRoot;
-		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck || this.certainFixes >= 8) return;
+		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck || this.certainFixes >= 12) return false;
 		const build = this.state.harnessBuilds?.at(-1);
 		const hint = build && !build.ok ? (this.state.compileHints?.[build.seq] ?? []).find((h) => certainEdit(h.fix)) : undefined;
-		if (!build || !hint) {
-			this.fixWatch = undefined;
-			return;
-		}
+		if (!build || !hint) return false;
 		const sig = `${hint.path}:${hint.error}:${hint.source ?? ""}`;
-		const turn = this.state.counters.turns;
-		if (this.fixWatch?.sig !== sig) {
-			this.fixWatch = { sig, turn, builds: build.seq };
-			return;
-		}
-		if (turn - this.fixWatch.turn < 3 && this.fixWatch.builds === build.seq) return;
-		this.fixWatch = undefined;
+		if (this.fixesTried.has(sig)) return false;
+		this.fixesTried.add(sig);
 		const before = readWorkspaceText(root, hint.path);
 		const edit = certainEdit(hint.fix)!;
 		const lines = before?.split("\n");
 		const now = lines?.[hint.line - 1]?.trim();
 		// The hint is about the line as the build saw it.
-		if (!before || !lines || !now || (hint.source && !now.startsWith(hint.source.replace(/…$/, "")))) return;
+		if (!before || !lines || !now || (hint.source && !now.startsWith(hint.source.replace(/…$/, "")))) return false;
 		const indent = /^\s*/.exec(lines[edit.start - 1] ?? "")![0];
 		const next = [...lines.slice(0, edit.start - 1), ...(edit.text === "" ? [] : [indent + edit.text.trim()]), ...lines.slice(edit.end)].join("\n");
-		if (next === before) return;
+		if (next === before) return false;
 		const errors = () => { const b = this.state.harnessBuilds?.at(-1); return !b || b.ok ? 0 : Math.max(1, buildErrors(b.output).length); };
 		const had = errors();
 		const write = async (text: string, prior: string) => {
@@ -6551,7 +6549,7 @@ export class HarnessLoop {
 		};
 		this.certainFixes++;
 		await write(next, before);
-		await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `The harness made this fix itself, since the same error was still there: in ${hint.path}, ${edit.text === "" ? `line${edit.end > edit.start ? `s ${edit.start}-${edit.end} were` : ` ${edit.start} was`} deleted (\`${lines[edit.start - 1]!.trim().slice(0, 120)}\`)` : `line ${edit.start} is now \`${edit.text.trim().slice(0, 160)}\``}. The build was run again on it.` });
+		await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `The harness made this fix itself: in ${hint.path}, ${edit.text === "" ? `line${edit.end > edit.start ? `s ${edit.start}-${edit.end} were` : ` ${edit.start} was`} deleted (\`${lines[edit.start - 1]!.trim().slice(0, 120)}\`)` : `line ${edit.start} is now \`${edit.text.trim().slice(0, 160)}\``}. The build was run again on it.` });
 		this.pendingBuildFiles.add(hint.path);
 		await this.buildPending();
 		const after = this.state.harnessBuilds?.at(-1);
@@ -6561,7 +6559,9 @@ export class HarnessLoop {
 			await write(before, next);
 			this.pendingBuildFiles.add(hint.path);
 			await this.buildPending();
+			return false;
 		}
+		return true;
 	}
 
 	private async buildPending(): Promise<void> {

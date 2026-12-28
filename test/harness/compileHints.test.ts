@@ -1,6 +1,8 @@
 /** Plain-words fixes for compile errors (tools/compileHints.ts), over real javac 25 output for 24 broken files
  *  (fixtures/javacErrors.json: each file's source and what javac printed for it), Maven's `path:[l,c]` form, and
  *  the loop: a failed post-edit build logs compile.hints and the next move states the fix. */
+import { certainEdit } from "../../src/harness/tools/certainEdit";
+import { quotedAsText } from "../../src/languages/java/compileHints";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -145,5 +147,20 @@ describe("the loop states the fix", () => {
 		expect(note?.text).not.toContain("What it means");
 		const last = requests[1]!.messages.at(-1) as { text?: string; content?: string };
 		expect(String(last.text ?? last.content)).toContain('Next: `mvn -q test-compile` failed at Main.java line 5 (\';\' expected). Line 5 is `} else ".x".equals(e) {`. `else` is followed by a condition');
+	});
+});
+
+describe("text in single quotes (nemotron adv-focus-r9 T4-T8)", () => {
+	it("becomes a string, and the hint is an edit the harness can make", () => {
+		expect(quotedAsText("    int end = line.indexOf('](');")).toBe('int end = line.indexOf("](");');
+		expect(quotedAsText("x = a.replace('\"\"', ',') + 'it\\'s';")).toBe('x = a.replace("\\"\\"", \',\') + "it\'s";');
+		const src = "class A {\n    int a(String line) {\n        return line.indexOf('](');\n    }\n}";
+		const { fix } = compileFixHints("[ERROR] /A.java:[3,29] unclosed character literal", () => src)[0]!;
+		expect(certainEdit(fix)).toEqual({ start: 3, end: 3, text: 'return line.indexOf("](");' });
+		expect(fix).toContain('line 3 becomes `return line.indexOf("](");`');
+	});
+	it("not a character, nor a quote that is open", () => {
+		expect(quotedAsText("char c = '\\n', d = ',';")).toBeUndefined();
+		expect(quotedAsText("char c = 'a;")).toBeUndefined();
 	});
 });
