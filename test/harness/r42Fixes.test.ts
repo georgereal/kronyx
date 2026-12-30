@@ -68,3 +68,10 @@ describe("r42: the output-lacks first line is read after its exit prefix", () =>
 		expect(out).toContain("It prints `[alpha](https://github.com/acme/alpha)),alpha,512.00 KB` where");
 	});
 });
+
+it("reports a missing value only once across overlapping message and literal checks", () => {
+	expect(rowGapFacts(["duplicate", "duplicate"], [])).toBe(" No printed line matches `duplicate`.");
+	expect(rowGapFacts(["duplicate"], ["duplicate"])).toBe("");
+	// A word that is in a printed line is not missing from the output (nemotron adv-focus-r25).
+	expect(rowGapFacts(["not-a-size"], ["Skipping file repos_dupes.csv, line 4: bad value 'not-a-size'"])).toBe("");
+});

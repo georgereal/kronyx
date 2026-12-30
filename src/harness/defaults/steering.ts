@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";
 import { isTestPath } from "../tools/requirementCheck";
-import { changesRun } from "../tools/requirements";
+import { isBuildFile, changesRun } from "../tools/requirements";
 /** Past this many lines, edits echo only the edited region — the file is readable only by reading. */
 const LARGE_FILE_LINES = 400;
 import { classpathFactsRule } from "./classpathFacts";
@@ -45,7 +45,7 @@ export interface SteerContext {
 	 *  call (`run_command`/`start_process`) whose command classifies read-only.
 	 *  Shell reads can't hide behind run_command this way. */
 	beforeModel: { turn: number; ledger: Ledger; recentTurns: ReadonlyArray<{ calls: readonly string[]; readOnly?: readonly boolean[]; text?: string }> };
-	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; /** The workspace observer's content hash for a path (disk, editor buffers, watcher events): null = missing, undefined = not observed. */ observedHash?: (path: string) => string | null | undefined; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">>; /** Calls observed (workspace.changed) to have written files, whatever tool they were. */ observedWriteCalls?: ReadonlySet<string>; turn?: number; available?: ReadonlySet<string>; task?: string };
+	beforeTool: { call: ToolCall; ledger: Ledger; outcomes: Readonly<Record<string, boolean>>; /** The workspace observer's content hash for a path (disk, editor buffers, watcher events): null = missing, undefined = not observed. */ observedHash?: (path: string) => string | null | undefined; attachments?: readonly string[]; callShapes?: Readonly<Record<string, "write" | "command">>; /** Calls observed (workspace.changed) to have written files, whatever tool they were. */ observedWriteCalls?: ReadonlySet<string>; turn?: number; available?: ReadonlySet<string>; task?: string; /** The harness has built the current code itself. */ builtByHarness?: boolean };
 	/** `available`: tool names offered to the model this run (deferred tools excluded) — notes name only these. */
 	afterTool: { call: ToolCall; ok: boolean; output?: string; ledger: Ledger; observedHash?: (path: string) => string | null | undefined; /** Files the workspace observer saw this call change (any tool, including shell scripts). */ observedWrites?: readonly string[]; turn?: number; firstUserInput?: string; available?: ReadonlySet<string>; /** Where a symbol is declared only in the run's own edits that never landed (it is the model's own code, not a library class). */ unappliedDeclaration?: (symbol: string) => { path: string; seq: number } | undefined };
 	onStop: { ledger: Ledger };
@@ -719,7 +719,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			id: "implementation.verify-before-reconstruction",
 			point: "beforeTool",
 			order: 11,
-			decide: ({ call, turn, ledger }) => {
+			decide: ({ call, turn, ledger, builtByHarness }) => {
 				const command = shellCommand(call);
 				// A check is a verify segment in the command, not the whole string: a probe that compiles and runs
 				// a scratch program is not a rerun of the failed build (csv-solar v17 seq 197, 455).
@@ -775,10 +775,10 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					if (targets.length > 0 && !targets.some((target) => targetMatches(target.path!, actual))) {
 						const target = nextWriteTarget(ledger)!;
 						const aim = target.path ? ` targets ${target.path}` : "";
-						return { kind: "note", text: `This edit is not on the next write-signaled step. Helper-only polishing is not progress: that step is the better use of the change. Next write-signaled step ${target.taskId}/${target.stepId}${aim} — "${target.text}". This edit has not been built: run the verification before relying on it, and repair the first error it reports.` };
+						return { kind: "note", text: `The plan has a step open for another file than this edit: ${target.taskId}/${target.stepId}${aim} — "${target.text}". It is still to do.` };
 					}
 				}
-				if (owedSinceTurn !== undefined && isShell(call) && !verification && (turn ?? 0) !== owedSinceTurn) {
+				if (owedSinceTurn !== undefined && !builtByHarness && isShell(call) && !verification && (turn ?? 0) !== owedSinceTurn) {
 					return readGuidance(`shell:${owedSinceTurn}`, `Source code has changed but has not been compiled or tested yet. Run a failure-closed compile/test command soon, so its output can guide the next edit.${verifyHint(ledger)}`);
 				}
 				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
@@ -793,7 +793,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					const guided = readGuidance(`repair:${repairSinceTurn}`, `The failed compile/test output is the edit specification, and you have re-read context ${MAX_REPAIR_READS} times since it failed. Consider making the smallest edits against the named errors now (several in one edit_file call)${spec}, then rerun the same verification.`);
 					if (guided.kind === "note") return guided;
 				}
-				if (owedSinceTurn === undefined || verification) return { kind: "allow" };
+				if (owedSinceTurn === undefined || builtByHarness || verification) return { kind: "allow" };
 				if (TASK_TOOL_SET.has(call.name) || classifyCallShape(call.name, call.input) === "write") return { kind: "allow" };
 				if (!reconstruction) return { kind: "allow" };
 				// Calls in the same response batch as the write were planned before
@@ -931,14 +931,14 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					trendNotes++;
 					return {
 						kind: "note",
-						text: `This exact failure has now recurred ${trendStreak} times with no change — the last edit did not engage the actual cause. Stop re-running this command unchanged: make the smallest possible edit against only the first named error, touching nothing else, then rerun.`,
+						text: `This exact failure has now recurred ${trendStreak} times: what was edited in between did not reach its cause, or nothing was. Look at what the first error depends on, not only at the line it names.`,
 					};
 				}
 				if (growing) {
 					trendNotes++;
 					return {
 						kind: "note",
-						text: `This verification failure is larger than the previous one (${priorLineCount} → ${lineCount} distinct error lines) — the last edit made things worse, not better. Consider reverting the last change and reapplying a smaller, more targeted edit instead of continuing to build on a worsening state.`,
+						text: `This verification failure is larger than the previous one (${priorLineCount} → ${lineCount} distinct error lines). That alone does not say the last edit was wrong: a compiler that stopped at a syntax error lists the rest once it can read the file. Errors on lines you just edited, or that use what you changed, come from that edit; the rest may have been there before.`,
 					};
 				}
 				return { kind: "allow" };
@@ -1159,12 +1159,6 @@ export const fullContinuousSteeringPolicy: SteeringPolicy = {
  *  turns on, so the policy never sees a tier it was not resolved for. */
 export function withRuleOptions(policy: SteeringPolicy, extra: Partial<Pick<Parameters<SteeringPolicy["rules"]>[0], "classpathFacts">>): SteeringPolicy {
 	return { rules: (opts) => policy.rules({ ...opts, ...extra }) };
-}
-
-const BUILD_FILES = /(^|\/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|package\.json|tsconfig[\w.-]*\.json|Cargo\.toml|go\.mod|pyproject\.toml|requirements[\w.-]*\.txt|setup\.py|CMakeLists\.txt|Makefile|\.csproj)$/;
-/** A build/dependency configuration file — editing it changes what compiles. */
-export function isBuildFile(path: string): boolean {
-	return BUILD_FILES.test(path.replace(/\\/g, "/"));
 }
 
 /** Paths a read call targets (read_file path, read_files files[].path). */

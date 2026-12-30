@@ -7,6 +7,7 @@
  * was in the new `.xlsx` path, which parsed ExcelReader's printed lines and kept a `]` in the name; the same rows
  * printed right from `.csv`. Both facts were in the harness's own check results.
  */
+import { programStartedBy } from "../../languages";
 
 /** The most similar printed line to an expected one, when they are close enough to be the same row. */
 export function closestLine(want: string, printed: readonly string[]): string | undefined {
@@ -84,8 +85,11 @@ export function valueDiffs(want: string, got: string): Array<{ got: string; want
 
 /** The data files a run command passes after its main class, else the default input when it passes none. */
 export function inputsOf(command: string, defaultInput?: string): string[] {
-	const tail = /\bcom\.[\w.]+\s*(.*)$|\s-jar\s+\S+\s*(.*)$/.exec(command.split(/\s+&&\s+/).pop() ?? command);
-	const args = (tail?.[1] ?? tail?.[2] ?? "").split(/\s+/).filter((a) => a && !a.startsWith("-") && /\.\w{2,5}$/.test(a));
+	const last = command.split(/\s+&&\s+/).pop() ?? command;
+	const jar = /\s-jar\s+\S+\s*(.*)$/.exec(last)?.[1];
+	// Whatever package the program is in: only `com.…` was read, so any other project had no input kinds to compare.
+	const name = jar === undefined ? programStartedBy(last)?.name : undefined;
+	const args = (jar ?? (name ? new RegExp(`(?:^|[\\s.])${name}(?=\\s|$)(.*)$`).exec(last)?.[1] : undefined) ?? "").split(/\s+/).filter((a) => a && !a.startsWith("-") && /\.\w{2,5}$/.test(a));
 	return args.length ? args : defaultInput ? [defaultInput] : [];
 }
 
@@ -185,7 +189,12 @@ export function printPattern(stmt: string): { pattern: RegExp; args: string[]; l
 	const call = /\bSystem\.(?:out|err)\.(printf|println|print)\s*\(/.exec(stmt);
 	if (!call) return undefined;
 	const inner = argumentText(stmt, call.index + call[0].length);
-	if (inner === undefined) return undefined;
+	return inner === undefined ? undefined : textPattern(inner, call[1] === "printf");
+}
+
+/** The same for the text itself, whatever takes it: a concatenation, a `String.format(…)`, or (`format`) the arguments
+ *  of a formatting call. */
+export function textPattern(inner: string, format = false): { pattern: RegExp; args: string[]; literal: string } | undefined {
 	const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	const unq = (s: string) => s.replace(/\\n|%n/g, "").replace(/\\(.)/g, "$1");
 	const fromFormat = (args: string[]): { pattern: RegExp; args: string[]; literal: string } | undefined => {
@@ -195,7 +204,7 @@ export function printPattern(stmt: string): { pattern: RegExp; args: string[]; l
 		const literal = parts.filter((_, i) => i % 2 === 0).map(unq).join("");
 		return { pattern: new RegExp(`^${parts.map((p, i) => (i % 2 ? "(.*?)" : esc(unq(p)))).join("")}$`), args: args.slice(1).map((a) => a.trim()), literal };
 	};
-	if (call[1] === "printf") return fromFormat(splitTopLevel(inner));
+	if (format) return fromFormat(splitTopLevel(inner));
 	const fmt = /^String\.format\s*\(/.exec(inner.trim());
 	if (fmt) {
 		const f = argumentText(inner.trim(), fmt[0].length);
@@ -215,7 +224,7 @@ export function printPattern(stmt: string): { pattern: RegExp; args: string[]; l
 }
 
 /** The text between the `(` that ends at `from` and its matching `)`. */
-function argumentText(s: string, from: number): string | undefined {
+export function argumentText(s: string, from: number): string | undefined {
 	let depth = 1;
 	let quote: string | undefined;
 	for (let i = from; i < s.length; i++) {
@@ -241,12 +250,39 @@ export function sizeBytes(text: string): number | undefined {
 	return Number(m[1]) * 1024 ** ({ B: 0, KB: 1, MB: 2, GB: 3, TB: 4 }[(m[2] ?? "B").toUpperCase() as "B"] ?? 0);
 }
 
-/** Two printed sizes that are the same number of bytes, to the precision printed (two decimals of the larger unit). */
+/** Only report equivalent units when both spellings resolve to exactly the same safe integer byte count. */
 export function sameSize(a: string, b: string): number | undefined {
 	const x = sizeBytes(a);
 	const y = sizeBytes(b);
 	if (x === undefined || y === undefined || a.trim() === b.trim()) return undefined;
-	return Math.abs(x - y) <= Math.max(x, y) * 0.005 ? Math.round(Math.max(x, y)) : undefined;
+	const unit = (s: string) => /[kmgt]?b$/i.exec(s.trim())?.[0]?.toUpperCase() ?? "B";
+	return x === y && Number.isSafeInteger(x) && unit(a) !== unit(b) ? x : undefined;
+}
+
+const UNITS = ["B", "KB", "MB", "GB", "TB"];
+
+/** What the wrong sizes of several rows have in common, when one number explains them all: the same factor, or a number
+ *  that is always in one unit beside a unit that varies. nemotron adv-focus-r25 T24-T31: `0.50 B`, `1.50 KB` and
+ *  `2048.00 MB` for `512.00 KB`, `1.50 MB` and `2.00 GB` were each named, not that every number was the size in MB, and
+ *  eight turns went to the parser. Rows are paired by the text before their size, so nothing is guessed. */
+export function sizeScale(missing: readonly string[], printed: readonly string[]): string {
+	const size = (l: string) => /^(.*?)(?<![\w.])(\d+(?:\.\d+)?)\s*([KMGT]?B)$/.exec(l.trim());
+	const rows = [...new Set(missing)].flatMap((want) => {
+		const w = size(want);
+		if (!w || !/\w/.test(w[1]!)) return [];
+		const g = printed.map(size).find((x) => x && x[1] === w[1] && x[0] !== w[0]);
+		// Two decimals: a number this small says nothing about its scale.
+		return g && Number(g[2]) >= 0.1 ? [{ bytes: sizeBytes(`${w[2]} ${w[3]}`)!, n: Number(g[2]), unit: g[3]!, got: sizeBytes(`${g[2]} ${g[3]}`)! }] : [];
+	});
+	if (rows.length < 2) return "";
+	const near = (x: number, y: number) => Math.abs(x / y - 1) < 0.01;
+	const same = (xs: number[]) => xs.every((x) => near(x, xs[0]!));
+	const factor = rows.map((r) => r.bytes / r.got);
+	const text = (f: number) => (near(f, Math.round(f)) ? Math.round(f).toLocaleString("en-US") : f.toFixed(2));
+	if (same(factor)) return near(factor[0]!, 1) ? "" : ` All ${rows.length} of these sizes are ${factor[0]! > 1 ? `${text(factor[0]!)} times too small` : `${text(1 / factor[0]!)} times too large`}: one conversion is missing or done twice, for every row.`;
+	const scale = rows.map((r) => r.bytes / r.n);
+	const unit = same(scale) ? UNITS.findIndex((_, i) => near(scale[0]!, 1024 ** i)) : -1;
+	return unit < 0 ? "" : ` In all ${rows.length} of these rows the number is the size in ${unit ? UNITS[unit] : "bytes"}, while the unit printed after it says ${[...new Set(rows.map((r) => r.unit))].join(", ")}: the code that divides the number and the code that picks its unit do not agree. Divide and pick the unit in the same loop.`;
 }
 
 /** The sentence for the request: what the harness measured, and a cause only where it is certain.
@@ -258,9 +294,11 @@ export function sameSize(a: string, b: string): number | undefined {
 export function renderMismatch(c: MismatchCause, readers: readonly string[] = [], printers: readonly RowPrinter[] = [], captured = false, trace?: string): string {
 	const units = c.diffs.map((d) => ({ d, bytes: sameSize(d.got, d.want), double: printedAsDouble(d.got, d.want) }));
 	const vals = units.map(({ d, bytes, double }) => (double
-		? `\`${d.got}\` where \`${d.want}\` belongs (the same number printed as a Java double: the value is right; print it as a whole number, with \`(long)\` or \`%d\`)`
+		? `\`${d.got}\` where \`${d.want}\` belongs (the same number printed as a Java double: the value is right; print it as a whole number, with \`%.0f\` while it is a \`double\`)`
 		: bytes !== undefined ? `\`${d.got}\` where \`${d.want}\` belongs (the same ${bytes} bytes: the value is right, the unit is wrong)` : `\`${d.got}\` where \`${d.want}\` belongs`)).join(", ");
-	const head = ` The row prints as \`${c.got}\` where \`${c.want}\` belongs: ${vals}.`;
+	const limit = c.diffs.some(({ got, want }) => got.trim() === "2147483647" && /^\d+$/.test(want.trim()) && Number(want) > 2147483647)
+		? " The printed value is the signed 32-bit maximum. Check for narrowing casts and 32-bit return types before printing. Keep the calculation and return value in 64 bits." : "";
+	const head = ` The row prints as \`${c.got}\` where \`${c.want}\` belongs: ${vals}.${limit}`;
 	// Every difference is the right value in the wrong form: the line that prints it picks the form.
 	const unitOnly = units.length > 0 && units.every((u) => u.bytes !== undefined || u.double);
 	const own = printers.filter((p) => p.own);
@@ -323,6 +361,8 @@ export interface ValueTrace {
 	steps: TraceStep[];
 	/** The deepest call of a method the file declares, with that method's declaration line. */
 	source?: { method: string; call: string; line: number; declared: number };
+	/** Every method of the file the value passed through, from the print call back; the last one is `source`. */
+	calls: Array<{ method: string; call: string; line: number; declared: number }>;
 	/** Set when the trace could not reach where the value is made: then `source` is only the last call it passed. */
 	stopped?: TraceStop;
 }
@@ -353,17 +393,56 @@ export function traceValue(lines: readonly string[], printLine: number, row: str
 		}
 		return undefined;
 	};
+	// The branch the failing input's rows go through: the method is named for its type (`parseCSV`), or is called right
+	// below a line that names it (`case ".csv":`).
+	const inBranch = (n: number): boolean => {
+		const home = enclosing(n);
+		if (!home || !prefer) return false;
+		if (home.name.split(/(?<=[a-z0-9])(?=[A-Z])|_/).some((w) => prefer.test(w) || prefer.test(`.${w}`))) return true;
+		return lines.some((l, i) => prefer.test(l) && lines.slice(i, i + 3).some((x) => new RegExp(`\\b${home.name}\\s*\\(`).test(x)));
+	};
+	/** The one call that passes this row's argument `index` to a method or constructor of the file. */
+	const passedBy = (name: string, index: number): { line: number; text: string; arg: string } | undefined => {
+		const decl = declared(name);
+		const calls = lines.flatMap((l, i) => {
+			if (i + 1 === decl || /^\s*(?:\/\/|\*|\/\*)/.test(l)) return [];
+			const hit = new RegExp(`(new\\s+)?(?<![\\w.])${name}\\s*\\(`).exec(l);
+			if (!hit) return [];
+			// `RowData(String url, …) {` is the constructor itself.
+			if (!hit[1] && /^[A-Z]/.test(name)) return [];
+			const stmt = statementAt(lines, i + 1);
+			const inner = argumentText(stmt, stmt.indexOf("(", stmt.search(new RegExp(`(?<![\\w.])${name}\\s*\\(`))) + 1);
+			const arg = inner === undefined ? undefined : splitTopLevel(inner)[index]?.trim();
+			return arg ? [{ line: i + 1, text: l.trim(), arg }] : [];
+		});
+		if (calls.length <= 1) return calls[0];
+		const mine = calls.filter((c) => inBranch(c.line));
+		return mine.length === 1 ? mine[0] : undefined;
+	};
+	/** The record of this file that has a component of this name, and its place. */
+	const component = (name: string): { name: string; index: number } | undefined => {
+		for (let i = 0; i < lines.length; i++) {
+			const r = /^\s*(?:(?:public|private|protected|static|final)\s+)*record\s+(\w+)\s*(?:<[^>]*>)?\s*\(/.exec(lines[i]!);
+			if (!r) continue;
+			const text = lines.slice(i, i + 12).join(" ");
+			const index = splitTopLevel((argumentText(text, text.indexOf("(") + 1) ?? "").replace(/<[^<>()]*>/g, "")).findIndex((p) => p.trim().split(/\s+/).pop() === name);
+			if (index >= 0) return { name: r[1]!, index };
+		}
+		return undefined;
+	};
 	const steps: TraceStep[] = [];
 	let source: ValueTrace["source"];
+	const calls: ValueTrace["calls"] = [];
 	let stopped: TraceStop | undefined;
 	let expr = args[index]!.trim();
 	let at = printLine;
 	const stop = (reason: string) => { stopped = { expr, line: at, reason }; };
 	for (let depth = 0; ; depth++) {
-		if (depth >= 6) { stop("the trace stops after 6 steps"); break; }
+		if (depth >= 9) { stop("the trace stops after 9 steps"); break; }
 		const callee = /^(\w+)\s*\((.*)\)$/.exec(expr);
 		if (callee && declared(callee[1]!) > 0) {
 			source = { method: callee[1]!, call: expr, line: at, declared: declared(callee[1]!) };
+			calls.push(source);
 			const callArgs = splitTopLevel(callee[2]!).map((a) => a.trim()).filter(Boolean);
 			const inner = callArgs.find((a) => /^\w+(?:\.\w+)?$/.test(a) && !/^\d/.test(a));
 			if (!inner) {
@@ -379,8 +458,19 @@ export function traceValue(lines: readonly string[], printLine: number, row: str
 		// the failing input's type (`prefer`: ExcelReader/.xlsx above it), else the trace stops and says so
 		// (nemotron adv-v10-plan-r30 T14–T27: the trace stopped at `formatSize(row.filesizeBytes)`, right for .csv rows,
 		// while the .xlsx branch set the field from `rest.substring(commaIdx + 1)`, which kept `alpha,512.00 KB`).
-		const field = /^\w+\.(\w+)$/.exec(expr);
+		const field = /^\w+\.(\w+)(?:\(\))?$/.exec(expr);
 		if (field) {
+			// A record's component is whatever the code that made the record passed.
+			const made = component(field[1]!);
+			if (made) {
+				const from = passedBy(made.name, made.index);
+				if (!from) { stop(`\`${field[1]}\` is given to \`new ${made.name}(…)\`, and the trace cannot tell which call made this row`); break; }
+				steps.push({ line: from.line, text: from.text });
+				at = from.line;
+				expr = from.arg;
+				continue;
+			}
+			if (expr.endsWith("()")) break;
 			const assign = new RegExp(`\\.${field[1]}\\s*=(?!=)\\s*(.+?);`);
 			const sites = lines.map((l, i) => ({ l, i })).filter(({ l }) => assign.test(l) && !/^\s*(?:\/\/|\*)/.test(l));
 			const ctor = lines.findIndex((l) => new RegExp(`\\bthis\\.${field[1]}\\s*=`).test(l));
@@ -412,6 +502,15 @@ export function traceValue(lines: readonly string[], printLine: number, row: str
 		for (let i = at - 2; i >= (home ? home.line - 1 : Math.max(0, at - 60)); i--) {
 			if (new RegExp(`\\b${name}\\s*=(?!=)\\s*(.+?);`).test(lines[i]!)) { found = i; break; }
 		}
+		// A parameter: what the caller passes there (nemotron adv-focus-r27 T30-T36: the trace ended at `RowData`'s constructor,
+		// one call short of the parser that returned 0 for `1024`).
+		const from = found < 0 && home?.params.includes(name) ? passedBy(home.name, home.params.indexOf(name)) : undefined;
+		if (from) {
+			steps.push({ line: from.line, text: from.text });
+			at = from.line;
+			expr = from.arg;
+			continue;
+		}
 		if (found < 0) {
 			stop(home?.params.includes(name)
 				? `\`${name}\` is a parameter of \`${home.name}\` (line ${home.line}), so its value comes from the callers of \`${home.name}\``
@@ -423,7 +522,7 @@ export function traceValue(lines: readonly string[], printLine: number, row: str
 		at = found + 1;
 		expr = rhs;
 	}
-	return { steps, ...(source ? { source } : {}), ...(stopped ? { stopped } : {}) };
+	return { steps, calls, ...(source ? { source } : {}), ...(stopped ? { stopped } : {}) };
 }
 
 /** The one variable an arithmetic expression is made from (casts, numeric literals and operators around it), or
@@ -437,7 +536,7 @@ export function soleOperand(expr: string): string | undefined {
 }
 
 /** Splits at `sep` (a comma, or `+` for a concatenation) at the top level (not inside brackets or strings). */
-function splitTopLevel(s: string, sep = ","): string[] {
+export function splitTopLevel(s: string, sep = ","): string[] {
 	const out: string[] = [];
 	let depth = 0;
 	let cur = "";
@@ -476,9 +575,16 @@ export interface MethodCheck {
 	expected: string;
 	/** The method returned the expected value. */
 	right: boolean;
+	/** Why it is wrong, when the code shows it. */
+	why?: string;
 }
 
-export function renderTrace(file: string, t: ValueTrace, got: string, want: string, raw?: { value: string; where: string }, right: ReadonlyArray<{ raw: string; printed: string }> = [], check?: MethodCheck): string {
+/** What a measured wrong method says: the call, both answers and, when the code shows it, the reason. */
+export function wrongMethod(check: MethodCheck, place: string): string {
+	return `The harness called \`${check.method}(${check.input})\` and it returned \`${check.returned}\` where \`${check.expected}\` belongs: \`${check.method}\` (${place}) gives the wrong value. Fix that method.${check.why ? ` ${check.why}` : ""}`;
+}
+
+export function renderTrace(file: string, t: ValueTrace, got: string, want: string, raw?: { value: string; where: string }, right: ReadonlyArray<{ raw: string; printed: string }> = [], checks: readonly MethodCheck[] = []): string {
 	const name = file.split("/").pop();
 	const path = t.steps.length ? ` \`${got}\` comes from ${t.steps.map((s) => `line ${s.line} \`${s.text}\``).join(" ← ")}.` : "";
 	const unit = (x: string) => /([KMGT]?B)\s*$/i.exec(x)?.[1]?.toUpperCase();
@@ -487,13 +593,26 @@ export function renderTrace(file: string, t: ValueTrace, got: string, want: stri
 	const input = raw ? ` This row's input value is \`${raw.value}\` (${raw.where}).` : "";
 	const bytes = sizeBytes(want);
 	const stopped = t.stopped ? ` The trace stops at \`${t.stopped.expr}\` (line ${t.stopped.line}): ${t.stopped.reason}.` : "";
-	// Measured: the harness ran the method on the right value. That decides whether the method is where it goes wrong.
-	if (check && t.source && check.method === t.source.method) {
-		const inner = /^\w+\s*\((.*)\)$/.exec(t.source.call)?.[1]?.trim();
-		const verdict = check.right
-			? ` The harness called \`${check.method}(${check.input})\` and it returned \`${check.returned}\`, the right value: \`${check.method}\` (line ${t.source.declared}) is right, so the wrong value is what reaches it${inner ? `, \`${inner}\` on line ${t.source.line}` : ""}. Do not change \`${check.method}\`.`
-			: ` The harness called \`${check.method}(${check.input})\` and it returned \`${check.returned}\` where \`${check.expected}\` belongs: \`${check.method}\` (declared at ${name} line ${t.source.declared}) gives the wrong value. Fix that method.`;
-		return `${input}${rights}${path}${verdict}${check.right ? stopped : ""}`;
+	// Measured: the harness ran the methods on the way, each on the right value. The first wrong answer, from the print
+	// call back, is where the value goes wrong. nemotron adv-focus-r31: only the parser was run; it was right, so Next
+	// said the wrong value was what reached it, and the formatter after it, which cut 1.5 MB to `1.00 MB`, was not named.
+	const measured = t.calls.flatMap((c) => { const k = checks.find((x) => x.method === c.method); return k ? [{ c, k }] : []; });
+	const answer = (k: MethodCheck) => `\`${k.method}(${k.input})\` returned \`${k.returned}\``;
+	const wrong = measured.find((m) => !m.k.right);
+	const good = measured.filter((m) => m.k.right);
+	if (wrong) return `${input}${rights}${path} ${wrongMethod(wrong.k, `declared at ${name} line ${wrong.c.declared}`)}${good.length ? ` ${good.map((m) => answer(m.k)).join(" and ")}, which is right: leave ${good.length === 1 ? "that method" : "those methods"} as ${good.length === 1 ? "it is" : "they are"}.` : ""}`;
+	if (good.length) {
+		const names = good.map((m) => `\`${m.c.method}\``).join(" and ");
+		const said = ` The harness ran ${good.length === 1 ? "it" : "them"} on the right value: ${good.map((m) => `${answer(m.k)}, the right value`).join("; ")}. Do not change ${names}.`;
+		const open = t.calls.filter((c) => !good.some((m) => m.c.method === c.method));
+		const last = good.at(-1)!;
+		// Every method after the deepest one measured is right too: the value was wrong before it got there.
+		const after = t.calls.slice(0, t.calls.findIndex((c) => c.method === last.c.method));
+		const inner = /^\w+\s*\((.*)\)$/.exec(last.c.call)?.[1]?.trim();
+		const place = open.length
+			? ` Not measured: ${open.map((c) => `\`${c.method}\` (declared at ${name} line ${c.declared}, called on line ${c.line})`).join(", ")}. Look there, and at what line ${last.c.line} passes to \`${last.c.method}\`.`
+			: after.every((c) => good.some((m) => m.c.method === c.method)) ? ` So the wrong value is what reaches \`${last.c.method}\`${inner ? `: \`${inner}\` on line ${last.c.line}` : ""}.` : "";
+		return `${input}${rights}${path}${said}${place}${stopped}`;
 	}
 	// Unmeasured: name a method as the cause only when the trace reached where the value is made and rows that printed
 	// right show the steps after it work. A trace that stopped early names no culprit (r30: "It is made by
@@ -504,10 +623,13 @@ export function renderTrace(file: string, t: ValueTrace, got: string, want: stri
 	// Steps are in walk order (print line → … → the method's call → what feeds it); `deeper` is the last one past the call.
 	const at = t.source ? t.steps.findIndex((s) => s.line === t.source!.line) : -1;
 	const deeper = t.source ? t.steps.slice(at + 1).at(-1) : undefined;
-	const blame = t.source && raw && sameUnit
+	// A wrong value in the right unit (`1.00 MB` for `1.50 MB`) may as well be made by a method after it that rounds.
+	const laterToo = t.calls.length > 1 && unit(got) !== undefined && unit(got) === unit(want);
+	const blame = t.source && raw && sameUnit && !laterToo
 		? ` So \`${t.source.method}(${JSON.stringify(raw.value)})\` (declared at ${name} line ${t.source.declared}) gives the wrong value${bytes !== undefined ? `: ${bytes} bytes belong there` : ""}. Fix that method; the lines after it print \`${sameUnit.printed}\` right.`
 		: t.source && deeper
 			? ` Either \`${t.source.method}\` (declared at ${name} line ${t.source.declared}) or what line ${deeper.line} passes it gives the wrong value: check what line ${deeper.line} \`${deeper.text}\` gives for this row before changing \`${t.source.method}\`.`
+			: t.source && laterToo ? ` One of ${t.calls.map((c) => `\`${c.method}\` (line ${c.declared})`).join(" and ")} gives the wrong value: work out what each returns for this row before changing one.`
 			: t.source ? ` It is made by \`${t.source.call}\` (${name} line ${t.source.line}; ${t.source.method} is declared at line ${t.source.declared}).` : "";
 	return `${input}${rights}${path}${blame}`;
 }

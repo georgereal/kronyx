@@ -226,7 +226,7 @@ describe("r16 follow-up: no guesses, stuck errors, code that computes nothing", 
 		expect(note).toContain("the loop's body does nothing with each item");
 	});
 
-	it("an error that stays through two edits gets 'replace only that line'", async () => {
+	it("an error that stays through two edits gets its whole block, not 'replace only that line' (adv-focus-r28)", async () => {
 		const root = mkdtempSync(path.join(tmpdir(), "r16-stuck-"));
 		const writeSpec: ToolSpec = { name: "write_file", description: "", inputSchema: {} };
 		const tools: ToolPort = {
@@ -260,7 +260,7 @@ describe("r16 follow-up: no guesses, stuck errors, code that computes nothing", 
 		await loop.run("add a parser");
 		const last = (r: ModelRequest) => JSON.stringify(r.messages.at(-1));
 		expect(last(requests[2]!)).not.toContain("has stayed through");
-		expect(last(requests[3]!)).toContain("T.java line 2 (illegal start of expression) has stayed through 2 edits");
-		expect(last(requests[3]!)).toContain("replace_lines (start_line 2, end_line 2)");
+		expect(last(requests[3]!)).toContain("T.java line 2 still fails the build after 3 tries: illegal start of expression");
+		expect(last(requests[3]!)).toContain("rewrite the whole block it is in, lines 1-3");
 	});
 });

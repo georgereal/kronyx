@@ -117,11 +117,12 @@
     ],
     "runs": 5,
     "expect": {
-      "verify": false,
+      "verify": true,
       "roles": [
-        "run"
+        "verify"
       ]
-    }
+    },
+    "why": "node --test runs the tests (tool rules for Node, 2026-12-30)"
   },
   {
     "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-HJY1z8 && mvn -q compile 2>&1",
@@ -275,11 +276,12 @@
     ],
     "runs": 2,
     "expect": {
-      "verify": false,
+      "verify": true,
       "roles": [
-        "run"
+        "verify"
       ]
-    }
+    },
+    "why": "node --test runs the tests (tool rules for Node, 2026-12-30)"
   },
   {
     "command": "node -e \"const c=require('./calculator.js'); if (typeof c.multiply !== 'function') process.exit(1); if (c.multiply(2,3)!==6) process.exit(2); if (c.multiply(-4,3)!==-12) process.exit(3); if (c.multiply(0,5)!==0) process.exit(4); if (c.add(2,3)!==5) process.exit(5); if (c.subtract(5,3)!==2) process.e",
@@ -722,11 +724,12 @@
     ],
     "runs": 1,
     "expect": {
-      "verify": false,
+      "verify": true,
       "roles": [
-        "run"
+        "verify"
       ]
-    }
+    },
+    "why": "node --test runs the tests (tool rules for Node, 2026-12-30)"
   },
   {
     "command": "node --test 2>&1 | tail -20",
@@ -735,12 +738,13 @@
     ],
     "runs": 1,
     "expect": {
-      "verify": false,
+      "verify": true,
       "roles": [
-        "run",
+        "verify",
         "read"
       ]
-    }
+    },
+    "why": "node --test runs the tests (tool rules for Node, 2026-12-30)"
   },
   {
     "command": "mvn -q -o dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt 2>&1 | tail -5; echo \"---\"; java -version 2>&1; echo \"---\"; ls ~/.m2/repository/org/apache/poi/poi-ooxml 2>/dev/null; grep -o 'poi-ooxml[^/]*' /tmp/cp.txt 2>/dev/null",
@@ -3474,12 +3478,13 @@
     ],
     "runs": 2,
     "expect": {
-      "verify": false,
+      "verify": true,
       "roles": [
         "run",
-        "run"
+        "verify"
       ]
-    }
+    },
+    "why": "node --test runs the tests (tool rules for Node, 2026-12-30)"
   },
   {
     "command": "cd /var/folders/fw/3q31mh555yv132tj8ld45dx40000gn/T/kronyx-eval-ws-ZXfAMC && CP=\"target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/dev/stdout 2>/dev/null)\"; echo \"=== repos.csv ===\"; java -cp \"$CP\" com.threadestimator.ThreadEstimator repos.csv 2>/dev/null; echo \"exit=$?\"; echo; echo \"=== no arg (default xlsx) ===\"; java -cp \"$CP\" com.threadestimator.ThreadEstimator 2>/dev/null; echo \"exit=$?\"",

@@ -1,0 +1,920 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Python itself: its exceptions, its parser's messages, the python3 command and unittest.",
+	"frame": {
+		"at": "(?m)^\\s*File \"(?<path>[^\"]+\\.py)\", line (?<line>\\d+), in (?<name>\\S+)",
+		"last": true
+	},
+	"tool": {
+		"id": "python",
+		"name": "Python",
+		"programs": [
+			"python3",
+			"python"
+		],
+		"ownGoals": true,
+		"commands": [
+			{
+				"goal": "-m unittest",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the unittest tests it finds."
+			},
+			{
+				"goal": "-m pytest",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs pytest with the current folder on the path."
+			},
+			{
+				"goal": "-m compileall",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Parses every file; proves no behaviour."
+			},
+			{
+				"goal": "-m py_compile",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Parses the files named."
+			},
+			{
+				"goal": "-m mypy",
+				"capability": "check",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Checks types without running anything."
+			}
+		],
+		"files": [
+			"pyproject.toml",
+			"setup.py",
+			"requirements.txt",
+			"*.py"
+		],
+		"compile": "PYTHONPYCACHEPREFIX=\"${TMPDIR:-/tmp}/kronyx-pyc\" python3 -m compileall -q -x '/(\\.?venv|node_modules|\\.git)/' .",
+		"compiles": [
+			".py"
+		],
+		"test": "python3 -m unittest discover -s tests",
+		"testNeeds": {
+			"file": "tests/test*.py",
+			"has": "\\bunittest\\b"
+		},
+		"testOne": "python3 -m unittest {module}.{class}.{test}",
+		"noise": [
+			"^Listing '.*'\\.\\.\\.$",
+			"^Compiling '.*'\\.\\.\\.$"
+		],
+		"frames": "(?m)(?:^[ \\t]+File \"(?:<frozen [^\"]*|[^\"]*\\/(?:lib\\/python[\\d.]+|site-packages|dist-packages)\\/[^\"]*)\", line \\d+, in .*\\n(?:(?![ \\t]+File \")[ \\t]+.*\\n)*)+",
+		"reads": {
+			"error": [
+				"(?m)^(?:\\*\\*\\*|Sorry:)? *File \"(?<path>[^\"]+)\", line (?<line>\\d+)\\n(?:.*\\n){0,3}?(?:\\w+: )?(?<code>SyntaxError|IndentationError|TabError): (?<message>.*)$"
+			],
+			"failure": [
+				"(?m)^(?:E +)?(?:[a-z_]\\w*\\.)*(?<name>[A-Z]\\w*(?:Error|Exception|Exit|Expired|Iteration|Operation|Interrupt))(?:: (?<message>.*(?:\\n(?!\\n|Traceback|-{5,}|_{5,}|={5,}|[\\w./]+:\\d+: |FAILED |ERROR ).*)*))?$"
+			],
+			"tests": {
+				"seen": "(?m)^Ran \\d+ tests? in ",
+				"start": "(?m)^(?:FAIL|ERROR): (?<name>[\\w.]+) \\((?:unittest\\.loader\\._FailedTest\\.\\S+|(?<cls>[\\w.]+))\\)",
+				"stop": "\\n-{20,}\\nRan |\\n={20,}\\n",
+				"place": "(?m)^ +File \"(?<path>[^\"]+)\", line (?<line>\\d+)",
+				"message": "^[^]*\\n(?<message>(?:[a-z_]\\w*\\.)*[A-Z]\\w*(?:Error|Exception|Exit|Expired|Iteration|Operation|Interrupt)(?::[^]*)?)$",
+				"counts": {
+					"ran": "(?m)^Ran (\\d+) tests? in ",
+					"failed": "(?m)^FAILED \\(.*?\\bfailures=(\\d+)",
+					"errors": "(?m)^FAILED \\(.*?\\berrors=(\\d+)",
+					"skipped": "(?m)^(?:OK|FAILED) \\(.*?\\bskipped=(\\d+)"
+				}
+			}
+		},
+		"filter": "-m\\s+unittest\\s+(?!discover)(?:-\\S+\\s+)*([\\w.]+)"
+	},
+	"server": [
+		{
+			"starts": "\\b(?:serve_forever|run_forever)\\(|\\b(?:uvicorn|waitress|hypercorn)\\.(?:run|serve)\\(|\\bapp\\.run\\(|\\bweb\\.run_app\\(|execute_from_command_line\\("
+		}
+	],
+	"command": [
+		{
+			"when": "can't open file '([^']+)': \\[Errno 2\\]",
+			"say": "There is no file {1|code}. Give the program's path from the folder the command runs in.",
+			"example": "python3: can't open file '/work/mian.py': [Errno 2] No such file or directory"
+		},
+		{
+			"when": "python[\\d.]*: No module named (pytest|mypy|pip)\\b",
+			"say": "{1|code} is not installed for this Python. If the project has a virtual environment, use its Python (`.venv/bin/python`); otherwise the project's tests may be `unittest` tests: `python3 -m unittest`.",
+			"example": "/usr/bin/python3: No module named pytest"
+		},
+		{
+			"when": "python[\\d.]*: No module named ([\\w.]+)",
+			"say": "Python found no module {1|code} to run. `-m` takes the module's dotted name without `.py`, seen from the folder the command runs in.",
+			"example": "/usr/bin/python3: No module named app.mian"
+		},
+		{
+			"when": "(?:^|\\n)(?:\\/bin\\/)?(?:ba|z)?sh: (?:line \\d+: |\\d+: )?(?:command not found: )?(python|pip)(?:: (?:command )?not found)?\\b",
+			"say": "This computer has no {1|code} command: use `{1}3`.",
+			"example": "sh: python: command not found"
+		},
+		{
+			"when": "externally-managed-environment",
+			"say": "This Python does not let `pip` install into it. Use a virtual environment: `python3 -m venv .venv && .venv/bin/pip install …`, and run the program with `.venv/bin/python`.",
+			"example": "error: externally-managed-environment"
+		}
+	],
+	"failure": [
+		{
+			"name": "Name",
+			"when": "name '(\\w+)' is not defined\\. Did you mean: '(self\\.\\w+)'",
+			"say": "{1|code} is an attribute of the object: inside a method it is written {2|code}."
+		},
+		{
+			"name": "Name",
+			"when": "name '(\\w+)' is not defined\\. Did you forget to import '(\\w+)'",
+			"say": "{1|code} is a module of Python's own library and was not imported. Add `import {2}` at the top of the file."
+		},
+		{
+			"name": "Name",
+			"when": "name '(\\w+)' is not defined\\. Did you mean: '(\\w+)'",
+			"say": "Nothing here is called {1|code}. The closest name is {2|code}.",
+			"example": "name 'totl' is not defined. Did you mean: 'total'?"
+		},
+		{
+			"name": "Name",
+			"when": "name '(\\w+)' is not defined",
+			"say": [
+				{
+					"if": {
+						"1": "^(?:null|nil|undefined)$"
+					},
+					"say": "Python has no {1|code}: write `None`."
+				},
+				{
+					"if": {
+						"1": "^(?:true|false)$"
+					},
+					"say": "Python writes `True` and `False` with a capital letter."
+				},
+				{
+					"say": "Nothing called {1|code} exists at that line. It is misspelled, not imported, or was set in another function: a function's variables cannot be seen outside it."
+				}
+			]
+		},
+		{
+			"name": "UnboundLocal",
+			"when": "local variable '(\\w+)'",
+			"say": "The function gives {1|code} a value somewhere, so everywhere in that function it is a variable of its own, and here it has none yet. Set it before this line, or, when the one outside is meant, take it as a parameter (or declare `global {1}` / `nonlocal {1}`)."
+		},
+		{
+			"name": "Type",
+			"when": "'NoneType' object is not (subscriptable|iterable|callable)",
+			"say": [
+				{
+					"if": {
+						"1": "callable"
+					},
+					"say": "What is called here is `None`. A name that was to hold a function holds nothing."
+				},
+				{
+					"say": "The value is `None`. It usually comes from a function that ends without `return`, a method that changes its object and returns nothing (`list.sort()`, `append`), or a search that found nothing (`re.match`, `dict.get`). Correct where the value comes from."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "can only concatenate (\\w+) \\(not \"(\\w+)\"\\) to",
+			"say": [
+				{
+					"if": {
+						"1": "^str$"
+					},
+					"say": "`+` joins a text only to a text, and the other value is {2|an}. Write `f\"…{value}\"`, or `str(value)`."
+				},
+				{
+					"say": "`+` joins {1|an} only to {1|an}, and the other value is {2|an}."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "unsupported operand type\\(s\\) for ([^:]+): '(\\w+)' and '(\\w+)'",
+			"say": [
+				{
+					"if": {
+						"2": "NoneType"
+					},
+					"say": "The left side of {1|code} is `None`: a function without `return`, or a value that was never set."
+				},
+				{
+					"if": {
+						"3": "NoneType"
+					},
+					"say": "The right side of {1|code} is `None`: a function without `return`, or a value that was never set."
+				},
+				{
+					"if": {
+						"2": "^str$"
+					},
+					"say": "The left side of {1|code} is a text and the right one is {3|an}. Values read from a file, the arguments or `input()` are texts: turn them into numbers first (`int(…)`, `float(…)`)."
+				},
+				{
+					"if": {
+						"3": "^str$"
+					},
+					"say": "The right side of {1|code} is a text and the left one is {2|an}. Values read from a file, the arguments or `input()` are texts: turn them into numbers first (`int(…)`, `float(…)`)."
+				},
+				{
+					"say": "{1|code} does not work between {2|an} and {3|an}. Convert one of the two."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "([\\w.<>]+)\\(\\) missing (\\d+) required (?:positional|keyword-only) arguments?: (.+)",
+			"say": "The call leaves out {3}. Pass it, or give the parameter a default where the function is declared."
+		},
+		{
+			"name": "Type",
+			"when": "([\\w.<>]+)\\(\\) takes 0 positional arguments but 1 was given",
+			"say": "If this is a method, its first parameter is missing: `def name(self)`. If it is a function, the call passes a value it does not take."
+		},
+		{
+			"name": "Type",
+			"when": "([\\w.<>]+)\\(\\) takes (?:from \\d+ to )?(\\d+) positional arguments? but (\\d+) (?:was|were) given",
+			"say": "The call passes {3} values and the function takes {2}. For a method the object itself counts as the first one."
+		},
+		{
+			"name": "Type",
+			"when": "got an unexpected keyword argument '(\\w+)'",
+			"say": "The function has no parameter called {1|code}. Use the name in its `def` line, or add the parameter there."
+		},
+		{
+			"name": "Type",
+			"when": "got multiple values for argument '(\\w+)'",
+			"say": "{1|code} is given twice: once by its position and once by name. In a method this also happens when `self` is missing from its `def` line.",
+			"example": "f() got multiple values for argument 'a'"
+		},
+		{
+			"name": "Type",
+			"when": "'(\\w+)' object is not callable",
+			"say": "{1|An} is called like a function. Either `(…)` stands where `[…]` was meant, or a variable has taken the name of a function (`list`, `sum`, `max`): rename the variable."
+		},
+		{
+			"name": "Type",
+			"when": "'(\\w+)' object is not subscriptable",
+			"say": "{1|An} cannot be read with `[…]`. The value is not the list or dict the code expects.",
+			"example": "'int' object is not subscriptable"
+		},
+		{
+			"name": "Type",
+			"when": "'(\\w+)' object is not iterable",
+			"say": "{1|An} cannot be looped over. For a number use `range(n)`; otherwise the value is not the list the code expects.",
+			"example": "'int' object is not iterable"
+		},
+		{
+			"name": "Type",
+			"when": "unhashable type: '(\\w+)'",
+			"say": "{1|An} cannot be a dict's key or be in a set, because it can change. Use a `tuple` (`tuple(value)`), or `frozenset` for a set."
+		},
+		{
+			"name": "Type",
+			"when": "'([<>]=?)' not supported between instances of '(\\w+)' and '(\\w+)'",
+			"say": [
+				{
+					"if": {
+						"2": "NoneType"
+					},
+					"say": "One of the values compared or sorted is `None`. Leave such rows out first, or sort with a key that says where they go: `key=lambda r: (r.x is None, r.x or 0)`."
+				},
+				{
+					"if": {
+						"3": "NoneType"
+					},
+					"say": "One of the values compared or sorted is `None`. Leave such rows out first, or sort with a key that says where they go: `key=lambda r: (r.x is None, r.x or 0)`."
+				},
+				{
+					"say": "{2|An} and {3|an} have no order between them. Turn both into the same type before comparing or sorting."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "'tuple' object does not support item assignment",
+			"say": "A tuple cannot be changed. Make a new one, or use a list."
+		},
+		{
+			"name": "Type",
+			"when": "'str' object does not support item assignment",
+			"say": "A text cannot be changed in place. Build a new one: `text[:i] + new + text[i + 1:]`, or `replace`.",
+			"example": "'str' object does not support item assignment"
+		},
+		{
+			"name": "Type",
+			"when": "(list|tuple|string) indices must be integers or slices, not ('?)(\\w+)",
+			"say": [
+				{
+					"if": {
+						"1": "list|tuple",
+						"3": "str"
+					},
+					"say": "The value is a {1}, and it is read by a name as if it were a dict. Take an element first (`rows[0][\"name\"]`), or loop over it."
+				},
+				{
+					"if": {
+						"1": "string"
+					},
+					"say": "The value is a text and is read as if it were a dict. It may be JSON that was not parsed yet (`json.loads`), or the loop goes over a dict's keys: use `.items()` or `.values()`."
+				},
+				{
+					"say": "A {1}'s position has to be a whole number: use `//` in place of `/`, or `int(…)`."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "Object of type (\\w+) is not JSON serializable",
+			"say": "JSON has no form for {1|an}. Convert it first (`str(value)`, `list(value)`, `value.isoformat()`, `dataclasses.asdict(value)`), or pass `default=str` to `json.dumps`."
+		},
+		{
+			"name": "Type",
+			"when": "object of type '(\\w+)' has no len\\(\\)",
+			"say": "{1|An} has no length. The value is not the list or text the code expects."
+		},
+		{
+			"name": "Type",
+			"when": "sequence item (\\d+): expected str instance, (\\w+) found",
+			"say": "`join` takes texts only, and element {1} is {2|an}: `sep.join(str(x) for x in values)`."
+		},
+		{
+			"name": "Type",
+			"when": "Can't instantiate abstract class (\\w+) without an implementation for abstract methods? (.+)",
+			"say": "{1|code} is abstract: make an object of a subclass that defines {2}."
+		},
+		{
+			"name": "Type",
+			"when": "non-default argument '(\\w+)' follows default argument",
+			"say": "In a dataclass the fields without a default come first. Move {1|code} up, or give it a default."
+		},
+		{
+			"name": "Type",
+			"when": "can't compare offset-naive and offset-aware datetimes",
+			"say": "One of the two times has a time zone and the other has none. Make both the same: `datetime.now(timezone.utc)` in place of `datetime.now()`."
+		},
+		{
+			"name": "Type",
+			"when": "(?:write\\(\\) argument must be str, not bytes|a bytes-like object is required, not 'str')",
+			"say": "Texts and bytes are mixed. Open the file in the mode that fits (`\"w\"` for texts, `\"wb\"` for bytes), or convert with `.encode()` / `.decode()`.",
+			"example": "a bytes-like object is required, not 'str'"
+		},
+		{
+			"name": "Value",
+			"when": "mutable default <class '(\\w+)'> for field (\\w+)",
+			"say": "All objects would share this one {1}. Write `{2}: {1} = field(default_factory={1})` and import `field` from `dataclasses`."
+		},
+		{
+			"name": "Value",
+			"when": "invalid literal for int\\(\\) with base 10: (['\"])(.*)\\1",
+			"say": [
+				{
+					"if": {
+						"2": "^\\s*$"
+					},
+					"say": "The text is empty, so there is no number to read. Decide what an empty value means before calling `int`."
+				},
+				{
+					"if": {
+						"2": "^\\s*[-+]?\\d*\\.\\d+\\s*$"
+					},
+					"say": "{2|code} has decimals, which `int` does not read from a text: `float(text)`, and `int(float(text))` when the decimals may go."
+				},
+				{
+					"if": {
+						"2": "^\\s*[-+]?\\d{1,3}(?:,\\d{3})+\\s*$"
+					},
+					"say": "{2|code} holds commas: take them out first, `text.replace(\",\", \"\")`."
+				},
+				{
+					"say": "{2|code} is no whole number. Take the number out of the text first, or catch `ValueError` where bad input is allowed."
+				}
+			]
+		},
+		{
+			"name": "Value",
+			"when": "could not convert string to float: (['\"])(.*)\\1",
+			"say": [
+				{
+					"if": {
+						"2": "^\\s*$"
+					},
+					"say": "The text is empty, so there is no number to read. Decide what an empty value means before calling `float`."
+				},
+				{
+					"if": {
+						"2": "^\\s*[-+]?\\d+,\\d+\\s*$"
+					},
+					"say": "{2|code} holds a comma. If it is the decimal sign, replace it with `.`; if it separates thousands, take it out."
+				},
+				{
+					"say": "{2|code} is no number. Take the number out of the text first, or catch `ValueError` where bad input is allowed."
+				}
+			]
+		},
+		{
+			"name": "Value",
+			"when": "not enough values to unpack \\(expected (?:at least )?(\\d+), got (\\d+)\\)",
+			"say": "The left side has {1} names and the value has {2} part{2|s}. When a line is split, this line has fewer separators than expected: test the length first, or use `partition`."
+		},
+		{
+			"name": "Value",
+			"when": "too many values to unpack \\(expected (\\d+)",
+			"say": "The value has more than {1} parts. Looping over a dict's pairs needs `.items()`; when a line is split, limit it: `split(sep, {1} - 1)`, or take the rest with `*rest`."
+		},
+		{
+			"name": "Value",
+			"when": "(.+) is not in list|list\\.(?:remove|index)\\(x\\): x not in list",
+			"say": "The list does not hold the value looked for. Test with `in` first."
+		},
+		{
+			"name": "Value",
+			"when": "substring not found",
+			"say": "`index` found nothing in this text. `find` gives -1 in that case, or test with `in` first."
+		},
+		{
+			"name": "Value",
+			"when": "time data '([^']*)' does not match format '([^']*)'",
+			"say": "The text {1|code} is not written like {2|code}. Change the format to what the data really holds."
+		},
+		{
+			"name": "Value",
+			"when": "unconverted data remains: (.+)",
+			"say": "The format ends before the text does: {1|code} is left over. Add it to the format, or cut the text.",
+			"example": "unconverted data remains:  10:00"
+		},
+		{
+			"name": "Value",
+			"when": "Invalid isoformat string: '([^']*)'",
+			"say": "{1|code} is not written as `2024-01-31`. Use `datetime.strptime(text, format)` with the format the data has."
+		},
+		{
+			"name": "Value",
+			"when": "I\\/O operation on closed file",
+			"say": "The file is used after its `with` block ended, which closed it. Move the reading into the block, or keep what was read in a list."
+		},
+		{
+			"name": "Value",
+			"when": "(max|min)\\(\\) (?:iterable argument is empty|arg is an empty sequence)",
+			"say": "`{1}` got nothing to choose from. Say what an empty list gives: `{1}(values, default=0)`."
+		},
+		{
+			"name": "Value",
+			"when": "zip\\(\\) argument (\\d+) is (longer|shorter) than",
+			"say": "The lists have different lengths, and `strict=True` forbids that. One of them lost or gained an element earlier."
+		},
+		{
+			"name": "Value",
+			"when": "'([^']*)' is not a valid ([\\w.<>]+)",
+			"say": "The enum has no member with the value {1|code}. The call takes the member's value; by name it is written `Name[\"…\"]`."
+		},
+		{
+			"name": "Key",
+			"when": "^(['\"])(.*)\\1$",
+			"say": "The dict has no key {2|code}. Print its keys: the name may be spelled or capitalised otherwise, or hold blanks. Where the key may be missing use `.get({1}{2}{1})`."
+		},
+		{
+			"name": "Key",
+			"when": "^(\\S.*)$",
+			"say": "The dict has no key {1|code}. A number and its text are different keys. Where the key may be missing use `.get(…)`.",
+			"example": "3"
+		},
+		{
+			"name": "Index",
+			"when": "pop from empty list",
+			"say": "The list is empty. Test it before `pop`."
+		},
+		{
+			"name": "Index",
+			"when": "(list|tuple|string)(?: assignment)? index out of range",
+			"say": "The {1} has fewer elements than the position asks for. The last position is `len(x) - 1`; when a line is split, a short or empty line has fewer parts."
+		},
+		{
+			"name": "Attribute",
+			"when": "'NoneType' object has no attribute '(\\w+)'",
+			"say": [
+				{
+					"if": {
+						"1": "^(?:group|groups|start|end|span)$"
+					},
+					"say": "The pattern matched nothing, so there is no match to ask. Test it first (`if m:`), or correct the pattern. `match` looks only at the start of the text; `search` looks everywhere."
+				},
+				{
+					"say": "The value is `None`, so it has no {1|code}. It comes from a function without `return`, a method that returns nothing, or a search that found nothing. Correct where the value comes from."
+				}
+			]
+		},
+		{
+			"name": "Attribute",
+			"when": "'(\\w+)' object has no attribute '(\\w+)'\\. Did you mean: '(\\w+)'",
+			"say": "{1|An} has no {2|code}: the name is {3|code}."
+		},
+		{
+			"name": "Attribute",
+			"when": "'list' object has no attribute '(add|push|length|size|map|filter|forEach|contains)'",
+			"say": [
+				{
+					"if": {
+						"1": "add|push"
+					},
+					"say": "A list has no `{1}`: use `append`."
+				},
+				{
+					"if": {
+						"1": "length|size"
+					},
+					"say": "A list has no `{1}`: use `len(values)`."
+				},
+				{
+					"if": {
+						"1": "contains"
+					},
+					"say": "A list has no `contains`: write `x in values`."
+				},
+				{
+					"say": "A list has no `{1}`: write a list comprehension, `[… for x in values]`."
+				}
+			]
+		},
+		{
+			"name": "Attribute",
+			"when": "'dict' object has no attribute '(\\w+)'",
+			"say": "A dict's values are read with `value[\"{1}\"]`, not `.{1}`."
+		},
+		{
+			"name": "Attribute",
+			"when": "module '([\\w.]+)' has no attribute '(\\w+)'",
+			"say": "The module {1|code} has nothing called {2|code}. If a file of the project is also named `{1}.py`, that one was imported in its place: rename it."
+		},
+		{
+			"name": "Attribute",
+			"when": "'(\\w+)' object has no attribute '(\\w+)'",
+			"say": "{1|An} has no {2|code}. If it is the project's own class, it is never set in `__init__`, or under another name; otherwise the value is of another type than the code expects."
+		},
+		{
+			"name": "ZeroDivision",
+			"when": "zero",
+			"say": "The number divided by is 0, often the length of an empty list. Test for that case and say what the result is then."
+		},
+		{
+			"name": "FileNotFound",
+			"when": "No such file or directory: '(\\S+) ([^']*)'",
+			"say": "The whole line {1/2|code}… was taken as the name of a program. Pass a list: `[\"{1}\", …]`, one element for each word."
+		},
+		{
+			"name": "FileNotFound",
+			"when": "No such file or directory: '([^']*)'",
+			"say": [
+				{
+					"if": {
+						"1": "^[\\w-]+$"
+					},
+					"say": "There is no file or program {1|code}. A path is seen from the folder the program was started in, not from the file with the code; a program has to be installed and on the `PATH`."
+				},
+				{
+					"say": "There is no file {1|code}. A path is seen from the folder the program was started in, not from the file with the code: for a file beside it use `Path(__file__).parent / …`."
+				}
+			]
+		},
+		{
+			"name": "IsADirectory",
+			"when": "Is a directory: '([^']*)'",
+			"say": "{1|code} is a folder. Name the file in it."
+		},
+		{
+			"name": "Permission",
+			"when": "Permission denied: '([^']*)'",
+			"say": "The program may not open {1|code}. Use a path inside the project."
+		},
+		{
+			"name": "FileExists",
+			"when": "File exists: '([^']*)'",
+			"say": "{1|code} is already there. For a folder: `os.makedirs(path, exist_ok=True)`."
+		},
+		{
+			"name": "UnicodeDecode",
+			"when": "'([\\w-]+)' codec can't decode",
+			"say": "The file is not written in {1|code}. Open it with the encoding it has, often `encoding=\"latin-1\"` or `\"cp1252\"`; if it is no text at all, open it with `\"rb\"`."
+		},
+		{
+			"name": "UnicodeEncode",
+			"when": "'([\\w-]+)' codec can't encode character",
+			"say": "{1|code} cannot write this character. Open the output with `encoding=\"utf-8\"`."
+		},
+		{
+			"name": "ModuleNotFound",
+			"when": "No module named '([\\w.]+)'; '([\\w.]+)' is not a package",
+			"say": "{2|code} is a single file, so it has no {1|code} in it. Make it a folder with an `__init__.py`, or import from the file itself. A file named like a library also hides that library."
+		},
+		{
+			"name": "ModuleNotFound",
+			"when": "No module named '([\\w.]+)'",
+			"say": "Python cannot find {1|code}. If it is the project's own, its folder is not on the path: start from the project's top folder with `python3 -m …`. If it is a library, it is not installed: do without it, or add it to the project's requirements."
+		},
+		{
+			"name": "Import",
+			"when": "cannot import name '(\\w+)' from (?:partially initialized module )?'([\\w.]+)'.*(?:circular import|consider renaming)",
+			"say": "{1|code} is not there yet when {2|code} is asked for it. The usual reason is two files that import each other: move what both need into a third file, or import inside the function that uses it. A file named like a library causes the same."
+		},
+		{
+			"name": "Import",
+			"when": "cannot import name '(\\w+)' from '([\\w.]+)'.*Did you mean: '(\\w+)'",
+			"say": "{2|code} has no {1|code}: the name is {3|code}."
+		},
+		{
+			"name": "Import",
+			"when": "cannot import name '(Mapping|MutableMapping|Iterable|Iterator|Sequence|Callable|Hashable|Set|Container)' from 'collections'",
+			"say": "{1|code} moved: `from collections.abc import {1}`."
+		},
+		{
+			"name": "Import",
+			"when": "cannot import name '(\\w+)' from '([\\w.]+)'",
+			"say": "{2|code} has nothing called {1|code}. Look at what that file defines; the name may be spelled otherwise or not be written yet.",
+			"example": "cannot import name 'sise' from 'rows' (/work/rows.py)"
+		},
+		{
+			"name": "Import",
+			"when": "attempted relative import",
+			"say": "An import that begins with `.` works only inside a package. Start the program as a module from the project's top folder (`python3 -m package.module`), or import by the full name."
+		},
+		{
+			"name": "Recursion",
+			"when": "maximum recursion depth",
+			"say": "The function calls itself without end. A case that returns without another call is missing or never reached. In a property, `self.x` inside `x` calls itself: store the value as `self._x`."
+		},
+		{
+			"name": "Runtime",
+			"when": "(dictionary|Set) changed size during iteration",
+			"say": "The loop adds or removes elements of what it goes over. Go over a copy: `for k in list(d):`."
+		},
+		{
+			"name": "Runtime",
+			"when": "no running event loop",
+			"say": "This needs a running event loop. Call it inside an `async def` that is started with `asyncio.run(main())`."
+		},
+		{
+			"name": "Runtime",
+			"when": "asyncio\\.run\\(\\) cannot be called from a running event loop",
+			"say": "An event loop is running already: write `await …` in place of `asyncio.run(…)`.",
+			"example": "asyncio.run() cannot be called from a running event loop"
+		},
+		{
+			"name": "StopIteration",
+			"say": "`next` was called and nothing is left. Give it a value for that case: `next(it, None)`."
+		},
+		{
+			"name": "JSONDecode",
+			"when": "Expecting property name enclosed in double quotes",
+			"say": "This is not JSON: its names stand in single quotes, or a comma follows the last element. Write the text with `json.dumps`."
+		},
+		{
+			"name": "JSONDecode",
+			"when": "Expecting value: line 1 column 1 \\(char 0\\)",
+			"say": "There is no JSON at the start: the text is empty or is something else (an error page, a file name). Print its first characters. `json.loads` takes a text, `json.load` an open file."
+		},
+		{
+			"name": "JSONDecode",
+			"when": "(.+): line (\\d+) column (\\d+)",
+			"say": "The JSON is broken at line {2}, column {3}: {1|lower}.",
+			"example": "Expecting ',' delimiter: line 3 column 5 (char 40)"
+		},
+		{
+			"name": "Overflow",
+			"when": "int too large to convert to float",
+			"say": "The whole number is too large for a `float`. Stay with whole numbers: `//` in place of `/`."
+		},
+		{
+			"name": "Pattern",
+			"when": "(.+) at position (\\d+)",
+			"say": "The regular expression is broken at position {2}: {1}. A bracket that is meant as itself is written with a backslash, or use `re.escape(text)`."
+		},
+		{
+			"name": "CalledProcess",
+			"when": "Command '?(\\[.*?\\]|.*?)'? returned non-zero exit status (\\d+)",
+			"say": "The command {1|code} ran and ended with {2}. Its own message says why: call it with `capture_output=True, text=True` and print `stderr`."
+		},
+		{
+			"name": "TimeoutExpired",
+			"when": "timed out after ([\\d.]+) seconds",
+			"say": "The command was not done after {1} seconds. It may wait for input: pass `stdin=subprocess.DEVNULL`, or a longer time."
+		},
+		{
+			"when": "(?:^|\\n)(\\S+): error: argument (.+?): invalid (\\w+) value: '([^']*)'",
+			"say": "The option {2} takes {3|an}, and {4|code} is none."
+		},
+		{
+			"when": "(?:^|\\n)(\\S+): error: unrecognized arguments: (.+)",
+			"say": "The program does not know {2|code}. Its parser needs an `add_argument` for each option it takes."
+		},
+		{
+			"when": "(?:^|\\n)(\\S+): error: the following arguments are required: (.+)",
+			"say": "The call leaves out {2|code}. If it may be left out, give it `nargs=\"?\"` and a default, or `required=False`.",
+			"example": "usage: main.py [-h] file\nmain.py: error: the following arguments are required: file"
+		},
+		{
+			"name": "InvalidOperation",
+			"say": "`Decimal` was given a text that is no number. Strip blanks, signs and units first."
+		},
+		{
+			"name": "Operational",
+			"when": "no such table: (\\w+)",
+			"say": "The database has no table {1|code}. It was never created in this file: a relative path or `:memory:` opens a new, empty database."
+		},
+		{
+			"name": "Operational",
+			"when": "no such column: ([\\w.]+)",
+			"say": "The table has no column {1|code}. A text in SQL stands in single quotes, or is passed as a `?` value.",
+			"example": "no such column: nmae"
+		},
+		{
+			"name": "Operational",
+			"when": "database is locked",
+			"say": "Another connection has not finished writing. Commit or close it: use `with conn:`.",
+			"example": "database is locked"
+		},
+		{
+			"name": "Programming",
+			"when": "Incorrect number of bindings supplied\\. The current statement uses (\\d+), and there are (\\d+) supplied",
+			"say": "The statement has {1} `?` and got {2} values. A single value needs a tuple with a comma: `(name,)`; a text alone counts as one value for each letter."
+		},
+		{
+			"name": "FrozenInstance",
+			"when": "cannot assign to field '(\\w+)'",
+			"say": "The dataclass is frozen. Make a changed copy: `dataclasses.replace(obj, {1}=…)`."
+		},
+		{
+			"name": "Syntax",
+			"when": "expected ':'",
+			"say": "The line has to end with `:` (`if`, `for`, `while`, `def`, `class`, `else`, `try`, `with`)."
+		},
+		{
+			"name": "Syntax",
+			"when": "'([(\\[{])' was never closed",
+			"say": "The {1|code} opened at the place shown is never closed."
+		},
+		{
+			"name": "Syntax",
+			"when": "unmatched '([)\\]}])'",
+			"say": "This {1|code} closes nothing. Delete it, or add the one that opens it.",
+			"example": "unmatched ')'"
+		},
+		{
+			"name": "Syntax",
+			"when": "closing parenthesis '(.)' does not match opening parenthesis '(.)'",
+			"say": "What was opened with {2|code} is closed with {1|code}. Correct one of the two.",
+			"example": "closing parenthesis ']' does not match opening parenthesis '('"
+		},
+		{
+			"name": "Syntax",
+			"when": "unterminated (triple-quoted )?string literal",
+			"say": [
+				{
+					"if": {
+						"1": "triple"
+					},
+					"say": "The text opened with three quotes is never closed with three."
+				},
+				{
+					"say": "The text's closing quote is missing. A quote inside it needs a backslash, or use the other kind around it; a text over several lines needs three quotes."
+				}
+			]
+		},
+		{
+			"name": "Syntax",
+			"when": "Maybe you meant '==' or ':=' instead of '='",
+			"say": "`=` sets a value; a comparison is written `==`."
+		},
+		{
+			"name": "Syntax",
+			"when": "Missing parentheses in call to '(\\w+)'",
+			"say": "{1|code} is a function: `{1}(…)`."
+		},
+		{
+			"name": "Syntax",
+			"when": "f-string: (.+)",
+			"say": "A `{…}` in the f-string is not complete. A brace that is meant as itself is written twice: `{{` or `}}`."
+		},
+		{
+			"name": "Syntax",
+			"when": "'(return|yield)' outside function",
+			"say": "This `{1}` belongs to no function. Its line is not indented under its `def`, or stands at the top of the file: use `sys.exit(…)` there."
+		},
+		{
+			"name": "Syntax",
+			"when": "'(break|continue)' outside loop|'(break|continue)' not properly in loop",
+			"say": "This `{1/2}` is in no loop. Its line is not indented under the `for` or `while`.",
+			"example": "'break' outside loop"
+		},
+		{
+			"name": "Syntax",
+			"when": "'await' outside (?:async )?function",
+			"say": "`await` works only inside an `async def`. Make the function `async`, and start the outermost one with `asyncio.run(…)`."
+		},
+		{
+			"name": "Syntax",
+			"when": "positional argument follows keyword argument",
+			"say": "In a call the values with a name come last."
+		},
+		{
+			"name": "Syntax",
+			"when": "parameter without a default follows parameter with a default",
+			"say": "In a `def` line the parameters without a default come first."
+		},
+		{
+			"name": "Syntax",
+			"when": "name '(\\w+)' is (?:assigned to|used prior to|assigned) (?:before )?(global|nonlocal) declaration",
+			"say": "`{2} {1}` has to come before the first use of {1|code} in the function."
+		},
+		{
+			"name": "Syntax",
+			"when": "invalid (?:non-printable )?character '?(.)?'? ?\\(?U\\+(\\w+)",
+			"say": "The line holds a character Python does not read, such as a curly quote or a dash copied from a text. Type it again with the plain one."
+		},
+		{
+			"name": "Syntax",
+			"when": "Perhaps you forgot a comma",
+			"say": "Two values stand beside each other without a comma or an operator between them."
+		},
+		{
+			"name": "Syntax",
+			"when": "cannot assign to (.+?)(?: here| \\(|$)",
+			"say": "The left side of `=` is {1}, which cannot take a value.",
+			"example": "cannot assign to function call here. Maybe you meant '==' instead of '='?"
+		},
+		{
+			"name": "Syntax",
+			"when": "invalid syntax",
+			"say": "Python cannot read the line at the place marked `^`. If it is the start of the line, the line before is not finished. Python has no `{ }` blocks, `++`, `&&`, `||`, `!` or `=>`: use indentation, `+= 1`, `and`, `or`, `not`, `lambda`; a reserved word (`class`, `from`, `is`, `pass`) cannot be a name."
+		},
+		{
+			"name": "Indentation",
+			"when": "expected an indented block after (.+) on line (\\d+)",
+			"say": "The {1} on line {2} has no body. Indent what belongs to it, or write `pass`."
+		},
+		{
+			"name": "Indentation",
+			"when": "unexpected indent",
+			"say": "The line is indented further than the one before, and nothing opened a block. Give it the same indentation."
+		},
+		{
+			"name": "Indentation",
+			"when": "unindent does not match",
+			"say": "The line's indentation fits none of the blocks around it. Count the blanks of the lines above and use the same."
+		},
+		{
+			"name": "Tab",
+			"say": "The file mixes tabs and blanks. Indent every line with blanks, four for each level."
+		},
+		{
+			"name": "Assertion",
+			"when": "^(\\w+) not raised(?: by (\\w+))?",
+			"say": "The code in the `assertRaises` block ended without an error. Either the code has to raise {1|code} for this input, or the input is a good one."
+		},
+		{
+			"name": "Assertion",
+			"when": "^Items in the first set but not the second",
+			"say": "The two sets differ in the elements listed.",
+			"example": "Items in the first set but not the second:\n'a'"
+		},
+		{
+			"name": "Assertion",
+			"when": "^Lists differ: ",
+			"say": [
+				{
+					"if": {
+						"msg": "First differing element"
+					},
+					"say": "The lists differ from the element shown. When the same elements stand in another order, the order is what the code gets wrong, or the test does not care about it: `assertCountEqual`."
+				},
+				{
+					"say": "One list is the start of the other: elements are missing or too many."
+				}
+			]
+		},
+		{
+			"name": "Assertion",
+			"when": "^(-?\\d*\\.\\d+) != (-?\\d*\\.\\d+)",
+			"say": "The two are numbers with decimals. If they differ only in the last digits, compare them with `assertAlmostEqual`."
+		},
+		{
+			"when": "ImportError: Start directory is not importable: '([^']+)'",
+			"say": "`unittest` cannot read the folder {1|code}: it is not there, or has no `__init__.py`.",
+			"example": "ImportError: Start directory is not importable: 'tests'"
+		},
+		{
+			"when": "\\bNO TESTS RAN\\b",
+			"say": "`unittest` found no test. It reads files named `test*.py` in folders with an `__init__.py`, and there methods whose names begin with `test` in a class that extends `unittest.TestCase`."
+		}
+	]
+}

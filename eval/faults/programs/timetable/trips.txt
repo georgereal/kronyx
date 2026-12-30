@@ -1,0 +1,6 @@
+B2 | Harbour | Mill | 08:15 | 08:50
+A1 | Mill | Station | 08:15 | 09:25
+A1 | Station | Harbour | 23:40 | 00:35
+C7 | Hill | Mill | 7h30 | 08:00
+B2 | mill | Hill | 12:05 | 12:59
+C7 | Hill | Station

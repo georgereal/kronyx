@@ -15,9 +15,9 @@ const turn = (callId: string, name: string, input: unknown, output: string, ok =
 	ev({ type: "tool.finished", callId, name, ok, output }),
 ];
 const note = (rule: string, text: string): SessionEvent => ev({ type: "steer.note", rule, text });
-function project(events: SessionEvent[], wf?: { maxFiles: number; maxChars: number; maxFileChars: number; scope?: "written" | "all" }) {
+function project(events: SessionEvent[], wf?: { maxFiles: number; maxChars: number; maxFileChars: number; scope?: "written" | "all" }, history?: "task" | "recent") {
 	const state = events.reduce(reduce, initialState());
-	return buildHarnessContextProjection(state, [], "", "r", inputBudgetForWindow(256_000), wf).messages;
+	return buildHarnessContextProjection(state, [], "", "r", inputBudgetForWindow(256_000), wf, undefined, history).messages;
 }
 const systems = (ms: Message[]) => ms.filter((m): m is Extract<Message, { kind: "system" }> => m.kind === "system");
 
@@ -75,7 +75,7 @@ describe("context redesign", () => {
 		seq = 0;
 		const events = [ev({ type: "user.input", text: "go" })];
 		for (let i = 0; i < 20; i++) events.push(...turn(`r${i}`, "read_file", { path: `f${i}` }, "ok"));
-		const narr = project(events).filter((m) => m.kind === "assistant").map((m) => (m as { text: string }).text);
+		const narr = project(events, undefined, "recent").filter((m) => m.kind === "assistant").map((m) => (m as { text: string }).text);
 		expect(narr[0]!.length).toBeLessThanOrEqual(161);
 		expect(narr.at(-1)!.length).toBeGreaterThan(161);
 	});

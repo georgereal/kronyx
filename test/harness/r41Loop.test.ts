@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { HarnessLoop } from "../../src/harness/core/loop";
+import { bareArgsToolCall, HarnessLoop } from "../../src/harness/core/loop";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import type { ModelPort, ToolCall, ToolPort, ToolSpec } from "../../src/harness/core/contracts";
 
@@ -112,5 +112,83 @@ describe("r41: stuck-error counts the same error, not the same message", () => {
 		await loop.run("fix the build").catch(() => undefined);
 		const events = await log.read();
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.stuck-error")).toBe(false);
+	});
+});
+
+it("stops r22's alternating paragraphs mid-stream without executing a partial reply", async () => {
+	const log = new MemoryEventLog(() => 1);
+	const text = ("I'll apply this edit now:" + "\n".repeat(10) + "Now I'll add `fileLineCount` after `dedupCount`:" + "\n".repeat(10)).repeat(1100);
+	let sent = 0;
+	let replies = 0;
+	const port: ModelPort = { async complete(request) {
+		replies++;
+		for (sent = 0; sent < text.length; sent += 7) {
+			request.onTextDelta?.(text.slice(sent, sent + 7));
+			request.signal?.throwIfAborted();
+		}
+		return { text, toolCalls: [call("bad", "write_file", {})], usage };
+	} };
+	await new HarnessLoop({ runId: "r", log, model: port, tools, writable: true, workspaceRoot: "/ws" } as never).run("fix this");
+	const events = await log.read();
+	expect(sent).toBeLessThan(800);
+	expect(replies).toBe(2);
+	expect(events.some(e => e.type === "run.status" && e.status === "paused" && e.reason?.includes("repeated text"))).toBe(true);
+	expect(events.some(e => e.type === "tool.requested")).toBe(false);
+});
+
+it("one reply that repeats itself costs a turn, not the run", async () => {
+	const log = new MemoryEventLog(() => 1);
+	let n = 0;
+	const port: ModelPort = { async complete(request) {
+		if (n++ === 0) { for (;;) { request.onTextDelta?.(SAME); request.signal?.throwIfAborted(); } }
+		return { text: "Nothing to change: the file is right.", toolCalls: [], usage };
+	} };
+	await new HarnessLoop({ runId: "r", log, model: port, tools, writable: true, workspaceRoot: "/ws" } as never).run("fix this");
+	const events = await log.read();
+	expect(n).toBeGreaterThan(1);
+	expect(events.filter(e => e.type === "steer.note" && e.rule === "provider.repeated-output")).toHaveLength(1);
+	expect(events.some(e => e.type === "run.status" && e.reason?.includes("repeated text"))).toBe(false);
+});
+
+it("catches a few sentences repeated in any order, not code written out twice", async () => {
+	const { repeatedOutput } = await import("../../src/harness/core/repeatedOutput");
+	const few = ["I'll apply this edit now:", "I'll just change the method call argument:", "The compilation error is at line 42 of the file:", "I'll change `dropped[0]` to `dropped`:", "I'll fix the error by updating the call:", "I'll make this change now, at line 42:", "Let me write the corrected line out:"];
+	const check = repeatedOutput();
+	let sent = 0;
+	for (let i = 0; i < 300 && !check(few[(i * i + 3 * (i % 5)) % 7] + "\n\n\n"); i++) sent = i;
+	expect(sent).toBeLessThan(60);
+	const code = Array.from({ length: 60 }, (_, i) => `    int value${i} = parse(row[${i}]);\n    }\n`).join("");
+	const twice = repeatedOutput();
+	for (let i = 0; i < code.length * 2; i += 40) expect(twice((code + code).slice(i, i + 40))).toBe(false);
+});
+
+it("allows similar paragraphs with changing facts and short repeated examples", async () => {
+	const { repeatedOutput } = await import("../../src/harness/core/repeatedOutput");
+	const check = repeatedOutput();
+	expect(check(SAME.repeat(3))).toBe(false);
+	for (let i = 0; i < 100; i++) expect(check("Line " + i + " " + SAME)).toBe(false);
+});
+
+it("catches reworded edit promises for the same symbol, preserving distinct edits", async () => {
+	const { repeatedOutput } = await import("../../src/harness/core/repeatedOutput");
+	const check = repeatedOutput();
+	for (let i = 0; i < 12; i++) expect(check("I'll add newField" + i + " to the class.\n")).toBe(false);
+	expect(check("Let me fix fileLineCount now.\n".repeat(10))).toBe(false);
+	expect(check("Next step".padEnd(5500) + "\n")).toBe(false);
+	for (let i = 0; i < 10; i++) expect(check("Let me fix fileLineCount now " + i + "\n")).toBe(i === 9);
+});
+
+describe("arguments written as text", () => {
+	const specs = [{ name: "read_file", inputSchema: { properties: { path: {}, start_line: {}, text: {} }, required: ["path"] } }];
+	it("are found, with braces and escaped quotes inside strings", () => {
+		expect(bareArgsToolCall('I will read {"path":"a.ts","start_line":1} now', specs)).toBe("read_file");
+		expect(bareArgsToolCall('{"path":"a.ts","text":"if (x) { say(\\"hi\\") }"}', specs)).toBe("read_file");
+		expect(bareArgsToolCall('{"other":1}', specs)).toBeUndefined();
+	});
+	it("a long reply full of quoted code does not freeze the run (adv-focus-r26 T35)", () => {
+		const reply = `void test() {\n${'assertTrue(lines[0].contains("gamma") || lines[0].contains("Gamma"), "first of top 2");\n'.repeat(200)}`;
+		const start = Date.now();
+		expect(bareArgsToolCall(reply.repeat(3), specs)).toBeUndefined();
+		expect(Date.now() - start).toBeLessThan(1000);
 	});
 });

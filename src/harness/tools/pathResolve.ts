@@ -11,6 +11,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { skipsDir } from "../../tools/buildDirs";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "target", "build", "dist", "out", ".kronyx", ".gradle", ".idea", ".vscode", "vendor", "__pycache__", ".next", "coverage"]);
 const MAX_FILES = 20_000;
@@ -26,7 +27,7 @@ export function workspaceFiles(root: string): string[] {
 			return;
 		}
 		for (const e of entries) {
-			if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
+			if (e.name.startsWith(".") || skipsDir(SKIP_DIRS, e.name, dir, root)) continue;
 			const p = path.join(dir, e.name);
 			if (e.isDirectory()) walk(p);
 			else if (e.isFile()) out.push(path.relative(root, p).split(path.sep).join("/"));

@@ -8,6 +8,8 @@
  * ones early, saving 29.3M of their 152.9M input tokens (adv-solar-v18-r3: stop at 1.1M instead of 5.0M).
  */
 
+import { buildErrors } from "../../languages";
+import { testFilter } from "./testScope";
 import { isVerificationCommand, verificationFamily, verificationOutcomeHidden, verificationSegment } from "./verification";
 
 /** [stage, score]: compared stage first, then score (higher is better). */
@@ -22,8 +24,8 @@ export function rankCheck(ok: boolean, output: string): CheckRank | undefined {
 		const failing = Number(last[2]) + Number(last[3]);
 		return failing === 0 && !/BUILD FAILURE/.test(output) ? [3, 0] : [2, -failing];
 	}
-	const errors = new Set(output.match(/\S+\.\w+:\[\d+,\d+\]/g) ?? []);
-	if (errors.size || /COMPILATION ERROR/.test(output)) return [0, -Math.max(1, errors.size)];
+	const errors = ok ? 0 : buildErrors(output).length;
+	if (errors || /COMPILATION ERROR/.test(output)) return [0, -Math.max(1, errors)];
 	if (ok && !/BUILD FAILURE/.test(output)) return [1, 0];
 	return undefined;
 }
@@ -40,7 +42,7 @@ export function checkKey(command: string): string {
 	// the `mvn compile` key with a test pass (solar v20-r1: "best result: mvn compile — all tests pass").
 	const segments = command.split(/\s*(?:&&|\|\||;|\n)\s*/).map((s) => s.trim()).filter((s) => isVerificationCommand(s));
 	const segment = (segments.at(-1) ?? verificationSegment(command)).replace(/^\s*cd\s+\S+\s*(?:&&|;)\s*/, "").trim();
-	const filter = /(?:-Dtest=|--tests[ =]|\s-k\s+|\s-run\s+|--grep[ =]|\s-t\s+)['"]?([^\s'"]+)/.exec(segment)?.[1];
+	const filter = testFilter(segment);
 	return `${verificationFamily(segment)}${filter ? `:${filter}` : ""}`;
 }
 

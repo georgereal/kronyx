@@ -1,0 +1,182 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "npm and the package managers that work like it: package.json, scripts, and what their messages mean.",
+	"tool": {
+		"id": "npm",
+		"name": "npm",
+		"files": [
+			"package.json"
+		],
+		"runners": [
+			{
+				"file": "pnpm-lock.yaml",
+				"run": "pnpm"
+			},
+			{
+				"file": "yarn.lock",
+				"run": "yarn"
+			},
+			{
+				"file": "bun.lockb",
+				"run": "bun"
+			},
+			{
+				"run": "npm"
+			}
+		],
+		"programs": [
+			"npm",
+			"pnpm",
+			"yarn",
+			"bun",
+			"npx"
+		],
+		"test": "{run} test",
+		"testNeeds": {
+			"file": "package.json",
+			"has": "\"test\"\\s*:\\s*\"(?!(?:[^\"\\\\]|\\\\.)*no test specified)[^\"]"
+		},
+		"commands": [
+			{
+				"executable": "npm",
+				"goal": "test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the package's test script."
+			},
+			{
+				"executable": "npm",
+				"goal": "run test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the test script by name."
+			},
+			{
+				"executable": "npm",
+				"goal": "run build",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Runs the build script. Treated as validation like `compile`; a build script that only bundles proves compilation, not behavior."
+			},
+			{
+				"executable": "npm",
+				"goal": "run lint",
+				"capability": "check",
+				"validates": true,
+				"scope": "style",
+				"note": "Runs the lint script."
+			},
+			{
+				"executable": "npm",
+				"goal": "run typecheck",
+				"capability": "check",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Runs the typecheck script."
+			},
+			{
+				"executable": "npm",
+				"goal": "run start",
+				"capability": "run",
+				"validates": false,
+				"scope": "none",
+				"note": "Starts the application."
+			},
+			{
+				"executable": "npm",
+				"goal": "install",
+				"capability": "mutate",
+				"validates": false,
+				"scope": "none",
+				"note": "Changes node_modules."
+			},
+			{
+				"executable": "npm",
+				"goal": "ci",
+				"capability": "mutate",
+				"validates": false,
+				"scope": "none",
+				"note": "Reinstalls node_modules from the lockfile."
+			},
+			{
+				"executable": "npm",
+				"goal": "ls",
+				"capability": "resolve",
+				"validates": false,
+				"scope": "none",
+				"note": "Lists installed packages."
+			},
+			{
+				"executable": "npm",
+				"goal": "outdated",
+				"capability": "resolve",
+				"validates": false,
+				"scope": "none",
+				"note": "Lists outdated packages."
+			}
+		],
+		"skipsTests": [
+			"--skipTests"
+		]
+	},
+	"command": [
+		{
+			"when": "Missing script: \"([^\"]+)\"",
+			"say": [
+				{
+					"if": {
+						"1": "^test$"
+					},
+					"say": "`package.json` has no `test` script. Add one under `scripts`, for example `\"test\": \"node --test\"`, or run the test tool itself."
+				},
+				{
+					"say": "`package.json` has no script {1|code}. `npm run` lists those it has."
+				}
+			]
+		},
+		{
+			"when": "enoent Could not read package\\.json",
+			"say": "There is no `package.json` here. Run the command in the folder that has it."
+		},
+		{
+			"when": "EJSONPARSE[^]*?Invalid package\\.json: (?:\\w+: )?([^\\n]*?)(?: while parsing|\\n|$)",
+			"say": "`package.json` is not JSON: {1|lower}. Names stand in double quotes, and no comma follows the last element."
+		},
+		{
+			"when": "sh: (?:\\d+: |line \\d+: )?([\\w.@/-]+): (?:command )?not found",
+			"say": "The script starts {1|code}, which is not installed in this project. Install the project's packages, or use a tool that is there: `node_modules/.bin` lists them."
+		},
+		{
+			"when": "`npm ci` can only install|The `npm ci` command can only install with an existing package-lock",
+			"say": "`npm ci` needs a `package-lock.json` that fits `package.json`. Use `npm install`, which writes it."
+		},
+		{
+			"when": "code ENOTCACHED|EAI_AGAIN|code ENOTFOUND",
+			"say": "The package is not on this computer, and there is no network. Do without it, or use what is in `node_modules`."
+		},
+		{
+			"when": "404\\s+'([^'\\n]+?)@[^'\\n]*' (?:is not in this registry|could not be found)",
+			"say": "No package is called {1|code}. The name is misspelled, or it is the project's own code and is imported with `./`."
+		},
+		{
+			"when": "No matching version found for (\\S+?)\\.?\\n",
+			"say": "There is no version {1|code}. `npm view <name> versions` lists those there are."
+		},
+		{
+			"when": "ERESOLVE[^]*?Found: (\\S+)[^]*?(?:peer|peerOptional) (\\S+) from (\\S+)",
+			"say": "{3} needs {2|code}, and the project has {1|code}. Change one of the two versions in `package.json` so that they fit; do not use `--force`."
+		},
+		{
+			"when": "Unknown command: \"([^\"]+)\"",
+			"say": "npm has no command {1|code}. A script of the project is started with `npm run {1}`."
+		},
+		{
+			"when": "EBADENGINE",
+			"say": "The package needs another version of Node than the one installed. Use an older version of the package.",
+			"example": "npm warn EBADENGINE Unsupported engine {"
+		}
+	]
+}

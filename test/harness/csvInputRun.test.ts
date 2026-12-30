@@ -80,6 +80,10 @@ it("a test JVM ended by System.exit is explained, and not researched", () => {
 it("expected output in an assertion is not a fixture", () => {
 	const asserts = `@Test void multi() throws Exception { String output = run("a.csv");\n assertTrue(output.contains("[a](u),a,1 KB"), "first; row");\n assertTrue(output.contains("[b](v),b,2 KB"), "second row"); }`;
 	expect(fixtureMapping(asserts, "multi")).toBeUndefined();
+	// The helper writes the header: what the test passes are rows (adv-focus-r26).
+	const helper = `@Test void top() { csv("u,alpha,512KB"); csv("v,beta,1.5 MB"); }\n static File csv(String... rows) { w.write("url,name,size\\n"); for (String r : rows) { w.write(r + "\\n"); } }`;
+	expect(fixtureMapping(helper, "top")).toBeUndefined();
+	expect(fixtureMapping(helper.replace("url,name,size", "x"), "top")).toContain("Fixture check for top");
 	expect(fixtureMapping(`@Test void multi() { write("NAME,Size,Url", "https://x,zeta,15");\n assertEquals("a,b,c", run()); }`, "multi")).toContain("NAME=`https://x`");
 });
 

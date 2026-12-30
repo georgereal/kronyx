@@ -1,7 +1,7 @@
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-	{ ignores: ["dist/**", "node_modules/**", "media/**", "*.mjs"] },
+	{ ignores: ["dist/**", "node_modules/**", "media/**", "eval/projects/**", "*.mjs"] },
 	...tseslint.configs.recommended,
 	{
 		rules: {

@@ -4,30 +4,35 @@
  * imports VS Code or the process layer. Reviewer acceptance is not enabled.
  */
 
+import { limitOutput } from "../../context/ingest/commandOutput";
+import { testSummary } from "../../languages/testSummary";
 import type { Task, VerifierPort } from "../core/contracts";
+import { isVerificationCommand } from "../tools/verification";
 
 export interface ExecResult {
+	exitCode?: number;
 	ok: boolean;
 	output: string;
+	/** The part of `output` that came on stderr, from a host that keeps the two apart. */
+	stderr?: string;
 }
 
 export type ExecPort = (command: string) => Promise<ExecResult>;
 
-export const VERIFIER_OUTPUT_CAP = 4000;
-
-const cap = (text: string): string => (text.length > VERIFIER_OUTPUT_CAP ? `${text.slice(0, VERIFIER_OUTPUT_CAP)}\n...[truncated]` : text);
-
 export class CommandVerifier implements VerifierPort {
-	constructor(private readonly exec: ExecPort) {}
+	/** `root`: where the commands run, for a test runner that writes its messages to report files. */
+	constructor(private readonly exec: ExecPort, private readonly root?: string) {}
 
-	async check(task: Task): Promise<{ ok: boolean; detail: string }> {
+	async check(task: Task): Promise<{ ok: boolean; detail: string; exitCode?: number; stderr?: string }> {
 		if (task.acceptance.kind !== "command") {
 			return { ok: false, detail: "reviewer acceptance is not enabled; use a command check" };
 		}
 		const { command } = task.acceptance;
 		try {
+			const since = Date.now();
 			const result = await this.exec(command);
-			return { ok: result.ok, detail: cap(`${result.ok ? "passed" : "failed"}: ${command}\n${result.output}`.trim()) };
+			const output = isVerificationCommand(command) ? testSummary(result.output, this.root ? { root: this.root, since } : undefined) : result.output;
+			return { ok: result.ok, ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }), ...(result.stderr === undefined ? {} : { stderr: limitOutput(result.stderr) }), detail: `${result.ok ? "passed" : "failed"}: ${command}\n${limitOutput(output)}`.trim() };
 		} catch (err) {
 			return { ok: false, detail: `could not run ${command}: ${err instanceof Error ? err.message : String(err)}` };
 		}

@@ -8,11 +8,19 @@
  *
  *  vscode-free; pure over (output, readText). */
 
+import { failureHelp } from "./failureHelp";
+import { edits as levenshtein } from "../engine/near";
+import { excerptsAround } from "../excerpts";
+import { enumUseHint } from "./enumUse";
+import { messageHelp } from "./messageHelp";
+import { numberTypeHint } from "./numberType";
 import { bracketBalance as bracketBalanceOf } from "../../tools/matching";
 import { jdkClassFq, missingJdkImports, nearJdkClass } from "./jdkImports";
 import { packageUsedAsClass } from "../../context/ingest/failureDigest";
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
-import type { BuildError, BuildHint, SourceExcerpt } from "../types";
+import { declaredTwice } from "./declaredTwice";
+import { ownTypeHint } from "./ownTypes";
+import type { BuildError, BuildHint, SourceExcerpt, SourcePast } from "../types";
 import { jdkMembers, resolveJdkType } from "./jdkMembers";
 
 /** Maven's form: `/abs/src/x/A.java:[70,45] ';' expected`. */
@@ -39,7 +47,8 @@ export function compileErrors(output: string): BuildError[] {
 		let j = i + 1;
 		// javac prints the source line and a caret under the column.
 		if (javac && j + 1 < lines.length && /^\s*\^\s*$/.test(lines[j + 1]!)) {
-			column = lines[j + 1]!.indexOf("^") + 1;
+			// Gradle repeats each error under "What went wrong", all of it moved in.
+			column = lines[j + 1]!.indexOf("^") + 1 - /^\s*/.exec(lines[i]!)![0].length;
 			j += 2;
 		}
 		const detail: Record<string, string> = {};
@@ -181,10 +190,17 @@ function enclosingMethod(text: string, line: number): { name: string; params: st
 
 /** The line with its first untyped lambda parameter (`r ->`, or `name` when given) typed by the element type of the
  *  list the line sorts or streams (`allRows.sort(…)` with `List<RowData> allRows`). */
-function typeLambdaParam(src: string, text: string | undefined, name?: string): string | undefined {
+function typeLambdaParam(src: string, text: string | undefined, name?: string, line?: BuildError[]): string | undefined {
+	if (!text) return undefined;
 	const recv = /\b(\w+)\s*\.\s*(?:sort|stream|forEach|removeIf)\s*\(/.exec(src)?.[1];
-	if (!recv || !text) return undefined;
-	const type = new RegExp(`\\b(?:List|ArrayList|Collection|Set|Iterable)<\\s*(\\w+)\\s*>\\s+${recv}\\b`).exec(blankStringsAndComments(text))?.[1];
+	const code = blankStringsAndComments(text);
+	// The comparator it is stored in says the type: by javac's own words on this line, else by the variable's declaration
+	// (nemotron adv-focus-r31: three builds on `comp = Comparator.comparingLong(r -> …).reversed()`, answered `(Type r) -> …`).
+	const stored = /\bComparator\s*\.\s*comparing/.test(src) && !recv
+		? line?.map((x) => /cannot be converted to (?:java\.util\.)?Comparator<(?:[\w$]+\.)*(\w+)>$/.exec(x.message)?.[1]).find(Boolean)
+			?? (() => { const v = /\b(\w+)\s*=\s*Comparator\b/.exec(src)?.[1]; return v ? new RegExp(`\\bComparator<\\s*(\\w+)\\s*>\\s+${v}\\b`).exec(code)?.[1] : undefined; })()
+		: undefined;
+	const type = recv ? new RegExp(`\\b(?:List|ArrayList|Collection|Set|Iterable)<\\s*(\\w+)\\s*>\\s+${recv}\\b`).exec(code)?.[1] : stored;
 	if (!type) return undefined;
 	const p = new RegExp(`(?<![\\w)]\\s*)\\b(${name ?? "[a-z]\\w*"})\\s*->`);
 	const m = p.exec(src);
@@ -201,6 +217,18 @@ function methodsOf(text: string): Array<{ name: string; params: string; line: nu
 		if (m && !/^(return|new|else|throw|case)$/.test(m[1]!) && !/^(if|for|while|switch|catch|return|new|else)$/.test(m[2]!)) out.push({ name: m[2]!, params: m[3]!.trim(), line: i + 1 });
 	});
 	return out;
+}
+
+/** The innermost class whose lines hold a line. */
+function classAt(text: string, line: number): string | undefined {
+	return [...blankStringsAndComments(text).matchAll(/\b(?:class|record)\s+(\w+)/g)]
+		.flatMap((m) => { const r = classRange(text, m[1]!); return r && r.from <= line && line <= r.to ? [{ name: m[1]!, size: r.to - r.from }] : []; })
+		.sort((a, b) => a.size - b.size)[0]?.name;
+}
+
+function encloses(text: string, outer: string, inner: string): boolean {
+	const [o, i] = [classRange(text, outer), classRange(text, inner)];
+	return !!o && !!i && o.from <= i.from && i.to <= o.to;
 }
 
 /** A method `name` with `arity` parameters that another Java file of the workspace declares, with its modifiers, from
@@ -386,10 +414,25 @@ function declaredOutside(text: string, name: string, line: number): string {
 	if (decl.length && here && decl.every((d) => enclosingMethod(text, d)?.line !== here.line)) {
 		const lines = text.split("\n");
 		const declLine = lines[decl[0]! - 1] ?? "";
-		const type = new RegExp(`\\b([A-Z][\\w<>[\\],.? ]*?|int|long|double|float|boolean|char|byte|short)\\s+${name}\\b`).exec(declLine)?.[1]?.trim();
+		const type = new RegExp(`\\b([A-Z][\\w<>[\\],.? ]*?|int|long|double|float|boolean|char|byte|short)\\s+${name}\\b`).exec(declLine)?.[1]?.split(/,(?![^<]*>)/).pop()?.trim();
 		const owner = enclosingMethod(text, decl[0]!);
+		// The JVM calls main: nothing can pass it anything (nemotron adv-focus-r27 T43: "add a parameter … to `main(String[] args)`").
+		if (here.name === "main") {
+			const mine = blankStringsAndComments(text).split("\n").map((l, i) => ({ m: /^\s*(?:final\s+)?([A-Za-z_][\w.<>[\], ]*?)\s+(\w+)\s*=(?!=)/.exec(l), n: i + 1 })).find(({ m, n }) => m && m[2] !== name && n > here.line && n < line && (m[2]!.startsWith(name) || name.startsWith(m[2]!)) && Math.min(name.length, m[2]!.length) >= 4 && enclosingMethod(text, n)?.line === here.line);
+			return `Line ${line} is in \`main\`, and \`${name}\` is declared only in ${owner ? `\`${owner.name}\` (line ${decl[0]})` : `another method (line ${decl[0]})`}, so \`main\` cannot see it. ${mine ? `\`main\` has \`${mine.m![1]} ${mine.m![2]}\` (line ${mine.n}): use that on line ${line}${/\]$/.test(mine.m![1]!) ? ` (its number is \`${mine.m![2]}[0]\`)` : ""}, or give the variable one name everywhere.` : `Declare \`${name}\` in \`main\` before line ${line}, or have \`${owner?.name ?? "that method"}\` return it. \`main\` takes only \`String[] args\`.`}`;
+		}
 		const calls = blankStringsAndComments(text).split("\n").map((l, i) => ({ l, n: i + 1 })).filter(({ l, n }) => n !== here.line && new RegExp(`\\b${here.name}\\s*\\(`).test(l)).map(({ n }) => n);
 		const callText = calls.length === 1 ? ` (line ${calls[0]}: ${quote(lines[calls[0]! - 1]!.trim(), 140)})` : calls.length ? ` (lines ${calls.slice(0, 4).join(", ")})` : "";
+		// `return rows;` in a method that never made `rows`: it is this method's own result, not something to pass in
+		// (nemotron adv-focus-r27 T8).
+		const back = lines.findIndex((l, i) => i + 1 >= here.line && new RegExp(`^\\s*return\\s+${name}\\s*;`).test(l) && enclosingMethod(text, i + 1)?.line === here.line) + 1;
+		const returns = type && back > 0 && simpleType((lines[here.line - 1] ?? "").split("(")[0]!).endsWith(simpleType(type) + here.name);
+		const init = new RegExp(`\\b${name}\\s*=\\s*(new\\s+\\w+(?:<[^()]*>)?\\(\\))\\s*;`).exec(declLine)?.[1];
+		if (returns) return `Method \`${here.name}\` (line ${here.line}) returns \`${name}\` on line ${back} and never declares it; the \`${name}\` at line ${decl[0]} belongs to ${owner ? `\`${owner.name}\`` : "another method"}. Declare it at the start of \`${here.name}\`, after line ${here.line}${init ? `: ${quote(`${type} ${name} = ${init};`, 160)}` : ""}, and fill it in \`${here.name}\`.`;
+		const changes = new RegExp(`(?:\\+\\+|--)\\s*${name}\\b|\\b${name}\\s*(?:\\+\\+|--|[-+*/%]?=(?!=))`).test(blankStringsAndComments(text).split("\n")[line - 1] ?? "");
+		// A value passed in is a copy: what this method does to it stays here (nemotron adv-focus-r38: `dropped++`, "add a
+		// parameter `int dropped`", and the count printed 0).
+		if (changes) return `Line ${line} changes \`${name}\` in method \`${here.name}\` (line ${here.line}), and \`${name}\` is declared only in ${owner ? `\`${owner.name}\` (line ${decl[0]})` : `another method (line ${decl[0]})`}. Passed in, it would only be a copy, and the change would be lost. Declare one \`static\` field \`${type ?? "<type>"} ${name}\` that both use, in place of the variable at line ${decl[0]}, or have \`${here.name}\` return what it counted.`;
 		return `Line ${line} is in method \`${here.name}\` (line ${here.line}), and \`${name}\` is declared only in ${owner ? `\`${owner.name}\` (line ${decl[0]})` : `another method (line ${decl[0]})`}: a method sees only its own parameters and variables. Pass it in: add a parameter \`${type ?? "<type>"} ${name}\` to \`${here.name}(${here.params})\` at line ${here.line}, and pass \`${name}\` where it is called${callText}, in the same edit.`;
 	}
 	return decl.length
@@ -542,12 +585,39 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The one other file declaring `name` as a type that is not its own top-level class: a nested type, named
  *  `Owner.name` outside its owner (nemotron: `Merged merged = RepoPipeline.read(…)` for `RepoPipeline.Merged`). */
-function nestedOwner(ws: Workspace | undefined, name: string, self: string, src: string): { owner: string; line: number } | undefined {
+function nestedIn(ws: Workspace | undefined, owner: string): string {
+	const code = blankStringsAndComments(ws?.files.find((f) => classOfFile(f.path) === owner)?.text ?? "");
+	const names = [...new Set([...code.matchAll(/\b(?:class|record|enum|interface)\s+([A-Z]\w*)/g)].map((m) => m[1]!).filter((n) => n !== owner))];
+	return names.length ? `The types declared in ${owner}.java: ${names.slice(0, 8).map((n) => `\`${n}\``).join(", ")}.` : `${owner}.java declares no type inside the class.`;
+}
+
+function nestedOwner(ws: Workspace | undefined, name: string, self: string, src: string, errors: BuildError[]): { owner: string; line: number } | undefined {
 	const files = ws?.files ?? [];
+	const pkg = (code: string) => /\bpackage\s+([\w.]+)\s*;/.exec(code)?.[1] ?? "";
+	const caller = files.find(f => f.path === self);
+	const callerPackage = pkg(blankStringsAndComments(caller?.text ?? ""));
+	// A bare type on the left of a method result needs evidence from that method.
+	// A unique workspace spelling alone says nothing about a library receiver.
+	const assignment = new RegExp(`\\b${escapeRe(name)}\\s+\\w+\\s*=\\s*([\\w.]+)\\s*\\(`).exec(src);
 	const hits = files.flatMap((f) => {
-		if (f.path === self || classOfFile(f.path) === name) return [];
-		const m = new RegExp(`\\b(?:class|record|enum|interface)\\s+${name}\\b`).exec(blankStringsAndComments(f.text));
-		return m ? [{ owner: classOfFile(f.path), line: lineOf(f.text, m.index) }] : [];
+		const owner = classOfFile(f.path);
+		if (f.path === self || owner === name) return [];
+		const code = blankStringsAndComments(f.text);
+		const m = new RegExp(`\\b(?:class|record|enum|interface)\\s+${escapeRe(name)}\\b`).exec(code);
+		if (!m || pkg(code) !== callerPackage) return [];
+		const before = code.slice(0, m.index);
+		const modifiers = before.slice(Math.max(before.lastIndexOf("{"), before.lastIndexOf("}"), before.lastIndexOf(";")) + 1);
+		if (/\bprivate\b/.test(modifiers) || bracketBalanceOf(before).brace !== 1) return [];
+		const qualified = escapeRe(owner + "." + name);
+		const conflict = new RegExp(`(?:^|[. ])${qualified} has private access|cannot be converted to (?:[\\w$]+\\.)*${qualified}$`);
+		if (errors.some(other => other.path === self && conflict.test(other.message))) return [];
+		if (assignment) {
+			const [receiver, method, extra] = assignment[1]!.split(".");
+			if (receiver !== owner || !method || extra) return [];
+			const declarations = [...code.matchAll(new RegExp(`\\b([\\w.]+)\\s+${escapeRe(method)}\\s*\\(`, "g"))];
+			if (declarations.length !== 1 || ![name, owner + "." + name].includes(declarations[0]![1]!)) return [];
+		}
+		return [{ owner, line: lineOf(f.text, m.index) }];
 	});
 	// The owner the line itself names (`Merged merged = RepoPipeline.read(…)`) is the one meant.
 	const named = hits.filter((h) => new RegExp(`(?<![\\w.])${h.owner}\\s*\\.`).test(src));
@@ -654,10 +724,13 @@ function importHint(e: BuildError, text: string, src: string, ws: Workspace | un
 	const imp = /^\s*import\s+(?:static\s+)?([\w.]+)\.(\w+)\s*;/.exec(src);
 	if (!imp) return undefined;
 	const [, pkg, name] = imp as unknown as [string, string, string];
+	if (/^\s*import\s+static\b/.test(src)) return /\.[A-Z]\w*$/.test(`.${pkg}`) ? `\`${pkg}\` has no static member \`${name}\`. Import one it has, or delete line ${e.line} and write the call with the class's name in front.` : `A static import names a class and then its member, \`import static java.lang.Math.max;\`: \`${pkg}\` is a package. Name the class, or delete line ${e.line}.`;
 	const uses = usesOf(text, name);
 	const usedAt = uses.length ? `line${uses.length === 1 ? "" : "s"} ${uses.slice(0, 6).join(", ")}${uses.length > 6 ? ", …" : ""}` : "";
 	const noPkg = /^package ([\w.]+) does not exist$/.exec(e.message);
 	if (noPkg) {
+		const library = /^org\.(?:junit|mockito)\b/.test(noPkg[1]!) ? failureHelp(e.message) : undefined;
+		if (library) return library;
 		return `No dependency of this build provides \`${noPkg[1]}\`. Delete line ${e.line}${uses.length ? `, and write the code using \`${name}\` (${usedAt}) with the JDK or a dependency the project already has` : `: nothing else in the file uses \`${name}\``}. A new dependency would have to be downloaded into the build first.`;
 	}
 	if (!/^cannot find symbol$/.test(e.message)) return undefined;
@@ -681,7 +754,10 @@ export function escapeFix(src: string): { line: string; bad: string[]; regex: bo
 	const regex = /\b(?:Pattern\s*\.\s*compile|matches|replaceAll|replaceFirst|split)\s*\(/.test(src);
 	const bad: string[] = [];
 	const line = src.replace(/"(?:\\.|[^"\\\n])*"/g, (lit) =>
-		lit.replace(/(\\+)([^\\])/g, (all, run: string, ch: string) => {
+		lit.replace(/(\\+)([^\\])/g, (all, run: string, ch: string, at: number) => {
+			// `\u` begins a character's number, four digits long: in `"C:\users"` it is a folder, so every backslash there is a real one.
+			const badUnicode = (s: string) => /(?:^|[^\\])(?:\\\\)*\\u(?![0-9a-fA-F]{4})/.test(s);
+			if (run.length % 2 && (ch === "u" ? badUnicode(lit.slice(at)) : badUnicode(lit))) { bad.push(`\\${ch}`); return `\\${run}${ch}`; }
 			// In a regex string a single `\s` or `\b` compiles, but it is a space or a backspace, not the regex's class or
 			// boundary. The corrected line doubles them too, as the hint's own rule says (nemotron adv-v10-plan-r28 T32: the
 			// line kept `\s` single next to `\\[`, and the model's repair doubled some escapes and missed others).
@@ -694,8 +770,39 @@ export function escapeFix(src: string): { line: string; bad: string[]; regex: bo
 	return bad.length ? { line, bad, regex } : undefined;
 }
 
+const NATURAL_ORDER = /(?:\(\s*(?:java\.util\.)?Comparator\s*<[^()]*>\s*\)\s*)?(?:java\.util\.)?\bComparator\s*(?:\.\s*super\s*)?\.\s*(?:<[^()]*>\s*)?(natural|reverse)Order\s*\(\s*\)/;
+
+/** `Comparator.naturalOrder()` for a class of the project that has no order of its own. javac reports it four ways, by how the
+ *  call is spelled, and none says what to write (nemotron adv-focus-r27 T5-T29: 24 builds cycling through the four). The
+ *  line is given as certain only where the code itself says the rows keep their order (`NONE`). */
+function naturalOrderHint(msg: string, e: BuildError, src: string, text: string | undefined, at: string): string | undefined {
+	const call = NATURAL_ORDER.exec(src);
+	if (!call || !text) return undefined;
+	const said = `${msg} ${Object.values(e.detail).join(" ")}`;
+	if (!/java\.lang\.Comparable|not an enclosing class: (?:java\.util\.)?Comparator|cannot be converted to (?:java\.util\.)?Comparator</.test(said)
+		&& !(/^method \w+Order in interface java\.util\.Comparator/.test(msg))) return undefined;
+	const code = blankStringsAndComments(text).split("\n");
+	const near = [src, ...code.slice(Math.max(0, e.line - 12), e.line - 1).reverse()];
+	const types = [/equality constraints:\s*([\w.$]+)/.exec(said)?.[1], /Comparator<([\w.$]+)>\s*$/.exec(msg)?.[1], /type argument ([\w.$]+) does not/.exec(said)?.[1], ...near.map((l) => /Comparator\s*<\s*([\w.]+)\s*>/.exec(l)?.[1])];
+	const type = types.filter((t): t is string => !!t).map((t) => t.split(".").pop()!).find((t) => new RegExp(`\\b(?:class|record|enum)\\s+${t}\\b`).test(code.join("\n")));
+	if (!type) return undefined;
+	const why = `\`${type}\` has no order of its own (it does not implement \`Comparable\`), so no spelling of \`${call[1]}Order()\` works for it.`;
+	// Only where a lambda stands alone: returned, assigned, or the one argument of a sort.
+	const rest = src.slice(call.index + call[0].length);
+	const alone = /(?:\breturn\s+|=\s*|\.sort\(\s*)$/.test(src.slice(0, call.index)) && /^\s*\)?\s*;\s*(?:\/\/.*)?$/.test(rest) && !/\bvar\s/.test(src);
+	const fixed = alone ? src.replace(call[0], "(left, right) -> 0").replace(/;\s*\/\/.*$/, ";") : undefined;
+	const start = code.slice(0, e.line - 1).map((l, i) => ({ l, i })).reverse().slice(0, 6);
+	const label = start.find(({ l }) => /^\s*(?:case\s+)?"?[A-Z][A-Z_]*\b"?\s*(?:\([^)]*\))?\s*(?:\{|->|:)/.test(l))?.l;
+	if (fixed && label && /\b(?:NONE|UNSORTED|INPUT|ORIGINAL|AS_IS)(?:_ORDER)?\b/.test(label)) return `${why} This is the choice that does not sort, so it keeps the rows as they are: ${at} becomes ${quote(fixed.trim(), 200)}.`;
+	const field = classMembers(text, type)?.fields[0]?.split(/\s+/).pop();
+	return `${why} To keep the rows in the order they are, ${fixed ? `write ${quote(fixed.trim(), 200)}` : "do not sort, or use `(left, right) -> 0`"}; to sort them, name what to sort by: \`Comparator.comparing((${type} r) -> r.${field ?? "<field>"})\`.`;
+}
+
 /** Members misremembered on standard types, where the corrected line is certain. */
 function standardMemberHint(method: string, loc: string, src: string, at: string): string | undefined {
+	// `java.io.PrintStream.setOut(ps)` (nemotron adv-focus-r31, four builds, answered with the methods PrintStream has).
+	const std = /^set(?:Out|Err|In)$/.test(method) && /\b(?:Print|Input|Output)Stream$/.test(loc) ? new RegExp(`(?<![\\w.])\\w+(?:\\s*\\.\\s*\\w+)*\\s*\\.\\s*${method}\\s*\\(`).exec(src) : null;
+	if (std) return `\`${method}\` is a method of \`System\`, not of \`${loc.split(/[.\s]/).pop()}\`: ${at} becomes ${quote(src.replace(std[0], `System.${method}(`), 200)}.`;
 	// `Comparator.naturalOrder().ignoreCase()` (nemotron adv-v10-plan-r20, three builds): no such method; the
 	// case-insensitive order is `String.CASE_INSENSITIVE_ORDER`.
 	if (/^(?:ignoreCase|caseInsensitive|ignoringCase)$/.test(method) && /Comparator/.test(loc)) {
@@ -801,6 +908,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 	}
 	if (/^reached end of file while parsing$/.test(msg) && text) {
 		const { unclosed } = braceFacts(text);
+		const comment = all.find((o) => o.path === e.path && o.message === "unclosed comment");
+		if (comment) return `This follows from line ${comment.line}: its \`/*\` has no \`*/\`, so the rest of the file is read as a comment.`;
 		return unclosed.length ? `The file opens ${unclosed.length} more \`{\` than it closes; the last unclosed one is at line ${unclosed.at(-1)}. Add the missing \`}\`.` : "The file ends inside a statement: add the missing closing `}`.";
 	}
 	const text2 = msg === "unclosed character literal" ? quotedAsText(src) : undefined;
@@ -820,15 +929,14 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 	const lossy = /^incompatible types: possible lossy conversion from (\w+) to (\w+)$/.exec(msg) ?? (/^incompatible types: bad return type in lambda expression$/.test(msg) ? /possible lossy conversion from (\w+) to (\w+)/.exec(e.detail.cause ?? "") : null);
 	if (lossy) {
 		const [, from, to] = lossy;
-		// A lambda handed to a primitive-typed method: the method's type is the one to change, and the line says which.
-		if (/double|float/.test(from!) && to === "long") {
-			if (/\bcomparingLong\s*\(/.test(src)) return `\`Comparator.comparingLong\` needs a long, and the lambda on ${at(e.line)} returns a ${from}. Use \`comparingDouble\`: ${at(e.line)} becomes ${quote(src.replace(/\bcomparingLong\s*\(/, "comparingDouble("), 200)}.`;
-			const mapped = /\bmapToLong\s*\(\s*(\w+)\s*->\s*([\w.]+)\s*\)/.exec(src);
-			if (mapped) return `\`mapToLong\` needs a long, and \`${mapped[2]}\` is a ${from}. Cast it: ${at(e.line)} becomes ${quote(src.replace(mapped[0], `mapToLong(${mapped[1]} -> (long) ${mapped[2]})`), 200)}.`;
-		}
-		if (/Integer\.compare/.test(src) && /double|float/.test(from!)) return `${at(e.line)} compares ${from} values with \`Integer.compare\`, which takes ints. Use \`Double.compare\` there.`;
-		return `${at(e.line)} puts a \`${from}\` where \`${to}\` is needed. Either make that variable a ${from}, or convert explicitly: \`(${to}) value\`${to === "int" || to === "long" ? ` (cuts off the fraction) or \`Math.round(value)\`` : ""}.`;
+		const hint = text ? numberTypeHint(from!, to!, e, text, ws?.files ?? []) : undefined;
+		if (hint) return hint;
 	}
+	const boxedKey = /^incompatible types: bad return type in lambda expression$/.test(msg) ? /(java\.lang\.\w+) cannot be converted to (\w+)/.exec(e.detail.cause ?? "") : null;
+	const key = boxedKey && ((text && numberTypeHint(boxedKey[1]!.replace(/^java\.lang\./, ""), boxedKey[2]!, e, text, ws?.files ?? [])) || numberConversion(boxedKey[1]!, boxedKey[2]!, src, at(e.line)));
+	if (key) return key;
+	const order = naturalOrderHint(msg, e, src, text, at(e.line));
+	if (order) return order;
 	// A generic value whose type argument differs from the variable's (`header = Arrays.asList(cells)` with `cells` a
 	// String[] and `header` a List<String[]>; nemotron ab2-minimal-r2 seq 90/99). The variable's declaration is the
 	// place to change, and a cast is not: javac says "inference variable T has incompatible bounds" with the two types
@@ -855,28 +963,41 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const members = ctor ? classMembers(text, ctor[1]!) : undefined;
 		if (ctor && arg && members?.ctors.length) {
 			const param = members.ctors.map((c) => c[arg.index - 1]).find(Boolean);
-			if (param) return `Argument ${arg.index} of \`new ${ctor[1]}(…)\` on ${at(e.line)} is \`${arg.text}\`, a \`${conv[1]}\`; ${ctor[1]}'s parameter ${arg.index} is \`${param}\`. Pass a \`${conv[2]}\` there (in order: ${members.ctors[0]!.join(", ")}).`;
+			if (param) return `Argument ${arg.index} of \`new ${ctor[1]}(…)\` on ${at(e.line)} is \`${arg.text}\`, a \`${conv[1]}\`; ${ctor[1]}'s parameter ${arg.index} is \`${param}\` (in order: ${members.ctors[0]!.join(", ")}). Either the wrong value is in that place, or ${ctor[1]} should keep a \`${conv[1]}\` there: then change its declaration.`;
 		}
 	}
-	if (conv) return `${at(e.line)} gives a \`${conv[1]}\` where \`${conv[2]}\` is needed: ${quote(src)}.`;
+	if (conv) {
+		const box = conv[1]!.replace(/^java\.lang\./, "");
+		const receiver = text && BOXES[box] && !/\(\s*(?:int|long|float|short|byte)\s*\)/.test(src) ? numberTypeHint(box, conv[2]!.replace(/^java\.lang\./, ""), e, text, ws?.files ?? []) : undefined;
+		const number = receiver ?? numberConversion(conv[1]!, conv[2]!, src, at(e.line));
+		if (number) return number;
+		return `${at(e.line)} gives a \`${conv[1]}\` where \`${conv[2]}\` is needed. The line as it is now fails: ${quote(src)}. Change the value it passes, or the type it is stored in.`;
+	}
 	if (msg === "missing return statement") return `The method ending at ${at(e.line)} can reach its end without returning a value. Add a \`return …;\` before that \`}\`, or throw on the path that has no value.`;
 	const unreported = /^unreported exception ([\w.]+); must be caught or declared to be thrown$/.exec(msg);
 	if (unreported) {
 		const ex = unreported[1]!;
-		const inLambda = /->/.test(src) || (lines ?? []).slice(Math.max(0, e.line - 4), e.line - 1).some((l) => /->\s*\{?\s*$/.test(l));
-		if (inLambda) return `${at(e.line)} calls code that throws ${ex} inside a lambda, and a lambda cannot pass a checked exception on: catch it inside the lambda (\`try { … } catch (${ex} e) { throw new RuntimeException(e); }\`).`;
+		const lambdaAt = (n: number) => /->/.test(lines?.[n - 1] ?? "") || (lines ?? []).slice(Math.max(0, n - 4), n - 1).some((l) => /->\s*\{?\s*$/.test(l));
+		if (lambdaAt(e.line)) return `${at(e.line)} calls code that throws ${ex} inside a lambda, and a lambda cannot pass a checked exception on: catch it inside the lambda (\`try { … } catch (${ex} e) { throw new RuntimeException(e); }\`).`;
 		// Name the method to change and give its corrected line: "the enclosing method" sent r16 T11 to the callee,
 		// whose `throws` it removed.
 		const encl = text ? enclosingMethod(text, e.line) : undefined;
 		const declLine = encl ? lines?.[encl.line - 1] : undefined;
-		const simple = text && new RegExp(`^\\s*import\\s+${ex.replace(/\./g, "\\.")}\\s*;`, "m").test(text) ? ex.split(".").pop()! : ex;
-		if (encl && declLine && /\)\s*\{\s*$/.test(declLine) && !/\bthrows\b/.test(declLine)) {
+		// Every exception this build reports in the method goes into the one declaration: a line for each of them alone
+		// was a different version of the same line, and the last one applied undid the others.
+		const thrown = encl ? all.flatMap((o) => { const x = o.path === e.path && !lambdaAt(o.line) ? /^unreported exception ([\w.]+);/.exec(o.message)?.[1] : undefined; return x && enclosingMethod(text!, o.line)?.line === encl.line ? [{ ex: x, line: o.line }] : []; }) : [];
+		const short = (x: string) => (text && new RegExp(`^\\s*import\\s+${x.replace(/\./g, "\\.")}\\s*;`, "m").test(text) ? x.split(".").pop()! : x);
+		const names = [...new Set(thrown.map((t) => t.ex))];
+		const calls = [...new Set(thrown.map((t) => t.line))];
+		const simple = names.map(short).join(", ");
+		const who = calls.length > 1 ? `The calls on lines ${calls.join(", ")} can throw ${names.join(", ")}, and they sit` : `The call on ${at(e.line)} can throw ${names.join(", ")}, and it sits`;
+		if (encl && declLine && names.length && /\)\s*\{\s*$/.test(declLine) && !/\bthrows\b/.test(declLine)) {
 			const fixed = declLine.replace(/\)\s*\{\s*$/, `) throws ${simple} {`);
-			return `The call on ${at(e.line)} can throw ${ex}, and it sits in \`${encl.name}\` (line ${encl.line}), which does not declare it. Line ${encl.line} becomes ${quote(fixed, 200)} (change only that line; the method it calls keeps its own \`throws\`). Or wrap line ${e.line} in \`try { … } catch (${simple} e) { … }\`.`;
+			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${encl.line} becomes ${quote(fixed, 400)} (change only that line; the method it calls keeps its own \`throws\`).${calls.length === 1 && names.length === 1 ? ` Or wrap line ${e.line} in \`try { … } catch (${simple} e) { … }\`.` : ""}`;
 		}
-		if (encl && declLine && /\bthrows\b/.test(declLine) && /\{\s*$/.test(declLine)) {
+		if (encl && declLine && names.length && /\bthrows\b/.test(declLine) && /\{\s*$/.test(declLine)) {
 			const fixed = declLine.replace(/\s*\{\s*$/, `, ${simple} {`);
-			return `The call on ${at(e.line)} can throw ${ex}, and \`${encl.name}\` (line ${encl.line}) does not declare it. Line ${encl.line} becomes ${quote(fixed, 200)}.`;
+			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${encl.line} becomes ${quote(fixed, 400)}.`;
 		}
 		return `The call on ${at(e.line)} can throw ${ex}: add \`throws ${ex}\` to the enclosing method's signature, or wrap the call in \`try { … } catch (${ex} e) { … }\`.`;
 	}
@@ -889,7 +1010,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		if (decl) {
 			const value = /^(int|long|short|byte|double|float)$/.test(decl.type) ? "0" : decl.type === "boolean" ? "false" : decl.type === "char" ? "'\\0'" : "null";
 			const fixed = decl.text.replace(new RegExp(`\\b${name}\\s*;`), `${name} = ${value};`);
-			return `\`${name}\` has no value on every path to ${at(e.line)}. Line ${decl.line} declares it: change that line to ${quote(fixed, 200)} (give it a value there, not a second declaration).`;
+			const sets = blankStringsAndComments(lines!.join("\n")).split("\n").flatMap((l, i) => (i + 1 > decl.line && i + 1 < e.line && new RegExp(`(?<![\\w.])${name}\\s*=(?!=)`).test(l) ? [i + 1] : []));
+			return `\`${name}\` has no value on every path to ${at(e.line)}. Line ${decl.line} declares it. ${sets.length ? `It gets its value on line${sets.length === 1 ? "" : "s"} ${sets.slice(0, 4).join(", ")}, and a path that skips ${sets.length === 1 ? "it" : "them"} has none. Give it the right value on that path. Only if \`${value}\` is the right one there, change line ${decl.line} to ${quote(fixed, 200)}.` : `Nothing sets it before it is used: \`${value}\` would compile (${quote(fixed, 200)}) and be the value used, so give it the one it should have.`} Do not declare it a second time.`;
 		}
 		return `\`${name}\` has no value on every path to ${at(e.line)}: give it one where it is declared (\`= null\`, \`= 0\`), or assign it on every branch before this line.`;
 	}
@@ -900,19 +1022,46 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const name = twice[1]!;
 		const first = lines.slice(0, e.line - 1).map((l, i) => ({ l, n: i + 1 })).reverse().find(({ l }) => new RegExp(`^\\s*(?:final\\s+)?\\w[\\w.<>\\[\\], ]*\\s${name}\\s*(?:=[^=]|;)`).test(l) && !/^\s*return\b/.test(l));
 		const set = first && lines.slice(first.n, e.line - 1).findIndex((l) => new RegExp(`(?:^|[^.\\w])${name}\\s*=[^=]`).test(l));
-		if (first && set !== undefined && set >= 0 && /;\s*$/.test(src)) return `\`${name}\` is already declared on line ${first.n} and gets its value on line ${first.n + set + 1}, so ${at(e.line)} is left over from before. Take ${at(e.line)} out (${quote(src.trim(), 120)}); the code after it then uses that value.`;
+		if (first && set !== undefined && set >= 0 && /;\s*$/.test(src)) {
+			const said = `\`${name}\` is already declared on line ${first.n} and gets its value on line ${first.n + set + 1}`;
+			const value = new RegExp(`\\b${name}\\s*=(?!=).*;\\s*$`).exec(src)?.[0].trim();
+			// Which of the two is wanted is not in the text, unless they are the same line (nemotron adv-focus-r44 T8: the
+			// second one was the fix, and this called it left over).
+			return !value || first.l.trim() === src.trim()
+				? `${said}, so ${at(e.line)} declares it again. Take ${at(e.line)} out (${quote(src.trim(), 120)}); the code after it then uses that value.`
+				: `${said}, and ${at(e.line)} declares it again (${quote(src.trim(), 120)}). If the value on ${at(e.line)} is the one you want from there on, change ${at(e.line)} to ${quote(value, 200)}. If it is an older line that stayed, take it out.`;
+		}
 	}
-	if (twice) return `\`${twice[1]}\` is declared twice in ${twice[2]}: on ${at(e.line)} drop the type to reuse the existing variable, or give the new one another name.`;
+	if (twice) {
+		const again = new RegExp(`^(?:final\\s+)?(\\w[\\w.<>\\[\\], ]*?)\\s+(${twice[1]}\\s*=[^=].*;)$`).exec(src.trim());
+		const before = lines ? variableDeclaration(blankStringsAndComments(lines.join("\n")).split("\n"), twice[1]!, e.line - 1) : undefined;
+		const same = again && before && simpleType(before.type) === simpleType(again[1]!);
+		return `\`${twice[1]}\` is declared twice in ${twice[2]}${before ? `, first on line ${before.line}` : ""}. ${same ? `If it is the same variable, change ${at(e.line)} to ${quote(again[2]!, 200)}; if it is another one, give it another name.` : `On ${at(e.line)} drop the type to reuse the existing variable, or give the new one another name.`}`;
+	}
 	const nonStatic = /^non-static (method|variable) (\S+?)(?:\(.*\))? cannot be referenced from a static context$/.exec(msg);
 	if (nonStatic) return `\`${nonStatic[2]}\` is an instance ${nonStatic[1]} used from static code on ${at(e.line)}: declare it \`static\`, or use it through an instance.`;
 	if (msg === "unreachable statement") return `${at(e.line)} comes after a \`return\`, \`break\`, \`continue\` or \`throw\`, so it can never run: move it before that statement or delete it.`;
 	const deref = /^(\w+) cannot be dereferenced$/.exec(msg);
-	if (deref) return `${at(e.line)} calls a method on \`${deref[1]}\`, which is a primitive and has none: use a static helper (\`${deref[1] === "int" ? "Integer" : deref[1] === "double" ? "Double" : "Character"}.…\`) or the boxed type.`;
+	if (deref) return `${at(e.line)} calls a method on ${/^[aeiou]/.test(deref[1]!) ? "an" : "a"} \`${deref[1]}\`, which is a primitive and has none.${/\.equals\s*\(/.test(src) ? " Compare two primitives with \`==\`." : /\.compareTo\s*\(/.test(src) ? ` Compare two of them with \`${boxOf(deref[1]!)}.compare(a, b)\`.` : ` The methods for it are static, on \`${boxOf(deref[1]!)}\`.`} If the value was meant to be an object, its declaration is what to change.`;
 	const operand = /^bad operand types for binary operator '(.+)'$/.exec(msg);
-	if (operand) return `${at(e.line)} applies \`${operand[1]}\` to types javac cannot combine${e.detail.first ? "" : ""}: ${quote(src)}. For strings use \`.equals\` or \`.compareTo\`; for numbers convert both sides to one type.`;
+	if (operand) return `${at(e.line)} applies \`${operand[1]}\` to types javac cannot combine${e.detail.first ? "" : ""}: ${quote(src)}. ${operandAdvice(operand[1]!, e.detail.cause)}`;
 	if (/^cannot return a value from method whose result type is void$|^incompatible types: unexpected return value$/.test(msg)) return `The method around ${at(e.line)} is declared \`void\`, so it cannot return a value: change its return type, or return nothing.`;
 	const applied = /^(?:method|constructor) (\w+) in (?:class|interface|enum|record) ([\w.<>]+) cannot be applied to given types/.exec(msg);
-	if (applied && (e.detail.required || e.detail.found)) return `\`${applied[2]}.${applied[1]}\` takes (${e.detail.required ?? "?"}) but ${at(e.line)} passes (${e.detail.found ?? "?"}). Match the call to the declared parameters.`;
+	if (applied && (e.detail.required || e.detail.found)) {
+		// The project's own method: the call may be the newer of the two (nemotron adv-focus-r19 T41: it had just given the
+		// call the parameters it needed, and "match the call to the declared parameters" sent it back).
+		const owner = applied[2]!.replace(/<.*/, "").split(".").pop()!;
+		const own = text && classRange(text, owner) ? text : ws?.files.find((f) => classOfFile(f.path) === owner)?.text;
+		const found = own ? [...blankStringsAndComments(own).matchAll(new RegExp(`^[ \\t]*(?:[\\w.<>\\[\\],?@]+[ \\t]+)${applied[2]!.endsWith(applied[1]!) ? "*" : "+"}${applied[1]}[ \\t]*\\([^;{}]*\\)[^;{}]*\\{`, "gm"))].filter((d) => !/^\s*(?:return|new|else)\b/.test(d[0])) : [];
+		if (own && found.length === 1) {
+			const line = lineOf(own, found[0]!.index);
+			return `${at(e.line)} passes (${e.detail.found ?? "?"}) to \`${applied[1]}\`, which ${own === text ? "" : `${owner}.java `}line ${line} declares with (${e.detail.required ?? "?"}): ${quote(own.split("\n")[line - 1]!.trim(), 200)}. Make the two agree: if the call has what the method now needs, change the declaration on line ${line} and what its body does with it; else correct the call.`;
+		}
+	}
+	// `List.copyOf(args)` on an array: copyOf takes a collection.
+	const copy = applied?.[1] === "copyOf" && /^[\w.$]+\[\]$/.test(e.detail.found ?? "") ? /\b(List|Set)\s*\.\s*copyOf\s*\(/.exec(src) : null;
+	if (copy) return `\`${copy[1]}.copyOf\` takes a collection, and ${at(e.line)} passes an array. \`${copy[1]}.of\` takes an array: ${at(e.line)} becomes ${quote(src.replace(copy[0], `${copy[1]}.of(`), 200)}.`;
+	if (applied && (e.detail.required || e.detail.found)) return `\`${applied[2]}.${applied[1]}\` takes (${e.detail.required ?? "?"}) but ${at(e.line)} passes (${e.detail.found ?? "?"}). ${/^(?:java|javax|org|com\.(?:sun|google|fasterxml))\./.test(applied[2]!) || !ws?.files.some((f) => classRange(f.text, applied[2]!.replace(/<.*/, "").split(".").pop()!)) ? "Match the call to the declared parameters." : "Make the two agree: the declaration is this project's own, so change it if the call has what is needed, else correct the call."}`;
 
 	// `Owner::name` where `name` is a field of Owner, not a method (r16 T5: `RowData::filesize`).
 	if (/^invalid method reference$/.test(msg) && text) {
@@ -931,7 +1080,7 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		if (imp) return imp;
 	}
 	const noPkg = /^package ([\w.]+) does not exist$/.exec(msg);
-	if (noPkg) return `No dependency of this build provides \`${noPkg[1]}\`: write ${at(e.line)} with the JDK or a dependency the project already has. A new dependency would have to be downloaded into the build first.`;
+	if (noPkg) return (/^org\.(?:junit|mockito)\b/.test(noPkg[1]!) ? failureHelp(msg) : undefined) ?? `No dependency of this build provides \`${noPkg[1]}\`: write ${at(e.line)} with the JDK or a dependency the project already has. A new dependency would have to be downloaded into the build first.`;
 	const never = /^exception ([\w.]+) is never thrown in body of corresponding try statement$/.exec(msg);
 	if (never) {
 		const simple = never[1]!.split(".").pop();
@@ -955,6 +1104,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const loc = e.detail.location ?? "";
 		const pkg = packageUsedAsClass(`symbol: ${sym}`, `location: ${loc}`);
 		if (pkg) return pkg;
+		const asEnum = text ? enumUseHint(sym, src, text, at(e.line), /^variable \w+ of type (?:[\w$]+\.)*(\w+)$/.exec(loc)?.[1]) : undefined;
+		if (asEnum) return asEnum;
 		const call = /^method (\w+)\((.*)\)$/.exec(sym);
 		if (call) {
 			const std = standardMemberHint(call[1]!, loc, src, at(e.line));
@@ -1007,13 +1158,13 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 			const qualifier = locClass && !inSelf ? locClass.split(/[.$]/).pop()! : undefined;
 			if (qualifier && ws?.files.some((f) => classOfFile(f.path) === qualifier) && src.includes(`${qualifier}.${cls[1]}`)) {
 				// `ExcelReader.Row` where Row is CsvReader's (hint corpus 22cad311dfbb).
-				const nested = nestedOwner(ws, cls[1]!, e.path, src.replace(`${qualifier}.`, ""));
+				const nested = nestedOwner(ws, cls[1]!, e.path, src.replace(`${qualifier}.`, ""), all);
 				const fixed = nested && nested.owner !== qualifier ? src.replace(new RegExp(`\\b${qualifier}\\.${cls[1]}\\b`, "g"), `${nested.owner}.${cls[1]}`) : undefined;
-				return `\`${qualifier}\` has no nested type \`${cls[1]}\`${nested && nested.owner !== qualifier ? `; \`${nested.owner}\` declares it (${nested.owner}.java line ${nested.line}): ${at(e.line)} becomes ${quote(fixed!, 200)}` : ""}.`;
+				return `\`${qualifier}\` has no nested type \`${cls[1]}\`${nested && nested.owner !== qualifier ? `; \`${nested.owner}\` declares it (${nested.owner}.java line ${nested.line}): ${at(e.line)} becomes ${quote(fixed!, 200)}` : `. ${nestedIn(ws, qualifier)} Use one that exists, or declare \`${cls[1]}\` in \`${qualifier}\``}.`;
 			}
 			if (!inPkg && inSelf) {
 				// A type nested in another workspace class is named `Owner.Type` outside it.
-				const nested = nestedOwner(ws, cls[1]!, e.path, src);
+				const nested = nestedOwner(ws, cls[1]!, e.path, src, all);
 				const fixed = nested ? src.replace(new RegExp(`(?<![\\w.])${escapeRe(cls[1]!)}\\b`, "g"), `${nested.owner}.${cls[1]}`) : src;
 				if (nested && fixed !== src) {
 					return `\`${cls[1]}\` is declared inside \`${nested.owner}\` (${nested.owner}.java line ${nested.line}), so outside it the type is \`${nested.owner}.${cls[1]}\`: ${at(e.line)} becomes ${quote(fixed, 200)}.`;
@@ -1038,7 +1189,7 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		// `Comparator.comparing…(r -> …)` (r16 T6–T9 were told to "declare filesize before this line").
 		const lam = /^variable (\w+) of type (?:java\.lang\.)?Object$/.exec(loc);
 		if (lam && new RegExp(`\\b${lam[1]}\\s*->`).test(src)) {
-			const typed = typeLambdaParam(src, text, lam[1]);
+			const typed = typeLambdaParam(src, text, lam[1], all.filter((x) => x.path === e.path && x.line === e.line));
 			const why = /\.reversed\(\)/.test(src) ? "`.reversed()` chained after it stops Java from inferring the lambda's parameter type" : "Java cannot infer the lambda's parameter type here";
 			return `On ${at(e.line)} the lambda parameter \`${lam[1]}\` is typed Object: ${why}, so \`${lam[1]}\` has no members. Give the parameter its type${typed ? `: ${at(e.line)} becomes ${quote(typed, 200)}` : `, as \`(Type ${lam[1]}) -> …\``}.`;
 		}
@@ -1059,14 +1210,30 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 			}
 		}
 		const method = /^method (\w+)\((.*)\)$/.exec(sym);
-		if (method && text && /^class /.test(loc) && loc.replace(/^class\s+/, "").split(".").pop() === e.path.split("/").pop()!.replace(/\.java$/, "")) {
+		const inClass = /^class\s+([\w.$]+)/.exec(loc)?.[1]!.split(/[.$]/).pop();
+		const fileClass = e.path.split("/").pop()!.replace(/\.java$/, "");
+		// The file's own class, or one nested in it: a static method of the outer class serves both (nemotron adv-focus-r25
+		// T9-T21: the call sat in `ThreadEstimator.RowCollector`, no hint was given, and the call was renamed for 13 turns).
+		if (method && text && inClass && (inClass === fileClass || (classRange(text, inClass) && classRange(text, fileClass)))) {
 			const own = methodsOf(text);
-			const same = own.filter((m) => m.name === method[1]);
+			const named = own.filter((m) => m.name === method[1]);
+			const same = named.filter((m) => { const home = classAt(text, m.line); return !home || home === inClass || encloses(text, home, inClass); });
+			if (named.length && !same.length) {
+				const m = named[0]!;
+				const home = classAt(text, m.line)!;
+				const isStatic = /\bstatic\b/.test(text.split("\n")[m.line - 1] ?? "");
+				return `\`${m.name}(${m.params})\` is declared in class \`${home}\` (line ${m.line}), so \`${inClass}\` cannot call it by its name alone: call it ${isStatic ? `as \`${home}.${m.name}(…)\`` : `on a \`${home}\` object`}. Do not declare a copy.`;
+			}
 			if (same.length) return `\`${method[1]}\` is declared here as ${same.map((m) => `\`${m.name}(${m.params})\` (line ${m.line})`).join(", ")}, but ${at(e.line)} calls it with (${method[2]}). Pass what it declares.`;
 			// A method of the same arity whose parameter types are the call's argument types, in another order, and whose
 			// name shares most words with it: the call meant that one (nemotron adv-v10-plan-r23 T14:
 			// `parseExcelOutput(captured, seenUrls, allRows, path)` for `processExcelOutput(String, String, Set, List)`).
-			const meant = reorderedCall(own, method[1]!, method[2]!, src);
+			// One that gives another type than the call needs is not what was meant (nemotron adv-focus-r43 T22: the call had
+			// just been moved away from it for that reason).
+			const reordered = reorderedCall(own, method[1]!, method[2]!, src);
+			const needs = reordered && neededAt(text, src, method[1]!, e.line);
+			const gives = reordered && resultOf(text, reordered.m);
+			const meant = needs && gives && simpleType(needs) !== simpleType(gives) && !(NUMBERS.has(needs) && NUMBERS.has(gives)) ? undefined : reordered;
 			if (meant) return `This file declares no \`${method[1]}\`; \`${meant.m.name}(${meant.m.params})\` at line ${meant.m.line} takes the same arguments${meant.reordered ? " in another order" : ""}. ${at(e.line)} becomes ${quote(meant.line, 200)}.`;
 			const near = own.map((m) => ({ m, d: editDistance(m.name.toLowerCase(), method[1]!.toLowerCase()) })).filter((x) => x.d <= 2).sort((a, b) => a.d - b.d)[0];
 			if (near) return `This file declares no \`${method[1]}\`; it has \`${near.m.name}(${near.m.params})\` at line ${near.m.line}. Call that, or declare \`${method[1]}\`.`;
@@ -1107,6 +1274,8 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 				const sameArity = [...new Set(methods.filter((m) => m.params === wanted).map((m) => m.name))];
 				const sig = (n: string) => { const ps = methods.find((m) => m.name === n && m.params === wanted) ?? methods.find((m) => m.name === n); return `${n}(${ps && ps.params > 0 ? "…" : ""})`; };
 				const list = (sameArity.length ? sameArity : names).slice(0, 8);
+				const needs = near[0] && needsFirst(fqn, near[0], onJdk[1]!, jdkCall[1]!, lines ?? [], e.line);
+				if (needs) return `${at(e.line)}: ${simple} has no method \`${jdkCall[1]}\`. ${needs}`;
 				const closest = near[0] ? ` Closest: \`${sig(near[0])}\`.` : "";
 				return `${at(e.line)}: ${simple} has no method \`${jdkCall[1]}\`.${closest} Its public methods${sameArity.length ? ` taking ${wanted} argument${wanted === 1 ? "" : "s"}` : ""}: ${list.map((n) => `\`${sig(n)}\``).join(", ")}.`;
 			}
@@ -1162,9 +1331,20 @@ export function quotedAsText(line: string): string | undefined {
 	return changed && !/["'`]/.test(rest) && !out.includes("`") ? out.trim() : undefined;
 }
 
+/** Whether the correction of a line takes this other error of the line with it: the name javac misses is no longer on it,
+ *  or the comparator whose type was lost has it back. */
+function goneWith(e: BuildError, was: string, now: string): boolean {
+	const name = /^(?:variable|class) (\w+)$/.exec(e.detail.symbol ?? "")?.[1];
+	// `sortSpec.sortSize`: what is asked of the variable, not a variable of that name.
+	const of = /^variable (\w+) of type /.exec(e.detail.location ?? "")?.[1];
+	if (name && of) { const asked = new RegExp(`\\b${of}\\s*\\.\\s*${name}\\b`); return asked.test(was) && !asked.test(now); }
+	if (name) { const has = (s: string) => new RegExp(`\\b${name}\\b`).test(blankStringsAndComments(s)); return has(was) && !has(now); }
+	return /Comparator<java\.lang\.Object> cannot be converted to/.test(e.message) && /\(\w+ \w+\) ->/.test(now) && !/\(\w+ \w+\) ->/.test(was);
+}
+
 /** Hints for the first errors of a build, at most `max`, each tied to its file and line. Errors no rule explains
  *  are skipped, so an empty list means: nothing to add to javac's own message. */
-export function compileFixHints(output: string, readText: (path: string) => string | undefined, max = 6, sources?: readonly string[], library?: { bySimple: ReadonlyMap<string, readonly string[]>; complete: boolean }): BuildHint[] {
+export function compileFixHints(output: string, readText: (path: string) => string | undefined, max = 6, sources?: readonly string[], library?: { bySimple: ReadonlyMap<string, readonly string[]>; complete: boolean }, past?: SourcePast): BuildHint[] {
 	const errors = compileErrors(output);
 	const out: BuildHint[] = [];
 	const texts = new Map<string, string | undefined>();
@@ -1195,7 +1375,15 @@ export function compileFixHints(output: string, readText: (path: string) => stri
 			ls[e.line - 1] = (/^\s*/.exec(ls[e.line - 1] ?? "")?.[0] ?? "") + prior.line;
 			text = ls.join("\n");
 		}
-		let fix = hintFor(e, text, errors, lazy);
+		// The line as corrected no longer holds what this error is about: one fix covers both (nemotron adv-focus-r31: the
+		// corrected line was then called "the line as it is now fails").
+		if (prior && goneWith(e, texts.get(e.path)?.replace(/\r\n/g, "\n").split("\n")[e.line - 1] ?? "", prior.line)) {
+			if (!prior.hint.also?.includes(e.line)) prior.hint.also = [...(prior.hint.also ?? []), e.line];
+			continue;
+		}
+		// Before any rule that would import a class of that name, or measure the code against the wrong one.
+		const own = ownTypeHint(e, text, errors, past, (name) => declaredType(lazy, name)) ?? declaredTwice(e, text, past) ?? hintFor(e, text, errors, lazy);
+		let fix = own ?? messageHelp(e.message, Object.entries(e.detail).map(([k, v]) => `${k}: ${v}`).join("\n"));
 		if (!fix) continue;
 		// A corrected line is shown only when it could compile as a line: a wrong one is copied (nemotron adv-v10-plan-r18:
 		// `…("size"));"size";` went into the model's old_text five times). Then the hint gives the line as it is.
@@ -1224,7 +1412,7 @@ export function compileFixHints(output: string, readText: (path: string) => stri
 		}
 		if (out.length >= max) continue;
 		const src = texts.get(e.path)?.replace(/\r\n/g, "\n").split("\n")[e.line - 1]?.trim();
-		const hint: BuildHint = { path: e.path, line: e.line, error: e.message, fix, ...(src ? { source: src.length > 160 ? `${src.slice(0, 159)}…` : src } : {}) };
+		const hint: BuildHint = { path: e.path, line: e.line, error: e.message, fix, ...(src ? { source: src.length > 160 ? `${src.slice(0, 159)}…` : src } : {}), ...(own ? {} : { general: true as const }) };
 		out.push(hint);
 		if (now && !corrected.has(key)) corrected.set(key, { hint, line: now, original: fix });
 	}
@@ -1237,61 +1425,27 @@ export function compileFixHints(output: string, readText: (path: string) => stri
  *  request, and every note addresses the file by line (nemotron adv-v10-plan-r13 T4 read lines 1-250 to find them). */
 export function compileExcerpts(output: string, readText: (path: string) => string | undefined, extra: Readonly<Record<string, readonly number[]>> = {}, maxLines = 60): SourceExcerpt[] {
 	const errors = compileErrors(output);
-	const byPath = new Map<string, Array<[number, number]>>();
-	const texts = new Map<string, string[] | undefined>();
-	const lines = (p: string) => {
-		if (!texts.has(p)) texts.set(p, readText(p)?.replace(/\r\n/g, "\n").split("\n"));
-		return texts.get(p);
-	};
-	let budget = maxLines;
-	const add = (p: string, from: number, to: number) => {
-		const n = lines(p)?.length ?? 0;
-		if (!n || budget <= 0) return;
-		const a = Math.max(1, from);
-		const b = Math.min(n, to, a + budget - 1);
-		// An error line past the end of the file as it is now (the file changed since the build) has nothing to show.
-		if (b < a) return;
-		const list = byPath.get(p) ?? [];
-		const fresh = [...Array(b - a + 1)].map((_, i) => a + i).filter((l) => !list.some(([x, y]) => l >= x && l <= y)).length;
-		if (!fresh) return;
-		budget -= fresh;
-		list.push([a, b]);
-		byPath.set(p, list);
-	};
-	for (const e of errors) add(e.path, e.line - 2, e.line + 2);
-	// The extra `}` an early-closed class names: shown numbered, so replace_lines can delete it.
-	for (const e of errors.filter((x) => /^class, interface, enum, or record expected$/.test(x.message))) {
-		const text = lines(e.path)?.join("\n");
-		const extra = text ? extraBraceLine(text) : undefined;
-		if (extra) add(e.path, extra - 2, extra + 1);
-	}
-	for (const e of errors) {
-		const owner = /^variable \w+ of type\s+([\w.$]+)/.exec(e.detail.location ?? "")?.[1]?.split(/[.$]/).pop();
-		const text = lines(e.path)?.join("\n");
-		if (!owner || !text || !/^cannot find symbol/.test(e.message)) continue;
-		const range = classRange(text, owner);
-		if (range) add(e.path, range.from, range.to);
-		for (const l of constructionLines(text, owner)) add(e.path, l, l);
-	}
-	for (const [p, ls] of Object.entries(extra)) for (const l of ls) add(p, l, l);
-	const out: SourceExcerpt[] = [];
-	for (const [p, ranges] of byPath) {
-		const text = lines(p)!;
-		const sorted = ranges.sort((x, y) => x[0] - y[0]);
-		const merged: Array<[number, number]> = [];
-		for (const r of sorted) {
-			const last = merged.at(-1);
-			if (last && r[0] <= last[1] + 3) last[1] = Math.max(last[1], r[1]);
-			else merged.push([r[0], r[1]]);
+	return excerptsAround(errors, readText, extra, maxLines, (add, lines) => {
+		// The extra `}` an early-closed class names: shown numbered, so replace_lines can delete it.
+		for (const e of errors.filter((x) => /^class, interface, enum, or record expected$/.test(x.message))) {
+			const text = lines(e.path)?.join("\n");
+			const brace = text ? extraBraceLine(text) : undefined;
+			if (brace) add(e.path, brace - 2, brace + 1);
 		}
-		for (const [a, b] of merged) out.push({ path: p, from: a, lines: text.slice(a - 1, b) });
-	}
-	return out;
+		for (const e of errors) {
+			const owner = /^variable \w+ of type\s+([\w.$]+)/.exec(e.detail.location ?? "")?.[1]?.split(/[.$]/).pop();
+			const text = lines(e.path)?.join("\n");
+			if (!owner || !text || !/^cannot find symbol/.test(e.message)) continue;
+			const range = classRange(text, owner);
+			if (range) add(e.path, range.from, range.to);
+			for (const l of constructionLines(text, owner)) add(e.path, l, l);
+		}
+	});
 }
 
 /** One line per hint, for notes: `File.java line N: fix`. */
 export function renderCompileHints(hints: readonly BuildHint[]): string {
-	return hints.map((h) => `${h.path.split("/").pop()} line ${h.line}${h.also?.length ? ` (and lines ${h.also.join(", ")})` : ""}: ${h.fix}`).join("\n");
+	return hints.map((h) => `${h.path.split("/").pop()} line ${h.line}${h.also?.some((n) => n !== h.line) ? ` (and lines ${h.also.filter((n) => n !== h.line).join(", ")})` : ""}: ${h.fix}`).join("\n");
 }
 
 /** The type a call site needs from a method it calls: a boolean in a condition (`!m(`, `if (m(`, `&& m(`, `|| m(`, a
@@ -1301,6 +1455,45 @@ function returnTypeAt(line: string, name: string): string | undefined {
 	if (new RegExp(`(?:!|\\bif\\s*\\(|&&|\\|\\||\\bwhile\\s*\\()\\s*${escapeRe(at)}`).test(line)) return "boolean";
 	const decl = new RegExp(`\\b([A-Za-z_][\\w<>\\[\\],. ?]*?)\\s+\\w+\\s*=\\s*${escapeRe(at)}`).exec(line);
 	return decl && !/^(?:return|new|else)$/.test(decl[1]!.trim()) ? decl[1]!.trim() : undefined;
+}
+
+const NUMBERS = new Set(["byte", "short", "int", "long", "float", "double"]);
+
+/** A JDK method that only answers once another has run: what is true of it here (nemotron adv-focus-r44 T15: `exitCode()` was
+ *  answered "Closest: `exitValue()`", the edit put it in the place of `p.waitFor()`, and six tests ended "process hasn't exited"). */
+function needsFirst(fqn: string, method: string, on: string, asked: string, lines: readonly string[], line: number): string | undefined {
+	const code = blankStringsAndComments(lines.join("\n")).split("\n");
+	/** Lines of the same method above this one. */
+	const above = (re: RegExp) => { for (let i = line - 2; i >= 0; i--) { const m = re.exec(code[i]!); if (m) return { m, n: i + 1 }; if (/^\s*(?:(?:public|private|protected|static|final|synchronized)\s+)*[\w<>\[\], .?]+\s\w+\s*\([^;]*\)\s*(?:throws [^{]*)?\{\s*$/.test(code[i]!) && !/^\s*(?:if|for|while|switch|try|catch|else|return|new)\b/.test(code[i]!)) return undefined; } return undefined; };
+	if (fqn === "java.lang.Process" && method === "exitValue") {
+		const kept = above(new RegExp(`\\b(?:int|var)\\s+(\\w+)\\s*=\\s*${on}\\.waitFor\\(\\s*\\)`));
+		const src = lines[line - 1] ?? "";
+		if (kept) return `\`${kept.m[1]}\` on line ${kept.n} already holds the exit code, which is what \`waitFor()\` returns: change line ${line} to \`${src.replace(new RegExp(`\\b${on}\\.${asked}\\(\\s*\\)`), kept.m[1]!).trim()}\` and leave line ${kept.n} as it is.`;
+		const waits = above(new RegExp(`\\b${on}\\.waitFor\\(`));
+		return waits
+			? `The exit code is \`${on}.exitValue()\`. It throws unless the process has ended, so \`${on}.waitFor(…)\` on line ${waits.n} stays above it.`
+			: `\`${on}.waitFor()\` waits for the process to end and returns its exit code. \`exitValue()\` alone throws while the process is running.`;
+	}
+	if (fqn === "java.util.regex.Matcher" && /^(?:group|start|end)$/.test(method)) {
+		const tried = above(new RegExp(`\\b${on}\\.(?:matches|find|lookingAt)\\(`));
+		return tried ? undefined : `Closest: \`${method}(…)\`. It throws unless \`${on}.matches()\` or \`${on}.find()\` has returned true before it.`;
+	}
+	return undefined;
+}
+
+/** The type a call has to give: what its line says, or the declared type of the variable it is stored in. */
+function neededAt(text: string, src: string, name: string, line: number): string | undefined {
+	const said = returnTypeAt(src, name);
+	if (said) return said === "var" ? undefined : said;
+	const into = new RegExp(`^\\s*(\\w+)\\s*=\\s*${escapeRe(name)}\\s*\\(`).exec(src)?.[1];
+	const type = into ? variableDeclaration(blankStringsAndComments(text).split("\n"), into, line)?.type : undefined;
+	return type === "var" ? undefined : type;
+}
+
+/** The type a method declares to return. */
+function resultOf(text: string, m: { name: string; line: number }): string | undefined {
+	const head = (text.split("\n")[m.line - 1] ?? "").split(`${m.name}(`)[0]!.trim().replace(/^(?:(?:public|private|protected|static|final|synchronized|abstract)\s+)+/, "").trim();
+	return head || undefined;
 }
 
 /** The line of the file's top-level class closing `}`: the last line holding only `}`. */
@@ -1320,16 +1513,6 @@ function classCloseLine(text: string, path: string): number | undefined {
 	return undefined;
 }
 
-function levenshtein(a: string, b: string): number {
-	let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-	for (let i = 1; i <= a.length; i++) {
-		const cur = [i];
-		for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
-		prev = cur;
-	}
-	return prev[b.length]!;
-}
-
 /** The declaration of a local `name` above line `useLine`, as its line text and type (`List<RowData> rows;` → List<RowData>). */
 function declarationOf(lines: readonly string[], name: string, useLine: number): { line: number; text: string; type: string } | undefined {
 	const re = new RegExp(`^\\s*((?:final\\s+)?[\\w.<>\\[\\], ?]+?)\\s+${name}\\s*;\\s*$`);
@@ -1340,5 +1523,43 @@ function declarationOf(lines: readonly string[], name: string, useLine: number):
 		const type = m?.[1]!.replace(/^final\s+/, "").trim();
 		if (m && type && !STATEMENT.test(type)) return { line: i + 1, text: lines[i]!.trim(), type };
 	}
+	return undefined;
+}
+
+/** What to do about two operands javac cannot combine, by what they are. */
+function operandAdvice(operator: string, cause = ""): string {
+	const [, first, second] = /first type:\s*(\S+)\s+second type:\s*(\S+)/.exec(cause) ?? [];
+	if (!first || !second) return "Look up the type of each side and compare or combine values of one type.";
+	const is = `The left side is a \`${first.replace(/^java\.lang\./, "")}\` and the right side a \`${second.replace(/^java\.lang\./, "")}\`.`;
+	const text = (t: string) => t === "java.lang.String" || t === "String";
+	// What is wrong depends on the operator: `"-h" || "--help"` asks nothing, `a < b` orders, `a - b` counts.
+	const yes = (t: string) => /^(?:java\.lang\.)?boolean$/i.test(t);
+	if (/^(?:&&|\|\|)$/.test(operator)) return `${is} Each side of \`${operator}\` has to be true or false by itself: ${[first, second].every(yes) ? "one of them is not" : `make a comparison of the side${!yes(first) && !yes(second) ? "s that are" : " that is"} not, such as \`"text".equals(x)\``}.`;
+	if (text(first) && text(second)) return /^[<>]=?$/.test(operator) ? `${is} Java orders two texts with \`a.compareTo(b) ${operator} 0\`; if they hold numbers, turn both into numbers first.` : `${is} \`${operator}\` works on numbers: turn both texts into numbers first.`;
+	if (text(first) || text(second)) return `${is} One of them has the wrong type for \`${operator}\`: use the number the text stands for, or the text of the number, whichever the line means.`;
+	return is;
+}
+const boxOf = (primitive: string): string => Object.keys(BOXES).find((k) => BOXES[k] === primitive) ?? (primitive === "char" ? "Character" : "Boolean");
+
+const NUMBER_ORDER = ["byte", "short", "int", "long", "float", "double"];
+const BOXES: Record<string, string> = { Byte: "byte", Short: "short", Integer: "int", Long: "long", Float: "float", Double: "double" };
+
+/** A number object and a primitive of another type. Java has no cast between them: `(long) x` with a `Double x` is the
+ *  same error again (nemotron adv-focus-r29 T39-T43, four turns on a line that was given back as its own fix). */
+function numberConversion(from: string, to: string, src: string, line: string): string | undefined {
+	const box = from.replace(/^java\.lang\./, "");
+	const target = to.replace(/^java\.lang\./, "");
+	const becomes = (fixed: string) => `${line} becomes ${quote(fixed, 220)}.`;
+	if (BOXES[box] && Object.values(BOXES).includes(target)) {
+		const why = `The value on ${line} is a \`${box}\` object, and Java does not convert it to \`${target}\`, with a cast or without:`;
+		if (/\bInteger\.compare\s*\(/.test(src) && /^(?:Double|Float|Long)$/.test(box)) return `\`Integer.compare\` takes ints, and ${line} gives it \`${box}\` values. Use \`${box}.compare\`: ${becomes(src.replace(/\bInteger\.compare\s*\(/g, `${box}.compare(`))}`;
+		if (/\bcomparing(?:Long|Int)\s*\(/.test(src) && box === "Double") return `${why} use \`comparingDouble\`. ${becomes(src.replace(/\bcomparing(?:Long|Int)\s*\(/, "comparingDouble("))}`;
+		const mapped = /\bmapTo(?:Long|Int)\s*\(\s*(\w+)\s*->\s*([\w.]+)\s*\)/.exec(src);
+		if (mapped) return `${why} call \`${target}Value()\` on it. ${becomes(src.replace(mapped[0], mapped[0].replace(/([\w.]+)\s*\)$/, `$1.${target}Value())`)))}`;
+		const casts = [...src.matchAll(new RegExp(`\\(\\s*${target}\\s*\\)\\s*([A-Za-z_][\\w.]*)(?![\\w.]*\\s*[(\\[])`, "g"))];
+		if (casts.length === 1) return `${why} call \`${target}Value()\` on it. ${becomes(src.replace(casts[0]![0], `${casts[0]![1]}.${target}Value()`))}`;
+		return `${why} call \`.${target}Value()\` on the value.`;
+	}
+	if (Object.values(BOXES).includes(box) && BOXES[target]) return `The value on ${line} is a \`${box}\`, and a \`${target}\` object takes only a \`${BOXES[target]}\`: ${NUMBER_ORDER.indexOf(box) < NUMBER_ORDER.indexOf(BOXES[target]!) ? `cast it, \`(${BOXES[target]}) (…)\`; nothing is lost by it` : `give what receives it the type \`${Object.keys(BOXES).find((k) => BOXES[k] === box)}\`; a cast to \`${BOXES[target]}\` can change the number`}.`;
 	return undefined;
 }

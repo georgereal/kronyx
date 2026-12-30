@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ToolSpec } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
+import { buildHarnessContextProjection } from "../../src/context/adapters/harnessProjection";
 import { buildContext, compactHistory, COMPACT_CHUNK, COMPACT_HEAD_CHARS, COMPACT_OVER_CHARS, DIGEST_OVER_CHARS, KEEP_RECENT_MESSAGES, KEEP_WHOLE_CHARS, KEEP_RECENT_RESULTS, LOG_SLICE_SPEC, makeContextPolicy, prefixHash, SYSTEM_INSTRUCTIONS, taskBoard } from "../../src/harness/defaults/context";
 import { inputBudgetForWindow } from "../../src/context/adapters/harnessProjection";
 import { maybeHarnessRecap } from "../../src/context/adapters/harnessRecap";
@@ -30,6 +31,9 @@ async function bigResultLog(size: number) {
 	return log;
 }
 
+/** The form history takes before a finished task, and everywhere once the request is nearly full. */
+const shortForm = (state: Parameters<typeof buildContext>[0]) => buildHarnessContextProjection(state, tools, SYSTEM_INSTRUCTIONS, undefined, undefined, undefined, undefined, "recent");
+
 describe("context projection (M6)", () => {
 	it("keeps the stable prefix byte-identical across tasks and changes it when instructions change", () => {
 		const a = buildContext(initialState(), tools);
@@ -49,7 +53,7 @@ describe("context projection (M6)", () => {
 		await log.append({ type: "tool.requested", callId: "after", name: "read_file", input: { path: "b" }, runId: "r" } as never);
 		await log.append({ type: "tool.finished", callId: "after", name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 		const state = stateFrom(await log.read());
-		const ctx = buildContext(state, tools);
+		const ctx = shortForm(state);
 		const big = ctx.messages.find((m) => m.kind === "tool" && m.callId === "big");
 		// Older results collapse to the minimal line: seq and a recovery pointer, no replayed content.
 		expect(big?.kind === "tool" && big.output).toMatch(/seq 3.*log_slice from 3 to 3/);
@@ -78,7 +82,7 @@ describe("context projection (M6)", () => {
 			await commandTurn(log, "f1", "npm test", false, bigOut("first failure log"));
 			await commandTurn(log, "f2", "npm test", false, bigOut("second failure log"));
 			await commandTurn(log, "p1", "npm test", true, bigOut("passing log"));
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const f1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f1");
 			const f2 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f2");
 			// both failures collapsed — the error logs are gone from context
@@ -103,7 +107,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "user.input", text: "go", runId: "r" } as never);
 			await commandTurn(log, "f1", "npm test", false, bigOut("stale error log"));
 			await commandTurn(log, "f2", "npm test", false, bigOut("current error log"));
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const f1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f1");
 			const f2 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "f2");
 			expect(f1?.kind === "tool" && f1.output).not.toContain("stale error log");
@@ -120,7 +124,7 @@ describe("context projection (M6)", () => {
 				await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
 				await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 			}
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const p1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "p1");
 			expect(p1?.kind === "tool" && p1.output).toContain("exit 0");
 			expect(p1?.kind === "tool" && p1.output).toContain("verdict above is authoritative");
@@ -160,7 +164,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "tool.requested", callId: `small${i}`, name: "read_file", input: { i }, runId: "r" } as never);
 			await log.append({ type: "tool.finished", callId: `small${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 		}
-		const ctx = buildContext(stateFrom(await log.read()), tools);
+		const ctx = shortForm(stateFrom(await log.read()));
 		const compressed = ctx.messages.find((m) => m.kind === "tool" && m.callId === "big");
 		// the semantic answer survives compression — the model keeps what matters for decisions
 		expect(compressed?.kind === "tool" && compressed.output).toContain("run_command exit 0; tests 41 passed");
@@ -498,7 +502,7 @@ describe("context projection (M6)", () => {
 			await toolTurn(log, "comp", "list_files", big("routine listing"), "compactable");
 			// push both out of the recent window
 			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const crit = ctx.messages.find((m) => m.kind === "tool" && m.callId === "crit");
 			const comp = ctx.messages.find((m) => m.kind === "tool" && m.callId === "comp");
 			// compactable: pointer — content gone at level 0 already
@@ -515,7 +519,7 @@ describe("context projection (M6)", () => {
 			await toolTurn(log, "oldest", "read_file", big("O".repeat(size)));
 			await toolTurn(log, "middle", "read_file", big("M".repeat(size)));
 			await toolTurn(log, "newest", "read_file", big("N".repeat(size)));
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const out = (id: string) => {
 				const m = ctx.messages.find((x) => x.kind === "tool" && x.callId === id);
 				return m?.kind === "tool" ? m.output : "";
@@ -543,7 +547,7 @@ describe("context projection (M6)", () => {
 			await log.append({ type: "step.updated", taskId: "t1", stepId: "s1", to: "done", callIds: ["evid"], runId: "r" } as never);
 			// push both out of the recent window
 			for (let i = 0; i < KEEP_RECENT_RESULTS; i++) await toolTurn(log, `pad${i}`, "read_file", "ok");
-			const ctx = buildContext(stateFrom(await log.read()), tools);
+			const ctx = shortForm(stateFrom(await log.read()));
 			const evid = ctx.messages.find((m) => m.kind === "tool" && m.callId === "evid");
 			const plain = ctx.messages.find((m) => m.kind === "tool" && m.callId === "plain");
 			expect(evid?.kind === "tool" && evid.output).toContain("evidence consumed");

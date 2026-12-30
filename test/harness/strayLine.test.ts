@@ -80,7 +80,7 @@ it("a turn without edit tools is one turn, whatever the model does in it", () =>
 describe("in the loop", () => {
 	const TASK = "Extend Main. Requirements:\n1. main reads the .csv path it is given.\n2. --top=N keeps only the first N rows.\nDone means: it prints the rows.";
 	const PLAN = { analysis: { reuse: "none", shared: "none", risk: "none" }, tasks: ["r1", "r2"].map((r, i) => ({ id: `t${i + 1}`, title: `Part ${i + 1}`, covers: [r], dependsOn: [], steps: [{ id: "s1", text: "Edit Main.java" }], checks: [{ kind: "run", args: `repos.csv${i ? " --top=1" : ""}`, expect: ["alpha"] }] })) };
-	async function go(first: string, turns: number) {
+	async function go(first: string, turns: number, writes = 1) {
 		const root = mkdtempSync(path.join(tmpdir(), "stray-"));
 		mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
 		writeFileSync(path.join(root, "pom.xml"), "<project><build></build></project>");
@@ -93,7 +93,7 @@ describe("in the loop", () => {
 			const usage = { inputTokens: 10, outputTokens: 1 };
 			n++;
 			if (n === 1) return { text: "", toolCalls: [{ callId: "p", name: "task_replace", input: PLAN }], usage };
-			if (n === 2) return { text: "", toolCalls: [{ callId: "w", name: "write_file", input: { path: MAIN, content: first } }], usage };
+			if (n >= 2 && n < 2 + writes) return { text: "", toolCalls: [{ callId: `w${n}`, name: "write_file", input: { path: MAIN, content: first } }], usage };
 			if (n > turns) return { text: "Done.", toolCalls: [], usage };
 			return { text: "", toolCalls: [{ callId: `c${n}`, name: "read_file", input: { path: "pom.xml", start_line: n } }], usage };
 		} } as ModelPort;
@@ -102,7 +102,7 @@ describe("in the loop", () => {
 			if (name === "write_file") writeFileSync(path.join(root, i.path), i.content);
 			return { ok: true, output: name === "write_file" ? `Overwrote ${i.path}` : `lines ${n}` };
 		} };
-		const postEditCheck = async () => { const t = readFileSync(path.join(root, MAIN), "utf8"); const at = t.split("\n").findIndex((l) => /main old|BROKEN/.test(l)); return at < 0 ? { ok: true, command: "mvn -q test-compile", output: "" } : { ok: false, command: "mvn -q test-compile", output: ERR.replace("[6,", `[${at + 1},`) }; };
+		const postEditCheck = async () => { const t = readFileSync(path.join(root, MAIN), "utf8"); const c = t.split("\n").findIndex((l) => /catch \(IOException/.test(l)); if (c >= 0) return { ok: false, command: "mvn -q test-compile", output: `[ERROR] COMPILATION ERROR :\n[ERROR] /${MAIN}:[${c + 1},7] exception java.io.IOException is never thrown in body of corresponding try statement` }; const at = t.split("\n").findIndex((l) => /main old|BROKEN/.test(l)); return at < 0 ? { ok: true, command: "mvn -q test-compile", output: "" } : { ok: false, command: "mvn -q test-compile", output: ERR.replace("[6,", `[${at + 1},`) }; };
 		const log = new MemoryEventLog(() => 1);
 		const behavior = { ...defaultBehavior(), control: resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" }) };
 		const outcome = await new HarnessLoop({ runId: "r", log, model, tools, verifier: { check: async () => ({ ok: false, detail: "exit 1" }) }, postEditCheck, inspectSources: async () => [], workspaceRoot: root, writable: true, behavior, limits: { maxTurns: 40 } } as never).run(TASK, undefined, undefined as never);
@@ -116,11 +116,26 @@ describe("in the loop", () => {
 		expect(r.main()).toBe(CLEAN.join("\n"));
 		expect(r.events.some((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toBe(true);
 	});
-	it("broken with no certain fix and only reads: the files go back and another task goes on, long before the budget", async () => {
-		const r = await go([...CLEAN.slice(0, 5), "    BROKEN", "}"].join("\n"), 40);
-		const aside = r.events.find((e) => e.type === "task.updated" && e.reason?.startsWith("set aside:"));
-		expect(aside).toBeDefined();
-		expect(r.main()).toBe(CLEAN.join("\n"));
-		expect(r.requests.length).toBeLessThan(36);
+	it("a slip written again is corrected again, three times at most (nemotron adv-focus-r44)", async () => {
+		for (const times of [2, 4]) {
+			const r = await go(FILE.join("\n"), 9, times);
+			expect(r.events.filter((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toHaveLength(Math.min(times, 3));
+			expect(r.main()).toBe(CLEAN.join("\n"));
+		}
+	});
+	it("a catch nothing throws is taken out by the harness, and the model is told", async () => {
+		const withTry = [...CLEAN.slice(0, -1), "    static void go() {", "        try {", "            run();", "        } catch (IOException e) {", "            log(e);", "        }", "    }", "}"];
+		const r = await go(withTry.join("\n"), 4);
+		expect(r.main()).toBe([...CLEAN.slice(0, -1), "    static void go() {", "        run();", "    }", "}"].join("\n"));
+		expect(r.text(2)).toContain("The harness made this fix itself: in src/main/java/x/Main.java, the catch for IOException was taken out");
+	});
+	it("broken with no certain fix and only reads: the files stay, and the run stops to say on what, long before the budget", async () => {
+		const first = [...CLEAN.slice(0, 5), "    BROKEN", "}"].join("\n");
+		const r = await go(first, 40);
+		expect(r.main()).toBe(first);
+		expect(r.events.some((e) => e.type === "task.updated" && e.reason?.startsWith("set aside:"))).toBe(false);
+		expect(r.outcome.status).toBe("paused");
+		expect(JSON.stringify(r.events)).toContain("the build is broken, so no other task can start");
+		expect(r.requests.length).toBeLessThan(26);
 	});
 });

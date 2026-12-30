@@ -1,0 +1,429 @@
+{
+	"about": "What a Node program prints when it fails: one statement in main.js each.",
+	"setup": {
+		"run": "node main.js",
+		"files": {
+			"helper.js": "export const x = 1;\n",
+			"common.cjs": "module.exports = { yes: 1 };\n",
+			"sub/keep.txt": "x",
+			"d.json": "{}",
+			"package.json": "{\"name\":\"s\",\"private\":true,\"type\":\"module\"}"
+		}
+	},
+	"samples": {
+		"ReferenceError": {
+			"files": {
+				"main.js": "console.log(totl);\n"
+			},
+			"output": "file:///work/main.js:1\nconsole.log(totl);\n            ^\n\nReferenceError: totl is not defined\n    at file:///work/main.js:1:13\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"ReferenceError#tdz": {
+			"files": {
+				"main.js": "console.log(a); const a = 1;\n"
+			},
+			"output": "file:///work/main.js:1\nconsole.log(a); const a = 1;\n            ^\n\nReferenceError: Cannot access 'a' before initialization\n    at file:///work/main.js:1:13\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#undef-read": {
+			"files": {
+				"main.js": "const row = {}; console.log(row.name.length);\n"
+			},
+			"output": "file:///work/main.js:1\nconst row = {}; console.log(row.name.length);\n                                     ^\n\nTypeError: Cannot read properties of undefined (reading 'length')\n    at file:///work/main.js:1:38\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#null-read": {
+			"files": {
+				"main.js": "const row = null; console.log(row.name);\n"
+			},
+			"output": "file:///work/main.js:1\nconst row = null; console.log(row.name);\n                                  ^\n\nTypeError: Cannot read properties of null (reading 'name')\n    at file:///work/main.js:1:35\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#not-fn": {
+			"files": {
+				"main.js": "const rows = {}; rows.map((r) => r);\n"
+			},
+			"output": "file:///work/main.js:1\nconst rows = {}; rows.map((r) => r);\n                      ^\n\nTypeError: rows.map is not a function\n    at file:///work/main.js:1:23\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#await-missing": {
+			"files": {
+				"main.js": "const get = async () => [1]; get().map((x) => x);\n"
+			},
+			"output": "file:///work/main.js:1\nconst get = async () => [1]; get().map((x) => x);\n                                   ^\n\nTypeError: get(...).map is not a function\n    at file:///work/main.js:1:36\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#const": {
+			"files": {
+				"main.js": "const a = 1; a = 2;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = 1; a = 2;\n               ^\n\nTypeError: Assignment to constant variable.\n    at file:///work/main.js:1:16\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#iter": {
+			"files": {
+				"main.js": "for (const x of { a: 1 }) { }\n"
+			},
+			"output": "file:///work/main.js:1\nfor (const x of { a: 1 }) { }\n                ^\n\nTypeError: {(intermediate value)} is not iterable\n    at file:///work/main.js:1:17\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#iter-undef": {
+			"files": {
+				"main.js": "const [a] = undefined;\n"
+			},
+			"output": "file:///work/main.js:1\nconst [a] = undefined;\n            ^\n\nTypeError: undefined is not iterable\n    at file:///work/main.js:1:13\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#destructure": {
+			"files": {
+				"main.js": "const { a } = undefined;\n"
+			},
+			"output": "file:///work/main.js:1\nconst { a } = undefined;\n        ^\n\nTypeError: Cannot destructure property 'a' of 'undefined' as it is undefined.\n    at file:///work/main.js:1:9\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#class": {
+			"files": {
+				"main.js": "class A {} A();\n"
+			},
+			"output": "file:///work/main.js:1\nclass A {} A();\n           ^\n\nTypeError: Class constructor A cannot be invoked without 'new'\n    at file:///work/main.js:1:12\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#ctor": {
+			"files": {
+				"main.js": "const f = () => 1; new f();\n"
+			},
+			"output": "file:///work/main.js:1\nconst f = () => 1; new f();\n                   ^\n\nTypeError: f is not a constructor\n    at file:///work/main.js:1:20\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#circular": {
+			"files": {
+				"main.js": "const a = {}; a.a = a; JSON.stringify(a);\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = {}; a.a = a; JSON.stringify(a);\n                            ^\n\nTypeError: Converting circular structure to JSON\n    --> starting at object with constructor 'Object'\n    --- property 'a' closes the circle\n    at JSON.stringify (<anonymous>)\n    at file:///work/main.js:1:29\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#bigint": {
+			"files": {
+				"main.js": "1n + 1;\n"
+			},
+			"output": "file:///work/main.js:1\n1n + 1;\n   ^\n\nTypeError: Cannot mix BigInt and other types, use explicit conversions\n    at file:///work/main.js:1:4\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#frozen": {
+			"files": {
+				"main.js": "Object.freeze([1]).push(2);\n"
+			},
+			"output": "file:///work/main.js:1\nObject.freeze([1]).push(2);\n                   ^\n\nTypeError: Cannot add property 1, object is not extensible\n    at Array.push (<anonymous>)\n    at file:///work/main.js:1:20\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#getter": {
+			"files": {
+				"main.js": "class A { get x() { return 1; } } new A().x = 2;\n"
+			},
+			"output": "file:///work/main.js:1\nclass A { get x() { return 1; } } new A().x = 2;\n                                            ^\n\nTypeError: Cannot set property x of #<A> which has only a getter\n    at file:///work/main.js:1:45\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#reduce": {
+			"files": {
+				"main.js": "[].reduce((a, b) => a + b);\n"
+			},
+			"output": "file:///work/main.js:1\n[].reduce((a, b) => a + b);\n   ^\n\nTypeError: Reduce of empty array with no initial value\n    at Array.reduce (<anonymous>)\n    at file:///work/main.js:1:4\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#private": {
+			"files": {
+				"main.js": "class A { #x = 1; static r(o) { return o.#x; } } A.r({});\n"
+			},
+			"output": "file:///work/main.js:1\nclass A { #x = 1; static r(o) { return o.#x; } } A.r({});\n                                         ^\n\nTypeError: Cannot read private member #x from an object whose class did not declare it\n    at A.r (file:///work/main.js:1:42)\n    at file:///work/main.js:1:52\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"TypeError#super": {
+			"files": {
+				"main.js": "class A {} class B extends A { constructor() { this.x = 1; } } new B();\n"
+			},
+			"output": "file:///work/main.js:1\nclass A {} class B extends A { constructor() { this.x = 1; } } new B();\n                                               ^\n\nReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor\n    at new B (file:///work/main.js:1:48)\n    at file:///work/main.js:1:64\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"RangeError#stack": {
+			"files": {
+				"main.js": "function f() { return f(); } f();\n"
+			},
+			"output": "file:///work/main.js:1\nfunction f() { return f(); } f();\n               ^\n\nRangeError: Maximum call stack size exceeded\n    at f (file:///work/main.js:1:16)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n    at f (file:///work/main.js:1:23)\n\nNode.js v22.20.0"
+		},
+		"RangeError#length": {
+			"files": {
+				"main.js": "new Array(-1);\n"
+			},
+			"output": "file:///work/main.js:1\nnew Array(-1);\n^\n\nRangeError: Invalid array length\n    at file:///work/main.js:1:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"RangeError#fixed": {
+			"files": {
+				"main.js": "(1).toFixed(200);\n"
+			},
+			"output": "file:///work/main.js:1\n(1).toFixed(200);\n    ^\n\nRangeError: toFixed() digits argument must be between 0 and 100\n    at Number.toFixed (<anonymous>)\n    at file:///work/main.js:1:5\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"RangeError#repeat": {
+			"files": {
+				"main.js": "'a'.repeat(-1);\n"
+			},
+			"output": "file:///work/main.js:1\n'a'.repeat(-1);\n    ^\n\nRangeError: Invalid count value: -1\n    at String.repeat (<anonymous>)\n    at file:///work/main.js:1:5\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"RangeError#date": {
+			"files": {
+				"main.js": "new Date('x').toISOString();\n"
+			},
+			"output": "file:///work/main.js:1\nnew Date('x').toISOString();\n              ^\n\nRangeError: Invalid time value\n    at Date.toISOString (<anonymous>)\n    at file:///work/main.js:1:15\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"SyntaxError#json": {
+			"files": {
+				"main.js": "JSON.parse('');\n"
+			},
+			"output": "<anonymous_script>:1\n\n\nSyntaxError: Unexpected end of JSON input\n    at JSON.parse (<anonymous>)\n    at file:///work/main.js:1:6\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"SyntaxError#json2": {
+			"files": {
+				"main.js": "JSON.parse(\"{'a': 1}\");\n"
+			},
+			"output": "<anonymous_script>:1\n{'a': 1}\n ^\n\nSyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n    at JSON.parse (<anonymous>)\n    at file:///work/main.js:1:6\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"SyntaxError#json-html": {
+			"files": {
+				"main.js": "JSON.parse('<html>');\n"
+			},
+			"output": "<anonymous_script>:1\n<html>\n^\n\nSyntaxError: Unexpected token '<', \"<html>\" is not valid JSON\n    at JSON.parse (<anonymous>)\n    at file:///work/main.js:1:6\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"SyntaxError#regex": {
+			"files": {
+				"main.js": "new RegExp('(a');\n"
+			},
+			"output": "file:///work/main.js:1\nnew RegExp('(a');\n^\n\nSyntaxError: Invalid regular expression: /(a/: Unterminated group\n    at new RegExp (<anonymous>)\n    at file:///work/main.js:1:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"ENOENT": {
+			"files": {
+				"main.js": "import fs from 'node:fs'; fs.readFileSync('gone.csv');\n"
+			},
+			"output": "node:fs:561\n  return binding.open(\n                 ^\n\nError: ENOENT: no such file or directory, open 'gone.csv'\n    at Object.openSync (node:fs:561:18)\n    at Object.readFileSync (node:fs:445:35)\n    at file:///work/main.js:1:30\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  errno: -2,\n  code: 'ENOENT',\n  syscall: 'open',\n  path: 'gone.csv'\n}\n\nNode.js v22.20.0"
+		},
+		"EISDIR": {
+			"files": {
+				"main.js": "import fs from 'node:fs'; fs.readFileSync('sub');\n"
+			},
+			"output": "node:fs:740\n  return binding.read(fd, buffer, offset, length, position);\n                 ^\n\nError: EISDIR: illegal operation on a directory, read\n    at Object.readSync (node:fs:740:18)\n    at tryReadSync (node:fs:417:20)\n    at Object.readFileSync (node:fs:471:19)\n    at file:///work/main.js:1:30\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  errno: -21,\n  code: 'EISDIR',\n  syscall: 'read'\n}\n\nNode.js v22.20.0"
+		},
+		"EEXIST": {
+			"files": {
+				"main.js": "import fs from 'node:fs'; fs.mkdirSync('sub');\n"
+			},
+			"output": "node:fs:1363\n  const result = binding.mkdir(\n                         ^\n\nError: EEXIST: file already exists, mkdir 'sub'\n    at Object.mkdirSync (node:fs:1363:26)\n    at file:///work/main.js:1:30\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  errno: -17,\n  code: 'EEXIST',\n  syscall: 'mkdir',\n  path: 'sub'\n}\n\nNode.js v22.20.0"
+		},
+		"ENOTDIR": {
+			"files": {
+				"main.js": "import fs from 'node:fs'; fs.readdirSync('main.js');\n"
+			},
+			"output": "node:fs:1583\n  const result = binding.readdir(\n                         ^\n\nError: ENOTDIR: not a directory, scandir 'main.js'\n    at Object.readdirSync (node:fs:1583:26)\n    at file:///work/main.js:1:30\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  errno: -20,\n  code: 'ENOTDIR',\n  syscall: 'scandir',\n  path: 'main.js'\n}\n\nNode.js v22.20.0"
+		},
+		"ECONNREFUSED": {
+			"files": {
+				"main.js": "import net from 'node:net'; net.connect(1, '127.0.0.1');\n"
+			},
+			"output": "node:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: connect ECONNREFUSED 127.0.0.1:1\n    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:1637:16)\nEmitted 'error' event on Socket instance at:\n    at emitErrorNT (node:internal/streams/destroy:170:8)\n    at emitErrorCloseNT (node:internal/streams/destroy:129:3)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {\n  errno: -61,\n  code: 'ECONNREFUSED',\n  syscall: 'connect',\n  address: '127.0.0.1',\n  port: 1\n}\n\nNode.js v22.20.0"
+		},
+		"EADDRINUSE": {
+			"files": {
+				"main.js": "import net from 'node:net'; const s = net.createServer().listen(0, () => net.createServer().listen(s.address().port));\n"
+			},
+			"output": "node:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: listen EADDRINUSE: address already in use :::54921\n    at Server.setupListenHandle [as _listen2] (node:net:1940:16)\n    at listenInCluster (node:net:1997:12)\n    at Server.listen (node:net:2102:7)\n    at Server.<anonymous> (file:///work/main.js:1:93)\n    at Object.onceWrapper (node:events:633:28)\n    at Server.emit (node:events:519:28)\n    at emitListeningNT (node:net:1983:10)\n    at process.processTicksAndRejections (node:internal/process/task_queues:89:21)\nEmitted 'error' event on Server instance at:\n    at emitErrorNT (node:net:1976:8)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {\n  code: 'EADDRINUSE',\n  errno: -48,\n  syscall: 'listen',\n  address: '::',\n  port: 54921\n}\n\nNode.js v22.20.0"
+		},
+		"ENOTFOUND": {
+			"files": {
+				"main.js": "import net from 'node:net'; net.connect(80, 'no-such-host.invalid');\n"
+			},
+			"output": "node:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: getaddrinfo ENOTFOUND no-such-host.invalid\n    at GetAddrInfoReqWrap.onlookupall [as oncomplete] (node:dns:122:26)\nEmitted 'error' event on Socket instance at:\n    at emitErrorNT (node:internal/streams/destroy:170:8)\n    at emitErrorCloseNT (node:internal/streams/destroy:129:3)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {\n  errno: -3008,\n  code: 'ENOTFOUND',\n  syscall: 'getaddrinfo',\n  hostname: 'no-such-host.invalid'\n}\n\nNode.js v22.20.0"
+		},
+		"fetch": {
+			"files": {
+				"main.js": "await fetch('http://127.0.0.1:1/');\n"
+			},
+			"output": "node:internal/deps/undici/undici:13510\n      Error.captureStackTrace(err);\n            ^\n\nTypeError: fetch failed\n    at node:internal/deps/undici/undici:13510:13\n    at async file:///work/main.js:1:1 {\n  [cause]: Error: bad port\n      at makeNetworkError (node:internal/deps/undici/undici:9277:35)\n      at mainFetch (node:internal/deps/undici/undici:10503:20)\n      at fetching (node:internal/deps/undici/undici:10489:7)\n      at fetch (node:internal/deps/undici/undici:10358:20)\n      at fetch (node:internal/deps/undici/undici:13508:10)\n      at fetch (node:internal/bootstrap/web/exposed-window-or-worker:75:12)\n      at file:///work/main.js:1:7\n      at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n      at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n      at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n}\n\nNode.js v22.20.0"
+		},
+		"unhandled": {
+			"files": {
+				"main.js": "Promise.reject('no');\n"
+			},
+			"output": "node:internal/process/promises:392\n      new UnhandledPromiseRejection(reason);\n      ^\n\nUnhandledPromiseRejection: This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason \"no\".\n    at throwUnhandledRejectionsMode (node:internal/process/promises:392:7)\n    at processPromiseRejections (node:internal/process/promises:475:17)\n    at process.processTicksAndRejections (node:internal/process/task_queues:106:32) {\n  code: 'ERR_UNHANDLED_REJECTION'\n}\n\nNode.js v22.20.0"
+		},
+		"arg-type": {
+			"files": {
+				"main.js": "import fs from 'node:fs'; fs.readFileSync(undefined);\n"
+			},
+			"output": "node:fs:562\n    getValidatedPath(path),\n    ^\n\nTypeError [ERR_INVALID_ARG_TYPE]: The \"path\" argument must be of type string or an instance of Buffer or URL. Received undefined\n    at Object.openSync (node:fs:562:5)\n    at Object.readFileSync (node:fs:445:35)\n    at file:///work/main.js:1:30\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  code: 'ERR_INVALID_ARG_TYPE'\n}\n\nNode.js v22.20.0"
+		},
+		"spawn": {
+			"files": {
+				"main.js": "import { spawn } from 'node:child_process'; spawn('no-such-program');\n"
+			},
+			"output": "node:events:497\n      throw er; // Unhandled 'error' event\n      ^\n\nError: spawn no-such-program ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:285:19)\n    at onErrorNT (node:internal/child_process:483:16)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21)\nEmitted 'error' event on ChildProcess instance at:\n    at ChildProcess._handle.onexit (node:internal/child_process:291:12)\n    at onErrorNT (node:internal/child_process:483:16)\n    at process.processTicksAndRejections (node:internal/process/task_queues:90:21) {\n  errno: -2,\n  code: 'ENOENT',\n  syscall: 'spawn no-such-program',\n  path: 'no-such-program',\n  spawnargs: []\n}\n\nNode.js v22.20.0"
+		},
+		"exec": {
+			"files": {
+				"main.js": "import { execFileSync } from 'node:child_process'; execFileSync('false');\n"
+			},
+			"output": "node:internal/errors:983\n  const err = new Error(message);\n              ^\n\nError: Command failed: false\n    at genericNodeError (node:internal/errors:983:15)\n    at wrappedFn (node:internal/errors:537:14)\n    at checkExecSyncError (node:child_process:916:11)\n    at execFileSync (node:child_process:952:15)\n    at file:///work/main.js:1:52\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  status: 1,\n  signal: null,\n  output: [ null, Buffer(0) [Uint8Array] [], Buffer(0) [Uint8Array] [] ],\n  pid: 20729,\n  stdout: Buffer(0) [Uint8Array] [],\n  stderr: Buffer(0) [Uint8Array] []\n}\n\nNode.js v22.20.0"
+		},
+		"url": {
+			"files": {
+				"main.js": "new URL('a/b');\n"
+			},
+			"output": "node:internal/url:825\n      href = bindingUrl.parse(input, base, true);\n                        ^\n\nTypeError: Invalid URL\n    at new URL (node:internal/url:825:25)\n    at file:///work/main.js:1:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  code: 'ERR_INVALID_URL',\n  input: 'a/b'\n}\n\nNode.js v22.20.0"
+		},
+		"assert": {
+			"files": {
+				"main.js": "import assert from 'node:assert'; assert.equal(1, 2);\n"
+			},
+			"output": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: 1 == 2\n    at file:///work/main.js:1:42\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: 1,\n  expected: 2,\n  operator: '==',\n  diff: 'simple'\n}\n\nNode.js v22.20.0"
+		},
+		"assert-deep": {
+			"files": {
+				"main.js": "import assert from 'node:assert'; assert.deepStrictEqual({ a: 1 }, { a: 2 });\n"
+			},
+			"output": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   a: 1\n-   a: 2\n  }\n\n    at file:///work/main.js:1:42\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5) {\n  generatedMessage: true,\n  code: 'ERR_ASSERTION',\n  actual: { a: 1 },\n  expected: { a: 2 },\n  operator: 'deepStrictEqual',\n  diff: 'simple'\n}\n\nNode.js v22.20.0"
+		},
+		"module-missing": {
+			"files": {
+				"main.js": "import x from 'no-such-package';\n"
+			},
+			"output": "node:internal/modules/package_json_reader:266\n  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);\n        ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'no-such-package' imported from /work/main.js\n    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:266:9)\n    at packageResolve (node:internal/modules/esm/resolve:767:81)\n    at moduleResolve (node:internal/modules/esm/resolve:853:18)\n    at defaultResolve (node:internal/modules/esm/resolve:983:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:731:20)\n    at ModuleLoader.resolve (node:internal/modules/esm/loader:708:38)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:310:38)\n    at ModuleJob._link (node:internal/modules/esm/module_job:183:49) {\n  code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v22.20.0"
+		},
+		"module-file": {
+			"files": {
+				"main.js": "import { x } from './helper';\n"
+			},
+			"output": "node:internal/modules/run_main:123\n    triggerUncaughtException(\n    ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/work/helper' imported from /work/main.js\nDid you mean to import \"./helper.js\"?\n    at finalizeResolution (node:internal/modules/esm/resolve:274:11)\n    at moduleResolve (node:internal/modules/esm/resolve:859:10)\n    at defaultResolve (node:internal/modules/esm/resolve:983:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:731:20)\n    at ModuleLoader.resolve (node:internal/modules/esm/loader:708:38)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:310:38)\n    at ModuleJob._link (node:internal/modules/esm/module_job:183:49) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///work/helper'\n}\n\nNode.js v22.20.0"
+		},
+		"module-gone": {
+			"files": {
+				"main.js": "import { x } from './gone.js';\n"
+			},
+			"output": "node:internal/modules/esm/resolve:274\n    throw new ERR_MODULE_NOT_FOUND(\n          ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find module '/work/gone.js' imported from /work/main.js\n    at finalizeResolution (node:internal/modules/esm/resolve:274:11)\n    at moduleResolve (node:internal/modules/esm/resolve:859:10)\n    at defaultResolve (node:internal/modules/esm/resolve:983:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:731:20)\n    at ModuleLoader.resolve (node:internal/modules/esm/loader:708:38)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:310:38)\n    at ModuleJob._link (node:internal/modules/esm/module_job:183:49) {\n  code: 'ERR_MODULE_NOT_FOUND',\n  url: 'file:///work/gone.js'\n}\n\nNode.js v22.20.0"
+		},
+		"module-name": {
+			"files": {
+				"main.js": "import { y } from './helper.js';\n"
+			},
+			"output": "file:///work/main.js:1\nimport { y } from './helper.js';\n         ^\nSyntaxError: The requested module './helper.js' does not provide an export named 'y'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:228:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:337:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"module-default": {
+			"files": {
+				"main.js": "import helper from './helper.js';\n"
+			},
+			"output": "file:///work/main.js:1\nimport helper from './helper.js';\n       ^^^^^^\nSyntaxError: The requested module './helper.js' does not provide an export named 'default'\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:228:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:337:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"module-cjs-name": {
+			"files": {
+				"main.js": "import { nope } from './common.cjs';\n"
+			},
+			"output": "file:///work/main.js:1\nimport { nope } from './common.cjs';\n         ^^^^\nSyntaxError: Named export 'nope' not found. The requested module './common.cjs' is a CommonJS module, which may not support all module.exports as named exports.\nCommonJS modules can always be imported via the default export, for example using:\n\nimport pkg from './common.cjs';\nconst { nope } = pkg;\n\n    at ModuleJob._instantiate (node:internal/modules/esm/module_job:228:21)\n    at async ModuleJob.run (node:internal/modules/esm/module_job:337:5)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"require-esm": {
+			"files": {
+				"main.js": "const fs = require('fs');\n"
+			},
+			"output": "file:///work/main.js:1\nconst fs = require('fs');\n           ^\n\nReferenceError: require is not defined in ES module scope, you can use import instead\nThis file is being treated as an ES module because it has a '.js' file extension and '/work/package.json' contains \"type\": \"module\". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.\n    at file:///work/main.js:1:12\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"dirname": {
+			"files": {
+				"main.js": "console.log(__dirname);\n"
+			},
+			"output": "file:///work/main.js:1\nconsole.log(__dirname);\n            ^\n\nReferenceError: __dirname is not defined in ES module scope\nThis file is being treated as an ES module because it has a '.js' file extension and '/work/package.json' contains \"type\": \"module\". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.\n    at file:///work/main.js:1:13\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"dir-import": {
+			"files": {
+				"main.js": "import x from './sub';\n"
+			},
+			"output": "node:internal/modules/esm/resolve:262\n    throw new ERR_UNSUPPORTED_DIR_IMPORT(path, basePath, String(resolved));\n          ^\n\nError [ERR_UNSUPPORTED_DIR_IMPORT]: Directory import '/work/sub' is not supported resolving ES modules imported from /work/main.js\n    at finalizeResolution (node:internal/modules/esm/resolve:262:11)\n    at moduleResolve (node:internal/modules/esm/resolve:859:10)\n    at defaultResolve (node:internal/modules/esm/resolve:983:11)\n    at #cachedDefaultResolve (node:internal/modules/esm/loader:731:20)\n    at ModuleLoader.resolve (node:internal/modules/esm/loader:708:38)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:310:38)\n    at ModuleJob._link (node:internal/modules/esm/module_job:183:49) {\n  code: 'ERR_UNSUPPORTED_DIR_IMPORT',\n  url: 'file:///work/sub'\n}\n\nNode.js v22.20.0"
+		},
+		"top-return": {
+			"files": {
+				"main.js": "return 1;\n"
+			},
+			"output": "file:///work/main.js:1\nreturn 1;\n^^^^^^\n\nSyntaxError: Illegal return statement\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"json-import": {
+			"files": {
+				"main.js": "import d from './d.json';\n"
+			},
+			"output": "node:internal/modules/esm/assert:88\n        throw new ERR_IMPORT_ATTRIBUTE_MISSING(url, 'type', validType);\n              ^\n\nTypeError [ERR_IMPORT_ATTRIBUTE_MISSING]: Module \"file:///work/d.json\" needs an import attribute of \"type: json\"\n    at validateAttributes (node:internal/modules/esm/assert:88:15)\n    at defaultLoad (node:internal/modules/esm/load:108:3)\n    at ModuleLoader.load (node:internal/modules/esm/loader:815:12)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:594:31)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41) {\n  code: 'ERR_IMPORT_ATTRIBUTE_MISSING'\n}\n\nNode.js v22.20.0"
+		},
+		"module-exports": {
+			"files": {
+				"main.js": "module.exports = {};\n"
+			},
+			"output": "file:///work/main.js:1\nmodule.exports = {};\n^\n\nReferenceError: module is not defined in ES module scope\nThis file is being treated as an ES module because it has a '.js' file extension and '/work/package.json' contains \"type\": \"module\". To treat it as a CommonJS script, rename it to use the '.cjs' file extension.\n    at file:///work/main.js:1:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:345:25)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:665:26)\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:117:5)\n\nNode.js v22.20.0"
+		},
+		"syntax-paren": {
+			"files": {
+				"main.js": "console.log('a';\n"
+			},
+			"output": "file:///work/main.js:1\nconsole.log('a';\n            ^^^\n\nSyntaxError: missing ) after argument list\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-brace": {
+			"files": {
+				"main.js": "function f() { if (1) { return 1; }\n"
+			},
+			"output": "file:///work/main.js:2\n\n\n\nSyntaxError: Unexpected end of input\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-string": {
+			"files": {
+				"main.js": "const a = 'x;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = 'x;\n          ^^^\n\nSyntaxError: Invalid or unexpected token\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-await": {
+			"files": {
+				"main.js": "function f() { await g(); }\n"
+			},
+			"output": "file:///work/main.js:1\nfunction f() { await g(); }\n               ^^^^^\n\nSyntaxError: Unexpected reserved word\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-dup": {
+			"files": {
+				"main.js": "const a = 1; const a = 2;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = 1; const a = 2;\n                   ^\n\nSyntaxError: Identifier 'a' has already been declared\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-const": {
+			"files": {
+				"main.js": "const a;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a;\n      ^\n\nSyntaxError: Missing initializer in const declaration\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-token": {
+			"files": {
+				"main.js": "const a = {b: 1,, c: 2};\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = {b: 1,, c: 2};\n                ^\n\nSyntaxError: Unexpected token ','\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-reserved": {
+			"files": {
+				"main.js": "const class = 1;\n"
+			},
+			"output": "file:///work/main.js:1\nconst class = 1;\n      ^^^^^\n\nSyntaxError: Unexpected token 'class'\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-ts": {
+			"files": {
+				"main.js": "const a: number = 1;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a: number = 1;\n      ^\n\nSyntaxError: Missing initializer in const declaration\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-jsx": {
+			"files": {
+				"main.js": "const a = <div/>;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = <div/>;\n          ^\n\nSyntaxError: Unexpected token '<'\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-template": {
+			"files": {
+				"main.js": "const a = `x;\n"
+			},
+			"output": "file:///work/main.js:2\n\n\n\nSyntaxError: Unexpected end of input\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"syntax-regex": {
+			"files": {
+				"main.js": "const a = /(/;\n"
+			},
+			"output": "file:///work/main.js:1\nconst a = /(/;\n          ^^^\n\nSyntaxError: Invalid regular expression: /(/: Unterminated group\n    at compileSourceTextModule (node:internal/modules/esm/utils:346:16)\n    at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:107:18)\n    at #translate (node:internal/modules/esm/loader:546:20)\n    at afterLoad (node:internal/modules/esm/loader:596:29)\n    at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:601:12)\n    at #createModuleJob (node:internal/modules/esm/loader:624:36)\n    at #getJobFromResolveResult (node:internal/modules/esm/loader:343:34)\n    at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:311:41)\n    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:664:25)\n\nNode.js v22.20.0"
+		},
+		"esm-in-cjs": {
+			"files": {
+				"package.json": "{\"name\":\"s\"}",
+				"main.js": "const y = require('./a.js');",
+				"a.js": "import fs from 'node:fs';\nmodule.exports = 1;\n"
+			},
+			"output": "file:///work/a.js:2\nmodule.exports = 1;\n^\n\nReferenceError: module is not defined in ES module scope\n    at file:///work/a.js:2:1\n    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:458:37)\n    at ModuleLoader.importSyncForRequire (node:internal/modules/esm/loader:435:47)\n    at loadESMFromCJS (node:internal/modules/cjs/loader:1537:24)\n    at Module._compile (node:internal/modules/cjs/loader:1688:5)\n    at Object..js (node:internal/modules/cjs/loader:1839:10)\n    at Module.load (node:internal/modules/cjs/loader:1441:32)\n    at Function._load (node:internal/modules/cjs/loader:1263:12)\n    at TracingChannel.traceSync (node:diagnostics_channel:322:14)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:237:24)\n\nNode.js v22.20.0"
+		},
+		"entry-missing": {
+			"run": "node mian.js",
+			"output": "node:internal/modules/cjs/loader:1386\n  throw err;\n  ^\n\nError: Cannot find module '/work/mian.js'\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1383:15)\n    at defaultResolveImpl (node:internal/modules/cjs/loader:1025:19)\n    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1030:22)\n    at Function._load (node:internal/modules/cjs/loader:1192:37)\n    at TracingChannel.traceSync (node:diagnostics_channel:322:14)\n    at wrapModuleLoad (node:internal/modules/cjs/loader:237:24)\n    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)\n    at node:internal/main/run_main_module:36:49 {\n  code: 'MODULE_NOT_FOUND',\n  requireStack: []\n}\n\nNode.js v22.20.0"
+		}
+	}
+}

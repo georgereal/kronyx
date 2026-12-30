@@ -56,7 +56,7 @@ const turn = (callId: string, name: string, input: unknown, output: string, ok =
 	ev({ type: "tool.finished", callId, name, ok, output }),
 ];
 const stateOf = (events: SessionEvent[]) => events.reduce(reduce, initialState());
-const project = (events: SessionEvent[]) => buildHarnessContextProjection(stateOf(events), [], "", "r", inputBudgetForWindow(256_000)).messages;
+const project = (events: SessionEvent[], history?: "task" | "recent") => buildHarnessContextProjection(stateOf(events), [], "", "r", inputBudgetForWindow(256_000), undefined, undefined, history).messages;
 const tool = (ms: Message[], callId: string) => ms.find((m) => m.kind === "tool" && m.callId === callId) as Extract<Message, { kind: "tool" }>;
 
 /* ---------------- failure distillation ---------------- */
@@ -81,14 +81,28 @@ describe("failureDigest", () => {
 describe("tool output: whole on first exposure, reduced after, always expandable", () => {
 	const big = `${SUREFIRE}\n${"[INFO] trailing noise line\n".repeat(400)}`; // ~17k chars
 
-	it("the newest turn's result is sent whole; one turn later it is reduced with a recovery pointer", () => {
+	it("a failing run is sent whole and stays so until that check runs again; only the tool's own lines are left out", () => {
 		seq = 0;
 		const first = [ev({ type: "user.input", text: "go" }), ...turn("t1", "run_command", { command: "mvn test" }, big, false)];
-		expect(tool(project(first), "t1").output).toBe(big);
+		const sent = tool(project(first), "t1").output;
+		for (const l of SUREFIRE.split("\n").filter((x) => /ExcelReaderTest|AssertionFailedError|Tests run|BUILD FAILURE/.test(x))) expect(sent).toContain(l);
+		expect(sent).not.toMatch(/Scanning for projects|Frame9\.run/);
 		const later = [...first, ...turn("e1", "edit_file", { path: "src/A.java", edits: [] }, "Edited"), ...turn("t2", "run_command", { command: "ls" }, "a")];
-		const reduced = tool(project(later), "t1").output;
-		expect(reduced.length).toBeLessThan(big.length / 2);
-		expect(reduced).toMatch(/log_slice from \d+ to \d+/);
+		expect(tool(project(later), "t1").output).toContain(sent);
+		const passed = tool(project([...later, ...turn("t3", "run_command", { command: "mvn test" }, "[INFO] BUILD SUCCESS")], "recent"), "t1").output;
+		expect(passed.length).toBeLessThan(big.length / 10);
+	});
+	it("what the harness's own check printed is kept the same way (nemotron adv-focus-r36 T46-T53)", () => {
+		seq = 0;
+		const check = (ok: boolean) => ev({ type: "verifier.result", taskId: "t1", ok, detail: ok ? "all tests pass" : `failed: mvn test\n${SUREFIRE}`, command: "mvn test" });
+		const notes = (events: SessionEvent[]) => project(events).filter((m) => m.kind === "system" && /check for t1/.test(m.text)).map((m) => (m as { text: string }).text);
+		const read = (id: string) => turn(id, "read_file", { path: "a.txt" }, "a");
+		const red = [ev({ type: "user.input", text: "go" }), ev({ type: "task.created", task: { id: "t1", title: "T", acceptance: { kind: "command", command: "mvn test" }, dependsOn: [], status: "pending", evidence: [], steps: [{ id: "s1", text: "x", status: "pending", callIds: [] }] } }), ...read("r1"), check(false)];
+		const three = [...red, ...read("r2"), ...read("r3"), ...read("r4")];
+		expect(notes(three)).toEqual([expect.stringContaining("testNormalOutput_CSVFormat:113 should contain markdown link")]);
+		const again = notes([...three, check(false)]);
+		expect(again[0]).toMatch(/^\[earlier harness note/);
+		expect(again[1]).toContain("testNormalOutput_CSVFormat:113");
 	});
 
 	it("under budget pressure a first-exposure failure leads with its diagnosis, never cut", () => {
@@ -143,7 +157,7 @@ describe("tool output: whole on first exposure, reduced after, always expandable
 describe("assistant narration is not retained", () => {
 	const monologue = `I can see the implementation now. ${"Looking at the code again, the issue might be in endRow or in cell. ".repeat(400)}`; // ~29k
 
-	it("at least the last FULL_TURNS model turns stay whole; older turns compact FULL_TURNS at a time", () => {
+	it("without a task boundary, at least the last FULL_TURNS model turns stay whole; older turns compact FULL_TURNS at a time", () => {
 		seq = 0;
 		const turns = (n: number, from: number) => {
 			for (let i = from; i < from + n; i++) events.push(...turn(`t${i}`, "read_file", { path: `F${i}.java` }, "x", true, monologue));
@@ -155,14 +169,14 @@ describe("assistant narration is not retained", () => {
 		];
 		turns(FULL_TURNS - 1 + FULL_TURNS - 1, 0);
 		// 1 + 18 = 19 model turns: fewer than FULL_TURNS beyond the window, so none compacts yet.
-		let assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
+		let assistants = project(events, "recent").filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
 		// Inside the window a long reply keeps its conclusion once a later turn exists (r26); the latest stays whole.
 		const concluded = (a: { text: string }) => /^\[\d+ chars of reasoning at seq \d+ left out/.test(a.text);
 		expect(assistants.filter((a) => a.text === monologue)).toHaveLength(1);
 		expect(assistants.filter(concluded)).toHaveLength(17);
 		// The 20th turn completes a step: the oldest FULL_TURNS compact at once, the rest stay whole.
 		turns(1, 100);
-		assistants = project(events).filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
+		assistants = project(events, "recent").filter((m): m is Extract<Message, { kind: "assistant" }> => m.kind === "assistant");
 		expect(assistants[0]!.text).toBe("Here is the summary you asked for: the reader parses rows lazily.");
 		for (const a of assistants.slice(1, FULL_TURNS)) expect(a.text).toBe("I can see the implementation now.");
 		const whole = assistants.slice(FULL_TURNS);

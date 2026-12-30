@@ -1,0 +1,67 @@
+{
+	"about": "npm and its scripts.",
+	"setup": {
+		"run": "npm test",
+		"files": {
+			"package.json": "{\"name\":\"s\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}"
+		}
+	},
+	"samples": {
+		"no-script": {
+			"run": "npm run biuld",
+			"output": "npm error Missing script: \"biuld\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_558Z-debug-0.log"
+		},
+		"no-package": {
+			"run": "npm test",
+			"without": [
+				"package.json"
+			],
+			"output": "npm error code ENOENT\nnpm error syscall open\nnpm error path /work/package.json\nnpm error errno -2\nnpm error enoent Could not read package.json: Error: ENOENT: no such file or directory, open '/work/package.json'\nnpm error enoent This is related to npm not being able to find a file.\nnpm error enoent\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_558Z-debug-0.log"
+		},
+		"bad-json": {
+			"files": {
+				"package.json": "{\"name\": \"s\",}"
+			},
+			"output": "npm error code EJSONPARSE\nnpm error JSON.parse Invalid package.json: JSONParseError: Expected double-quoted property name in JSON at position 13 (line 1 column 14) while parsing \"{\\\"name\\\": \\\"s\\\",}\"\nnpm error JSON.parse Failed to parse JSON data.\nnpm error JSON.parse Note: package.json must be actual JSON, not just JavaScript.\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_559Z-debug-0.log"
+		},
+		"no-test-script": {
+			"files": {
+				"package.json": "{\"name\":\"s\"}"
+			},
+			"output": "npm error Missing script: \"test\"\nnpm error\nnpm error To see a list of scripts, run:\nnpm error   npm run\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_559Z-debug-0.log"
+		},
+		"not-found-tool": {
+			"files": {
+				"package.json": "{\"name\":\"s\",\"scripts\":{\"test\":\"no-such-tool --run\"}}"
+			},
+			"output": "\n> test\n> no-such-tool --run\n\nsh: no-such-tool: command not found"
+		},
+		"ci-no-lock": {
+			"run": "npm ci",
+			"output": "npm error code EUSAGE\nnpm error\nnpm error The `npm ci` command can only install with an existing package-lock.json or\nnpm error npm-shrinkwrap.json with lockfileVersion >= 1. Run an install with npm@5 or\nnpm error later to generate a package-lock.json file, then try again.\nnpm error\nnpm error Clean install a project\nnpm error\nnpm error Usage:\nnpm error npm ci\nnpm error\nnpm error Options:\nnpm error [--install-strategy <hoisted|nested|shallow|linked>] [--legacy-bundling]\nnpm error [--global-style] [--omit <dev|optional|peer> [--omit <dev|optional|peer> ...]]\nnpm error [--include <prod|dev|optional|peer> [--include <prod|dev|optional|peer> ...]]\nnpm error [--strict-peer-deps] [--foreground-scripts] [--ignore-scripts] [--no-audit]\nnpm error [--no-bin-links] [--no-fund] [--dry-run]\nnpm error [-w|--workspace <workspace-name> [-w|--workspace <workspace-name> ...]]\nnpm error [-ws|--workspaces] [--include-workspace-root] [--install-links]\nnpm error\nnpm error aliases: clean-install, ic, install-clean, isntall-clean\nnpm error\nnpm error Run \"npm help ci\" for more info\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_660Z-debug-0.log"
+		},
+		"offline": {
+			"run": "npm install --offline no-such-package-kx",
+			"output": "npm error code ENOTCACHED\nnpm error request to https://registry.npmjs.org/no-such-package-kx failed: cache mode is 'only-if-cached' but no cached response is available.\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_664Z-debug-0.log"
+		},
+		"e404": {
+			"run": "npm install no-such-package-kx-000",
+			"output": "npm error code E404\nnpm error 404 Not Found - GET https://registry.npmjs.org/no-such-package-kx-000 - Not found\nnpm error 404\nnpm error 404  'no-such-package-kx-000@*' is not in this registry.\nnpm error 404\nnpm error 404 Note that you can also install from a\nnpm error 404 tarball, folder, http url, or git url.\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_660Z-debug-0.log"
+		},
+		"etarget": {
+			"run": "npm install react@99.99.99",
+			"output": "npm error code ETARGET\nnpm error notarget No matching version found for react@99.99.99.\nnpm error notarget In most cases you or one of your dependencies are requesting\nnpm error notarget a package version that doesn't exist.\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_758Z-debug-0.log"
+		},
+		"unknown-command": {
+			"run": "npm tset",
+			"output": "Unknown command: \"tset\"\n\n\nDid you mean this?\n  npm set # Set a value in the npm configuration\nTo see a list of supported npm commands, run:\n  npm help"
+		},
+		"eresolve": {
+			"files": {
+				"package.json": "{\"name\":\"s\",\"dependencies\":{\"react\":\"17.0.2\",\"react-dom\":\"18.2.0\"}}"
+			},
+			"run": "npm install --package-lock-only",
+			"output": "npm error code ERESOLVE\nnpm error ERESOLVE unable to resolve dependency tree\nnpm error\nnpm error While resolving: s@undefined\nnpm error Found: react@17.0.2\nnpm error node_modules/react\nnpm error   react@\"17.0.2\" from the root project\nnpm error\nnpm error Could not resolve dependency:\nnpm error peer react@\"^18.2.0\" from react-dom@18.2.0\nnpm error node_modules/react-dom\nnpm error   react-dom@\"18.2.0\" from the root project\nnpm error\nnpm error Fix the upstream dependency conflict, or retry\nnpm error this command with --force or --legacy-peer-deps\nnpm error to accept an incorrect (and potentially broken) dependency resolution.\nnpm error\nnpm error\nnpm error For a full report see:\nnpm error ~/.npm/_logs/2026-12-30T09_21_46_958Z-eresolve-report.txt\nnpm error A complete log of this run can be found in: ~/.npm/_logs/2026-12-30T09_21_46_958Z-debug-0.log"
+		}
+	}
+}

@@ -29,7 +29,8 @@ export interface HarnessBehavior {
 	 *  (nemotron adv-v10-plan-r6: 3 of 6 turns hit the 8000-token cap, two with nothing emitted). `plan`: turns while
 	 *  the facts-first plan is owed; `firstWrite`: turns after the plan until the first write lands; `afterEmpty`: the
 	 *  turn after one that emitted nothing at the cap, which also requires a tool call. Absent = the provider default. */
-	thinking?: { plan?: ReasoningEffort; firstWrite?: ReasoningEffort; afterEmpty?: ReasoningEffort; default?: ReasoningEffort; planOutputTokens?: number };
+	thinking?: { plan?: ReasoningEffort; firstWrite?: ReasoningEffort; afterEmpty?: ReasoningEffort; default?: ReasoningEffort; planOutputTokens?: number; stuck?: ReasoningEffort; stuckOutputTokens?: number };
+	// stuck: a turn after three failed tries at one build error (default low, capped at stuckOutputTokens, 6000); "none" turns it off.
 	// default: every other turn (after the first write). Without it the shape's own default goes out (OpenRouter Responses: medium).
 	// planOutputTokens: the output cap while the plan is owed. A plan names the work, about 1-3k tokens; effort alone
 	// did not bound it (nemotron adv-v10-plan-r9 T1: effort low, the whole 32k on reasoning, nothing sent).
@@ -80,7 +81,8 @@ export interface HarnessBehavior {
 	 *  where refusal text does not. A successful escape call (write, task tool,
 	 *  verification command) restores them. Opt-in per profile. */
 	hideRefusedTools?: boolean;
-	/** Hard per-run input-token budget: when spend since this loop instance
+	/** Hard per-run input-token budget (tokens the provider reused from its
+	 *  cache count a fifth): when spend since this loop instance
 	 *  started reaches it, the run pauses (reason `budget: …`) with a
 	 *  budget.ceiling note instead of auto-extending. A resume re-baselines the
 	 *  meter, granting another ceiling. For models that spin without converging

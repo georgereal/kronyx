@@ -56,7 +56,8 @@ export function unreadCollections(text: string): UnreadCollection[] {
 		if (!m || !param) return false;
 		const uses = [...code.slice(m.range.from + 1, m.range.to + 1).join("\n").matchAll(new RegExp(`\\b${param}\\b`, "g"))];
 		const after = code.slice(m.range.from + 1, m.range.to + 1).join("\n");
-		return uses.length > 0 && uses.every((u) => FILL.test(after.slice(u.index! + param.length)));
+		// `if (!seen.add(code))` reads the set through add's answer: a fill only as a statement of its own.
+		return uses.length > 0 && uses.every((u) => FILL.test(after.slice(u.index! + param.length)) && /(?:^|[;{}\n]|\belse)\s*$/.test(after.slice(0, u.index)));
 	};
 	const out: UnreadCollection[] = [];
 	for (let i = main.from + 1; i < main.to; i++) {
@@ -138,4 +139,20 @@ export function unreadLocals(text: string): UnreadLocal[] {
 		if (!read && fills.length) out.push({ name, declared: i + 1, filled: fills });
 	}
 	return out;
+}
+
+/** Calls `main` makes to a method of this file whose body holds no code: they do nothing. In adv-focus-r29 the
+ *  no-argument run called `processInput(…)`, emptied by a rewrite, and printed nothing for the whole run. */
+export function emptyCalls(path: string, text: string): string[] {
+	const code = blank(text).split("\n");
+	const mainAt = code.findIndex((l) => /\bpublic\s+static\s+void\s+main\s*\(/.test(l));
+	const main = mainAt < 0 ? undefined : bodyRange(code, mainAt);
+	if (!main) return [];
+	return code.flatMap((l, i) => {
+		const name = /^\s*(?:(?:public|private|protected|static|final)\s+)+void\s+(\w+)\s*\([^)]*\)\s*(?:throws[^{]*)?\{/.exec(l)?.[1];
+		const range = name && name !== "main" ? bodyRange(code, i) : undefined;
+		if (!range || code.slice(i, range.to + 1).join("\n").replace(/^[^{]*\{/, "").replace(/\}\s*$/, "").trim()) return [];
+		const at = code.findIndex((c, k) => k > main.from && k < main.to && new RegExp(`(?<![\\w.])${name}\\s*\\(`).test(c));
+		return at < 0 ? [] : [` In ${path.split("/").pop()}, \`main\` calls \`${name}(…)\` at line ${at + 1}, and that method (lines ${i + 1}-${range.to + 1}) holds no code, so the call does nothing. Write what it has to do, or call the code that does it.`];
+	});
 }

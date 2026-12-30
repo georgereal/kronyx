@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import type { StopPlan, StopValues } from "../types";
+import type { EmptyOrigin, StopPlan, StopValues } from "../types";
+import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 
 const SOURCE = String.raw`import com.sun.jdi.*;
 import com.sun.jdi.connect.*;
@@ -116,15 +117,35 @@ export function givingUpLines(text: string, output: string): number[] {
 	});
 }
 
+const LIBRARY = /^(?:java|javax|jdk|sun|com\.sun|org\.apache|org\.junit)\./;
+
+/** Where a run crashed: its stack trace says so for certain, so no message it printed before is taken for the end (nemotron
+ *  adv-focus-r35 T21-T22: `d != java.lang.Double` at line 75, and we named line 193, which prints the count of duplicates).
+ *  The innermost cause counts, and its first frame outside the libraries. */
+export function crashAt(file: string, output: string): { line?: number; thrown: string } | undefined {
+	const from = output.search(/^Exception in thread "/m);
+	if (from < 0) return undefined;
+	const trace = output.slice(from);
+	const parts = trace.split(/^(?=Caused by: )/m);
+	for (const part of [...parts].reverse()) {
+		const frame = [...part.matchAll(/^\s*at\s+([\w$.]+)\.[\w$<>]+\(([\w$]+\.java):(\d+)\)/gm)].find((m) => !LIBRARY.test(m[1]!));
+		if (!frame) continue;
+		const thrown = part.split("\n")[0]!.replace(/^Exception in thread "[^"]*" |^Caused by: /, "").trim();
+		return { thrown, ...(frame[2] === file.split("/").pop() ? { line: Number(frame[3]) } : {}) };
+	}
+	return { thrown: trace.split("\n")[0]!.replace(/^Exception in thread "[^"]*" /, "").trim() };
+}
+
 /** The command that runs a failing `java … Main args` again and stops where it gave up. Undefined when the command or
  *  the source gives nothing to stop at. */
 export async function stopPlan(command: string, text: string, output: string): Promise<StopPlan | undefined> {
 	const run = /(?:^|&&)\s*java\s+-(?:cp|classpath)\s+("[^"]+"|\S+)\s+([A-Za-z_][\w.]*)((?:\s+[\w./=:,+-]+)*)\s*(?:2>&1)?\s*$/.exec(command);
-	const lines = givingUpLines(text, output);
+	const crash = run && crashAt(`${run[2]!.split(".").pop()}.java`, output);
+	const lines = crash ? (crash.line ? [crash.line] : []) : givingUpLines(text, output);
 	if (!run || !lines.length) return undefined;
 	const dir = await classes();
 	if (!dir) return undefined;
-	return { command: `java -cp "${dir}" KronyxStop ${run[1]} ${run[2]} "${run[3]!.trim()}" ${lines.join(",")}` };
+	return { command: `java -cp "${dir}" KronyxStop ${run[1]} ${run[2]} "${run[3]!.trim()}" ${lines.join(",")}`, ...(crash ? { thrown: crash.thrown } : {}) };
 }
 
 /** What the stopped run said: the line, the method and the variables, the ones declared last first. */
@@ -133,4 +154,37 @@ export function readStop(output: string): StopValues | undefined {
 	if (!at) return undefined;
 	const values = [...output.matchAll(/^KRONYX_VAR\t(\w+)\t(.*)$/gm)].map((m) => ({ name: m[1]!, value: m[2]! })).reverse();
 	return values.length ? { line: Number(at[1]), method: at[2]!, values: values.slice(0, 8) } : undefined;
+}
+
+const nameOf = (p: string) => p.split("/").pop()!.replace(/\.java$/, "");
+
+/** The empty value the run gave up on, and where it came from. `if (result.rows.isEmpty()) System.exit(2)` is right to
+ *  exit: the rows were lost in the method `result` came from (nemotron adv-focus-r24 T16-T19: told to change the lines
+ *  above the exit, it rewrote `main` while the reader dropped what it had read). */
+export function emptyOrigin(files: ReadonlyArray<{ path: string; text: string }>, at: { path: string; line: number; values: StopValues["values"] }): EmptyOrigin | undefined {
+	const own = files.find((f) => f.path === at.path);
+	if (!own) return undefined;
+	const code = blankStringsAndComments(own.text).split("\n");
+	// The condition that led to the line, on it or just above.
+	let test = "";
+	for (let i = at.line - 1; i >= Math.max(0, at.line - 4) && !test; i--) test = /\bif\s*\((.*)/.exec(code[i] ?? "")?.[1] ?? "";
+	for (const v of at.values) {
+		const field = v.value === "empty" ? "" : /[{ ](\w+)=empty\b/.exec(v.value)?.[1];
+		if (field === undefined || !new RegExp(`\\b${v.name}\\b${field ? `\\s*\\.\\s*(?:get)?${field}\\b` : ""}`, "i").test(test)) continue;
+		for (let i = at.line - 1; i >= 0; i--) {
+			const set = new RegExp(`\\b${v.name}\\s*=(?!=)\\s*(.*)`).exec(code[i]!);
+			if (!set) continue;
+			const name = field ? `${v.name}.${field}` : v.name;
+			const call = /^(?:(\w+)\s*\.\s*)?([a-z]\w*)\s*\(/.exec(set[1]!);
+			if (call) {
+				const home = !call[1] ? own : files.find((f) => nameOf(f.path) === call[1]);
+				const declared = home ? blankStringsAndComments(home.text).split("\n").findIndex((l) => new RegExp(`^\\s*(?:(?:public|protected|private|static|final|synchronized)\\s+)*[\\w<>\\[\\],.?\\s]+\\s${call[2]}\\s*\\(`).test(l) && !/^\s*(?:return|throw|new|else)\b/.test(l)) : -1;
+				return home && declared >= 0 ? { name, line: i + 1, call: `${call[1] ? `${call[1]}.` : ""}${call[2]}`, path: home.path, declared: declared + 1 } : undefined;
+			}
+			if (field || !/^new\b/.test(set[1]!)) return undefined;
+			const fills = code.flatMap((l, n) => (n < at.line && new RegExp(`\\b${v.name}\\s*\\.\\s*(?:add|addAll|put|putAll)\\s*\\(`).test(l) ? [n + 1] : []));
+			return fills.length ? { name, line: i + 1, fills } : undefined;
+		}
+	}
+	return undefined;
 }

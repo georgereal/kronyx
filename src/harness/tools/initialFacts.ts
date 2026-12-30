@@ -15,9 +15,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { stripComments } from "../../languages/java/javaSource";
-import { LANGUAGES, languageOf, runProgramCommand } from "../../languages";
-import { mainClass } from "../../languages/java/program";
+import { entryFile, languageOf, projectFacts, runProgramCommand, sourceName } from "../../languages";
+import { TOOLS } from "../../languages/tools";
+import { testFileFor } from "../planning/planChecks";
+import { detectProjectTestCommand } from "./projectTest";
+import { isTestPath } from "./requirementCheck";
 import { workspaceFiles } from "./pathResolve";
 
 export interface InitialFactsInput {
@@ -60,7 +62,6 @@ const SOURCE_FILE = /\.(?:java|kt|scala|groovy|ts|tsx|js|jsx|mjs|cjs|py|go|rs|cs
 const DATA_FILE = /\.(?:csv|tsv)$/i;
 const BINARY_DATA = /\.(?:xlsx|xls|ods|parquet|pdf)$/i;
 const LOCK_FILE = /(?:^|\/)(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|poetry\.lock|Cargo\.lock|go\.sum)$/;
-const isTestPath = (p: string): boolean => /(^|\/)(test|tests|__tests__)\//.test(p) || /(Test|Tests|IT)\.java$|\.(?:test|spec)\.[jt]sx?$|(^|\/)test_[^/]+\.py$/.test(p);
 
 const read = (root: string, rel: string): string | undefined => {
 	try {
@@ -130,33 +131,11 @@ export function fileListing(root: string, files: readonly string[]): string {
 	return `${lines.join("\n")}\n[${kept.length} files in all; directories with many files are collapsed]`;
 }
 
-/** Maven/npm/gradle facts: language level, dependencies with versions, test framework, plugins and the main class. */
-export function buildFacts(root: string): { text?: string; command?: string } {
-	for (const l of LANGUAGES) {
-		const facts = l.project?.facts(root);
-		if (facts) return facts;
-	}
-	const pkg = read(root, "package.json");
-	if (pkg) {
-		try {
-			const j = JSON.parse(pkg) as { scripts?: Record<string, string>; dependencies?: Record<string, string>; devDependencies?: Record<string, string>; type?: string };
-			const deps = Object.entries({ ...j.dependencies, ...j.devDependencies }).map(([k, v]) => `${k}@${v}`);
-			const scripts = Object.entries(j.scripts ?? {}).map(([k, v]) => `${k}: ${v}`);
-			return {
-				text: [`Node project${j.type ? ` (type: ${j.type})` : ""}.`, ...(scripts.length ? [`Scripts: ${scripts.join("; ")}`] : []), ...(deps.length ? [`Dependencies: ${deps.slice(0, 40).join(", ")}`] : [])].join("\n"),
-				...(j.scripts?.test ? { command: "npm test" } : {}),
-			};
-		} catch {
-			return {};
-		}
-	}
-	const gradle = read(root, "build.gradle") ?? read(root, "build.gradle.kts");
-	if (gradle) {
-		const deps = [...gradle.matchAll(/^\s*(implementation|api|testImplementation|testRuntimeOnly)\s*\(?\s*["']([^"']+)["']/gm)].map((m) => `${m[2]} (${m[1]})`);
-		const wrapper = existsSync(path.join(root, "gradlew"));
-		return { text: [`Gradle project${wrapper ? " (./gradlew wrapper present)" : ""}.`, ...(deps.length ? [`Dependencies: ${deps.join(", ")}`] : [])].join("\n"), command: `${wrapper ? "./gradlew" : "gradle"} test` };
-	}
-	return {};
+/** What the project's build file says, and the command that runs its tests. */
+export function buildFacts(root: string, files: readonly string[] = workspaceFiles(root)): { text?: string; command?: string } {
+	const facts = projectFacts(root, files);
+	const command = facts?.command || detectProjectTestCommand(root);
+	return { ...(facts ? { text: facts.text } : {}), ...(command ? { command } : {}) };
 }
 
 /** Identifiers the request names: `Foo`, `Foo.BAR`, `foo.csv`, `ExcelReader`. */
@@ -179,6 +158,8 @@ export function coreFiles(root: string, files: readonly string[], request: strin
 	};
 	for (const f of sources) if (names.has(stem(f)) || names.has(path.basename(f))) add(f);
 	for (const p of protectedPaths) if (files.includes(p)) add(p);
+	const program = entryFile(root, files);
+	if (program) add(program);
 	for (const f of sources) {
 		if (isTestPath(f)) continue;
 		const text = read(root, f);
@@ -189,7 +170,7 @@ export function coreFiles(root: string, files: readonly string[], request: strin
 	for (const f of direct) {
 		const text = read(root, f);
 		if (!text) continue;
-		const code = f.endsWith(".java") ? stripComments(text) : text;
+		const code = languageOf(f)?.withoutComments?.(text) ?? text;
 		for (const other of sources) {
 			if (other === f || chosen.includes(other) || isTestPath(other)) continue;
 			if (new RegExp(`\\b${stem(other).replace(/[$]/g, "\\$")}\\b`).test(code)) add(other);
@@ -228,8 +209,9 @@ export function testStructure(root: string, files: readonly string[]): string | 
 			blocks.push(`${f}: tests ${named.length ? named.map((n) => `"${n}"`).join(", ") : "(none found)"}`);
 		}
 	}
-	const dir = tests[0]!.includes("src/test/java/") ? tests[0]!.slice(0, tests[0]!.lastIndexOf("/") + 1) : undefined;
-	return `${blocks.join("\n")}${dir ? `\nNew tests in the same package go in ${dir}.` : ""}`;
+	const dir = tests[0]!.slice(0, tests[0]!.lastIndexOf("/") + 1);
+	const packaged = /(?:^|\/)src\/test\/\w+\//.test(dir);
+	return `${blocks.join("\n")}${packaged ? `\nNew tests in the same package go in ${dir}.` : dir && tests.length > 1 && tests.every((t) => t.slice(0, t.lastIndexOf("/") + 1) === dir) ? `\nNew tests go in ${dir}.` : ""}`;
 }
 
 /** What each must-stay-unchanged file gives other code, as its language reads it. */
@@ -337,11 +319,11 @@ function scanData(root: string, files: readonly string[], request: string): { te
 export function defaultInput(root: string, files: readonly string[]): { path: string; exists: boolean; file: string; line: number } | undefined {
 	const found: Array<{ path: string; file: string; line: number; named: boolean }> = [];
 	for (const f of files) {
-		if (!f.endsWith(".java") || isTestPath(f)) continue;
+		if (!languageOf(f) || isTestPath(f)) continue;
 		const lines = (read(root, f) ?? "").split("\n");
 		lines.forEach((l, i) => {
-			if (/^\s*(?:\/\/|\*)/.test(l)) return;
-			for (const m of l.matchAll(/"([^"\s]+\.(?:xlsx|xls|csv|tsv|json))"/gi)) found.push({ path: m[1]!, file: f, line: i + 1, named: /default/i.test(l) });
+			if (/^\s*(?:\/\/|\*|#)/.test(l)) return;
+			for (const m of l.matchAll(/["']([^"'\s]+\.(?:xlsx|xls|csv|tsv|json))["']/gi)) found.push({ path: m[1]!, file: f, line: i + 1, named: /default/i.test(l) });
 		});
 	}
 	const pick = found.find((x) => x.named) ?? (new Set(found.map((x) => x.path)).size === 1 ? found[0] : undefined);
@@ -362,10 +344,9 @@ export function runsWithoutArgs(command: string, main: string): boolean {
 export function checkExample(root: string, files: readonly string[], request: string, covers = "r1"): string {
 	const run = runProgramCommand(root, files);
 	const bad = scanData(root, files, request).malformed;
-	const tests = files.filter((f) => isTestPath(f) && f.endsWith(".java"));
-	const testDir = tests[0] ? tests[0].slice(0, tests[0].lastIndexOf("/") + 1) : "src/test/java/";
-	const main = run ? mainClass(root, files) : undefined;
-	const testClass = `${main ? main.split(".").pop() : "Main"}Test`;
+	const program = run ? entryFile(root, files) : undefined;
+	const testFile = testFileFor(program) ?? files.find((f) => isTestPath(f) && languageOf(f)) ?? "<test file>";
+	const name = program && sourceName(program);
 	const runCheck = run && bad
 		? { kind: "run", command: `${run} ${bad.file}`, expect: [bad.value] }
 		: { kind: "run", command: run ? `${run} <input>` : "<command that runs the program on an input>", expect: ["<text the output must contain>"] };
@@ -373,15 +354,15 @@ export function checkExample(root: string, files: readonly string[], request: st
 		id: "t1",
 		title: bad ? "Skip rows whose size cannot be parsed" : "Deliver one requirement",
 		covers: [covers],
-		checks: [runCheck, { kind: "test", file: `${testDir}${testClass}.java`, name: `${testClass}#skipsMalformedRow` }],
-		acceptance: { kind: "command", command: existsSync(path.join(root, "pom.xml")) ? "mvn -q test" : "<test command>" },
-		steps: [{ id: "s1", text: `Edit ${main ? `${main.split(".").pop()}.java` : "the source"} to do it` }],
+		checks: [runCheck, { kind: "test", file: testFile, name: /^[A-Z]\w*$/.test(sourceName(testFile) ?? "") ? `${sourceName(testFile)}#skipsMalformedRow` : "*" }],
+		acceptance: { kind: "command", command: detectProjectTestCommand(root) ?? "<test command>" },
+		steps: [{ id: "s1", text: `Edit ${name ? path.basename(program!) : "the source"} to do it` }],
 	};
 	return JSON.stringify(task);
 }
 
 /** About 10–15 lines of environment, measured by running commands (a Mac may have GNU tools installed). */
-export function environmentFacts(root: string, where?: string, javaProject = false, deps: readonly string[] = []): string {
+export function environmentFacts(root: string, where?: string, project?: { tools: readonly string[]; lines: readonly string[] }): string {
 	const lines: string[] = [];
 	lines.push(`Runs on: ${where ?? "the user's machine"}; ${os.platform()} ${os.release()} (${os.arch()}).`);
 	const shell = process.env.SHELL ? path.basename(process.env.SHELL) : process.platform === "win32" ? "PowerShell/cmd" : "sh";
@@ -389,10 +370,7 @@ export function environmentFacts(root: string, where?: string, javaProject = fal
 	const tools: string[] = [];
 	const java = probe("java", ["-version"], root)?.split("\n")[0];
 	if (java) tools.push(java);
-	if (javaProject) {
-		const mvn = probe("mvn", ["-v"], root)?.split("\n")[0];
-		if (mvn) tools.push(mvn.replace(/\s*\(.*\)\s*$/, ""));
-	}
+	tools.push(...(project?.tools ?? []));
 	const node = probe("node", ["-v"], root);
 	if (node) tools.push(`node ${node}`);
 	const py = probe("python3", ["--version"], root);
@@ -406,14 +384,7 @@ export function environmentFacts(root: string, where?: string, javaProject = fal
 		if (probe("which", ["python"], root) === undefined && py) absent.push("`python` is missing; use `python3`");
 	}
 	if (absent.length) lines.push(`Differences: ${absent.join("; ")}.`);
-	if (javaProject) {
-		const repo = path.join(os.homedir(), ".m2", "repository");
-		const resolved = deps.filter((d) => {
-			const [g, a, v] = d.split(":");
-			return !!g && !!a && !!v && !v.startsWith("${") && existsSync(path.join(repo, ...g.split("."), a, v.replace(/\s.*$/, "")));
-		});
-		if (deps.length) lines.push(resolved.length === deps.length ? `Dependencies: all ${deps.length} are in the local ~/.m2, so the build works offline.` : `Dependencies: ${resolved.length} of ${deps.length} are in the local ~/.m2; the rest need a download.`);
-	}
+	lines.push(...(project?.lines ?? []));
 	if (!process.env.DISPLAY && os.platform() === "linux") lines.push("No display: GUI code needs a headless mode (for Qt, QT_QPA_PLATFORM=offscreen).");
 	return lines.join("\n");
 }
@@ -441,7 +412,8 @@ export function gatherInitialFacts(input: InitialFactsInput): InitialFacts | und
 	const guide = readme ? readmeSections(readme) : undefined;
 	if (guide) sections.push(`README (build, run and usage sections):\n${guide}`);
 	sections.push(`Files:\n${fileListing(root, files)}`);
-	const build = buildFacts(root);
+	const project = projectFacts(root, files);
+	const build = buildFacts(root, files);
 	const run = runProgramCommand(root, files);
 	const fallback = run ? defaultInput(root, files) : undefined;
 	// Its rows, when the harness can read it (csv, or the first sheet of an xlsx), so a no-argument check is planned on facts.
@@ -459,8 +431,7 @@ export function gatherInitialFacts(input: InitialFactsInput): InitialFacts | und
 	// "512KB" and the literal "[reponame]" where ExcelReader prints "[alpha](…),alpha,512.00 KB").
 	const printed = printedRowsFacts(root, rowFormatSources(files, input.protectedPaths ?? []), requestDataFiles(files, request));
 	if (printed) sections.push(`How rows print today:\n${printed}`);
-	const pomDeps = build.text ? (/^Dependencies: (.+)$/m.exec(build.text)?.[1] ?? "").split(", ").filter(Boolean).map((d) => d.replace(/\s\(.*\)$/, "")) : [];
-	sections.push(`Environment:\n${environmentFacts(root, input.where, existsSync(path.join(root, "pom.xml")), pomDeps)}`);
+	sections.push(`Environment:\n${environmentFacts(root, input.where, project?.environment)}`);
 	// Core files take what the rest leaves: whole while they fit, then signatures.
 	const protectedSet = new Set(input.protectedPaths ?? []);
 	const used = sections.join("\n\n").length;
@@ -483,7 +454,7 @@ export function gatherInitialFacts(input: InitialFactsInput): InitialFacts | und
 	const coreStems = new Set(core.map(stem));
 	const supporting = [
 		...files.filter((f) => isTestPath(f) && SOURCE_FILE.test(f) && coreStems.has(stem(f).replace(/(?:Tests?|IT)$|^test_|\.(?:test|spec)$/g, ""))),
-		...["pom.xml", "build.gradle", "build.gradle.kts", "package.json"].filter((f) => files.includes(f)),
+		...new Set(TOOLS.flatMap((t) => t.files ?? []).filter((f) => !isTestPath(f) && !languageOf(f) && files.includes(f))),
 	];
 	for (const f of supporting) {
 		if (factsFiles.some((x) => x.path === f)) continue;

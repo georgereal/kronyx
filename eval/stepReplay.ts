@@ -23,6 +23,7 @@
  * A call the recording refused never ran, so it has no real output; the replay says so rather than
  * inventing one — except writes, which execute for real in the fixture copy.
  */
+import { RECAP_SYSTEM } from "../src/context/adapters/harnessRecap";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -435,7 +436,8 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 		const model: ModelPort = {
 			async complete(req: ModelRequest): Promise<ModelResponse> {
 				if (req.system.startsWith(PLANNER_SYSTEM)) return { text: plan, toolCalls: [] };
-				if (!req.tools.length) return { text: recaps.shift() ?? "Recap unavailable in replay.", toolCalls: [] };
+				// A plan turn offers no tools either: its recorded reply is a turn of the model.
+				if (req.system === RECAP_SYSTEM) return { text: recaps.shift() ?? "Recap unavailable in replay.", toolCalls: [] };
 				if (stopped || (next > start && (await diverged())) || next >= Math.min(turns.length, opts.to ?? turns.length)) {
 					stopped = true;
 					abort.abort();

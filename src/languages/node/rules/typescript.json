@@ -1,0 +1,705 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "The TypeScript compiler: its command, and what its messages mean.",
+	"tool": {
+		"id": "tsc",
+		"name": "TypeScript",
+		"files": [
+			"tsconfig.json"
+		],
+		"programs": [
+			"tsc",
+			"eslint"
+		],
+		"compile": "npx tsc --noEmit -p .",
+		"compiles": [
+			".ts",
+			".tsx",
+			".mts",
+			".cts"
+		],
+		"always": [
+			{
+				"program": "tsc",
+				"why": "tsc typechecks even without an explicit goal word"
+			},
+			{
+				"program": "eslint",
+				"why": "eslint validates lint correctness"
+			}
+		],
+		"compileNeeds": "node_modules/.bin/tsc",
+		"reads": {
+			"error": [
+				"(?m)^(?<path>[^\\s(:]+)\\((?<line>\\d+),(?<column>\\d+)\\): error (?<code>TS\\d+): (?<message>.*(?:\\n[ \\t]+\\S.*)*)$",
+				"(?m)^(?<path>[^\\s(:]+):(?<line>\\d+):(?<column>\\d+) - error (?<code>TS\\d+): (?<message>.*(?:\\n[ \\t]+\\S.*)*)$"
+			]
+		}
+	},
+	"compile": [
+		{
+			"name": "TS2552",
+			"when": "Cannot find name '([^']+)'\\. Did you mean '([^']+)'",
+			"say": "Nothing is called {1|code}; the closest name is {2|code}."
+		},
+		{
+			"name": "TS2304",
+			"when": "Cannot find (?:name|namespace) '([^']+)'",
+			"say": "{1|code} is not declared or imported here. Import it, or correct its name."
+		},
+		{
+			"name": "TS2503",
+			"when": "Cannot find (?:name|namespace) '([^']+)'",
+			"say": "{1|code} is not declared or imported here. Import it, or correct its name."
+		},
+		{
+			"name": "TS2593",
+			"when": "Cannot find name '([^']+)'",
+			"say": "{1|code} is not known: the test functions have to be imported, as the project's other tests do (`import { {1} } from \"vitest\"` or `\"node:test\"`), or the test tool's types be named under `types` in `tsconfig.json`."
+		},
+		{
+			"name": "TS2582",
+			"when": "Cannot find name '([^']+)'",
+			"say": "{1|code} is not known: the test functions have to be imported, as the project's other tests do (`import { {1} } from \"vitest\"` or `\"node:test\"`), or the test tool's types be named under `types` in `tsconfig.json`."
+		},
+		{
+			"name": "TS2580",
+			"when": "Cannot find name '([^']+)'",
+			"say": "{1|code} belongs to Node, whose types are missing: `@types/node` has to be installed and named under `types` in `tsconfig.json`. In an ES module write `import` in place of `require`."
+		},
+		{
+			"name": "TS2591",
+			"when": "Cannot find name '([^']+)'",
+			"say": "{1|code} belongs to Node, whose types are missing: `@types/node` has to be installed and named under `types` in `tsconfig.json`. In an ES module write `import` in place of `require`."
+		},
+		{
+			"name": "TS2584",
+			"when": "Cannot find name '([^']+)'",
+			"say": "{1|code} belongs to the browser. Add `\"dom\"` to `lib` in `tsconfig.json` if this code runs there.",
+			"example": "Cannot find name 'document'. Do you need to change your target library? Try changing the 'lib' compiler option to include 'dom'."
+		},
+		{
+			"name": "TS2307",
+			"when": "Cannot find module '(\\.[^']*)'",
+			"say": "There is no file {1|code}. The path is seen from the file it stands in."
+		},
+		{
+			"name": "TS2792",
+			"when": "Cannot find module '(\\.[^']*)'",
+			"say": "There is no file {1|code}. The path is seen from the file it stands in."
+		},
+		{
+			"name": "TS2307",
+			"when": "Cannot find module '([^']+)'",
+			"say": "The package {1|code} is not installed or has no types. The project's own file is written with `./` in front."
+		},
+		{
+			"name": "TS2792",
+			"when": "Cannot find module '([^']+)'",
+			"say": "The package {1|code} is not installed or has no types. The project's own file is written with `./` in front."
+		},
+		{
+			"name": "TS2305",
+			"when": "Module '\"([^']+)\"' has no exported member '([^']+)'",
+			"say": "{1|code} exports nothing called {2|code}. Look at what that file exports, or add `export` to the declaration there."
+		},
+		{
+			"name": "TS2614",
+			"when": "Module '\"([^']+)\"' has no exported member '([^']+)'",
+			"say": "{1|code} exports nothing called {2|code}. Look at what that file exports, or add `export` to the declaration there."
+		},
+		{
+			"name": "TS2724",
+			"when": "'\"([^']+)\"' has no exported member named '([^']+)'\\. Did you mean '([^']+)'",
+			"say": "{1|code} exports {3|code}, not {2|code}.",
+			"example": "'\"./helper.js\"' has no exported member named 'sizes'. Did you mean 'size'?"
+		},
+		{
+			"name": "TS1192",
+			"when": "Module '\"([^']+)\"' has no default export",
+			"say": "{1|code} has no default export. Import by name: `import { … } from \"…\"`."
+		},
+		{
+			"name": "TS2613",
+			"when": "Module '\"([^']+)\"' has no default export",
+			"say": "{1|code} has no default export. Import by name: `import { … } from \"…\"`."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type 'null' is not assignable to type '([^']+)'",
+			"say": "The type {1|code} does not allow `null`. Give a real value, or declare the type as `{1} | null` and handle `null` where it is read."
+		},
+		{
+			"name": "TS2322",
+			"when": "(?:Type|Argument of type) '([^']*\\bundefined)' is not assignable to (?:type|parameter of type) '([^']+)'",
+			"say": "The value may be `undefined`, and {2|code} does not allow that. Test it first (`if (x === undefined) …`) or give a default (`x ?? …`)."
+		},
+		{
+			"name": "TS2345",
+			"when": "(?:Type|Argument of type) '([^']*\\bundefined)' is not assignable to (?:type|parameter of type) '([^']+)'",
+			"say": "The value may be `undefined`, and {2|code} does not allow that. Test it first (`if (x === undefined) …`) or give a default (`x ?? …`)."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type '(Promise<[^']+>)' is not assignable to type '([^']+)'",
+			"say": "The value is a promise. Put `await` in front of the call; the function around it has to be `async`."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type '([^']+)' is not assignable to type '\\1\\[\\]'",
+			"say": "A list of {1|code} is needed and one {1|code} is given: write `[value]`."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type '(\"[^']*\")' is not assignable to type '([^']+)'",
+			"say": "{1|code} is none of the texts {2|code} allows. Use one of those, or add this one to the type."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type 'string' is not assignable to type '([^']+)'",
+			"say": [
+				{
+					"if": {
+						"1": "^number$"
+					},
+					"say": "A text is given where a number is needed: `Number(text)`."
+				},
+				{
+					"say": "A text is given where {1|code} is needed. If the type is a list of fixed texts, declare the value with that type (`const x: {1} = …`) or write `as const` behind it."
+				}
+			]
+		},
+		{
+			"name": "TS2322",
+			"when": "Type '([^']+)' is not assignable to type '([^']+)'",
+			"say": "The value is of type {1|code} and {2|code} is needed. Convert the value, or correct the declared type if that is the wrong one.",
+			"example": "Type 'number' is not assignable to type 'string'."
+		},
+		{
+			"name": "TS2345",
+			"when": "Argument of type '([^']+)' is not assignable to parameter of type '([^']+)'",
+			"say": "The function takes {2|code} here and gets {1|code}. Convert the value, or change the parameter's type where the function is declared."
+		},
+		{
+			"name": "TS2551",
+			"when": "Property '([^']+)' does not exist on type '([^']+)'\\. Did you mean '([^']+)'",
+			"say": "The type has no {1|code}; the closest name is {3|code}."
+		},
+		{
+			"name": "TS2339",
+			"when": "Property '([^']+)' does not exist on type '(never)'",
+			"say": "At this line nothing is left the value could be. The tests above it exclude every type, or a list was declared as `[]` without one: `const x: T[] = []`.",
+			"example": "Property 'a' does not exist on type 'never'."
+		},
+		{
+			"name": "TS2339",
+			"when": "Property '([^']+)' does not exist on type '(\\{\\}|unknown|object)'",
+			"say": "The compiler does not know what the value holds. Declare its type, or test it first: `if (\"{1}\" in value)`."
+		},
+		{
+			"name": "TS2339",
+			"when": "Property '([^']+)' does not exist on type '([^']+)'\\.\\n\\s+Property",
+			"say": "Only some of the types in {2|code} have {1|code}. Find out which one it is first (`typeof x === …`, `\"{1}\" in x`)."
+		},
+		{
+			"name": "TS2339",
+			"when": "Property '([^']+)' does not exist on type '([^']+)'",
+			"say": "The type {2|code} has no {1|code}. Correct the name, or add it to the type's declaration."
+		},
+		{
+			"name": "TS2531",
+			"when": "(?:'([^']+)' is|Object is) possibly 'null'",
+			"say": "The value may be `null` here. Test it first; `?.` reads on only when it is there. `!` only silences the message."
+		},
+		{
+			"name": "TS18047",
+			"when": "(?:'([^']+)' is|Object is) possibly 'null'",
+			"say": "The value may be `null` here. Test it first; `?.` reads on only when it is there. `!` only silences the message."
+		},
+		{
+			"name": "TS2532",
+			"when": "(?:'([^']+)' is|Object is) possibly 'undefined'",
+			"say": "The value may be `undefined` here: an element of a list or an optional field. Test it first, or give a default (`x ?? …`). `!` only silences the message."
+		},
+		{
+			"name": "TS18048",
+			"when": "(?:'([^']+)' is|Object is) possibly 'undefined'",
+			"say": "The value may be `undefined` here: an element of a list or an optional field. Test it first, or give a default (`x ?? …`). `!` only silences the message."
+		},
+		{
+			"name": "TS18046",
+			"when": "(?:'([^']+)' is of type|Object is of type) 'unknown'",
+			"say": "The value's type is not known (what `catch` gives always is). Test it first: `if (e instanceof Error)`."
+		},
+		{
+			"name": "TS2571",
+			"when": "(?:'([^']+)' is of type|Object is of type) 'unknown'",
+			"say": "The value's type is not known (what `catch` gives always is). Test it first: `if (e instanceof Error)`."
+		},
+		{
+			"name": "TS2554",
+			"when": "Expected (?:at least )?([\\d-]+) arguments?, but got (\\d+)",
+			"say": "The function takes {1} argument{1|s} and gets {2}. Correct the call, or the declaration; a parameter that may be left out is written `name?: type`."
+		},
+		{
+			"name": "TS2555",
+			"when": "Expected (?:at least )?([\\d-]+) arguments?, but got (\\d+)",
+			"say": "The function takes {1} argument{1|s} and gets {2}. Correct the call, or the declaration; a parameter that may be left out is written `name?: type`."
+		},
+		{
+			"name": "TS7006",
+			"when": "(?:Parameter|Binding element|Variable) '([^']+)' implicitly has an '([^']+)' type",
+			"say": "{1|code} needs a type: write it behind the name (`{1}: string`). For a parameter taken apart, the type goes behind the braces."
+		},
+		{
+			"name": "TS7031",
+			"when": "(?:Parameter|Binding element|Variable) '([^']+)' implicitly has an '([^']+)' type",
+			"say": "{1|code} needs a type: write it behind the name (`{1}: string`). For a parameter taken apart, the type goes behind the braces."
+		},
+		{
+			"name": "TS7005",
+			"when": "(?:Parameter|Binding element|Variable) '([^']+)' implicitly has an '([^']+)' type",
+			"say": "{1|code} needs a type: write it behind the name (`{1}: string`). For a parameter taken apart, the type goes behind the braces."
+		},
+		{
+			"name": "TS7034",
+			"when": "(?:Parameter|Binding element|Variable) '([^']+)' implicitly has an '([^']+)' type",
+			"say": "{1|code} needs a type: write it behind the name (`{1}: string`). For a parameter taken apart, the type goes behind the braces."
+		},
+		{
+			"name": "TS7053",
+			"when": "expression of type '([^']+)' can't be used to index type '([^']+)'",
+			"say": "{2|code} has fixed names, and {1|code} could be any. Declare the object as `Record<string, …>`, or the key as `keyof typeof obj`."
+		},
+		{
+			"name": "TS7016",
+			"when": "Could not find a declaration file for module '([^']+)'",
+			"say": "{1|code} is JavaScript without types. Add a file `{1}.d.ts` beside it, or set `allowJs` in `tsconfig.json`; a package has its types in `@types/…`."
+		},
+		{
+			"name": "TS7009",
+			"say": "A plain function cannot be used with `new` here. Make it a `class`, or call it without `new`."
+		},
+		{
+			"name": "TS2741",
+			"when": "Property '([^']+)' is missing in type",
+			"say": "The object lacks {1|code}. Add it, or declare it as optional (`{1}?:`) where the type is declared."
+		},
+		{
+			"name": "TS2739",
+			"when": "missing the following properties from type '[^]*?': (.+)",
+			"say": "The object lacks {1}. Add them, or declare them as optional where the type is declared."
+		},
+		{
+			"name": "TS2740",
+			"when": "missing the following properties from type '[^]*?': (.+)",
+			"say": "The object lacks {1}. Add them, or declare them as optional where the type is declared."
+		},
+		{
+			"name": "TS2353",
+			"when": "'([^']+)' does not exist in type",
+			"say": "The type has no field {1|code}. Take it out, correct its name, or add it to the type's declaration."
+		},
+		{
+			"name": "TS2561",
+			"when": "'([^']+)' does not exist in type '[^]*'\\. Did you mean to write '([^']+)'",
+			"say": "The field is called {2|code}, not {1|code}."
+		},
+		{
+			"name": "TS2355",
+			"say": "One way through the function ends without `return`. Return a value there, or throw; or let the return type include `undefined`."
+		},
+		{
+			"name": "TS2366",
+			"say": "One way through the function ends without `return`. Return a value there, or throw; or let the return type include `undefined`."
+		},
+		{
+			"name": "TS7030",
+			"say": "One way through the function ends without `return`. Return a value there, or throw; or let the return type include `undefined`."
+		},
+		{
+			"name": "TS2564",
+			"when": "Property '([^']+)' has no initializer",
+			"say": "{1|code} has no value when the object is made. Set it at its declaration or in the constructor, or declare it as `{1}?:`."
+		},
+		{
+			"name": "TS2420",
+			"when": "Class '([^']+)' incorrectly implements interface '([^']+)'[^]*?Property '([^']+)' is missing",
+			"say": "{1|code} says it implements {2|code} but has no {3|code}. Add it."
+		},
+		{
+			"name": "TS2720",
+			"when": "Class '([^']+)' incorrectly implements interface '([^']+)'[^]*?Property '([^']+)' is missing",
+			"say": "{1|code} says it implements {2|code} but has no {3|code}. Add it."
+		},
+		{
+			"name": "TS2420",
+			"when": "Class '([^']+)' incorrectly implements interface '([^']+)'",
+			"say": "A member of {1|code} has another type than in {2|code}; the lines below name it.",
+			"example": "Class 'A' incorrectly implements interface 'I'.\n  Types of property 'go' are incompatible."
+		},
+		{
+			"name": "TS2720",
+			"when": "Class '([^']+)' incorrectly implements interface '([^']+)'",
+			"say": "A member of {1|code} has another type than in {2|code}; the lines below name it."
+		},
+		{
+			"name": "TS2515",
+			"when": "does not implement inherited abstract member '?(\\w+)'? from class '([^']+)'",
+			"say": "The class has to define {1|code}, which {2|code} leaves open."
+		},
+		{
+			"name": "TS2654",
+			"when": "does not implement inherited abstract member '?(\\w+)'? from class '([^']+)'",
+			"say": "The class has to define {1|code}, which {2|code} leaves open."
+		},
+		{
+			"name": "TS2511",
+			"say": "An abstract class cannot be made with `new`. Use a subclass."
+		},
+		{
+			"name": "TS2416",
+			"when": "Property '([^']+)' in type '([^']+)' is not assignable to the same property in base type '([^']+)'",
+			"say": "{1|code} has another type in {2|code} than in {3|code}. Give it the parameters and return type it has there."
+		},
+		{
+			"name": "TS2341",
+			"when": "Property '([^']+)' is private and only accessible within class '([^']+)'",
+			"say": "{1|code} is private to {2|code}. Use one of the class's public methods, or add one that returns it."
+		},
+		{
+			"name": "TS2445",
+			"when": "Property '([^']+)' is protected",
+			"say": "{1|code} can be used only in its class and subclasses. Use a public method, or add one."
+		},
+		{
+			"name": "TS2540",
+			"when": "Cannot assign to '([^']+)' because it is a read-only property",
+			"say": "{1|code} is `readonly`. Make a changed copy: `{ ...obj, {1}: value }`."
+		},
+		{
+			"name": "TS2588",
+			"when": "Cannot assign to '([^']+)' because it is a constant",
+			"say": "{1|code} is declared with `const` and gets another value here. Declare it with `let`."
+		},
+		{
+			"name": "TS2451",
+			"when": "(?:Cannot redeclare block-scoped variable|Duplicate identifier) '([^']+)'",
+			"say": "{1|code} is declared twice. Delete one, or give it another name. A file without `import` or `export` shares its names with the others: add `export {}`."
+		},
+		{
+			"name": "TS2300",
+			"when": "(?:Cannot redeclare block-scoped variable|Duplicate identifier) '([^']+)'",
+			"say": "{1|code} is declared twice. Delete one, or give it another name. A file without `import` or `export` shares its names with the others: add `export {}`."
+		},
+		{
+			"name": "TS2349",
+			"when": "This expression is not callable\\.\\n\\s+Not all constituents",
+			"say": "Only one of the value's types is a function. Test it first: `if (typeof x === \"function\")`."
+		},
+		{
+			"name": "TS2349",
+			"say": "What is called here is no function. Take the `(…)` away, or look at what the name stands for."
+		},
+		{
+			"name": "TS2351",
+			"say": "What stands behind `new` is no class.",
+			"example": "This expression is not constructable."
+		},
+		{
+			"name": "TS2362",
+			"say": "Only numbers can be calculated with. Convert the text first: `Number(text)`; for two dates use `getTime()`."
+		},
+		{
+			"name": "TS2363",
+			"say": "Only numbers can be calculated with. Convert the text first: `Number(text)`; for two dates use `getTime()`."
+		},
+		{
+			"name": "TS2365",
+			"when": "Operator '([^']+)' cannot be applied to types '([^']+)' and '([^']+)'",
+			"say": "`{1}` does not work between {2|code} and {3|code}. Convert one of them, for example with `Number(…)`."
+		},
+		{
+			"name": "TS2367",
+			"when": "types '([^']+)' and '([^']+)' have no overlap",
+			"say": "{1|code} and {2|code} can never be equal, so the comparison is always the same. Compare values of one type; when a test above has excluded the value, this one can go."
+		},
+		{
+			"name": "TS2448",
+			"when": "variable '([^']+)' used before its declaration",
+			"say": "{1|code} is used above the line that declares it. Move the declaration up."
+		},
+		{
+			"name": "TS2454",
+			"when": "Variable '([^']+)' is used before being assigned",
+			"say": "On one way through the code {1|code} has no value yet. Give it one where it is declared."
+		},
+		{
+			"name": "TS2683",
+			"say": "The compiler does not know what `this` is in this function. Use an arrow function, or declare it as the first parameter: `(this: T, …)`."
+		},
+		{
+			"name": "TS2693",
+			"when": "'([^']+)' only refers to a type",
+			"say": "{1|code} is a type and does not exist when the program runs. Use a class or a value; what a value looks like is tested with `\"field\" in value`."
+		},
+		{
+			"name": "TS2749",
+			"when": "'([^']+)' refers to a value",
+			"say": "{1|code} is a value. Its type is written `typeof {1}`."
+		},
+		{
+			"name": "TS2314",
+			"when": "Generic type '([^']+)' requires (\\d+) type argument",
+			"say": "{1|code} needs its type in angle brackets, for example `Array<string>`."
+		},
+		{
+			"name": "TS2344",
+			"when": "Type '([^']+)' does not satisfy the constraint '([^']+)'",
+			"say": "The type in angle brackets has to fit {2|code}, and {1|code} does not."
+		},
+		{
+			"name": "TS2488",
+			"when": "Type '(Promise<[^']+>)' must have",
+			"say": "The value is a promise. Put `await` in front of it."
+		},
+		{
+			"name": "TS2461",
+			"when": "Type '(Promise<[^']+>)' must have",
+			"say": "The value is a promise. Put `await` in front of it."
+		},
+		{
+			"name": "TS2488",
+			"when": "Type '([^']+)' must have",
+			"say": "{1|code} cannot be looped over or spread. For an object use `Object.entries(x)`."
+		},
+		{
+			"name": "TS2461",
+			"when": "Type '([^']+)' must have",
+			"say": "{1|code} cannot be looped over or spread. For an object use `Object.entries(x)`."
+		},
+		{
+			"name": "TS2769",
+			"when": "No overload matches this call",
+			"say": "None of the ways to call this function fits the arguments. The last lines below say which argument is wrong and what it has to be."
+		},
+		{
+			"name": "TS1308",
+			"say": "`await` works only in an `async` function. Write `async` in front of the function around it."
+		},
+		{
+			"name": "TS2801",
+			"say": "The condition tests a promise, which is always true. Put `await` in front of it."
+		},
+		{
+			"name": "TS2774",
+			"say": "The condition tests the function itself, which is always there. Call it: `name()`."
+		},
+		{
+			"name": "TS2872",
+			"say": "This condition is always the same. A list or object is always true, even when empty: test `.length`."
+		},
+		{
+			"name": "TS2873",
+			"say": "This condition is always the same. A list or object is always true, even when empty: test `.length`."
+		},
+		{
+			"name": "TS2869",
+			"say": "The left side of `??` is never `null` or `undefined`, so the right one is never used. Take it out, or correct the type on the left."
+		},
+		{
+			"name": "TS2881",
+			"say": "The left side of `??` is never `null` or `undefined`, so the right one is never used. Take it out, or correct the type on the left."
+		},
+		{
+			"name": "TS1361",
+			"when": "'([^']+)' cannot be used as a value because it was (imported|exported) using",
+			"say": "{1|code} is brought in with `import type`, which only gives its type. Write `import { {1} }`."
+		},
+		{
+			"name": "TS1362",
+			"when": "'([^']+)' cannot be used as a value because it was (imported|exported) using",
+			"say": "{1|code} is brought in with `import type`, which only gives its type. Write `import { {1} }`."
+		},
+		{
+			"name": "TS1484",
+			"when": "'([^']+)' is a type and must be imported using a type-only import",
+			"say": "{1|code} is a type: `import type { {1} } from …`.",
+			"example": "'Shape' is a type and must be imported using a type-only import when 'verbatimModuleSyntax' is enabled."
+		},
+		{
+			"name": "TS1005",
+			"when": "'(.+)' expected",
+			"say": "The compiler expected {1|code} at this place. It is missing here or just before; when the line looks right, the one above is not finished."
+		},
+		{
+			"name": "TS1002",
+			"say": "The text's closing quote is missing. A text over several lines needs backticks."
+		},
+		{
+			"name": "TS1160",
+			"say": "The backtick that closes the text is missing."
+		},
+		{
+			"name": "TS1109",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1110",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1003",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1128",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1131",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1136",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1351",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1434",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1435",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1381",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1382",
+			"say": "The code cannot be read at this place. Look for a bracket, comma or quote that is missing or too many here or just before."
+		},
+		{
+			"name": "TS1108",
+			"say": "This `return` is in no function. Look for a `}` too many above it."
+		},
+		{
+			"name": "TS1155",
+			"say": "A `const` needs its value where it is declared."
+		},
+		{
+			"name": "TS17004",
+			"say": "This file holds JSX, and `tsconfig.json` does not say how to build it: `\"jsx\": \"react-jsx\"`.",
+			"example": "Cannot use JSX unless the '--jsx' flag is provided."
+		},
+		{
+			"name": "TS2834",
+			"when": "need explicit file extensions(?:[^]*Did you mean '([^']+)')?",
+			"say": [
+				{
+					"if": {
+						"1": "."
+					},
+					"say": "The import has to name the file with the ending it has after the build: {1|code}."
+				},
+				{
+					"say": "The import has to name the file with the ending it has after the build: `./name.js`, also for a `.ts` file, and `./folder/index.js` for a folder."
+				}
+			]
+		},
+		{
+			"name": "TS2835",
+			"when": "need explicit file extensions(?:[^]*Did you mean '([^']+)')?",
+			"say": [
+				{
+					"if": {
+						"1": "."
+					},
+					"say": "The import has to name the file with the ending it has after the build: {1|code}."
+				},
+				{
+					"say": "The import has to name the file with the ending it has after the build: `./name.js`, also for a `.ts` file, and `./folder/index.js` for a folder."
+				}
+			]
+		},
+		{
+			"name": "TS5097",
+			"say": "In an import the ending is the one after the build: write `.js`, also when the file is a `.ts` file."
+		},
+		{
+			"name": "TS6133",
+			"when": "'([^']+)' is declared but its value is never read",
+			"say": "{1|code} is never used. Take it out, or use it where it was meant; a parameter that has to stay is named `_{1}`."
+		},
+		{
+			"name": "TS6196",
+			"say": "This declaration or import is never used. Take it out, or export it."
+		},
+		{
+			"name": "TS6192",
+			"say": "This declaration or import is never used. Take it out, or export it."
+		},
+		{
+			"name": "TS6198",
+			"say": "This declaration or import is never used. Take it out, or export it."
+		},
+		{
+			"name": "TS2352",
+			"when": "Conversion of type '([^']+)' to type '([^']+)' may be a mistake",
+			"say": "`as` changes no value. Turn {1|code} into {2|code} with code (`Number(x)`, `String(x)`)."
+		},
+		{
+			"name": "TS1117",
+			"say": "The object has the same name twice. Delete one of them."
+		},
+		{
+			"name": "TS2678",
+			"when": "Type '([^']+)' is not comparable to type '([^']+)'",
+			"say": "The `case` is {1|an} and the `switch` is over {2|an}, so it can never fit. Write it as {2|an}."
+		},
+		{
+			"name": "TS7027",
+			"say": "The code below a `return` or `throw` is never reached. Take it out, or move it up."
+		},
+		{
+			"name": "TS18004",
+			"when": "shorthand property '([^']+)'",
+			"say": "There is no variable {1|code} to put into the object. Write `{1}: value`, or correct the name."
+		},
+		{
+			"name": "TS1016",
+			"say": "Parameters that may be left out (`name?`) come last."
+		},
+		{
+			"name": "TS1015",
+			"say": "A parameter with a default may be left out already: take the `?` away."
+		},
+		{
+			"name": "TS2391",
+			"say": "The function is declared without a body. Write the body, or put it directly below."
+		},
+		{
+			"name": "TS2394",
+			"say": "The function's own line has to accept everything the overloads above it allow."
+		},
+		{
+			"name": "TS2556",
+			"say": "The function takes a fixed number of values, and the list spread here may have any number. Pass them one by one, or declare the list `as const`."
+		},
+		{
+			"name": "TS2538",
+			"when": "Type '([^']+)' cannot be used as an index type",
+			"say": "{1|code} cannot be a key. Use a text or a number, and test for `undefined` first."
+		},
+		{
+			"name": "TS2590",
+			"say": "The type is too large to work out. Declare the value's type yourself.",
+			"example": "Expression produces a union type that is too complex to represent."
+		}
+	]
+}

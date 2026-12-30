@@ -1,0 +1,10 @@
+# page;user;seconds
+/home;Ann;30
+/shop;bob;95
+
+/home;ann;45
+/help;Cy;12
+/shop;Ann;20
+/cart;Dee;x9
+/cart;Dee;61
+/help;bob

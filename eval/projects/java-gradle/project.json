@@ -1,0 +1,5 @@
+{
+ "kind": "feature",
+ "language": "java",
+ "task": "Rules for this alert program are written in code. Let it read them from a JSON file, with the Gson library that is already a dependency.\n1. Add `RuleFile` in com.example.alerts with `static List<Rule> load(Path file) throws IOException`. The file is an object with a \"rules\" array. Each rule has \"metric\" (text), \"above\" or \"below\" (a number, exactly one of the two), and \"level\" (\"warn\" or \"page\", in any case; \"warn\" when missing).\n2. A rule that is wrong is an IllegalArgumentException whose message holds the rule's position, counted from 1, and the name of the field that is wrong, for example `rule 2: level`. The same goes for a metric that is missing or blank.\n3. `Main` takes the option `--rules=<file>`. Without it the built-in rules are used as today. With a file that is missing or wrong it prints the reason on stderr and exits with 2.\n4. The readings and the output format stay as they are.\n5. Add JUnit tests for loading, for the default level and for each kind of wrong rule.\nDone means: `./gradlew test` passes, and running with a rules file uses its rules."
+}

@@ -416,7 +416,7 @@ describe("r24: computed checks hold the output to its exact lines", () => {
 		const good = [...dupes.stdout, "Skipping repos_dupes.csv line 3: bad filesize not-a-size"].join("\n");
 		expect(linesOutcome(rowsLines, prefixes, good)).toEqual([]);
 		const zero = [rowsLines[0], "[eta](https://github.com/acme/eta),eta,0 B", rowsLines[1]].join("\n");
-		expect(linesOutcome(rowsLines, prefixes, zero).join(" ")).toContain('printed a row it should not: "[eta](https://github.com/acme/eta),eta,0 B"');
+		expect(linesOutcome(rowsLines, prefixes, zero).join(" ")).toContain('printed a line it should not: "[eta](https://github.com/acme/eta),eta,0 B"');
 		const csv = expectedRun(rules, FMT, rowsOf, ["repos.csv", "--format=csv"])!;
 		const csvPrefixes = rowPrefixes(rules, FMT, rowsOf, ["repos.csv", "--format=csv"])!;
 		const repeated = csv.stdout.slice(1).flatMap((l) => [csv.stdout[0]!, l.replace(/(\d+)$/, "$1.0")]).join("\n");
@@ -470,7 +470,7 @@ describe("r25: what a check result says, and to which requirement", () => {
 	});
 	it("the runtime hint names the option, not a path to check", () => {
 		expect(runtimeErrorHint("Error reading file: --sort=size: --sort=size (No such file or directory)")).toContain("read the option `--sort=size` as an input file");
-		expect(runtimeErrorHint("java.nio.file.NoSuchFileException: data/x.csv")).toContain("does not exist from where it runs");
+		expect(runtimeErrorHint("java.nio.file.NoSuchFileException: data/x.csv")).toContain("does not exist from where the program runs");
 	});
 	it("a check made for one requirement judges that one only", () => {
 		const ctx = { runs: [], lastEditSeq: 1, readFile: () => undefined, runResult: (_t: string, i: number) => (i === 0 ? { seq: 5, ok: true, detail: "ok" } : { seq: 5, ok: false, detail: 'output lacks "line 3"' }) };

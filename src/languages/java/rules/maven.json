@@ -1,0 +1,370 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Maven: its commands, what its output holds, and what its messages about the command, pom.xml and the build mean.",
+	"tool": {
+		"id": "maven",
+		"name": "Maven",
+		"files": [
+			"pom.xml"
+		],
+		"runners": [
+			{
+				"file": "mvnw",
+				"run": "./mvnw"
+			},
+			{
+				"run": "mvn"
+			}
+		],
+		"programs": [
+			"mvn",
+			"mvnw"
+		],
+		"compile": "{run} -q test-compile",
+		"compiles": [
+			".java"
+		],
+		"test": "{run} -q test",
+		"testOne": "{run} -q test -Dtest='{class}#{test}'",
+		"commands": [
+			{
+				"goal": "test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the test phase (main and test compile first)."
+			},
+			{
+				"goal": "verify",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the verify phase, which includes tests and integration checks."
+			},
+			{
+				"goal": "integration-test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs integration tests."
+			},
+			{
+				"goal": "install",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the full lifecycle including tests, then writes to the local repository."
+			},
+			{
+				"goal": "package",
+				"capability": "package",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs tests as part of packaging unless they are skipped."
+			},
+			{
+				"goal": "compile",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Compiles main sources only. A pass says nothing about src/test."
+			},
+			{
+				"goal": "test-compile",
+				"capability": "compile",
+				"validates": true,
+				"scope": "test-compile",
+				"note": "Compiles test sources, so it proves the test tree builds."
+			},
+			{
+				"goal": "validate",
+				"capability": "none",
+				"validates": false,
+				"scope": "none",
+				"note": "Validate phase checks the POM only; no code is compiled."
+			},
+			{
+				"goal": "clean",
+				"capability": "mutate",
+				"validates": false,
+				"scope": "none",
+				"note": "Deletes the target directory."
+			},
+			{
+				"goal": "surefire:test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs surefire directly, without a lifecycle phase."
+			},
+			{
+				"goal": "checkstyle:check",
+				"capability": "check",
+				"validates": true,
+				"scope": "style",
+				"note": "Fails on style violations."
+			},
+			{
+				"goal": "dependency:build-classpath",
+				"capability": "resolve",
+				"validates": false,
+				"scope": "none",
+				"note": "Writes the classpath to a file. Its exit code says nothing about the code."
+			},
+			{
+				"goal": "dependency:tree",
+				"capability": "resolve",
+				"validates": false,
+				"scope": "none",
+				"note": "Prints the dependency tree."
+			},
+			{
+				"goal": "help:evaluate",
+				"capability": "read",
+				"validates": false,
+				"scope": "none",
+				"note": "Evaluates a POM expression."
+			},
+			{
+				"goal": "exec:java",
+				"capability": "run",
+				"validates": false,
+				"scope": "none",
+				"note": "Runs a program; its output is information."
+			}
+		],
+		"compilesTests": [
+			"test",
+			"test-compile",
+			"testCompile",
+			"verify",
+			"package",
+			"install",
+			"integration-test"
+		],
+		"mainOnly": [
+			"compile"
+		],
+		"skipsTests": [
+			"-DskipTests",
+			"-Dmaven.test.skip=true",
+			"-Dskip.tests"
+		],
+		"output": "target",
+		"classes": [
+			"target/classes",
+			"target/test-classes"
+		],
+		"state": [
+			"target/maven-status"
+		],
+		"noise": [
+			"^\\[(?:INFO|ERROR|WARNING)\\]\\s*$",
+			"^\\[INFO\\] (?:Scanning for projects|-{3,}|-*< .* >-*$|-*\\[ \\w[\\w-]* \\]-*$|--- .* @ .* ---$|\\s+from pom\\.xml$|Building \\S+ \\S+$|skip non existing resourceDirectory|Copying \\d+ resources?|Using '[\\w-]+' encoding|Using auto detected provider|Compiling \\d+ source files?|Recompiling the module|Changes detected|Total time:|Finished at:|\\s*T E S T S\\s*$|Results:\\s*$)",
+			"^(?:\\[INFO\\] )?(?:Downloading|Downloaded|Progress)\\b.*(?:https?:|\\d+ [kM]?B)",
+			"^\\[ERROR\\] (?:To see the full stack trace of the errors|Re-run Maven using the -X|For more information about the errors|\\[Help \\d+\\]|After correcting the problems|\\s*mvn <args> -rf|Please refer to (?:/|\\S*surefire-reports|dump files))"
+		],
+		"words": {
+			"file": "`pom.xml`",
+			"classes": "`target/classes`",
+			"clean": "`mvn -q clean test`",
+			"jar": "`mvn -q package`",
+			"jars": "`target`",
+			"release": "`<maven.compiler.release>` in `pom.xml`",
+			"junit5": "Add under `<dependencies>`: `<dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.10.2</version><scope>test</scope></dependency>` (or a version that is already in `~/.m2`)"
+		},
+		"filter": "-Dtest=(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)",
+		"reads": {
+			"tests": {
+				"seen": "surefire-reports",
+				"start": "(?!)",
+				"counts": {},
+				"reports": "target/surefire-reports/*.xml"
+			}
+		}
+	},
+	"command": [
+		{
+			"when": "there is no POM in this directory \\(([^)]*)\\)",
+			"say": "Maven was started where there is no `pom.xml`. Run it in the project's folder, or name the file with `-f path/pom.xml`."
+		},
+		{
+			"when": "Non-parseable POM \\S+: end tag name <\\/([\\w.-]+)> must match start tag name <([\\w.-]+)> from line (\\d+).*?@ line (\\d+)",
+			"say": "`pom.xml` is not well formed: `<{2}>` opened on line {3} is not closed before `</{1}>` on line {4}. Add `</{2}>` where it ends."
+		},
+		{
+			"when": "Non-parseable POM \\S+: (.*?) \\(position.*?@ line (\\d+)",
+			"say": "`pom.xml` is not well formed at line {2}: {1}. Correct the tags there.",
+			"example": "Non-parseable POM /work/pom.xml: unexpected character in markup (position: START_TAG seen ...<a>... @3:4)  @ line 3, column 4"
+		},
+		{
+			"when": "Unrecognised tag: '([\\w.-]+)'.*?line (\\d+)",
+			"near": {
+				"of": 1,
+				"words": [
+					"dependencies",
+					"dependency",
+					"properties",
+					"build",
+					"plugins",
+					"plugin",
+					"groupId",
+					"artifactId",
+					"version",
+					"scope",
+					"configuration",
+					"executions",
+					"execution",
+					"goals",
+					"goal",
+					"phase",
+					"modules",
+					"module",
+					"packaging",
+					"parent",
+					"dependencyManagement",
+					"repositories",
+					"resources",
+					"exclusions"
+				]
+			},
+			"say": [
+				{
+					"if": {
+						"near": "."
+					},
+					"say": "`<{1}>` on line {2} of `pom.xml` is no tag Maven knows: it is written `<{near}>`. Correct the opening and the closing tag."
+				},
+				{
+					"say": "`<{1}>` cannot stand where line {2} of `pom.xml` has it. Put it inside the element it belongs to, or take it out."
+				}
+			]
+		},
+		{
+			"when": "'modelVersion' is missing",
+			"say": "`pom.xml` lacks its first element. Put `<modelVersion>4.0.0</modelVersion>` directly inside `<project>`."
+		},
+		{
+			"when": "'dependencies\\.dependency\\.version' for ([\\w.-]+):([\\w.-]+):\\w+ is missing\\. @ line (\\d+)",
+			"say": "The dependency `{1}:{2}` on line {3} of `pom.xml` has no `<version>`, and no parent gives one. Add it."
+		},
+		{
+			"when": "'([\\w.]+)' for ([\\w.-]+:[\\w.-]+):\\w+ must be a valid version but is '\\$\\{([^}]+)\\}'",
+			"say": "The version of {2|code} in `pom.xml` is `${{3}}`, and nothing defines that property. Add `<{3}>…</{3}>` under `<properties>`, or write the version itself."
+		},
+		{
+			"when": "(?m)^\\[(?:FATAL|ERROR)\\]\\s+'(groupId|artifactId|version)' is missing",
+			"say": "`pom.xml` lacks the project's own `<{1}>`. Add it directly inside `<project>`."
+		},
+		{
+			"when": "Non-resolvable parent POM for [\\w.:-]+: .*?([\\w.-]+:[\\w.-]+):pom:([\\w.-]+)",
+			"say": "The parent `{1}:{2}` that `pom.xml` names was not found, neither beside the project nor in the repository. Correct its name and version (and `<relativePath>`), or take the `<parent>` out."
+		},
+		{
+			"when": "Child module (?:\\S*/)?([^\\s/]+) of \\S+ does not exist",
+			"say": "`pom.xml` lists the module {1|code}, and there is no such folder with a `pom.xml`. Make it, or take it out of `<modules>`."
+		},
+		{
+			"when": "in offline mode and the artifact ([\\w.-]+:[\\w.-]+):\\w+:([\\w.-]+) has not been downloaded",
+			"say": "`{1}:{2}` is not on this machine, and Maven ran offline (`-o`), so it could not fetch it. Use a version that is already in `~/.m2`, do without it, or run once without `-o`."
+		},
+		{
+			"when": "Could not find artifact ([\\w.-]+:[\\w.-]+):\\w+:([\\w.-]+) in",
+			"say": "No repository has `{1}:{2}`: the group, the name or the version is wrong. Correct it in `pom.xml`, or do without it."
+		},
+		{
+			"when": "([\\w.-]+:[\\w.-]+):\\w+:([\\w.-]+) was not found in \\S+ during a previous attempt",
+			"say": "`{1}:{2}` was not found before, and Maven does not ask again on its own. Check the name and version in `pom.xml`; when they are right, run once with `-U`.",
+			"example": "com.x:y:jar:1.0 was not found in https://repo.maven.apache.org/maven2 during a previous attempt"
+		},
+		{
+			"when": "No plugin found for prefix '([^']+)'",
+			"say": "Maven knows no plugin called {1|code}: `pom.xml` does not use it. Use a command of this project (`mvn -q test`, `mvn -q compile`), or add the plugin first."
+		},
+		{
+			"when": "(?m)Could not find goal '([^']+)' in plugin [\\w.-]+:([\\w.-]+?)(?:-maven)?(?:-plugin)?:[\\w.-]+ among available goals (.*?)(?: ->|$)",
+			"say": "The plugin has no goal {1|code}. It has: {3}."
+		},
+		{
+			"when": "Unknown lifecycle phase \"([^\"]+)\"",
+			"near": {
+				"of": 1,
+				"words": [
+					"clean",
+					"validate",
+					"compile",
+					"test-compile",
+					"test",
+					"package",
+					"verify",
+					"install"
+				]
+			},
+			"say": [
+				{
+					"if": {
+						"near": "."
+					},
+					"say": "Maven has no phase {1|code}: it is {near|code}."
+				},
+				{
+					"say": "{1|code} is no Maven phase. The usual ones are `compile`, `test`, `package` and `verify`; an option needs `-D` in front."
+				}
+			]
+		},
+		{
+			"when": "No goals have been specified for this build",
+			"say": "Maven was not told what to do. Name a phase: `mvn -q compile` or `mvn -q test`."
+		},
+		{
+			"when": "release version (\\d+) not supported|invalid target release: ([\\d.]+)|invalid source release: ([\\d.]+)",
+			"say": "`pom.xml` asks for Java {1/2/3}, and the JDK that runs Maven is older. Set `maven.compiler.release` (or `source` and `target`) to a version that JDK has; `mvn -v` shows which it is."
+		},
+		{
+			"when": "Source option (\\d+) is no longer supported\\. Use (\\d+) or later",
+			"say": "`pom.xml` compiles for Java {1}, or names no version and an old plugin takes {1}. This JDK needs at least {2}: set `<maven.compiler.release>{2}</maven.compiler.release>` or higher under `<properties>`."
+		},
+		{
+			"when": "specified target release (\\d+) is too old for the specified source release (\\d+)",
+			"say": "`pom.xml` compiles source of Java {2} for Java {1}. Make both the same, best with one `<maven.compiler.release>{2}</maven.compiler.release>`."
+		},
+		{
+			"when": "invalid flag: (\\S+)",
+			"say": "The compiler has no option {1|code}. Take it out of `<compilerArgs>` in `pom.xml`."
+		},
+		{
+			"when": "No tests matching pattern \"([^\"]+)\" were executed",
+			"say": "No test fits `-Dtest={1}`. The name is the test class, or `Class#method`; the class has to be in src/test and its methods have to carry `@Test`."
+		},
+		{
+			"when": "No compiler is provided in this environment",
+			"say": "Maven runs on a Java without a compiler. `JAVA_HOME` has to point to a JDK, not a JRE.",
+			"example": "No compiler is provided in this environment. Perhaps you are running on a JRE rather than a JDK?"
+		},
+		{
+			"when": "The parameters 'mainClass' for goal .* are missing",
+			"say": "The command does not say which class to start. Add `-Dexec.mainClass=package.Class`.",
+			"example": "The parameters 'mainClass' for goal org.codehaus.mojo:exec-maven-plugin:3.1.0:java are missing or invalid"
+		}
+	],
+	"build": [
+		{
+			"when": "The forked VM terminated without properly saying goodbye[\\s\\S]*?(?:Crashed tests:\\s*(?:\\[ERROR\\]\\s*)?([\\w.$]+)|$)",
+			"say": [
+				{
+					"if": {
+						"1": "[^]"
+					},
+					"say": "The test process ended before the tests did, in {1|code}: a test, or the code it calls, ran `System.exit`. Start the program as its own process in that test, or move the work out of `main` into a method that returns the exit code."
+				},
+				{
+					"say": "The test process ended before the tests did: a test, or the code it calls, ran `System.exit`. Start the program as its own process in that test, or move the work out of `main` into a method that returns the exit code."
+				}
+			]
+		},
+		{
+			"when": "([\\w .'-]+?) (?:is|are) not supported in -source (\\d+)[\\s\\S]*?use -source (\\d+)",
+			"say": "{1|trim} need Java {3}, and `pom.xml` compiles for Java {2}. Write it without them, or set `<maven.compiler.release>{3}</maven.compiler.release>` when the project may ask for that."
+		}
+	]
+}

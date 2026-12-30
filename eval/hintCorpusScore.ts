@@ -156,8 +156,21 @@ export interface ErrorScore {
 	message: string;
 	hint?: string;
 	corrected?: string;
+	/** Every line the hint gives in full, with where it goes: often a declaration, not the error's own line. */
+	edits?: HintEdit[];
 	fix?: CorpusFix;
 	verdict: Verdict;
+}
+
+export interface HintEdit { file?: string; line: number; text: string }
+
+/** The lines a hint spells out. "Change Row.java line 4 to `…`" names another file; a bare correction is the error's line. */
+export function hintEdits(fix: string, errorLine: number): HintEdit[] {
+	const out: HintEdit[] = [];
+	for (const m of fix.matchAll(/(?:[Ll]ine (\d+) becomes|[Cc]hange (?:(\w+\.java) )?line (\d+) to|[Rr]eplace the line with:?) `([^`]+)`/g)) {
+		if (!m[4]!.endsWith("…")) out.push({ ...(m[2] ? { file: m[2] } : {}), line: Number(m[1] ?? m[3] ?? errorLine), text: m[4]! });
+	}
+	return out;
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -180,11 +193,12 @@ export function scoreCorpus(cases: CorpusCase[], fixes: CorpusFix[], opts: { can
 			const base = e.path.split("/").pop();
 			const h = hints.find((x) => (x.line === e.line || x.also?.includes(e.line)) && x.path.split("/").pop() === base);
 			const fix = usable.find((f) => f.caseId === c.id && f.error.line === e.line && f.error.message === e.message && f.error.path.split("/").pop() === base);
-			const corrected = h ? /[Ll]ine \d+ becomes `([^`]+)`|Replace the line with: `([^`]+)`/.exec(h.fix) : null;
-			const line = corrected ? corrected[1] ?? corrected[2] : undefined;
+			const edits = h ? hintEdits(h.fix, h.line) : [];
+			const own = edits.find((x) => !x.file && x.line === e.line)?.text;
+			const line = own ?? edits[0]?.text;
 			let verdict: Verdict = h ? (line ? "advice" : "advice") : "none";
-			if (line && fix && fix.after.length === 1 && fix.before.length === 1) verdict = norm(line) === norm(fix.after[0]!) ? "exact" : "different";
-			out.push({ caseId: c.id, error: `${base}:${e.line}`, message: e.message, ...(h ? { hint: h.fix } : {}), ...(line ? { corrected: line } : {}), ...(fix ? { fix } : {}), verdict });
+			if (own && fix && fix.after.length === 1 && fix.before.length === 1) verdict = norm(own) === norm(fix.after[0]!) ? "exact" : "different";
+			out.push({ caseId: c.id, error: `${base}:${e.line}`, message: e.message, ...(h ? { hint: h.fix } : {}), ...(line ? { corrected: line, edits } : {}), ...(fix ? { fix } : {}), verdict });
 		}
 	}
 	return out;

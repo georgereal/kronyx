@@ -2,9 +2,13 @@ import type { AgentTool } from "@cline/shared";
 import type { SandboxHandle } from "../sandbox/provider";
 import { isSharedManifest, ownsMatch } from "../agent/decompose";
 import { computeHunks, formatHunks } from "../diff/hunks";
+import { isVerificationCommand } from "../harness/tools/verification";
+import { languageOf, parserOf } from "../languages";
+import { testSummary } from "../languages/testSummary";
+import { damageOf } from "./settleEdit";
 import { bracketDamage, checkCutAtQuote, findMatches, identicalEditMessage, labelledNewTexts, missingReplacement, repairContext, replacementFor } from "./matching";
 import { ignoreIndexLoader, isSensitivePath, secretFileStub } from "./workspace";
-import { ambiguousMessage, noMatchMessage } from "./fileTools";
+import { ambiguousMessage, NO_CONTENT, noMatchMessage } from "./fileTools";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 // Runaway-output safety cap only. The full output must reach the event log: the harness
@@ -195,6 +199,7 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 		},
 		async execute(input) {
 			guardWrite(input.path);
+			if (typeof input.content !== "string") throw new Error(NO_CONTENT);
 			const existed = await writeText(input.path, input.content);
 			return `${existed ? "Overwrote" : "Created"} ${input.path} (${input.content.split("\n").length} lines).`;
 		},
@@ -275,12 +280,19 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 				}
 			}
 			if (report.length === 0) throw new Error(skipped.join("\n"));
-			const damage = bracketDamage(input.path, original.replace(/\r\n/g, "\n"), text, labelledNewTexts(input.edits));
-			if (damage) throw new Error(damage);
+			const edited = text;
+			const was = original.replace(/\r\n/g, "\n");
+			const language = languageOf(input.path);
+			const damage = await damageOf(input.path, was, edited, language && parserOf(language), (trial) => bracketDamage(input.path, was, edited, labelledNewTexts(input.edits), trial));
+			if (damage?.refusal) throw new Error(damage.refusal);
+			if (damage?.text !== undefined) {
+				text = damage.text;
+				report.push(damage.note);
+			}
 			await writeText(input.path, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
 			return withCurrentContent(
-				`Edited ${input.path}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
+				`Edited ${input.path}: applied ${editedLines.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
 				input.path,
 				text,
 				Math.min(...editedLines),
@@ -545,7 +557,8 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 				if (exitCode.trim() !== "") {
 					const log = await fetchLog(size);
 					await poll(`rm -f ${JSON.stringify(base)}.*`);
-					return `exit ${exitCode.trim()}\n${clampCmdOut(log.trim())}`;
+					const text = clampCmdOut(log.trim());
+					return `exit ${exitCode.trim()}\n${isVerificationCommand(input.command) ? testSummary(text) : text}`;
 				}
 				// No output growth for 5m: an instant command would have
 				// written something — the shell is starved or the command is

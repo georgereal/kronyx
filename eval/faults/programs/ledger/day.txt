@@ -1,0 +1,8 @@
+# opening
+Ann;in;5_000_000_000
+bob;in;300
+
+ann;out;1_000
+Bob;out;900
+cy;in;70
+bob;out;50

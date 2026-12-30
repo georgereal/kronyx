@@ -16,6 +16,11 @@ const tryParse = (s: string): { ok: true; value: unknown } | undefined => {
 	}
 };
 
+/** Line ends and tabs typed as they are inside a JSON string, which JSON wants written `\n` and `\t`. */
+function escapeRawControls(raw: string): string {
+	return raw.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => (/[\n\r\t]/.test(s) ? s.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t").replace(/\r/g, "") : s));
+}
+
 /** Scans raw for the first balanced root object/array, respecting strings and escapes. */
 function scanRoot(raw: string): { start: number; end: number; openStack: string[]; inString: boolean } {
 	const openStack: string[] = [];
@@ -55,13 +60,16 @@ function scanRoot(raw: string): { start: number; end: number; openStack: string[
 export function salvageJson(raw: string): unknown | undefined {
 	const direct = tryParse(raw);
 	if (direct) return direct.value;
+	const lined = escapeRawControls(raw);
+	const whole = lined === raw ? undefined : tryParse(lined);
+	if (whole) return whole.value;
 	const { start, end, openStack } = scanRoot(raw);
 	if (start < 0) return undefined;
 	if (end > start) {
 		// Root closed — anything after it is trailing garbage. Trim and retry,
 		// tolerating trailing commas before closers.
 		const slice = raw.slice(start, end + 1);
-		const closed = tryParse(slice) ?? tryParse(slice.replace(/,\s*([}\]])/g, "$1"));
+		const closed = tryParse(slice) ?? tryParse(slice.replace(/,\s*([}\]])/g, "$1")) ?? tryParse(escapeRawControls(slice));
 		if (closed) return closed.value;
 	}
 	// Root never closed — truncated generation. Close open structures over a

@@ -1,0 +1,345 @@
+package com.threadestimator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Assertions;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * JUnit 5 tests for ThreadEstimator:
+ *   • dedupe tests (duplicate githuburl rows)
+ *   • sorting by size descending and by name case-insensitively
+ *   --top=N keeps only the first N rows after sorting
+ *   malformed-row skip (bad filesize value)
+ *   exit code 0/2 behavior
+ */
+class ThreadEstimatorTest {
+
+    @AfterEach
+    void cleanupTempDirs() {
+        // no temp dirs to keep; each test creates its own Files.createTempFile
+    }
+
+    /** Helper: build the java command list for ProcessBuilder. */
+    private static List<String> javaCmd(String... args) {
+        List<String> cmd = new ArrayList<>();
+        cmd.add("java");
+        cmd.add("-cp");
+        cmd.add(System.getProperty("java.class.path"));
+        cmd.add("com.threadestimator.ThreadEstimator");
+        for (String a : args) cmd.add(a);
+        return cmd;
+    }
+
+    /** Run ThreadEstimator and capture (stdout, stderr, exitCode). */
+    private static Result runEstimator(String... args) throws Exception {
+        List<String> cmd = javaCmd(args);
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.redirectErrorStream(false); // keep stderr separate
+        Process proc = pb.start();
+
+        // Drain stdout and stderr concurrently
+        StringBuilder stdout = new StringBuilder();
+        StringBuilder stderr = new StringBuilder();
+        Thread t1 = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) stdout.append(line).append("\n");
+            } catch (IOException ignored) {}
+        });
+        Thread t2 = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getErrorStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) stderr.append(line).append("\n");
+            } catch (IOException ignored) {}
+        });
+        t1.start(); t2.start();
+        t1.join(); t2.join();
+
+        int exitCode = proc.waitFor();
+        return new Result(stdout.toString(), stderr.toString(), exitCode);
+    }
+
+    /** Simple holder for process results. */
+    private static class Result {
+        final String stdout;
+        final String stderr;
+        final int exitCode;
+        Result(String stdout, String stderr, int exitCode) {
+            this.stdout = stdout; this.stderr = stderr; this.exitCode = exitCode;
+        }
+    }
+
+    // ── r2: deduplication tests ──────────────────────────────────────
+
+    @Test
+    void dedupesAreDropped() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-dedup");
+        try {
+            // repos.csv has alpha; dupes.csv also has alpha → should keep first only
+            Path csv1 = tmpDir.resolve("repos.csv");
+            Path csv2 = tmpDir.resolve("repos_dupes.csv");
+            writeCsv(csv1, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "512KB");
+            writeCsv(csv2, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "512KB",
+                "https://github.com/acme/theta", "theta", "700 KB");
+            ProcessBuilder pb = new ProcessBuilder(javaCmd(csv1.toString(), csv2.toString()));
+            Process proc = pb.start();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                String output = br.readLine();
+                // Should only have the first alpha (from repos.csv), not the duplicate from repos_dupes.csv
+                assertNotNull(output, "should have output");
+                assertTrue(output.contains("[alpha](https://github.com/acme/alpha)"),
+                    "first alpha should appear");
+                assertFalse(output.contains("[theta]"),
+                    "theta should not appear (duplicate githuburl dropped)");
+            }
+            int exit = proc.waitFor();
+            assertEquals(0, exit, "should exit 0");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    @Test
+    void dedupesAcrossMultipleFiles() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-dedup2");
+        try {
+            Path csv1 = tmpDir.resolve("a.csv");
+            Path csv2 = tmpDir.resolve("b.csv");
+            Path csv3 = tmpDir.resolve("c.csv");
+            writeCsv(csv1, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/a", "a", "100");
+            writeCsv(csv2, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/b", "b", "200");
+            writeCsv(csv3, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/a", "a-dupe", "50");
+            writeCsv(csv3, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/c", "c", "300");
+            Result r = runEstimator(csv1.toString(), csv2.toString(), csv3.toString());
+            // First a should appear, then b, then c. The duplicate a from c should be dropped.
+            String out = r.stdout;
+            assertTrue(out.contains("[a](https://github.com/acme/a)"),
+                "first a should appear");
+            assertTrue(out.contains("[b](https://github.com/acme/b)"),
+                "b should appear");
+            assertTrue(out.contains("[c](https://github.com/acme/c)"),
+                "c should appear");
+            // The duplicate a from c should NOT appear (second occurrence dropped)
+            assertFalse(out.contains("[a-dupe]"),
+                "second duplicate a should be dropped");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    // ── r4: sorting tests ────────────────────────────────────────────
+
+    @Test
+    void sortBySizeDesc() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-sort-size");
+        try {
+            Path csv = tmpDir.resolve("repos.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "100",   // 100 B
+                "https://github.com/acme/beta", "beta", "500KB",  // 512 KB
+                "https://github.com/acme/gamma", "gamma", "1.5MB"  // ~1.5 MB
+            );
+            Result r = runEstimator(csv.toString(), "--sort=size");
+            String out = r.stdout;
+            // Should be ordered: gamma (~1.5MB) > beta (500KB) > alpha (100B)
+            String[] lines = out.split("\n");
+            // Find the non-comment lines
+            List<String> dataLines = new ArrayList<>();
+            for (String line : lines) {
+                if (line.startsWith("[")) dataLines.add(line);
+            }
+            assertTrue(dataLines.size() >= 3, "should have at least 3 data rows");
+            // The first data line should be gamma (largest)
+            assertTrue(out.contains("[gamma]") && out.indexOf("[gamma]") < out.indexOf("[beta]"),
+                "gamma should come before beta when sorted by size desc");
+            assertTrue(out.indexOf("[beta]") < out.indexOf("[alpha]"),
+                "beta should come before alpha when sorted by size desc");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    @Test
+    void sortByNameCaseInsensitive() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-sort-name");
+        try {
+            Path csv = tmpDir.resolve("repos.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/zeta", "zeta", "100",
+                "https://github.com/acme/alpha", "alpha", "200",
+                "https://github.com/acme/gamma", "gamma", "300"
+            );
+            Result r = runEstimator(csv.toString(), "--sort=name");
+            String out = r.stdout;
+            String[] lines = out.split("\n");
+            List<String> dataLines = new ArrayList<>();
+            for (String line : lines) {
+                if (line.startsWith("[")) dataLines.add(line);
+            }
+            // Sorted case-insensitively: alpha, gamma, zeta
+            Assertions.assertTrue(out.contains("[alpha]"), "alpha should appear");
+            Assertions.assertTrue(out.contains("[gamma]"), "gamma should appear");
+            Assertions.assertTrue(out.contains("[zeta]"), "zeta should appear");
+            // In case-insensitive order: alpha comes before gamma, gamma before zeta
+            int idxAlpha = out.indexOf("[alpha]");
+            int idxGamma = out.indexOf("[gamma]");
+            int idxZeta = out.indexOf("[zeta]");
+            assertTrue(idxAlpha < idxGamma, "alpha should come before gamma case-insensitively");
+            assertTrue(idxGamma < idxZeta, "gamma should come before zeta case-insensitively");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    // ── r8/3: --top=N test ──────────────────────────────────────────
+
+    @Test
+    void topNkeepsOnlyN() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-topn");
+        try {
+            Path csv = tmpDir.resolve("repos.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "100",
+                "https://github.com/acme/beta", "beta", "200",
+                "https://github.com/acme/gamma", "gamma", "300"
+            );
+            Result r = runEstimator(csv.toString(), "--top=2");
+            String out = r.stdout;
+            // Should only have 2 rows after sorting by size desc (default order: alpha, beta, gamma)
+            // Actually with default order, top=2 keeps first 2
+            String[] lines = out.split("\n");
+            int dataLines = 0;
+            for (String line : lines) {
+                if (line.startsWith("[")) dataLines++;
+            }
+            assertEquals(2, dataLines, "--top=2 should keep only 2 rows");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    @Test
+    void topNwithSort() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-topn-sort");
+        try {
+            Path csv = tmpDir.resolve("repos.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "100",
+                "https://github.com/acme/beta", "beta", "500KB",
+                "https://github.com/acme/gamma", "gamma", "1.5MB"
+            );
+            Result r = runEstimator(csv.toString(), "--sort=size", "--top=1");
+            String out = r.stdout;
+            // Should only have 1 row: gamma (largest)
+            assertTrue(out.contains("[gamma]"), "gamma should be the only row with --top=1 and --sort=size");
+            // Count data lines
+            String[] lines = out.split("\n");
+            int dataLines = 0;
+            for (String line : lines) {
+                if (line.startsWith("[")) dataLines++;
+            }
+            assertEquals(1, dataLines, "--top=1 should keep only 1 row");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    // ── r8: malformed-row skip with message ──────────────────────────
+
+    @Test
+    void malformedRowSkippedWithMessage() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-malformed");
+        try {
+            Path csv = tmpDir.resolve("repos.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "512KB",
+                "https://github.com/acme/eta", "eta", "not-a-size",
+                "https://github.com/acme/theta", "theta", "700 KB"
+            );
+            Result r = runEstimator(csv.toString());
+            String out = r.stdout;
+            String err = r.stderr;
+
+            // At least one row should be printed (alpha and theta)
+            assertTrue(out.contains("[alpha]"), "alpha should appear");
+            assertTrue(out.contains("[theta]"), "theta should appear");
+
+            // Error message about bad filesize should be on stderr
+            assertTrue(err.contains("not-a-size"),
+                "stderr should mention the bad value 'not-a-size'");
+
+            // Bad row should NOT appear in stdout
+            assertFalse(out.contains("eta"),
+                "eta with bad filesize should be skipped and not appear in output");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    @Test
+    void exitCode2IfNoRowsPrinted() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-exit2");
+        try {
+            Path csv = tmpDir.resolve("empties.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize");
+            // Empty CSV (just header) → no data rows → exit code 2
+            Result r = runEstimator(csv.toString());
+            assertEquals(2, r.exitCode, "should exit 2 when no rows printed");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    @Test
+    void exitCode0IfAtLeastOneRowPrinted() throws Exception {
+        Path tmpDir = Files.createTempDirectory("test-exit0");
+        try {
+            Path csv = tmpDir.resolve("onemore.csv");
+            writeCsv(csv, "githuburl", "reponame", "filesize",
+                "https://github.com/acme/alpha", "alpha", "512KB");
+            Result r = runEstimator(csv.toString());
+            assertEquals(0, r.exitCode, "should exit 0 when at least one row printed");
+        } finally {
+            deleteDir(tmpDir.toFile());
+        }
+    }
+
+    // ── Helper methods ──────────────────────────────────────────────
+
+    private static void writeCsv(Path path, String... headerAndRows) throws IOException {
+        try (BufferedWriter wr = Files.newBufferedWriter(path)) {
+            // First line is the header
+            wr.write(headerAndRows[0]);
+            wr.newLine();
+            // Remaining lines are data rows: githuburl,reponame,filesize
+            for (int i = 1; i < headerAndRows.length; i += 3) {
+                if (i + 2 < headerAndRows.length) {
+                    wr.write(headerAndRows[i] + "," + headerAndRows[i + 1] + "," + headerAndRows[i + 2]);
+                    wr.newLine();
+                }
+            }
+        }
+    }
+
+    private static void deleteDir(File file) {
+        if (file.isDirectory()) {
+            File[] contents = file.listFiles();
+            if (contents != null) {
+                for (File c : contents) deleteDir(c);
+            }
+        }
+        file.delete();
+    }
+}

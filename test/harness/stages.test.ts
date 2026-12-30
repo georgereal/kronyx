@@ -10,7 +10,7 @@ import type { Task } from "../../src/harness/core/contracts";
 import { planProgress } from "../../src/harness/core/runner";
 import { stagePlan } from "../../src/harness/planning/stages";
 import { rowReader } from "../../src/languages/java/project";
-import { givingUpLines, readStop, stopPlan } from "../../src/languages/java/stopValues";
+import { emptyOrigin, givingUpLines, readStop, stopPlan } from "../../src/languages/java/stopValues";
 
 const REQS = [
 	{ id: "r1", text: "main reads the .csv paths it is given and prints one line per row." },
@@ -39,24 +39,47 @@ describe("the board, one task per requirement", () => {
 		expect(board[3]!.steps[0]!.text).toBe("do t2");
 		expect(board[3]!.needs).toBe("the rows of t1");
 	});
+	it("does not assign the first helper file to every split requirement", () => {
+		const steps = [{ id: "s1", text: "Create Row.java", status: "pending", callIds: [], signal: { tool: "write_file", path: "src/Row.java" } }];
+		const split = stage([task("t1", ["r1", "r2"], [], { steps })])!;
+		expect(split[0]!.steps[0]!.signal?.path).toBe("src/Main.java");
+		expect(split[1]!.steps[0]!.signal).toEqual({ tool: "edit_file" });
+		expect(split[1]!.steps[0]!.text).not.toContain("Row.java");
+	});
+	it("keeps the code the other tasks wait for first (nemotron adv-focus-r24)", () => {
+		const step = (text: string) => ({ steps: [{ id: "s1", text, status: "pending", callIds: [] }] });
+		const plan = (needs: string[]) => stagePlan([
+			task("t1", ["r4"], [run("--sort=size")], step("Add src/Runner.java with a method that returns the rows")),
+			...["r1", "r2", "r3"].map((r) => task(`t1_${r}`, [r], [run(r)], { dependsOn: needs, ...step(`do ${r}`) })),
+			task("t3", ["r6"], [], { dependsOn: needs }),
+		], { requirements: REQS, isTests: (t) => /JUnit/.test(t), isBuildOnly: (r) => r.id === "r5", judge: () => undefined, mint: (b) => b, programFile: "src/Main.java", fileIn: (t) => /\S+\.java/.exec(t)?.[0] })!;
+		const b = plan(["t1"]);
+		expect(b.map((t) => [t.id, t.covers!.join()])).toEqual([["t1", "r1"], ["t1_r3", "r3"], ["t1_r2", "r2"], ["t1_r4", "r4"], ["t3", "r6"]]);
+		expect(b[0]!.steps.map((s) => [s.id, s.signal?.tool, s.signal?.path])).toEqual([["s1", "write_file", "src/Runner.java"], ["s2", "edit_file", undefined]]);
+		expect(b[0]!.dependsOn).toEqual([]);
+		expect(b[0]!.checks).toHaveLength(1);
+		// Its own requirement keeps its place, in the request's words, with its check.
+		expect(b[3]!.steps.map((s) => s.text)).toEqual(["--sort=size sorts by byte size descending."]);
+		expect(b[3]!.checks).toHaveLength(1);
+		// Nothing waits for it: the requirements' own order.
+		expect(plan([]).map((t) => t.id)).toEqual(["t1_r1", "t1_r3", "t1_r2", "t1", "t3"]);
+	});
+	it("a code step only a write can finish", () => {
+		const b = stage([task("t1", ["r1"], [], { steps: [{ id: "s1", text: "Return 0", status: "pending", callIds: [] }] }), task("t2", ["r4"]), task("t3", ["r6"], [], { steps: [{ id: "s1", text: "Add tests", status: "pending", callIds: [] }] })])!;
+		expect(b[0]!.steps[0]!.signal).toEqual({ tool: "edit_file" });
+		expect(b[2]!.steps[0]!.signal).toBeUndefined();
+	});
 	it("leaves a request with one thing to build as it is", () => expect(stage([task("t1", ["r1", "r5"])])).toBeUndefined());
 });
 
-describe("the request, as the current task sees it", () => {
+describe("the request while one task is up", () => {
 	const TEXT = `Extend Main into a report tool. Requirements:\n${REQS.slice(0, 6).map((r, i) => `${i + 1}. ${r.text}`).join("\n")}\nDone means: running it with --sort=size prints the rows.`;
-	const at = (id: string, met: string[], text = TEXT) => {
-		const later = new Map(REQS.filter((r) => r.id !== id && r.id !== "done" && !met.includes(r.id)).map((r) => [r.id, "x"]));
-		return requestForTask(text, { requirements: { items: REQS, status: Object.fromEntries(met.map((m) => [m, { status: "met" }])) } } as never, { active: { covers: [id] }, owned: [id], later, now: new Set() } as never);
-	};
-	it("holds its requirement and what works already", () => {
-		expect(at("r1", [])).toBe("Extend Main into a report tool. Requirements:\n1. main reads the .csv paths it is given and prints one line per row.\n(5 more requirements follow, one at a time, each after the one before it works. Write complete, working code for the requirement above.)");
-		expect(at("r2", ["r1"])).toMatch(/1\. main reads[\s\S]*2\. A githuburl/);
-		expect(at("r2", ["r1"])).not.toMatch(/--sort/);
+	const at = (met: string[], text = TEXT) => requestForTask(text, { requirements: { items: REQS, status: Object.fromEntries(met.map((m) => [m, { status: "met" }])) } } as never);
+	it("is shown whole, with one line that says it is done one requirement at a time", () => {
+		expect(at([]).startsWith(`${TEXT}\n(These requirements are done one at a time`)).toBe(true);
 	});
-	it("stays whole when nothing of it belongs to the task, or it lists something else", () => {
-		expect(at("rX", [])).toBe(TEXT);
-		expect(at("r1", [], "1. one thing\n2. and another")).toBe("1. one thing\n2. and another");
-	});
+	it("does not change from task to task, so the start of the request stays cached", () => expect(at(["r1", "r3"])).toBe(at([])));
+	it("a message that lists something else stays as written", () => expect(at([], "1. one thing\n2. and another")).toBe("1. one thing\n2. and another"));
 });
 
 describe("the chat's progress strip", () => {
@@ -110,5 +133,17 @@ public class Main {
 			{ name: "rows", value: '1 element, the first is Main.Row{name="a"}' }, { name: "args", value: '["a.csv", "--sort=size"]' },
 		]);
 	}, 60_000);
+	it("an exit over an empty value points at where the value came from", () => {
+		const main = (set: string, test: string) => ({ path: "src/Main.java", text: `class Main {\n  public static void main(String[] a) {\n    ${set}\n    if (${test}) {\n      System.exit(2);\n    }\n  }\n  private static List<String> load(String[] a) {\n    return null;\n  }\n}` });
+		const runner = { path: "src/Runner.java", text: "class Runner {\n  // process(args) reads\n  static Result process(String[] a) {\n    return new Result();\n  }\n}" };
+		const at = (f: { path: string; text: string }, value: string, name = "r") => emptyOrigin([f, runner], { path: f.path, line: 5, values: [{ name: "a", value: '["x"]' }, { name, value }] });
+		expect(at(main("Result r = Runner.process(a);", "r.rows.isEmpty()"), "Result{rows=empty, dropped=0}")).toEqual({ name: "r.rows", line: 3, call: "Runner.process", path: "src/Runner.java", declared: 3 });
+		expect(at(main("List<String> r = load(a);", "r.isEmpty()"), "empty")).toEqual({ name: "r", line: 3, call: "load", path: "src/Main.java", declared: 8 });
+		expect(at(main("List<String> r = new ArrayList<>(); r.add(a[0]);", "r.isEmpty()"), "empty")).toEqual({ name: "r", line: 3, fills: [3] });
+		// Not what the condition tests, not empty, or from code that is not the project's.
+		expect(at(main("Result r = Runner.process(a);", "a.length > 3"), "Result{rows=empty}")).toBeUndefined();
+		expect(at(main("Result r = Runner.process(a);", "r.rows.isEmpty()"), "Result{rows=2 elements}")).toBeUndefined();
+		expect(at(main("List<String> r = Files.list(a);", "r.isEmpty()"), "empty")).toBeUndefined();
+	});
 	it("no stop for a command that does not start the program", async () => expect(await stopPlan("mvn -q test", SRC, "")).toBeUndefined());
 });

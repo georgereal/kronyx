@@ -1,0 +1,127 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "pytest: its command, what its output holds, and what its messages mean.",
+	"tool": {
+		"id": "pytest",
+		"name": "pytest",
+		"programs": [
+			"pytest"
+		],
+		"always": [
+			{
+				"why": "pytest always executes tests"
+			}
+		],
+		"files": [
+			"pytest.ini",
+			"conftest.py",
+			"tests/conftest.py",
+			"pyproject.toml",
+			"setup.cfg",
+			"*.py",
+			"tests/*.py"
+		],
+		"test": "python3 -m pytest -q",
+		"testOne": "python3 -m pytest -q {file}::{test}",
+		"testNeeds": {
+			"file": [
+				"pytest.ini",
+				"pyproject.toml",
+				"setup.cfg",
+				"tests/*.py",
+				"*.py"
+			],
+			"has": "(?m)^(?:import pytest|from pytest|def test_\\w+|\\[(?:tool[.:])?pytest)"
+		},
+		"reads": {
+			"tests": {
+				"seen": "(?m)^=+ .*(?:\\d+ (?:passed|failed|errors?|skipped)|no tests ran).* in [\\d.]+s|^(?:\\d+ (?:passed|failed|errors?|skipped)(?:, )?)+.* in [\\d.]+s",
+				"start": "(?m)^_{3,} (?:ERROR at (?:setup|teardown) of |ERROR collecting )?(?<name>\\S.*?) _{3,}$",
+				"stop": "(?m)^={3,} ",
+				"place": "(?m)^(?:file )?(?<path>[^\\s:,]+\\.py)(?::|, line )(?<line>\\d+)",
+				"lines": "(?m)^(?:E +|(?=In \\S+: function))(?<message>\\S.*)$",
+				"counts": {
+					"passed": "(?m)^.*?\\b(\\d+) passed.* in [\\d.]+s",
+					"failed": "(?m)^.*?\\b(\\d+) failed.* in [\\d.]+s",
+					"errors": "(?m)^.*?\\b(\\d+) errors?.* in [\\d.]+s",
+					"skipped": "(?m)^.*?\\b(\\d+) skipped.* in [\\d.]+s"
+				}
+			}
+		},
+		"filter": "\\bpytest\\b[^;&|]*?\\s(?:-k\\s+)?(\"[^\"]+\"|'[^']+'|(?<=-k\\s+)[^\\s;&|]+|[\\w./-]+\\.py(?:::[^\\s;&|]+)?)(?=\\s|$)"
+	},
+	"command": [
+		{
+			"when": "ERROR: file or directory not found: (\\S+)",
+			"say": "There is no test {1|code}. Name the test file's path from the folder the command runs in.",
+			"example": "ERROR: file or directory not found: tests/test_rowz.py"
+		},
+		{
+			"when": "ERROR: not found: (\\S+)",
+			"say": "The file has no test {1|code}. The form is `path/test_file.py::test_name`, or `::ClassName::test_name` for one in a class.",
+			"example": "ERROR: not found: /work/tests/test_rows.py::test_nope"
+		},
+		{
+			"when": "unrecognized arguments: (--cov\\S*|-n\\b.*|--timeout\\S*)",
+			"say": "{1|code} belongs to a pytest plugin that is not installed. Leave it out.",
+			"example": "__main__.py: error: unrecognized arguments: --cov=app"
+		}
+	],
+	"failure": [
+		{
+			"when": "fixture '(\\w+)' not found",
+			"say": "No fixture is called {1|code}. A test's parameter is a fixture: declare it with `@pytest.fixture` in this file or in `conftest.py`, or name each value in `@pytest.mark.parametrize`."
+		},
+		{
+			"when": "Fixture \"(\\w+)\" called directly",
+			"say": "A fixture is not called. Take {1|code} as a parameter of the test, and use the parameter.",
+			"example": "Fixture \"row\" called directly. Fixtures are not meant to be called directly"
+		},
+		{
+			"when": "ScopeMismatch",
+			"say": "A fixture that lives longer asks for one that lives shorter. Give both the same `scope`.",
+			"example": "ScopeMismatch: You tried to access the function scoped fixture row with a session scoped request object."
+		},
+		{
+			"when": "Failed: DID NOT RAISE (?:<class ')?([\\w.]+)",
+			"say": "The code in the `pytest.raises` block ended without an error. Either the code has to raise {1|code} for this input, or the input is a good one."
+		},
+		{
+			"when": "Regex pattern did not match",
+			"say": "The error came with another message than `match` asks for; both are listed. `match` is a regular expression: put `re.escape(…)` around a text with brackets or dots."
+		},
+		{
+			"when": "import file mismatch",
+			"say": "Two test files have the same name in folders without `__init__.py`. Rename one of them, or add an `__init__.py` to each folder.",
+			"example": "import file mismatch:"
+		},
+		{
+			"when": "async def functions are not natively supported",
+			"say": "pytest does not run `async def` tests by itself. Start the code inside a plain test: `asyncio.run(go())`.",
+			"example": "async def functions are not natively supported."
+		},
+		{
+			"when": "in \"?parametrize\"? the number of names \\((\\d+)\\)|in \"parametrize\"",
+			"say": "`parametrize` has a row with another number of values than there are names.",
+			"example": "in \"parametrize\" the number of names (2):"
+		},
+		{
+			"when": "(?m)^E +(?:AssertionError: )?assert .* == -?\\d*\\.\\d+$",
+			"say": "The two are numbers with decimals. If they differ only in the last digits, compare with `pytest.approx`."
+		},
+		{
+			"when": "(?m)^E +(?:AssertionError: )?assert None == ",
+			"say": "The left side is `None`: the function called ends without `return` on this path.",
+			"example": "E       assert None == 3"
+		},
+		{
+			"name": "Assertion",
+			"when": "At index (\\d+) diff: (.+)",
+			"say": "The lists differ first at position {1}: {2}. The left one is the left side of `==` in the test."
+		},
+		{
+			"when": "\\bno tests ran\\b",
+			"say": "pytest found no test. It reads files named `test_*.py` or `*_test.py`, and there functions whose names begin with `test` and classes whose names begin with `Test` without an `__init__`."
+		}
+	]
+}

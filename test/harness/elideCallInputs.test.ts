@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { elideOldCallInputs, groupToolResults, type Message } from "../../src/harness/core/projections";
+import { groupToolResults, type Message } from "../../src/harness/core/projections";
 
 const big = "x".repeat(5000);
 const turn = (i: number, name: string, input: unknown, args?: string): Message[] => [
@@ -7,29 +7,8 @@ const turn = (i: number, name: string, input: unknown, args?: string): Message[]
 	{ kind: "tool", callId: `c${i}`, name, ok: true, output: "ok", seq: i * 2 + 1 },
 ];
 
-describe("elideOldCallInputs", () => {
+describe("older write calls on the wire", () => {
 	const msgs = [1, 2, 3, 4].flatMap((i) => turn(i, "write_file", { path: "a.java", content: big }, JSON.stringify({ path: "a.java", content: big })));
-
-	it("elides bulky args of old write calls, keeps the newest turns verbatim, stays valid JSON", () => {
-		const out = elideOldCallInputs(msgs);
-		const a = out.filter((m) => m.kind === "assistant") as Extract<Message, { kind: "assistant" }>[];
-		expect((a[0]!.toolCalls[0]!.input as { content: string }).content.length).toBeLessThan(300);
-		expect((a[1]!.toolCalls[0]!.input as { content: string }).content.length).toBeLessThan(300);
-		expect((a[2]!.toolCalls[0]!.input as { content: string }).content).toBe(big);
-		expect((a[3]!.toolCalls[0]!.input as { content: string }).content).toBe(big);
-		const item = a[0]!.providerItems!.items[0] as { arguments: string };
-		expect(JSON.parse(item.arguments).path).toBe("a.java");
-		expect(item.arguments.length).toBeLessThan(400);
-		expect(item.arguments).toContain("elided-by-harness");
-		expect(item.arguments).toContain("NOT file content");
-		expect(item.arguments).not.toContain("package"); // no truncated prefix that reads as a partial write
-		expect(JSON.parse((a[3]!.providerItems!.items[0] as { arguments: string }).arguments).content).toBe(big);
-	});
-
-	it("never touches non-write tools, and short strings survive", () => {
-		const m = [...turn(1, "read_file", { path: big }), ...turn(2, "edit_file", { path: "a", edits: [{ old_text: "a", new_text: "b" }] }), ...turn(3, "run_command", { command: "ls" }), ...turn(4, "run_command", { command: "ls" })];
-		expect(elideOldCallInputs(m)).toEqual(m);
-	});
 
 	it("groupToolResults keeps older write calls as real calls (no harness text in the model's reply), and leaves server-side deltas alone", () => {
 		const stateless = groupToolResults(msgs);

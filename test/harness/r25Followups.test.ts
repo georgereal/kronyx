@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../src/harness/core/projections";
 import type { CompletionCheck } from "../../src/harness/core/contracts";
-import { cleanedWriteCalls, elideSupersededWrites, failingCheckOf } from "../../src/context/adapters/harnessProjection";
+import { cleanedWriteCalls, elideSupersededWrites, failingCheckOf, replacedWrites, wholeCallsOnly } from "../../src/context/adapters/harnessProjection";
 import { toResponsesItems } from "../../src/harness/adapters/openai/responses";
 import { checkRequirement } from "../../src/harness/tools/completionChecks";
 import { initialState } from "../../src/harness/core/projections";
@@ -11,18 +11,34 @@ const P = "src/main/java/a/T.java";
 const big = Array.from({ length: 50 }, (_, i) => `// line ${i}`).join("\n");
 
 describe("old write copies leave the request", () => {
-	it("a write's content is elided once a later whole copy of the file is in the request", () => {
+	it("a write leaves once a later whole copy of the file is in the request", () => {
 		const messages: Message[] = [
 			{ kind: "assistant", text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: P, content: big } }], seq: 1 },
 			{ kind: "tool", callId: "w1", name: "write_file", ok: true, output: "Overwrote T.java (50 lines).", seq: 2 },
 			{ kind: "assistant", text: "", toolCalls: [{ callId: "e1", name: "edit_file", input: { path: P } }], seq: 3 },
 			{ kind: "tool", callId: "e1", name: "edit_file", ok: true, output: `Edited ${P}.\n${P} (lines 1-2 of 2)\n1| class T {\n2| }`, seq: 4 },
 		];
-		const out = elideSupersededWrites(messages);
-		const call = (out[0] as Extract<Message, { kind: "assistant" }>).toolCalls[0]!;
-		expect(call.input).toEqual({ path: P, elided: expect.stringContaining("newer whole copy is in the edit_file result at seq 4") });
+		const out = wholeCallsOnly(elideSupersededWrites(messages));
+		expect(out[0]).toEqual({ kind: "system", seq: 2, text: `[earlier call, seq 1: write_file ${P} — wrote the whole file (50 lines), changed since. Applied.]` });
+		expect(out.slice(1)).toEqual(messages.slice(2));
 		// The newest copy stays: without a later copy nothing changes.
 		expect(elideSupersededWrites(messages.slice(0, 2))).toEqual(messages.slice(0, 2));
+	});
+	it("a write that a copy replaced stays out when that copy goes stale (nemotron adv-focus-r44 T19)", () => {
+		const messages: Message[] = [
+			{ kind: "assistant", text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: P, content: big } }], seq: 1 },
+			{ kind: "tool", callId: "w1", name: "write_file", ok: true, output: "Overwrote T.java (50 lines).", seq: 2 },
+			{ kind: "assistant", text: "", toolCalls: [{ callId: "e1", name: "edit_file", input: { path: P } }], seq: 3 },
+			{ kind: "tool", callId: "e1", name: "edit_file", ok: true, output: `Edited ${P}.\n${P} (lines 1-2 of 2)\n1| class T {\n2| }`, seq: 4 },
+		];
+		const stale = messages.map((m) => (m.kind === "tool" && m.callId === "e1" ? { ...m, output: "[earlier copy]" } : m));
+		const content = (out: Message[]) => (out[0] as Extract<Message, { kind: "assistant" }>).toolCalls[0]!.input;
+		expect(content(elideSupersededWrites(stale))).toEqual({ path: P, content: big });
+		expect(content(elideSupersededWrites(stale, replacedWrites(messages, new Map([[P, 6]]))))).not.toHaveProperty("content");
+		// The file is still what the write made: its content may be the only copy left.
+		expect(replacedWrites(messages, new Map([[P, 2]])).size).toBe(0);
+		// Changed, but nothing ever showed the whole file again.
+		expect(replacedWrites(stale, new Map([[P, 6]])).size).toBe(0);
 	});
 	it("a failed later write is not a copy", () => {
 		const messages: Message[] = [
@@ -33,16 +49,30 @@ describe("old write copies leave the request", () => {
 		];
 		expect((elideSupersededWrites(messages)[0] as Extract<Message, { kind: "assistant" }>).toolCalls[0]!.input).toEqual({ path: P, content: big });
 	});
-	it("the wire sends the projection's elided arguments, not the stored provider item", () => {
+	it("a call the projection left out is not on the wire either", () => {
+		const item = (id: string) => ({ type: "function_call", call_id: id, name: "write_file", arguments: JSON.stringify({ path: P, content: big }) });
 		const messages: Message[] = [
 			{ kind: "user", text: "go", seq: 0 },
-			{ kind: "assistant", text: "", toolCalls: [{ callId: "w1", name: "write_file", input: { path: P, elided: "older version" } }], seq: 1,
-				providerItems: { providerId: "openrouter", modelId: "m", items: [{ type: "function_call", call_id: "w1", name: "write_file", arguments: JSON.stringify({ path: P, content: big }) }] } },
-			{ kind: "tool", callId: "w1", name: "write_file", ok: true, output: "ok", seq: 2 },
+			{ kind: "assistant", text: "", toolCalls: [{ callId: "w2", name: "write_file", input: { path: P, content: big } }], seq: 1, providerItems: { providerId: "openrouter", modelId: "m", items: [item("w1"), item("w2")] } },
+			{ kind: "tool", callId: "w2", name: "write_file", ok: true, output: "ok", seq: 2 },
 		];
-		const call = toResponsesItems(messages, { providerId: "openrouter", modelId: "m" }).find((i) => i.type === "function_call") as { arguments: string };
-		expect(JSON.parse(call.arguments)).toEqual({ path: P, elided: "older version" });
+		const wire = toResponsesItems(messages, { providerId: "openrouter", modelId: "m" });
+		expect(wire.filter((i) => i.type === "function_call").map((i) => i.call_id)).toEqual(["w2"]);
 	});
+});
+
+it("the wire sends every argument the projection changed, (nemotron adv-focus-r31)", () => {
+	const item = (input: object) => ({ providerId: "openrouter", modelId: "m", items: [{ type: "function_call", call_id: "w1", name: "write_file", arguments: JSON.stringify(input) }] });
+	const messages = (sent: object, shown: object): Message[] => [
+		{ kind: "user", text: "go", seq: 0 },
+		{ kind: "assistant", text: "", toolCalls: [{ callId: "w1", name: "write_file", input: shown }], seq: 1, providerItems: item(sent) },
+		{ kind: "tool", callId: "w1", name: "write_file", ok: true, output: "ok", seq: 2 },
+	];
+	const wire = (m: Message[]) => (toResponsesItems(m, { providerId: "openrouter", modelId: "m" }).find((i) => i.type === "function_call") as { arguments: string }).arguments;
+	expect(JSON.parse(wire(messages({ path: P, content: "// Let me think\nclass T {}" }, { path: P, content: "class T {}" })))).toEqual({ path: P, content: "class T {}" });
+	// Unchanged but for a null the tool drops: the stored text goes out byte for byte.
+	const stored = { path: P, content: "class T {}", start: null };
+	expect(wire(messages(stored, { path: P, content: "class T {}" }))).toBe(JSON.stringify(stored));
 });
 
 describe("a write's working-out is not replayed", () => {
@@ -98,6 +128,16 @@ describe("r26: a right row from another input proves nothing when another class 
 		expect(text).not.toContain("so the print code is right");
 		// No print call known: only what was measured.
 		expect(renderMismatch(cause, [], [])).not.toContain("print code");
+	});
+	it("distinguishes a saturated signed integer from a different unit", async () => {
+		const { sameSize, renderMismatch } = await import("../../src/harness/tools/valueMismatch");
+		const diff = { got: "2147483647", want: "2147483648" };
+		const result = renderMismatch({ ...diff, diffs: [diff] });
+		expect(result).toContain("signed 32-bit maximum");
+		expect(result).not.toContain("the unit is wrong");
+		expect(sameSize("999 KB", "1000 KB")).toBeUndefined();
+		expect(sameSize("1023", "1.00 KB")).toBeUndefined();
+		expect(sameSize("1024", "1.00 KB")).toBe(1024);
 	});
 	it("names a shared print call as right only for a value that differs, not a unit", async () => {
 		const { mismatchCause, renderMismatch } = await import("../../src/harness/tools/valueMismatch");

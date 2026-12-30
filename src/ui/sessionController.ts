@@ -16,6 +16,7 @@ import { readGlobalModePermissions, readGlobalPermissions } from "../permStore";
 import type { PriorTranscript } from "../agent/recall";
 import type { AgentMessage } from "@cline/shared";
 import { checksOnFinish, runChecks } from "../checks";
+import { limitOutput } from "../context/ingest/commandOutput";
 import { E2bSandbox, sandboxBackend, sandboxEnabled } from "./e2b";
 import { appendFact, createIdeRecallScorer, embedTexts, embeddingModel, indexFile, loadMemoryContext, logEpisode } from "./memory";
 import { buildRunIndex, indexRunDigests, searchRunDigests } from "./runMemory";
@@ -128,6 +129,7 @@ interface TabState {
 }
 
 export interface SessionDeps {
+	independent?: (root: string, runId: string) => import("../harness/verification/independent").IndependentHost | undefined;
 	context: vscode.ExtensionContext;
 	output: vscode.OutputChannel;
 	runLock: RunLock;
@@ -1184,7 +1186,7 @@ export class SessionController {
 		}
 		const result = await this.sandbox.run(command);
 		const out = `${result.stdout}${result.stderr}`.trim();
-		return `exit ${result.exitCode}\n${out.length > 8000 ? `${out.slice(0, 8000)}\n... (truncated)` : out}`;
+		return `exit ${result.exitCode}\n${limitOutput(out)}`;
 	}
 
 	/** Docker/devcontainer backends: run the command in a container over the workspace. */
@@ -1202,7 +1204,7 @@ export class SessionController {
 			exec(wrap, { timeout: 120_000 }, (error, stdout, stderr) => {
 				const out = `${stdout}${stderr}`.trim();
 				const head = `exit ${error ? 1 : 0}\n`;
-				resolve(out.length > 8000 ? `${head}${out.slice(0, 8000)}\n... (truncated)` : `${head}${out}`);
+				resolve(`${head}${limitOutput(out)}`);
 			});
 		});
 	}
@@ -1493,11 +1495,13 @@ export class SessionController {
 					log,
 					model,
 					behavior,
+					secretValues: () => this.knownSecrets,
 					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root), ...(workspaceObserver ? { workspaceObserver } : {}), research: createWebResearchProvider({ allowHosts: networkAllowHosts() }) } : {}),
 					...(specFiles?.length ? { specFiles } : {}),
 					// Opt-in pause between turns so each step can be read in the chat (off by default, eval jobs included when set).
 					...(pauseBetweenTurnsMs() > 0 ? { pace: () => new Promise<void>((resolve) => setTimeout(resolve, pauseBetweenTurnsMs())) } : {}),
 					tools: toolPort,
+					independent: root ? this.deps.independent?.(root, this.runId) : undefined,
 					verifier,
 					...(assembly.postEditCheck ? { postEditCheck: assembly.postEditCheck } : {}),
 					...(assembly.inspectSources ? { inspectSources: assembly.inspectSources } : {}),

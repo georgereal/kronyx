@@ -62,12 +62,12 @@ describe("what Next says about it", () => {
 	});
 	it("a leftover second declaration is named with where the first gets its value, and left to the model", () => {
 		const fix = compileFixHints("[ERROR] /A.java:[10,16] variable sort is already defined in method main(java.lang.String[])", () => FILE.join("\n"))[0]!.fix;
-		expect(fix).toMatch(/declared on line 5 and gets its value on line 7, so line 10 is left over/);
+		expect(fix).toMatch(/declared on line 5 and gets its value on line 7, (?:so|and) line 10 declares it again/);
 		expect(certainEdit(fix)).toBeUndefined();
 	});
 	it("the first declaration is found past a plain assignment", () => {
 		const src = ["class A {", "  void m(String[] args) {", "    String sortOption = null;", "    for (int i = 0; i < 2; i++) {", "      sortOption = args[i];", "    }", "    String sortOption = get(args);", "  }", "}"];
-		expect(compileFixHints("[ERROR] /A.java:[7,12] variable sortOption is already defined in method m(java.lang.String[])", () => src.join("\n"))[0]!.fix).toMatch(/declared on line 3 and gets its value on line 5, so line 7/);
+		expect(compileFixHints("[ERROR] /A.java:[7,12] variable sortOption is already defined in method m(java.lang.String[])", () => src.join("\n"))[0]!.fix).toMatch(/declared on line 3 and gets its value on line 5, and line 7 declares it again .*change line 7 to `sortOption = get\(args\);`/);
 	});
 	it("naming a protected class beside a change is not a change to it", () => {
 		const files = [{ name: "ExcelReader", path: "src/ExcelReader.java" }] as never;

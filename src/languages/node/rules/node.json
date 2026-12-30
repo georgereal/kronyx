@@ -1,0 +1,462 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Node.js itself: JavaScript's exceptions, module loading, and the messages of Node's own functions.",
+	"frame": {
+		"at": "(?m)^\\s*at\\s+(?:async\\s+)?(?:(?<name>[\\w$.<> ]+?)\\s+(?:\\[as \\w+\\]\\s+)?\\()?(?:file://)?(?<path>[^\\s():]+\\.[cm]?[jt]sx?):(?<line>\\d+):\\d+\\)?$"
+	},
+	"tool": {
+		"id": "node",
+		"name": "Node.js",
+		"programs": [
+			"node"
+		],
+		"ownGoals": true,
+		"commands": [
+			{
+				"goal": "--test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs Node's own test runner."
+			},
+			{
+				"goal": "--check",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Parses one file without running it."
+			}
+		],
+		"files": [
+			"package.json"
+		],
+		"frames": "(?m)(?:^[ \\t]+at .*(?:node:|node_modules\\/|<anonymous>\\)).*\\n)+",
+		"reads": {
+			"failure": [
+				"(?m)^\\s*(?:Uncaught |# |\\[cause\\]: )?(?<name>[A-Z]\\w*Error)(?: \\[\\w+\\])?: (?<message>.*(?:\\n(?!\\s+at |\\s*\\d* *\\||\\s*❯|Node\\.js|\\s*code:).*){0,6})",
+				"(?m)^\\s*error: (?:\\|-\\n\\s*|\"|')(?<message>[^]*?)[\"']?\\n\\s*code: [^\\n]*\\n\\s*name: '(?<name>\\w+)'"
+			],
+			"tests": {
+				"seen": "(?m)^# tests \\d+$",
+				"start": "(?m)^ *not ok \\d+ - (?<name>.+)$",
+				"stop": "(?m)^ *\\.\\.\\.$",
+				"skip": "failureType: 'subtestsFailed'",
+				"place": "(?m)(?:^ *TestContext\\.<anonymous> \\((?:file:\\/\\/)?|location: ')(?<path>\\/[^:']+):(?<line>\\d+):",
+				"message": "(?m)^ *error: (?:\\|-\\n(?<message>(?: +.*\\n|\\n)+?)(?= *\\w+: )|[\"'](?<said>.*)[\"']$)",
+				"kind": "(?m)^ *name: '(?<kind>\\w+)'",
+				"values": "(?m)^ *expected: (?<expected>\\S.*)\\n *actual: (?<was>\\S.*)$",
+				"counts": {
+					"ran": "(?m)^# tests (\\d+)$",
+					"failed": "(?m)^# fail (\\d+)$",
+					"skipped": "(?m)^# skipped (\\d+)$"
+				}
+			}
+		},
+		"filter": "--test-name-pattern[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+	},
+	"server": [
+		{
+			"starts": "\\.listen\\(\\s*(?:\\w|process\\.env|\\{|\\))"
+		}
+	],
+	"command": [
+		{
+			"when": "Error: Cannot find module '([^']+)'\\n(?:[^]*\\n)?\\s*code: 'MODULE_NOT_FOUND',\\s*\\n\\s*requireStack: \\[\\]",
+			"say": "There is no file {1|code} to run. Give the program's path from the folder the command runs in."
+		}
+	],
+	"failure": [
+		{
+			"name": "Reference",
+			"when": "(require|module|exports|__dirname|__filename) is not defined in ES module scope",
+			"say": [
+				{
+					"if": {
+						"1": "^require$"
+					},
+					"say": "This file is an ES module (`\"type\": \"module\"` in `package.json`, or `.mjs`), which has no `require`. Write `import x from \"…\"`."
+				},
+				{
+					"if": {
+						"1": "^__"
+					},
+					"say": "An ES module has no {1|code}. Use `import.meta.dirname` / `import.meta.filename`, or `fileURLToPath(import.meta.url)`."
+				},
+				{
+					"say": "This file is an ES module (`\"type\": \"module\"` in `package.json`, or `.mjs`), which has no {1|code}. Write `export …`."
+				}
+			]
+		},
+		{
+			"name": "Reference",
+			"when": "Cannot access '([^']+)' before initialization",
+			"say": "{1|code} is used above the line that declares it. Move the declaration up. Between files it means two modules import each other: move what both need into a third."
+		},
+		{
+			"name": "Reference",
+			"when": "Must call super constructor",
+			"say": "A subclass's constructor calls `super(…)` before it uses `this`."
+		},
+		{
+			"name": "Reference",
+			"when": "(\\w+) is not defined",
+			"say": "Nothing called {1|code} exists at that line. It is misspelled, not imported, or declared inside another block or function."
+		},
+		{
+			"name": "Type",
+			"when": "Cannot read properties of (undefined|null) \\(reading '([^']+)'\\)",
+			"say": "What stands before `.{2}` is `{1}`. It was never set, has another name, is a list element past the end, or comes from a function that returns nothing. Correct where the value comes from; where it may be missing, test it first."
+		},
+		{
+			"name": "Type",
+			"when": "Cannot set properties of (undefined|null) \\(setting '([^']+)'\\)",
+			"say": "What stands before `.{2}` is `{1}`. Create the object before setting something in it.",
+			"example": "Cannot set properties of undefined (setting 'a')"
+		},
+		{
+			"name": "Type",
+			"when": "Cannot destructure property '([^']+)' of '([^']+)' as it is (undefined|null)",
+			"say": "{2|code} is `{3}`, so {1|code} cannot be taken out of it. Pass the value, or give a default: `{ {1} } = {}`."
+		},
+		{
+			"name": "Type",
+			"when": "(\\S+)\\(\\.\\.\\.\\)\\.(\\w+) is not a function",
+			"say": "What `{1}(…)` returns has no `{2}`. If the function is `async` it returns a promise: `(await {1}(…)).{2}(…)`."
+		},
+		{
+			"name": "Type",
+			"when": "(\\S+)\\.(\\w+) is not a function",
+			"say": [
+				{
+					"if": {
+						"2": "^(?:map|filter|forEach|reduce|find|some|every|join|push|slice)$"
+					},
+					"say": "{1|code} is not a list, so it has no `{2}`. It may be an object (`Object.values(x)`), a promise without `await`, or a text."
+				},
+				{
+					"say": "{1|code} has no function `{2}`. The name is misspelled, or {1|code} is of another type than the code expects."
+				}
+			]
+		},
+		{
+			"name": "Type",
+			"when": "(\\S+) is not a function",
+			"say": "{1|code} is called but is no function. An import may be the wrong kind: `import x` takes the default export, `import { x }` a named one.",
+			"example": "size is not a function"
+		},
+		{
+			"name": "Type",
+			"when": "Assignment to constant variable",
+			"say": "The variable is declared with `const` and gets another value here. Declare it with `let`."
+		},
+		{
+			"name": "Type",
+			"when": "(undefined|null) is not iterable",
+			"say": "The value to loop over or take apart is `{1}`. Pass a list, or give a default (`= []`)."
+		},
+		{
+			"name": "Type",
+			"when": "(.+) is not iterable",
+			"say": "The value is not a list, so it cannot be looped over with `for…of` or spread. For an object use `Object.entries(x)`; a promise needs `await`."
+		},
+		{
+			"name": "Type",
+			"when": "Class constructor (\\w+) cannot be invoked without 'new'",
+			"say": "{1|code} is a class: write `new {1}(…)`."
+		},
+		{
+			"name": "Type",
+			"when": "(\\S+) is not a constructor",
+			"say": "{1|code} cannot be used with `new`. It is a plain or arrow function, or the import is the wrong kind (`import X` for the default export, `import { X }` for a named one)."
+		},
+		{
+			"name": "Type",
+			"when": "Converting circular structure to JSON",
+			"say": "The object contains itself, so it has no JSON form. Turn only the fields that are needed into JSON."
+		},
+		{
+			"name": "Type",
+			"when": "Cannot mix BigInt",
+			"say": "A `BigInt` counts only with another one. Convert one side: `BigInt(n)` or `Number(b)`."
+		},
+		{
+			"name": "Type",
+			"when": "object is not extensible|Cannot assign to read only property|Cannot delete property",
+			"say": "The object is frozen. Make a changed copy: `{ ...x, a: 1 }` or `[...x, value]`."
+		},
+		{
+			"name": "Type",
+			"when": "Cannot set property (\\w+) of .+ which has only a getter",
+			"say": "{1|code} can only be read: its class has `get {1}()` and no `set {1}(value)`."
+		},
+		{
+			"name": "Type",
+			"when": "Reduce of empty array",
+			"say": "The list is empty, and `reduce` has no value to begin with. Pass one: `reduce(fn, 0)`."
+		},
+		{
+			"name": "Type",
+			"when": "private member (#\\w+) from an object",
+			"say": "The object is not one of the class that declares {1|code}. The method was called on something else."
+		},
+		{
+			"name": "Type",
+			"when": "fetch failed",
+			"say": "The request never got an answer. The `cause` printed below it says why: a wrong address or port, or no server running there."
+		},
+		{
+			"name": "Type",
+			"when": "The \"([^\"]+)\" argument must be (.+?)\\. Received (undefined|null)\\b",
+			"say": "The argument {1|code} is `{3}`: the value passed was never set, or has another name. Often a command-line argument that was not given."
+		},
+		{
+			"name": "Type",
+			"when": "The \"([^\"]+)\" argument must be (.+?)\\. Received (.+)",
+			"say": "The argument {1|code} has to be {2}; it got {3}.",
+			"example": "The \"data\" argument must be of type string or an instance of Buffer. Received type number (1)"
+		},
+		{
+			"name": "Type",
+			"when": "Module \"([^\"]+)\" needs an import attribute of \"type: json\"",
+			"say": "A JSON file is imported with its type: `import data from \"./x.json\" with { type: \"json\" }`, or read it with `JSON.parse(readFileSync(…, \"utf8\"))`."
+		},
+		{
+			"name": "Type",
+			"when": "Invalid URL",
+			"say": "The text is no whole address. A relative one needs a base: `new URL(path, \"http://localhost\")`."
+		},
+		{
+			"name": "Range",
+			"when": "Maximum call stack size exceeded",
+			"say": "The function calls itself without end. A case that returns without another call is missing or never reached."
+		},
+		{
+			"name": "Range",
+			"when": "Invalid array length",
+			"say": "A list was made with a negative length or one that is no whole number."
+		},
+		{
+			"name": "Range",
+			"when": "(\\w+)\\(\\) digits argument must be between (\\d+) and (\\d+)",
+			"say": "`{1}` takes a number of digits from {2} to {3}."
+		},
+		{
+			"name": "Range",
+			"when": "Invalid count value: (\\S+)",
+			"say": "`repeat` was given {1|code}. The number worked out is negative: use `Math.max(0, n)`."
+		},
+		{
+			"name": "Range",
+			"when": "Invalid time value",
+			"say": "The date is invalid: the text it was made from is not one JavaScript reads. Write it as `2024-01-31`, and test with `Number.isNaN(date.getTime())`."
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected end of JSON input",
+			"say": "The JSON ends too early or is empty. Print the text before parsing it."
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected token '<'.+is not valid JSON",
+			"say": "This is an HTML page, not JSON: the address is wrong or the server answered with an error page. Test `response.ok` first."
+		},
+		{
+			"name": "Syntax",
+			"when": "Expected property name or '\\}' in JSON at position (\\d+)",
+			"say": "This is not JSON: names stand in double quotes, and no comma follows the last element."
+		},
+		{
+			"name": "Syntax",
+			"when": "(.+) in JSON at position (\\d+)",
+			"say": "The JSON is broken at character {2}: {1|lower}.",
+			"example": "Expected ',' or '}' after property value in JSON at position 9"
+		},
+		{
+			"name": "Syntax",
+			"when": "\"?(.{0,60})\"? is not valid JSON",
+			"say": "The text is not JSON. `[object Object]` means the value is an object already and needs no `JSON.parse`.",
+			"example": "\"[object Object]\" is not valid JSON"
+		},
+		{
+			"name": "Syntax",
+			"when": "Invalid regular expression: (.+): (.+)$",
+			"say": "The regular expression {1|code} is broken: {2|lower}. A bracket that is meant as itself needs a backslash (two inside a text)."
+		},
+		{
+			"name": "Syntax",
+			"when": "The requested module '([^']+)' does not provide an export named '(\\w+)'",
+			"say": [
+				{
+					"if": {
+						"2": "^default$"
+					},
+					"say": "{1|code} has no default export. Import by name: `import { … } from \"{1}\"`."
+				},
+				{
+					"say": "{1|code} exports nothing called {2|code}. Look at what that file exports; a type exists only in TypeScript (`import type`)."
+				}
+			]
+		},
+		{
+			"name": "Syntax",
+			"when": "Named export '(\\w+)' not found\\. The requested module '([^']+)' is a CommonJS module",
+			"say": "{2|code} is a CommonJS module. Import all of it and take the name out: `import pkg from \"{2}\"; const { {1} } = pkg;`."
+		},
+		{
+			"name": "Syntax",
+			"when": "Cannot use import statement outside a module",
+			"say": "Node reads this file as CommonJS. Set `\"type\": \"module\"` in `package.json`, name the file `.mjs`, or use `require`.",
+			"example": "Cannot use import statement outside a module"
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected token 'export'",
+			"say": "Node reads this file as CommonJS. Set `\"type\": \"module\"` in `package.json`, name the file `.mjs`, or use `module.exports`.",
+			"example": "Unexpected token 'export'"
+		},
+		{
+			"name": "Syntax",
+			"when": "Illegal return statement",
+			"say": "This `return` is in no function. At the top of a file use `process.exit(…)`, or look for a `}` too many above it."
+		},
+		{
+			"name": "Syntax",
+			"when": "missing \\) after argument list",
+			"say": "A call's `)` is missing, or a comma between two values, or a quote inside a text ended it early."
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected end of input",
+			"say": "The file ends while something is still open: a `}`, `)` or a backtick is missing."
+		},
+		{
+			"name": "Syntax",
+			"when": "Invalid or unexpected token",
+			"say": "The line holds something JavaScript cannot read, most often a text whose closing quote is missing. A text over several lines needs backticks."
+		},
+		{
+			"name": "Syntax",
+			"when": "await is only valid|Unexpected reserved word",
+			"say": "`await` works only in an `async` function. Write `async` in front of the function around it."
+		},
+		{
+			"name": "Syntax",
+			"when": "Identifier '([^']+)' has already been declared",
+			"say": "{1|code} is declared twice in the same block. Delete the second `const`/`let`, or give one another name."
+		},
+		{
+			"name": "Syntax",
+			"when": "Missing initializer in (?:const|destructuring) declaration",
+			"say": "A `const` needs its value where it is declared. A type after the name (`x: number`) is TypeScript, which a `.js` file cannot hold."
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected token '(.+)'",
+			"say": "JavaScript did not expect {1|code} here: a comma too many, a bracket missing before it, or a reserved word used as a name. JSX and types need a build step."
+		},
+		{
+			"name": "Syntax",
+			"when": "Unexpected (?:identifier|string|number)",
+			"say": "Two things stand beside each other with nothing between them: a comma, an operator or a quote is missing just before.",
+			"example": "Unexpected identifier 'b'"
+		},
+		{
+			"when": "ERR_MODULE_NOT_FOUND\\]: Cannot find package '([^']+)'",
+			"say": "The package {1|code} is not installed. Do without it, or add it to `package.json` and install. One of Node's own is written `node:{1}`."
+		},
+		{
+			"when": "ERR_MODULE_NOT_FOUND\\]: Cannot find module '([^']+)'[^\\n]*\\nDid you mean to import \"([^\"]+)\"",
+			"say": "An import names the file with its ending: write {2|code}."
+		},
+		{
+			"when": "ERR_MODULE_NOT_FOUND\\]: Cannot find module '([^']+)'",
+			"say": "There is no file {1|code}. The path in an import is seen from the file it stands in, and names the ending."
+		},
+		{
+			"when": "ERR_UNSUPPORTED_DIR_IMPORT\\]: Directory import '([^']+)'",
+			"say": "An import cannot name a folder. Name the file: `…/index.js`."
+		},
+		{
+			"when": "ERR_REQUIRE_ESM",
+			"say": "The package is an ES module, which `require` does not load here. Use `import`, or `await import(\"…\")`.",
+			"example": "Error [ERR_REQUIRE_ESM]: require() of ES Module /work/a.mjs not supported."
+		},
+		{
+			"when": "ERR_UNKNOWN_FILE_EXTENSION\\]: Unknown file extension \"(\\.\\w+)\"",
+			"say": "Node cannot run a {1|code} file by itself. Build it first, or use the project's own script for running it.",
+			"example": "TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension \".ts\" for /work/a.ts"
+		},
+		{
+			"when": "Error: Cannot find module '(\\.[^']*)'",
+			"say": "There is no file {1|code}. The path is seen from the file that asks for it.",
+			"example": "Error: Cannot find module './gone'"
+		},
+		{
+			"when": "Error: Cannot find module '([^']+)'",
+			"say": "{1|code} was not found. A package has to be installed; the project's own file is written with `./` in front.",
+			"example": "Error: Cannot find module 'express'"
+		},
+		{
+			"when": "ENOENT: no such file or directory, (\\w+) '([^']*)'",
+			"say": "There is no {2|code}. A path is seen from the folder the program was started in, not from the file with the code: for a file beside it use `new URL(\"…\", import.meta.url)` or `path.join(__dirname, …)`."
+		},
+		{
+			"when": "EISDIR: illegal operation on a directory",
+			"say": "The path is a folder. Name the file in it, or read the folder with `readdir`."
+		},
+		{
+			"when": "EEXIST: file already exists, mkdir '([^']*)'",
+			"say": "The folder {1|code} is already there: `mkdirSync(path, { recursive: true })`."
+		},
+		{
+			"when": "ENOTDIR: not a directory, \\w+ '([^']*)'",
+			"say": "{1|code} is a file, and a folder is needed."
+		},
+		{
+			"when": "EACCES: permission denied, \\w+ '?([^'\\n]*)'?",
+			"say": "The program may not use {1|code}. Use a path inside the project; a port has to be 1024 or higher.",
+			"example": "Error: EACCES: permission denied, open '/etc/x'"
+		},
+		{
+			"when": "connect ECONNREFUSED (\\S+)",
+			"say": "Nothing listens at {1|code}. Start the server first and wait until it is listening."
+		},
+		{
+			"when": "EADDRINUSE: address already in use (\\S+)",
+			"say": "Another program already uses {1|code}. In a test listen on port 0, which takes a free one, and close the server at the end."
+		},
+		{
+			"when": "getaddrinfo (?:ENOTFOUND|EAI_AGAIN) (\\S+)",
+			"say": "There is no computer called {1|code}, or there is no network."
+		},
+		{
+			"when": "spawn (\\S+) ENOENT",
+			"say": "There is no program {1|code}, or the `cwd` given does not exist. Arguments go in the list, not in the program's name."
+		},
+		{
+			"when": "Error: Command failed: (.+)",
+			"say": "The command {1|code} ran and failed. Its own message is in `error.stderr`."
+		},
+		{
+			"when": "UnhandledPromiseRejection: .*rejected with the reason \"([^\"]*)\"",
+			"say": "A promise was rejected with {1|code} and nothing caught it. Put `await` in front of the call inside `try`, or add `.catch(…)`."
+		},
+		{
+			"name": "Assertion",
+			"when": "Expected values to be strictly equal:\\s+(\\[[^\\n]*|\\{[^\\n]*)\\n",
+			"say": "Two objects or lists are equal for `strictEqual` only when they are the same object. Compare what they hold with `deepStrictEqual`.",
+			"example": "Expected values to be strictly equal:\n\n[ 1 ] !== [ 1 ]\n"
+		},
+		{
+			"name": "Assertion",
+			"when": "Values have same structure but are not reference-equal",
+			"say": "The two hold the same but are different objects. Compare with `deepStrictEqual`.",
+			"example": "Values have same structure but are not reference-equal:\n\n[\n  1\n]\n"
+		},
+		{
+			"name": "Assertion",
+			"when": "Missing expected (?:exception|rejection)",
+			"say": "The code was to fail and ended without an error. Either it has to throw for this input, or the input is a good one."
+		}
+	]
+}

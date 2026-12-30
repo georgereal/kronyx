@@ -10,7 +10,7 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { initialState, reduce } from "../../src/harness/core/projections";
-import { currentStateNote, nextMoveLine, shortCommand, taskBoard, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
+import { editRecovery, currentStateNote, nextMoveLine, shortCommand, taskBoard, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
 import { resolveRunControl } from "../../src/harness/control/resolve";
 import { CommandVerifier } from "../../src/harness/defaults/verifier";
 import { dropNullArgs } from "../../src/agent/openaiWire";
@@ -151,8 +151,8 @@ describe("a write step closes on a passing build", () => {
 			checks: [{ kind: "build", command: "mvn -q compile" }],
 			steps: [{ id: "s1", text: "Rewrite Main.java with the CSV reading", signal: { tool: "write_file" } }, { id: "s2", text: "Add tests", signal: { tool: "write_file", path: "src/test/java/x/MainTest.java" } }] }] } };
 		const write = (id: string, body: string): ToolCall => ({ callId: id, name: "write_file", input: { path: MAIN, content: `package x;\npublic class Main {\n  public static void main(String[] args) { ${body} }\n}\n` } });
-		const verdicts = [{ ok: false, output: `[ERROR] /ws/${MAIN}:[3,40] ';' expected`, command: "mvn -q compile" }, { ok: true, output: "", command: "mvn -q compile" }];
-		const { loop, log } = run([[plan], [write("w1", "new Reader().read()")], [write("w2", "new Reader().read();")]], { postEditCheck: async () => verdicts.shift()! });
+		const verdicts = [{ ok: false, output: `[ERROR] /ws/${MAIN}:[3,46] cannot find symbol\n  symbol:   method frobnicate()\n  location: class x.Main`, command: "mvn -q compile" }, { ok: true, output: "", command: "mvn -q compile" }];
+		const { loop, log } = run([[plan], [write("w1", "frobnicate();")], [write("w2", "new Reader().read();")]], { postEditCheck: async () => verdicts.shift()! });
 		await loop.run(TASK, undefined, undefined, { plan: true });
 		const events = await log.read();
 		const s1Done = events.filter((e): e is Extract<SessionEvent, { type: "step.updated" }> => e.type === "step.updated" && e.stepId === "s1" && e.to === "done");
@@ -175,6 +175,30 @@ describe("every request ends with the next move", () => {
 		steps: [{ id: "s1", text: "Rewrite Main.java", status: "pending", callIds: [], signal: { tool: "write_file" } }], runId: "r" };
 	const stateOf = (events: SessionEvent[]) => events.reduce(reduce, initialState());
 	const FAIL = `[ERROR] /ws/${MAIN}:[290,23] ';' expected\n[ERROR] BUILD FAILURE`;
+
+	it("retries only the missing edit against shifted post-edit lines (Solar r18 seq 669)", () => {
+		seq = 0;
+		const edits = [{ old_text: "before", new_text: "after\nadded" }, { old_text: "old", new_text: "kept" }, { old_text: "int total = 10;", new_text: "int total = 20;" }];
+		const output = `Edited ${MAIN}: applied 2 of 3 edits.
+Edit 1: replaced 1 match(es) at line 1 (exact).
+Edit 2: replaced 1 match(es) at line 3 (exact).
+Edit 3 NOT applied: Edit 3: old_text was not found in ${MAIN}.
+
+Current content of ${MAIN} (lines 1-4 of 4):
+1| after
+2| added
+3| kept
+4| int total = 11;`;
+		const events = call("batch", "edit_file", { path: MAIN, edits }, output);
+		const recover = (st: ReturnType<typeof stateOf>) => editRecovery(st, toolInputsByCallId(st));
+		const next = recover(stateOf(events));
+		expect(next?.tool).toBe("replace_lines");
+		expect(next?.move).toContain("Applied edits 1, 2");
+		expect(next?.move).toContain("Retry only edit 3");
+		expect(next?.move).toContain("4| int total = 11;");
+		expect(recover(stateOf(JSON.parse(JSON.stringify(events))))).toEqual(next);
+		expect(recover(stateOf([...events, ...call("later", "write_file", { path: MAIN, content: "done" }, "Wrote file")]))).toBeUndefined();
+	});
 
 	it("a failed harness build is the current state: Current state says FAILED with the line, Next names it", () => {
 		seq = 0;

@@ -25,7 +25,7 @@ export interface PlanInput {
 
 /** The example: another kind of project, so its shape can be copied and its content cannot. */
 const EXAMPLE = `REUSE: GzipReader.read(path) returns the lines of a .gz file as List<String>. Nothing parses a line yet.
-SHARED: List<Entry> (time, level, text), made by task 1; tasks 2, 3 and 4 use it.
+SHARED: List<Entry> readLog(String path) in LogTool, made by task 1. An Entry holds time, level and text. Tasks 2, 3 and 4 work on that list.
 RISK: GzipReader may keep a newline at the end of each line. Print the first parsed entry before using the rest.
 
 TASK 1: Parse a .log file into List<Entry>
@@ -58,16 +58,16 @@ export function planTextRequest(args: boolean): string {
 	return [
 		"The project facts above were read for you, and they are current. Your first reply is the plan, as plain text in the form shown below. No code yet, no JSON, no tool call.",
 		"",
-		"First three lines about the code: REUSE (existing code the work will call, and whether it returns data or only prints it), SHARED (the data or method several tasks use, and the task that makes it), RISK (the part most likely to go wrong, and the first small check that would show it).",
+		"First three lines about the code: REUSE (existing code the work will call, and whether it returns data or only prints it), SHARED (the one method the later tasks get their data from: its return type, name and parameters, the class it is in, and the task that makes it; it returns the data, it does not print it), RISK (the part most likely to go wrong, and the first small check that would show it).",
 		"",
 		"Then the tasks, one per building block: a part that can be written, run and seen working before the next one starts.",
 		"- Several requirements make several tasks. One task covers one to three requirements that share the same code. Every requirement is covered by a task.",
 		"- NEEDS names only the tasks whose code this one calls or whose data it reads, and says what that is. Tasks that do not use each other do not wait for each other, so one that gets stuck does not stop the rest.",
 		"- First the task that makes what the others share. The riskiest part early. Tests after the code they test.",
 		"- DO names the file and the method it adds or changes. Where data comes from code that must stay unchanged, say how the new code gets it.",
-		`- CHECK is ${args ? "the program's arguments (the harness adds the command that starts it)" : "a command that runs the program"}, then ->, then text its output must hold, in quotes; "fails" first when it must exit with an error. TEST names a test class and method.`,
+		`- CHECK is ${args ? "the program's arguments (the harness adds the command that starts it)" : "a command that runs the program"}, then ->, then text its output must hold, in quotes; "fails" first for any error exit, or "exit N" for a required status. TEST names a test class and method.`,
 		"",
-		"Write each field on its own line, as below. Stop after the last task: the harness reads the plan and starts the work. The plan can change later, when something turns out different.",
+		"Write each field on its own line, as below. Stop after the last task: the harness reads the plan and starts the work. The first task is done when its check passes and the program uses the SHARED method; the tasks and their order then stand, so think the method through now.",
 		"",
 		"A plan for a different project, to show the form (yours has its own requirement ids, files and tasks):",
 		"",
@@ -124,12 +124,14 @@ function runCheck(text: string, o: PlanTextOptions): object | undefined {
 	let right = text.slice(at.index + at[0].length).trim();
 	const fails = /^(?:it )?fails\b[\s:,]*(?:with\s+)?/i.exec(right);
 	if (fails) right = right.slice(fails[0].length);
+	const status = /^exits?(?: with)?(?: code)?\s+(\d{1,3})\b[\s,:-]*/i.exec(right);
+	if (status) right = right.slice(status[0].length);
 	// "Processed 3 repos, total size ..." and "exit <code>" describe a line; the program does not print those dots.
 	const quoted = [...right.matchAll(/"([^"]+)"|`([^`]+)`|“([^”]+)”/g)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((e) => e && !/\.\.\.|…|<\w[\w -]*>/.test(e));
 	// Words without quotes are a description more often than output ("the rows in order"): a check on them could not pass.
 	const expect = quoted.length ? quoted : right && !/["`“]/.test(right) && right.split(/\s+/).length <= 2 ? [unquote(right)] : [];
 	if (!expect.length || (!left && !o.args)) return undefined;
-	return { kind: "run", ...(o.args ? { args: left } : { command: left }), expect, ...(fails ? { exit: "nonzero" } : {}) };
+	return { kind: "run", ...(o.args ? { args: left } : { command: left }), expect, ...(status ? { exitCode: Number(status[1]), exit: Number(status[1]) ? "nonzero" : "zero" } : fails ? { exit: "nonzero" } : {}) };
 }
 
 type Draft = PlanInput["tasks"][number];

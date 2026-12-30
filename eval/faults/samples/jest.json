@@ -1,0 +1,94 @@
+{
+	"about": "Jest.",
+	"setup": {
+		"run": "$JS/jest",
+		"files": {
+			"rows.js": "exports.size = (t) => 1;\nexports.names = () => ['b', 'a'];\nexports.boom = () => null.x;\nexports.later = async () => { throw new Error('late'); };\n",
+			"package.json": "{\"name\":\"s\"}"
+		}
+	},
+	"samples": {
+		"equal": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('size of 1KB', () => {\n  expect(size('1KB')).toBe(1024);\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● size of 1KB\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 1024\n    Received: 1\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('size of 1KB', () => {\n    > 5 |   expect(size('1KB')).toBe(1024);\n        |                       ^\n      6 | });\n      7 |\n\n      at Object.toBe (rows.test.js:5:23)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.231 s\nRan all test suites."
+		},
+		"deep": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('names sorted', () => {\n  expect(names()).toEqual(['a', 'b']);\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● names sorted\n\n    expect(received).toEqual(expected) // deep equality\n\n    - Expected  - 1\n    + Received  + 1\n\n      Array [\n    -   \"a\",\n        \"b\",\n    +   \"a\",\n      ]\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('names sorted', () => {\n    > 5 |   expect(names()).toEqual(['a', 'b']);\n        |                   ^\n      6 | });\n      7 |\n\n      at Object.toEqual (rows.test.js:5:19)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.234 s\nRan all test suites."
+		},
+		"identity": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('same', () => {\n  expect(names()).toBe(['b', 'a']);\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● same\n\n    expect(received).toBe(expected) // Object.is equality\n\n    If it should pass with deep equality, replace \"toBe\" with \"toStrictEqual\"\n\n    Expected: [\"b\", \"a\"]\n    Received: serializes to the same string\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('same', () => {\n    > 5 |   expect(names()).toBe(['b', 'a']);\n        |                   ^\n      6 | });\n      7 |\n\n      at Object.toBe (rows.test.js:5:19)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.24 s\nRan all test suites."
+		},
+		"error": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('booms', () => {\n  boom();\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● booms\n\n    TypeError: Cannot read properties of null (reading 'x')\n\n      1 | exports.size = (t) => 1;\n      2 | exports.names = () => ['b', 'a'];\n    > 3 | exports.boom = () => null.x;\n        |                           ^\n      4 | exports.later = async () => { throw new Error('late'); };\n      5 |\n\n      at x (rows.js:3:27)\n      at Object.boom (rows.test.js:5:3)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.229 s\nRan all test suites."
+		},
+		"throws": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('refuses', () => {\n  expect(() => size('x')).toThrow('bad');\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● refuses\n\n    expect(received).toThrow(expected)\n\n    Expected substring: \"bad\"\n\n    Received function did not throw\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('refuses', () => {\n    > 5 |   expect(() => size('x')).toThrow('bad');\n        |                           ^\n      6 | });\n      7 |\n\n      at Object.toThrow (rows.test.js:5:27)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.187 s\nRan all test suites."
+		},
+		"nested": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\ndescribe('size', () => {\n  it('reads KB', () => {\n    expect(size('1KB')).toBe(1024);\n  });\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● size › reads KB\n\n    expect(received).toBe(expected) // Object.is equality\n\n    Expected: 1024\n    Received: 1\n\n      4 | describe('size', () => {\n      5 |   it('reads KB', () => {\n    > 6 |     expect(size('1KB')).toBe(1024);\n        |                         ^\n      7 |   });\n      8 | });\n      9 |\n\n      at Object.toBe (rows.test.js:6:25)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.189 s\nRan all test suites."
+		},
+		"called": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('calls', () => {\n  const f = jest.fn();\n  expect(f).toHaveBeenCalledWith(1);\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● calls\n\n    expect(jest.fn()).toHaveBeenCalledWith(...expected)\n\n    Expected: 1\n\n    Number of calls: 0\n\n      4 | it('calls', () => {\n      5 |   const f = jest.fn();\n    > 6 |   expect(f).toHaveBeenCalledWith(1);\n        |             ^\n      7 | });\n      8 |\n\n      at Object.toHaveBeenCalledWith (rows.test.js:6:13)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.182 s\nRan all test suites."
+		},
+		"timeout": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('waits', async () => {\n  await new Promise(() => {});\n}, 200);\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● waits\n\n    thrown: \"Exceeded timeout of 200 ms for a test.\n    Add a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout.\"\n\n      at _getError (../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/jest-circus/build/jestAdapterInit.js:1985:12)\n          at Array.map (<anonymous>)\n\n    Cause:\n        thrown: \"Exceeded timeout of 200 ms for a test.\n        Add a timeout value to this test to increase the timeout, if this is a long-running test. See https://jestjs.io/docs/api#testname-fn-timeout.\"\n\n          2 |\n          3 | it('ok', () => { expect(size('a')).toBe(1); });\n        > 4 | it('waits', async () => {\n            | ^\n          5 |   await new Promise(() => {});\n          6 | }, 200);\n          7 |\n\n          at Object.it (rows.test.js:4:1)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.378 s\nRan all test suites."
+		},
+		"contain": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('has', () => {\n  expect(names()).toContain('c');\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● has\n\n    expect(received).toContain(expected) // indexOf\n\n    Expected value: \"c\"\n    Received array: [\"b\", \"a\"]\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('has', () => {\n    > 5 |   expect(names()).toContain('c');\n        |                   ^\n      6 | });\n      7 |\n\n      at Object.toContain (rows.test.js:5:19)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.194 s\nRan all test suites."
+		},
+		"rejects": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('late', async () => {\n  await later();\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● late\n\n    late\n\n      2 | exports.names = () => ['b', 'a'];\n      3 | exports.boom = () => null.x;\n    > 4 | exports.later = async () => { throw new Error('late'); };\n        |                                     ^\n      5 |\n\n      at exports.later (rows.js:4:37)\n      at Object.later (rows.test.js:5:9)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.184 s\nRan all test suites."
+		},
+		"undef": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rows.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('u', () => {\n  expect(undefined).toBeDefined();\n});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● u\n\n    expect(received).toBeDefined()\n\n    Received: undefined\n\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 | it('u', () => {\n    > 5 |   expect(undefined).toBeDefined();\n        |                     ^\n      6 | });\n      7 |\n\n      at Object.toBeDefined (rows.test.js:5:21)\n\nTest Suites: 1 failed, 1 total\nTests:       1 failed, 1 passed, 2 total\nSnapshots:   0 total\nTime:        0.191 s\nRan all test suites."
+		},
+		"import": {
+			"files": {
+				"rows.test.js": "const { size, names, boom, later } = require('./rowz.js');\n\nit('ok', () => { expect(size('a')).toBe(1); });\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● Test suite failed to run\n\n    Cannot find module './rowz.js' from 'rows.test.js'\n\n    > 1 | const { size, names, boom, later } = require('./rowz.js');\n        |                                      ^\n      2 |\n      3 | it('ok', () => { expect(size('a')).toBe(1); });\n      4 |\n\n      at Resolver._throwModNotFoundError (../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/jest-resolve/build/index.js:1031:11)\n      at Object.require (rows.test.js:1:38)\n\nTest Suites: 1 failed, 1 total\nTests:       0 total\nSnapshots:   0 total\nTime:        0.137 s\nRan all test suites."
+		},
+		"none": {
+			"files": {},
+			"output": "No tests found, exiting with code 1\nRun with `--passWithNoTests` to exit with code 0\nIn /work\n  2 files checked.\n  testMatch: **/__tests__/**/*.?([mc])[jt]s?(x), **/?(*.)+(spec|test).?([mc])[jt]s?(x) - 0 matches\n  testPathIgnorePatterns: /node_modules/ - 2 matches\n  testRegex:  - 0 matches\nPattern:  - 0 matches"
+		},
+		"esm": {
+			"files": {
+				"rows.test.js": "import { size } from './rows.js';\nit('a', () => {});\n"
+			},
+			"output": "FAIL ./rows.test.js\n  ● Test suite failed to run\n\n    Must use import to load ES Module: /work/rows.test.js\n\n    The file contains ESM syntax (import/export) that could not be executed as CommonJS. Either:\n      - Configure a transform (e.g. babel-jest) that compiles this file to CommonJS (see https://jestjs.io/docs/code-transformation)\n      - If the file is in \"node_modules\", allow it to be transformed by adjusting \"transformIgnorePatterns\" (see https://jestjs.io/docs/configuration#transformignorepatterns-arraystring)\n      - Use Node v24.9+ where Jest supports require(esm) natively (see https://jestjs.io/docs/ecmascript-modules#require-of-esm)\n\n      at createRequireEsmError (../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/jest-runtime/build/index.js:452:17)\n\nTest Suites: 1 failed, 1 total\nTests:       0 total\nSnapshots:   0 total\nTime:        0.15 s\nRan all test suites."
+		}
+	}
+}

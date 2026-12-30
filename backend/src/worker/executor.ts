@@ -411,6 +411,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 	constructor(
 		private readonly db: Db,
 		private readonly sink: RunSink,
+		private readonly independent?: (job: CloudJob, runId: string) => import("../../../src/harness/verification/independent").IndependentHost | undefined,
 	) {}
 
 	get agentRunner(): AgentEngine | undefined {
@@ -952,6 +953,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 		const harnessLog = new MongoHarnessEventLog(this.db, job.uid, job.sessionId);
 		const runner = new HarnessAgentEngine({
 			host,
+			independent: this.independent?.(job, job.resumeRunId ?? job.runId),
 			ruleSets: mongoRuleSetSource(this.db),
 			log: harnessLog,
 			runId: job.resumeRunId ?? job.runId,
@@ -967,7 +969,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 							const h = this.live?.handle;
 							if (!h) return { ok: false, output: "No live sandbox handle." };
 							const r = await h.run(command, { cwd: REPO_DIR, timeoutMs: 120_000 });
-							return { ok: r.exitCode === 0, output: `${r.stdout}${r.stderr}`.trim() };
+							return { ok: r.exitCode === 0, exitCode: r.exitCode, output: `${r.stdout}${r.stderr}`.trim(), stderr: r.stderr.trim() };
 						}),
 					}
 				: {}),
@@ -3444,6 +3446,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 		};
 		const runner = new HarnessAgentEngine({
 			host,
+			independent: this.independent?.(job, sliceRunId),
 			ruleSets: mongoRuleSetSource(this.db),
 			log: new MongoHarnessEventLog(this.db, job.uid, `${job.sessionId}:${sliceRunId}`),
 			runId: sliceRunId,
@@ -3457,7 +3460,7 @@ export class E2bOrchestratedExecutor implements RunExecutor {
 				const h = sliceLive.handle;
 				if (!h) return { ok: false, output: "No live sandbox handle." };
 				const r = await h.run(command, { cwd: dir, timeoutMs: 120_000 });
-				return { ok: r.exitCode === 0, output: `${r.stdout}${r.stderr}`.trim() };
+				return { ok: r.exitCode === 0, exitCode: r.exitCode, output: `${r.stdout}${r.stderr}`.trim(), stderr: r.stderr.trim() };
 			}),
 		});
 		return runner;

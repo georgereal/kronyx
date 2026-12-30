@@ -9,7 +9,7 @@ import type { AdapterCapabilities, ModelPort, ModelRequest, ModelResponse } from
 import type { OpenAIPortConfig } from "../types";
 import { responsesRequestBody } from "./body";
 import { wireCaptureOf } from "../wireCapture";
-import { openRouterGenerationLookup, pinsUpstream, UpstreamPin } from "../upstreamPin";
+import { openRouterGenerationLookup, pinsUpstream, preferredUpstream, UpstreamPin } from "../upstreamPin";
 import { toModelResponse } from "./response";
 
 export { toAgentMessages } from "./messages";
@@ -27,7 +27,7 @@ export class ResponsesApiPort implements ModelPort {
 	private readonly lookup: (id: string) => Promise<string | undefined>;
 
 	constructor(private readonly config: OpenAIPortConfig) {
-		this.pin = new UpstreamPin(config.pinUpstream ?? pinsUpstream(config.providerId, config.baseUrl));
+		this.pin = new UpstreamPin(config.pinUpstream ?? pinsUpstream(config.providerId, config.baseUrl), preferredUpstream(config.modelId));
 		this.lookup = openRouterGenerationLookup(config.baseUrl, config.apiKey);
 		this.identity = { providerId: config.providerId, modelId: config.modelId, ...(config.contextWindow !== undefined ? { contextWindow: config.contextWindow } : {}) };
 		this.capabilities = { wire: "responses", serverConversations: false, reasoningItems: true, store: config.stateless ? false : (config.store ?? true) };

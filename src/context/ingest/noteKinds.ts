@@ -138,6 +138,7 @@ const STEER_RULES_LIST = [
 	"call.not-made",
 	"provider.output-truncated",
 	"provider.oversized-reply",
+	"provider.repeated-output",
 	"loop.repeated-reply",
 	"implementation.stuck-error",
 	"provider.refusal",

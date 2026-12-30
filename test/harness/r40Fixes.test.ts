@@ -59,12 +59,16 @@ describe("r40: a file that keeps failing the build is rebuilt whole", () => {
 		const ev = (e: object): SessionEvent => ({ ...(e as object), seq: ++seq, at: seq, runId: "r" }) as SessionEvent;
 		const input = { path: MAIN, start_line: 93, end_line: 98, new_text: "for (RowData row : rows) {" };
 		const refusal = "tool error: Lines 93-98 leave 2 `{` open; your new_text would leave 1 `{` open, so 1 `{` would be extra. The file would no longer balance (it was balanced before), so nothing was written. Send the same new_text with start_line 93 and end_line 97 instead: that keeps line 98.";
-		const st = [
+		const projectRefusal = (output: string) => [
 			ev({ type: "user.input", text: "go" }),
 			ev({ type: "model.response", text: "", toolCalls: [{ callId: "r1", name: "replace_lines", input }] }),
 			ev({ type: "tool.requested", callId: "r1", name: "replace_lines", input }),
-			ev({ type: "tool.finished", callId: "r1", name: "replace_lines", ok: false, output: refusal }),
+			ev({ type: "tool.finished", callId: "r1", name: "replace_lines", ok: false, output }),
 		].reduce(reduce, initialState());
+		const noRange = projectRefusal("nothing was written. No range of the file fits this new_text with every block kept whole");
+		expect(nextMoveLine(noRange, toolInputsByCallId(noRange), "r")).toContain("Use edit_file");
+		seq = 0;
+		const st = projectRefusal(refusal);
 		const move = nextMoveLine(st, toolInputsByCallId(st), "r") ?? "";
 		expect(move).toMatch(/start_line 93 and end_line 97/);
 		expect(move).toMatch(/refused for unbalanced brackets/);
@@ -86,7 +90,7 @@ describe("r40: an uninitialized local is fixed on its declaration line", () => {
 	it("names the declaration line and its corrected line", () => {
 		const out = `[ERROR] /ws/T.java:[7,12] variable rows might not have been initialized`;
 		const hint = compileFixHints(out, (p) => (p.endsWith("T.java") ? SRC : undefined), 6);
-		expect(hint.map((h) => h.fix).join(" ")).toMatch(/Line 3 declares it: change that line to `List<RowData> rows = null;`/);
+		expect(hint.map((h) => h.fix).join(" ")).toMatch(/Line 3 declares it\. It gets its value on line 5, .*Only if `null` is the right one there, change line 3 to `List<RowData> rows = null;`/);
 	});
 	it("uses 0 for a primitive", () => {
 		const src = "class T {\n  int f() {\n    int n;\n    if (x()) n = 1;\n    return n;\n  }\n}";

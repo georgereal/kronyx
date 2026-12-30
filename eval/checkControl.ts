@@ -12,7 +12,7 @@
  *
  *   npm run eval:check-control -- --log=<session.jsonl> [--impl=<ThreadEstimator.java>]
  */
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { workspaceCopy } from "./engine";
@@ -63,13 +63,9 @@ function harnessChecks(log: string): Array<{ task: string; check: Extract<Comple
 	return [...tasks.values()].flatMap((t) => (t.checks ?? []).filter((c): c is Extract<CompletionCheck, { kind: "run" }> => c.kind === "run").map((check) => ({ task: t.id, check })));
 }
 
-function run(command: string, cwd: string): { ok: boolean; output: string } {
-	try {
-		return { ok: true, output: execSync(`${command} 2>&1`, { cwd, shell: "/bin/bash", encoding: "utf8", timeout: 120_000 }) };
-	} catch (x) {
-		const e = x as { stdout?: string; stderr?: string };
-		return { ok: false, output: `${e.stdout ?? ""}${e.stderr ?? ""}` };
-	}
+function run(command: string, cwd: string): { ok: boolean; output: string; exitCode?: number; stderr: string } {
+	const r = spawnSync("/bin/bash", ["-c", command.replace(/\s+2>&1\s*$/, "")], { cwd, encoding: "utf8", timeout: 120_000 });
+	return { ok: r.status === 0, ...(typeof r.status === "number" ? { exitCode: r.status } : {}), output: `${r.stdout ?? ""}${r.stderr ?? ""}`, stderr: r.stderr ?? "" };
 }
 
 function main(): void {
@@ -100,7 +96,7 @@ function main(): void {
 			if (evalFails.length) continue;
 			for (const { task, check } of checks) {
 				const r = run(check.command, root);
-				const o = runCheckOutcome(check, r.ok, r.output);
+				const o = runCheckOutcome(check, r.ok, r.output, r.exitCode, r.stderr);
 				if (!o.ok) harnessBugs++;
 				console.log(`${o.ok ? "PASS" : "FAIL"} ${task}${check.for ? ` (${check.for})` : ""} ${check.command.replace(/^.*?\bjava\b.*?\s(com\.\S+)/, "$1")}${o.ok ? "" : `\n     ${o.reason.slice(0, 300)}`}`);
 			}

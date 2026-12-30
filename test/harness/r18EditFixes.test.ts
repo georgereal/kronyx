@@ -281,6 +281,14 @@ describe("r22 next move after a missing method", () => {
 		return [...head, ...refused, ...b, ev({ type: "compile.hints", forSeq: b[0]!.seq, hints: [{ path: MAIN, line: 5, error: "cannot find symbol", fix: HINT }, { path: MAIN, line: 7, error: "cannot find symbol", fix: "Nothing in this file declares `total`." }] })];
 	};
 
+	it("a refused edit that held only the header is not offered as a method (nemotron adv-focus-r27)", () => {
+		for (const text of ["    private static List<String> read(String path) {", "    private static List<String> read(String path) { }"]) {
+			seq = 0;
+			const st = [ev({ type: "user.input", text: "go" }), ...call("e1", "replace_lines", { path: MAIN, start_line: 3, end_line: 3, new_text: text }, "tool error: refused", false)].reduce(reduce, initialState());
+			expect(ownRefusedDeclaration(st, toolInputsByCallId(st), "read")).toBeUndefined();
+		}
+	});
+
 	it("the model's own refused method comes back completed, with where it goes", () => {
 		const st = events().reduce(reduce, initialState());
 		const inputs = toolInputsByCallId(st);
@@ -301,7 +309,7 @@ describe("r22 next move after a missing method", () => {
 		}
 		const st = evs.reduce(reduce, initialState());
 		const next = nextMoveLine(st, toolInputsByCallId(st), "r")!;
-		expect(next).toContain("has stayed through 2 edits. The line is not what is wrong, so do not send it again");
+		expect(next).toContain("has stayed through 2 edits. Sending the line again as it is cannot help");
 		expect(next).not.toContain("replace only line 5");
 	});
 

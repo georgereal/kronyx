@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { extractForbiddenIds } from "../defaults/doneCriteria";
 import { isProductionPath } from "./finishGates";
+import { skipsDir } from "../../tools/buildDirs";
 
 export interface UnmetRequirement {
 	requirement: string;
@@ -53,7 +54,7 @@ export function asksForTests(task: string): boolean {
 /** A path that is a test file (any common layout). */
 export function isTestPath(rel: string): boolean {
 	const n = rel.replace(/\\/g, "/");
-	return /(^|\/)(test|tests|__tests__|spec|specs)\//i.test(n) || /(Test|Tests|Spec)\.\w+$/.test(n) || /\.(test|spec)\.\w+$/i.test(n) || /_test\.go$/.test(n);
+	return /(^|\/)(test|tests|__tests__|spec|specs)\//i.test(n) || /(Test|Tests|Spec)\.\w+$/.test(n) || /\.(test|spec)\.\w+$/i.test(n) || /_test\.(?:go|py)$|(^|\/)test_[^/]+\.py$/.test(n);
 }
 
 const CONSTRUCT = /\b(construct|constructs|create|creates|instantiate|instantiates|build|builds|load|loads)\b/i;
@@ -72,7 +73,7 @@ function productionFiles(root: string): string[] {
 			if (e.name.startsWith(".") && e.name !== ".") continue;
 			const p = path.join(dir, e.name);
 			if (e.isDirectory()) {
-				if (!SKIP_DIRS.has(e.name)) walk(p);
+				if (!skipsDir(SKIP_DIRS, e.name, dir, root)) walk(p);
 			} else if (e.isFile()) {
 				const rel = path.relative(root, p).split(path.sep).join("/");
 				if (isProductionPath(rel) && !isTestPath(rel)) out.push(rel);

@@ -7,6 +7,7 @@
  * sequence exit is the last command.
  */
 
+import { TOOLS } from "../../languages/tools";
 import { VERIFICATION_RULES, type InherentVerificationRule } from "./verificationRules";
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +62,7 @@ const verificationInvocation = (command: string): Invocation | undefined => {
 		// `javac -version` compiles nothing: read as a passing build, it hid the real error for the rest of a run (adv-focus-r1 T21).
 		if (/^\s+(?:-{1,2}version|-{1,2}help|-v|-V|-h)\s*(?:$|[;&|>]|2>)/.test(tail)) continue;
 		const inherent = VERIFICATION_RULES.inherentlyValidating.some((rule) => inherentlyValidating(rule, executable, tail));
-		if (inherent || goalMatches(GOAL, tail) || goalMatches(executableGoalRegex(executable), tail)) return { start, end, executable, tail };
+		if (inherent || (!VERIFICATION_RULES.ownGoals.includes(executable) && goalMatches(GOAL, tail)) || goalMatches(executableGoalRegex(executable), tail)) return { start, end, executable, tail };
 	}
 	return undefined;
 };
@@ -229,7 +230,7 @@ export function verificationSegment(command: string): string {
  *  command is not a build tool we know the coverage of — never claim a gap there. */
 export function compilesTestSources(command: string): boolean | undefined {
 	const invocation = verificationInvocation(verificationSegment(command));
-	if (!invocation || !["mvn", "mvnw", "gradle", "gradlew"].includes(invocation.executable)) return undefined;
+	if (!invocation || !TOOLS.some((t) => t.compilesTests && t.programs.includes(invocation.executable))) return undefined;
 	// The first named phase that the ledger knows decides coverage (`mvn clean test` → test).
 	const goals = invocation.tail.split(/\s+/).map((t) => t.replace(/['"]/g, "")).filter((t) => t && !t.startsWith("-") && !t.includes("=") && !t.includes("/") && !t.includes("|") && !t.includes(">"));
 	const goal = goals.find((t) => VERIFICATION_RULES.testCompilingGoals.includes(t) || VERIFICATION_RULES.mainOnlyGoals.includes(t));

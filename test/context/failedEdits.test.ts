@@ -8,7 +8,7 @@ import { HarnessLoop } from "../../src/harness/core/loop";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { resolveRunControl } from "../../src/harness/control/resolve";
 
-import { collapseRepeatedFailedEdits, executionStateNote } from "../../src/context/adapters/harnessProjection";
+import { compactHistory, dropFailedEdits, executionStateNote, wholeCallsOnly } from "../../src/context/adapters/harnessProjection";
 import { project } from "../../src/harness/core/projections";
 import type { SessionEvent } from "../../src/harness/core/contracts";
 import type { Message } from "../../src/harness/core/projections";
@@ -21,22 +21,61 @@ function edit(n: number, ok: boolean, file = "src/A.java"): Message[] {
 	];
 }
 
-describe("repeated failed edits", () => {
-	it("keeps only the newest failed edit of a file whole and points at replace_lines", () => {
-		const out = collapseRepeatedFailedEdits([...edit(1, false), ...edit(2, false), ...edit(3, false), ...edit(4, false, "src/B.java")], ["replace_lines", "edit_file"]);
-		const json = JSON.stringify(out);
-		expect(json.split(big).length - 1).toBe(4); // e3's old+new text, and e4's (one failure of B.java stays whole)
-		expect(json).toContain("[failed edit of src/A.java; the latest failure is below.]");
-		const last = out.find((m) => m.kind === "tool" && m.callId === "e3");
-		expect(last?.kind === "tool" && last.output).toContain("This is failed edit 3 of src/A.java");
-		expect(last?.kind === "tool" && last.output).toContain("replace_lines");
-		const b = out.find((m) => m.kind === "tool" && m.callId === "e4");
-		expect(b?.kind === "tool" && b.output).toBe("tool error: Edit 1 NOT applied 4");
+describe("failed edits in the history", () => {
+	const seen = (messages: Message[]) => wholeCallsOnly(dropFailedEdits(messages));
+	const ids = (messages: Message[]) => messages.flatMap((m) => (m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : []));
+
+	it("only the newest failed edit of a file stays, as it was sent; the others leave with their results", () => {
+		const all = [...edit(1, false), ...edit(2, false), ...edit(3, false), ...edit(4, false, "src/B.java")];
+		const out = seen(all);
+		expect(out).toEqual(all.slice(4));
+		expect(ids(out)).toEqual(["e3", "e4"]);
 	});
 
-	it("a single failure, or failures that ended in success elsewhere, change nothing", () => {
-		const msgs = [...edit(1, false), ...edit(2, true)];
-		expect(collapseRepeatedFailedEdits(msgs, ["replace_lines"])).toEqual(msgs);
+	it("a failed edit leaves once a later turn changes that file, not when another file changes", () => {
+		expect(ids(seen([...edit(1, false), ...edit(2, true)]))).toEqual(["e2"]);
+		expect(ids(seen([...edit(1, false), ...edit(2, true, "src/B.java")]))).toEqual(["e1", "e2"]);
+	});
+
+	it("the latest turn is never touched, and other calls of a turn stay with its text", () => {
+		const a: Message[] = [
+			{ kind: "assistant", text: "Read, then edit.", seq: 1, toolCalls: [{ callId: "r", name: "read_file", input: { path: "src/A.java" } }, { callId: "f", name: "edit_file", input: { path: "src/A.java", edits: [] } }] } as Message,
+			{ kind: "tool", callId: "r", name: "read_file", ok: true, output: "text", seq: 2 } as Message,
+			{ kind: "tool", callId: "f", name: "edit_file", ok: false, output: "tool error: edits is missing.", seq: 3 } as Message,
+		];
+		expect(seen(a)).toEqual(a);
+		const out = seen([...a, ...edit(2, true)]);
+		expect(out[0]).toMatchObject({ text: "Read, then edit.", toolCalls: [{ callId: "r" }] });
+		expect(out.filter((m) => m.kind === "tool").map((m) => m.kind === "tool" && m.callId)).toEqual(["r", "e2"]);
+	});
+});
+
+describe("a past call is whole or gone", () => {
+	const HARNESS_KEYS = /elided|\\"changed\\"|attempted|\\u0000/;
+	it("an old edit becomes one line of the harness, with what it changed; no call is left shortened", () => {
+		const turns = Array.from({ length: 21 }, (_, i): Message[] => [
+			{ kind: "assistant", seq: i * 2 + 1, text: "The type is wrong. More.", toolCalls: [{ callId: `c${i}`, name: "edit_file", input: { path: "src/A.java", edits: [{ old_text: `int a; // ${big}`, new_text: `long a; // ${big}` }] } }] } as Message,
+			{ kind: "tool", callId: `c${i}`, name: "edit_file", ok: true, output: "Edited.", seq: i * 2 + 2 } as Message,
+		]).flat();
+		const out = wholeCallsOnly(compactHistory(turns));
+		expect(out[0]).toEqual({ kind: "system", seq: 1, text: "[earlier reply, seq 1: The type is wrong.]" });
+		expect(out[1]).toMatchObject({ kind: "system", text: expect.stringMatching(/^\[earlier call, seq 1: edit_file src\/A\.java — `int a; \/\/ x+…` → `long a; \/\/ x+…`\. Applied\.\]$/) });
+		for (const m of out) if (m.kind === "assistant") for (const c of m.toolCalls) expect((c.input as { edits?: unknown }).edits).toBeInstanceOf(Array);
+		expect(JSON.stringify(out)).not.toMatch(HARNESS_KEYS);
+		// Every result still answers a call that is there.
+		const calls = new Set(out.flatMap((m) => (m.kind === "assistant" ? m.toolCalls.map((c) => c.callId) : [])));
+		expect(out.every((m) => m.kind !== "tool" || calls.has(m.callId))).toBe(true);
+	});
+
+	it("a call whose result is the file as it is now stays, as it was sent", () => {
+		const turns = [...edit(1, true), ...Array.from({ length: 20 }, (_, i) => ({ kind: "assistant", text: `turn ${i}`, toolCalls: [], seq: 20 + i }) as Message)];
+		const sent = (turns[0] as Extract<Message, { kind: "assistant" }>).toolCalls[0]!.input;
+		expect(wholeCallsOnly(compactHistory(turns), () => sent, () => true)[0]).toMatchObject({ toolCalls: [{ input: sent }] });
+	});
+
+	it("a long command keeps its first line and its result", () => {
+		const turns = [{ kind: "assistant", seq: 1, text: "", toolCalls: [{ callId: "h", name: "run_command", input: { command: `cat > A.java <<'E'\n${big}\nE` } }] } as Message, { kind: "tool", callId: "h", name: "run_command", ok: true, output: "exit 0", seq: 2 } as Message, ...Array.from({ length: 20 }, (_, i) => ({ kind: "assistant", text: `turn ${i}`, toolCalls: [], seq: 20 + i }) as Message)];
+		expect(wholeCallsOnly(compactHistory(turns))[0]).toEqual({ kind: "system", seq: 1 + 1, text: "[earlier call, seq 1: run_command — `cat > A.java <<'E'`\nexit 0]" });
 	});
 });
 
@@ -72,25 +111,25 @@ describe("a symbol declared only in a failed edit", () => {
 });
 
 describe("execution state", () => {
-	it("lists only the newest failure per target, and a later write of the file answers failed edits of it", () => {
+	it("says how many edits of a file failed and why, until one goes in; other failures by their newest", () => {
 		let seq = 0;
 		const call = (id: string, name: string, input: unknown, ok: boolean): SessionEvent[] => [
 			{ type: "model.response", turn: seq, text: "", toolCalls: [{ callId: id, name, input }], seq: ++seq, at: 0, runId: "r" } as SessionEvent,
 			{ type: "tool.requested", callId: id, name, input, seq: ++seq, at: 0, runId: "r" } as SessionEvent,
-			{ type: "tool.finished", callId: id, name, ok, output: ok ? "ok" : "failed", seq: ++seq, at: 0, runId: "r" } as SessionEvent,
+			{ type: "tool.finished", callId: id, name, ok, output: ok ? "ok" : name === "edit_file" ? (id === "a" ? "tool error: edits looks like JSON but cannot be parsed; check quotes" : "tool error: Edit 1 NOT applied: Edit 1: old_text was not found in A.java.") : "failed", seq: ++seq, at: 0, runId: "r" } as SessionEvent,
 		];
 		const base = [...call("a", "edit_file", { path: "A.java", edits: [] }, false), ...call("b", "edit_file", { path: "A.java", edits: [] }, false), ...call("p1", "task_replace", { tasks: [] }, false), ...call("p2", "task_replace", { tasks: [] }, false)];
 		const before = executionStateNote(project(base))!;
-		expect(before).toContain(`edit_file at seq 6`);
-		expect(before).not.toContain(`edit_file at seq 3 `);
+		expect(before).toContain("Your last 2 edits of A.java failed and changed nothing: 1× `edits` could not be read; 1× old_text is not the file's text");
+		expect(before).not.toContain("edit_file at seq");
 		expect(before).toContain(`task_replace at seq 12`);
 		expect(before).not.toContain(`task_replace at seq 9 `);
 		const after = executionStateNote(project([...base, ...call("w", "write_file", { path: "A.java", content: "x" }, true)]))!;
-		expect(after).not.toContain("edit_file at seq");
+		expect(after).not.toContain("edits of A.java failed");
 	});
 });
 
-import { compactHistory, pinnedRefusedPlan } from "../../src/context/adapters/harnessProjection";
+import { pinnedRefusedPlan } from "../../src/context/adapters/harnessProjection";
 
 describe("a refused plan is pinned until a plan lands", () => {
 	const plan = (id: string, ok: boolean, seq: number, size = 3000): Message[] => [

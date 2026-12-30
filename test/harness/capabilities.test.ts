@@ -8,9 +8,9 @@ describe("capability table agrees with the verification classifier", () => {
 			expect(isVerificationCommand(`${entry.executable} ${entry.goal}`)).toBe(entry.validates);
 		});
 	}
-	it("the table covers maven, gradle, npm and javac", () => {
+	it("the table covers the tools of every language", () => {
 		const exes = new Set(CAPABILITY_TABLE.map((e) => e.executable));
-		expect([...exes].sort()).toEqual(["gradle", "javac", "mvn", "npm"]);
+		expect([...exes].sort()).toEqual(["gradle", "javac", "mvn", "node", "npm", "python", "python3"]);
 	});
 });
 

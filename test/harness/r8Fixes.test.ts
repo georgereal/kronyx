@@ -183,6 +183,19 @@ describe("plan repairs from facts", () => {
 		expect(t1.checks?.at(-1)).toMatchObject({ kind: "run", expect: ["not-a-size", "repos.csv", "[alpha](https://github.com/acme/alpha),alpha,512.00 KB"], message: { has: ["not-a-size", "repos.csv"], number: 3 } });
 	});
 
+	it("a check that passes an option without the value the request always gives it is removed (solar adv-focus-r23)", async () => {
+		const request = `${TASK}\n3. --order=size prints the largest first; --quiet prints nothing.`;
+		const kept = ["repos.csv --order=size", "repos.csv --order size", "repos.csv --quiet"].map((a) => `java x.Main ${a}`);
+		const plan: ToolCall = { callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "Main", covers: ["r1", "r2", "r3"], acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Rewrite `Main.java`", signal: { tool: "write_file", path: MAIN } }],
+			checks: [...kept, "java x.Main --order"].map((command) => ({ kind: "run", command, expect: ["input order: alpha, beta"] })) }] } };
+		const { loop, log } = run([[plan]]);
+		await loop.run(request, undefined, undefined, { plan: true });
+		const events = await log.read();
+		const commands = events.flatMap((e) => (e.type === "task.created" ? e.task.checks ?? [] : [])).flatMap((c) => (c.kind === "run" ? [c.command] : []));
+		for (const k of kept) expect(commands).toContain(k);
+		expect(commands).not.toContain("java x.Main --order");
+		expect(JSON.stringify(events)).toContain("the request gives that option a value every time");
+	});
 	it("a whole read of the file just written is answered with where its copy is, once", async () => {
 		const plan: ToolCall = { callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "Main", covers: ["r1", "r2"], acceptance: { kind: "none" },
 			steps: [{ id: "s1", text: "Rewrite `Main.java`", signal: { tool: "write_file", path: MAIN } }] }] } };

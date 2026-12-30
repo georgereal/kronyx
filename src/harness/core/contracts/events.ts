@@ -4,13 +4,14 @@
  * persistence, replay and resume across every provider.
  */
 
+import type { EditBase } from "../../../tools/editCapture";
 import { expectArray, expectBoolean, expectInteger, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
 import { parseStep, parseTask, STEP_STATUSES, TASK_STATUSES } from "./tasks";
 import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
-import type { CodeFinding } from "../../../languages";
+import type { CodeFinding, EmptyOrigin, FixPart, StartedProgram } from "../../../languages";
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
 /** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
@@ -81,13 +82,17 @@ export const LOOP_LEVELS = ["none", "warn", "block", "strip", "pause"] as const;
 export type LoopLevel = (typeof LOOP_LEVELS)[number];
 
 /** A run of the program stopped where it gave up: the file and lines around it, and the variables in scope there. */
-export interface StoppedRun { path: string; line: number; method: string; from: number; lines: string[]; values: Array<{ name: string; value: string }> }
+export interface StoppedRun { path: string; line: number; method: string; from: number; lines: string[]; values: Array<{ name: string; value: string }>; /** The empty value it gave up on, and where that came from. */ origin?: EmptyOrigin; /** The exception that ended it, thrown on that line. */ thrown?: string }
 
 const stoppedRun = (v: unknown): { stopped: StoppedRun } | undefined => {
 	const s = v as Partial<StoppedRun> | undefined;
 	if (!s || typeof s !== "object" || typeof s.path !== "string" || typeof s.line !== "number" || typeof s.from !== "number" || !Array.isArray(s.lines) || !Array.isArray(s.values)) return undefined;
 	const values = s.values.filter((x) => x && typeof x.name === "string" && typeof x.value === "string").map((x) => ({ name: x.name, value: x.value }));
-	return { stopped: { path: s.path, line: s.line, method: String(s.method ?? ""), from: s.from, lines: s.lines.map(String), values } };
+	const o = s.origin;
+	const origin: EmptyOrigin | undefined = o && typeof o === "object" && typeof o.name === "string" && typeof o.line === "number"
+		? { name: o.name, line: o.line, ...(typeof o.call === "string" ? { call: o.call } : {}), ...(typeof o.path === "string" ? { path: o.path } : {}), ...(typeof o.declared === "number" ? { declared: o.declared } : {}), ...(Array.isArray(o.fills) ? { fills: o.fills.filter((n) => typeof n === "number") } : {}) }
+		: undefined;
+	return { stopped: { path: s.path, line: s.line, method: String(s.method ?? ""), from: s.from, lines: s.lines.map(String), values, ...(origin ? { origin } : {}), ...(typeof s.thrown === "string" ? { thrown: s.thrown } : {}) } };
 };
 
 /** Durable facts about a session. Everything else the harness knows is a projection of these. */
@@ -107,7 +112,7 @@ export type EventBody =
 	/** Observability-only capture of the exact messages sent on one model invocation — never projected, never model-facing. `system` is set only when the call uses a non-run system prompt (planning/recap). */
 	| { type: "model.request"; turn: number; payloadMode: string; purpose?: string; system?: string; messages: unknown[]; tools?: string[]; hiddenTools?: string[]; stripped?: boolean; implementationStartLocked?: boolean; controls?: { toolChoice?: string; reasoningEffort?: string; why?: string } }
 	| { type: "tool.requested"; callId: string; name: string; input: unknown }
-	| { type: "tool.finished"; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string; refused?: boolean }
+	| { type: "tool.finished"; editBase?: EditBase; callId: string; name: string; ok: boolean; output: string; usage?: Usage; envelope?: ToolResultEnvelope; evidenceRef?: string; refused?: boolean }
 	| { type: "task.created"; task: Task; usage?: Usage }
 	| { type: "task.updated"; id: string; to: TaskStatus; reason?: string }
 	| { type: "task.removed"; id: string }
@@ -155,10 +160,11 @@ export type EventBody =
 	| { type: "requirements.set"; requirements: RequirementRecord[]; keyed?: boolean }
 	/** A requirement's status changed, judged from evidence (check results after the latest source edit,
 	 *  protected-file hashes). `reason` says what decided it, in user language. */
+	| ({ type: "verification.observed" } & import("../../verification/independent").Observation)
 	| { type: "requirement.status"; id: string; status: "open" | "met" | "unmet"; reason: string }
 	/** The harness ran a task's `run` completion check (PLAN-026): `ok` is whether its output and exit met the
 	 *  check's expectation, `detail` the output it judged. `check` is the check's index in the task's checks. */
-	| { type: "check.result"; taskId: string; check: number; command: string; ok: boolean; detail: string; /** Where the run gave up, and what its variables held (a failed check of the program). */ stopped?: StoppedRun }
+	| { type: "check.result"; exitCode?: number; taskId: string; check: number; command: string; ok: boolean; detail: string; /** The part of the output that came on stderr, when the host tells. */ stderr?: string; /** Where the run gave up, and what its variables held (a failed check of the program). */ stopped?: StoppedRun; /** The lines that led to the wrong output, with their values, from a recorded run. */ traced?: string }
 	/** Where a failing run check's rows were dropped (tools/rowDrop.ts): the loop over the printed rows, the method
 	 *  called on each, the condition deciding `.add(`, and what the harness got calling that method on the real rows
 	 *  (nemotron adv-v10-plan-r29: every row dropped by `parseFormattedSizeBack(line) >= 0`, and nothing said so). */
@@ -166,14 +172,26 @@ export type EventBody =
 	/** The harness called the method a failing check's value trace names on the right value (tools/valueMismatch.ts):
 	 *  `right` is whether it returned the expected value. A method is blamed in Next only when it did not
 	 *  (nemotron adv-v10-plan-r30: `formatSize` was named for 14 turns and was right). */
-	| { type: "value.probe"; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean }
+	| { type: "value.probe"; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean; /** Why it is wrong, when the code shows it. */ why?: string }
+	/** A failing check's options have no effect: the run printed what it prints without them. `first`: the same run with the
+	 *  options in front of the inputs, and whether it then passes the check. `from`-`end`: the loop that reads them, `stop` the
+	 *  line that ends it early (tools/optionOrder.ts). */
+	| { type: "options.probe"; command: string; options: string[]; first?: { differs: boolean; passes: boolean }; path?: string; from?: number; end?: number; stop?: number }
+	/** What the program prints for a command a failing test starts (`launch` is how the test starts it). Run by the harness
+	 *  after a red test run, once per change: the test keeps the output to itself (languages/java/testLaunch.ts). */
+	| { type: "test.probe"; path: string; test: string; command: string; args: string[]; exitCode?: number; output: string; nameless?: { method: string; line: number; add: string; own: boolean }; wants: string[] }
+	/** A failing test run once more by the harness, with what the program it starts was given and printed each time. */
+	| { type: "test.record"; path: string; cls: string; test: string; command: string; runs: StartedProgram[] }
+	/** Where the method the plan's later tasks build on stands, judged when the first task's checks pass and after each edit
+	 *  while it is owed. `waived`: the harness stopped waiting for it. */
+	| { type: "design.shared"; taskId: string; signature: string; status: "missing" | "private" | "unused" | "ok" | "waived"; name?: string; path?: string; line?: number }
 	/** The request's own example run by the harness after a passing build that followed a source edit: the program's
 	 *  output as a fact, never a verdict (nemotron adv-v10-plan-r5: sizes printed 0 and --top=3 picked the wrong rows,
 	 *  and nothing showed the model the program's output). */
-	| { type: "example.result"; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite }
+	| { type: "example.result"; command: string; exitCode?: number; ok: boolean; output: string; stderr?: string; site?: ExampleSite }
 	/** What a failed build's compile errors mean, read from the source (languages/java/compileHints.ts). `forSeq` is the failing
 	 *  build: the model's tool.finished or the harness's harness.check. */
-	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
+	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
 	/** What the JDK's compiler API says about the run's Java files after an edit (languages/java/javaCheck.ts): methods a type does
 	 *  not have, and variables filled or updated and never read. Each event replaces the one before it; `files` is what was read. */
 	| { type: "java.findings"; files: string[]; findings: CodeFinding[]; durationMs?: number }
@@ -293,11 +311,16 @@ const EVENT_TYPES: readonly EventType[] = [
 	"workspace.changed",
 	"progress.checked",
 	"requirements.set",
+	"verification.observed",
 	"requirement.status",
 	"check.result",
 	"probe.result",
 	"value.probe",
+	"options.probe",
+	"test.probe",
+	"test.record",
 	"example.result",
+	"design.shared",
 	"compile.hints",
 	"java.findings",
 	"shell.plan",
@@ -514,6 +537,16 @@ function parseTaskCloseoutRecord(value: unknown, path: string): TaskCloseoutReco
 	};
 }
 
+function parseEditBase(value: unknown): EditBase {
+	const o = expectObject(value, "event.editBase");
+	const path = expectString(o.path, "event.editBase.path");
+	if (o.omitted !== undefined) return { path, omitted: expectOneOf(o.omitted, ["sensitive", "oversize", "unavailable"] as const, "event.editBase.omitted") };
+	const retry = o.retry == null ? undefined : expectObject(o.retry, "event.editBase.retry");
+	return { path, hash: expectString(o.hash, "event.editBase.hash"),
+		...(retry ? { retry: { start: expectInteger(retry.start, "retry.start", 1), end: expectInteger(retry.end, "retry.end", 1) } } : {}),
+		...(o.content === undefined ? {} : { content: expectString(o.content, "event.editBase.content", { allowEmpty: true }) }) };
+}
+
 function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 	switch (type) {
 		case "run.system":
@@ -589,6 +622,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			const envelope = o.envelope === undefined ? undefined : parseToolResultEnvelope(o.envelope, "event.envelope");
 			return {
 				type,
+				...(o.editBase === undefined ? {} : { editBase: parseEditBase(o.editBase) }),
 				callId: expectString(o.callId, "event.callId"),
 				name: expectString(o.name, "event.name"),
 				ok: expectBoolean(o.ok, "event.ok"),
@@ -766,6 +800,13 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				}),
 				...(o.keyed === true ? { keyed: true } : {}),
 			};
+		case "verification.observed":
+			return {
+				type, id: expectString(o.id, "event.id"), requirement: expectString(o.requirement, "event.requirement"),
+				scope: expectString(o.scope, "event.scope"), revision: expectString(o.revision, "event.revision", { allowEmpty: true }),
+				domain: expectOneOf(o.domain, ["values", "api", "browser", "database"] as const, "event.domain"),
+				status: expectOneOf(o.status, ["open", "met", "unmet"] as const, "event.status"), reason: expectString(o.reason, "event.reason"),
+			};
 		case "requirement.status": {
 			const status = expectString(o.status, "event.status");
 			if (status !== "open" && status !== "met" && status !== "unmet") throw new SchemaError("event.status: expected open, met or unmet");
@@ -777,7 +818,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				forSeq: expectInteger(o.forSeq, "event.forSeq", 0),
 				hints: (Array.isArray(o.hints) ? (o.hints as unknown[]) : []).map((h, i) => {
 					const x = (h ?? {}) as Record<string, unknown>;
-					return { path: expectString(x.path, `event.hints[${i}].path`), line: expectInteger(x.line, `event.hints[${i}].line`, 0), error: expectString(x.error, `event.hints[${i}].error`, { allowEmpty: true }), fix: expectString(x.fix, `event.hints[${i}].fix`), ...(typeof x.source === "string" ? { source: x.source } : {}), ...(Array.isArray(x.also) && x.also.every((n) => Number.isInteger(n)) ? { also: x.also as number[] } : {}) };
+					return { path: expectString(x.path, `event.hints[${i}].path`), line: expectInteger(x.line, `event.hints[${i}].line`, 0), error: expectString(x.error, `event.hints[${i}].error`, { allowEmpty: true }), fix: expectString(x.fix, `event.hints[${i}].fix`), ...(typeof x.source === "string" ? { source: x.source } : {}), ...(Array.isArray(x.also) && x.also.every((n) => Number.isInteger(n)) ? { also: x.also as number[] } : {}), ...(Array.isArray(x.parts) ? { parts: (x.parts as unknown[]).map((q) => { const y = (q ?? {}) as Record<string, unknown>; return { path: expectString(y.path, `event.hints[${i}].parts.path`), line: expectInteger(y.line, `event.hints[${i}].parts.line`, 1), was: String(y.was ?? ""), now: String(y.now ?? ""), ...(y.before === true ? { before: true as const } : {}) }; }) } : {}) };
 				}),
 				...(Array.isArray(o.excerpts)
 					? {
@@ -795,7 +836,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				findings: (Array.isArray(o.findings) ? (o.findings as unknown[]) : []).map((f, i) => {
 					const x = (f ?? {}) as Record<string, unknown>;
 					const kind = expectString(x.kind, `event.findings[${i}].kind`);
-					if (kind !== "filled-unread" && kind !== "updated-unread" && kind !== "no-method") throw new SchemaError(`event.findings[${i}].kind: unknown kind`);
+					if (kind !== "filled-unread" && kind !== "updated-unread" && kind !== "result-unread" && kind !== "assigned-unread" && kind !== "param-lost" && kind !== "one-match" && kind !== "no-else" && kind !== "no-method" && kind !== "no-impl" && kind !== "no-override" && kind !== "result-dropped" && kind !== "hides-field") throw new SchemaError(`event.findings[${i}].kind: unknown kind`);
 					return {
 						path: expectString(x.path, `event.findings[${i}].path`),
 						line: expectInteger(x.line, `event.findings[${i}].line`, 1),
@@ -808,6 +849,19 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				}),
 				...(typeof o.durationMs === "number" ? { durationMs: o.durationMs } : {}),
 			};
+		case "design.shared": {
+			const status = expectString(o.status, "event.status");
+			if (status !== "missing" && status !== "private" && status !== "unused" && status !== "ok" && status !== "waived") throw new SchemaError("event.status: unknown status");
+			return {
+				type,
+				taskId: expectString(o.taskId, "event.taskId"),
+				signature: expectString(o.signature, "event.signature"),
+				status,
+				...(typeof o.name === "string" ? { name: o.name } : {}),
+				...(typeof o.path === "string" ? { path: o.path } : {}),
+				...(typeof o.line === "number" ? { line: expectInteger(o.line, "event.line", 1) } : {}),
+			};
+		}
 		case "example.result":
 			return {
 				type,
@@ -815,6 +869,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(typeof o.exitCode === "number" ? { exitCode: o.exitCode } : {}),
 				ok: o.ok === true,
 				output: expectString(o.output, "event.output", { allowEmpty: true }),
+				...(typeof o.stderr === "string" ? { stderr: o.stderr } : {}),
 				...(() => {
 					const site = o.site && typeof o.site === "object" ? (o.site as Record<string, unknown>) : undefined;
 					if (!site || typeof site.path !== "string" || typeof site.line !== "number" || typeof site.from !== "number" || !Array.isArray(site.lines)) return {};
@@ -830,11 +885,54 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				type,
 				taskId: expectString(o.taskId, "event.taskId"),
 				check: expectInteger(o.check, "event.check"),
+				...(o.exitCode === undefined ? {} : { exitCode: expectInteger(o.exitCode, "event.exitCode") }),
 				command: expectString(o.command, "event.command"),
 				ok: o.ok === true,
 				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
+				...(typeof o.stderr === "string" ? { stderr: o.stderr } : {}),
 				...(stoppedRun(o.stopped) ?? {}),
+				...(typeof o.traced === "string" ? { traced: o.traced } : {}),
 			};
+		case "test.probe": {
+			const n = o.nameless as { method?: unknown; line?: unknown; add?: unknown; own?: unknown } | undefined;
+			return {
+				type,
+				path: expectString(o.path, "event.path"),
+				test: expectString(o.test, "event.test"),
+				command: expectString(o.command, "event.command"),
+				args: Array.isArray(o.args) ? o.args.map(String) : [],
+				...(o.exitCode === undefined ? {} : { exitCode: expectInteger(o.exitCode, "event.exitCode") }),
+				output: expectString(o.output, "event.output", { allowEmpty: true }),
+				...(n && typeof n === "object" ? { nameless: { method: String(n.method), line: expectInteger(n.line, "event.nameless.line"), add: String(n.add), own: n.own === true } } : {}),
+				wants: Array.isArray(o.wants) ? o.wants.map(String) : [],
+			};
+		}
+		case "test.record":
+			return {
+				type,
+				path: expectString(o.path, "event.path"),
+				cls: expectString(o.cls, "event.cls"),
+				test: expectString(o.test, "event.test"),
+				command: expectString(o.command, "event.command"),
+				runs: (Array.isArray(o.runs) ? (o.runs as Array<Record<string, unknown>>) : []).map((r) => ({
+					args: Array.isArray(r.args) ? r.args.map(String) : [],
+					files: (Array.isArray(r.files) ? (r.files as Array<Record<string, unknown>>) : []).map((f) => ({ name: String(f.name), text: String(f.text) })),
+					stdout: String(r.stdout ?? ""),
+					stderr: String(r.stderr ?? ""),
+				})),
+			};
+		case "options.probe": {
+			const f = o.first as { differs?: unknown; passes?: unknown } | undefined;
+			const at = (k: "from" | "end" | "stop") => (o[k] === undefined ? {} : { [k]: expectInteger(o[k], `event.${k}`) });
+			return {
+				type,
+				command: expectString(o.command, "event.command"),
+				options: Array.isArray(o.options) ? o.options.map(String) : [],
+				...(f && typeof f === "object" ? { first: { differs: f.differs === true, passes: f.passes === true } } : {}),
+				...(o.path === undefined ? {} : { path: expectString(o.path, "event.path") }),
+				...at("from"), ...at("end"), ...at("stop"),
+			};
+		}
 		case "value.probe":
 			return {
 				type,
@@ -845,6 +943,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				returned: expectString(o.returned, "event.returned", { allowEmpty: true }),
 				expected: expectString(o.expected, "event.expected", { allowEmpty: true }),
 				right: o.right === true,
+				...(o.why === undefined ? {} : { why: expectString(o.why, "event.why") }),
 			};
 		case "probe.result": {
 			const p = (o.probe && typeof o.probe === "object" ? o.probe : {}) as Record<string, unknown>;

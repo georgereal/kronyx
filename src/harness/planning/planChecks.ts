@@ -249,6 +249,15 @@ export function describingTask<T extends PlanTask>(requirement: string, tasks: r
 	return best && { task: best.task, step: best.step };
 }
 
+/** The one of several texts another text is about, told by the words only that one has: words they all use (column names, the
+ *  name of the program) say nothing. Undefined when fewer than two of its own words are there, or another has as many. */
+export function aboutWhich<T extends { text: string }>(items: readonly T[], about: string): T | undefined {
+	const said = stems(about);
+	const each = items.map((item) => ({ item, own: stems(item.text) }));
+	const ranked = each.map((x) => ({ item: x.item, n: [...x.own].filter((w) => said.has(w) && !each.some((y) => y !== x && y.own.has(w))).length })).sort((a, b) => b.n - a.n);
+	return ranked[0] && ranked[0].n >= 2 && ranked[0].n > (ranked[1]?.n ?? 0) ? ranked[0].item : undefined;
+}
+
 /** How well one step's text describes a requirement: shared stems over the shorter text's stems. */
 export function stepScore(requirement: string, step: string): { shared: number; score: number } {
 	const want = stems(requirement);
@@ -256,6 +265,13 @@ export function stepScore(requirement: string, step: string): { shared: number; 
 	const shared = [...want].filter((w) => have.has(w)).length;
 	const shorter = Math.min(want.size, have.size);
 	return { shared, score: shorter ? shared / shorter : 0 };
+}
+
+/** Whether a text is about this requirement, going by shared words: no other one shares more. Recorded: a test named
+ *  `unsupportedExtensionFailsWithExitCode` asserts 2 and says nothing about "2 if none did" (adv-focus-r15). */
+export function aboutRequirement(text: string, requirement: string, others: readonly string[]): boolean {
+	const own = stepScore(requirement, text).shared;
+	return others.every((o) => stepScore(o, text).shared <= own);
 }
 
 export interface PlanSplit<T extends PlanTask> {

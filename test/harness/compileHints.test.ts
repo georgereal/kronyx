@@ -47,7 +47,7 @@ describe("javac errors in plain words", () => {
 	});
 
 	it("type, value and name errors name the change", () => {
-		expect(first("Lossy")).toContain("puts a `double` where `int` is needed");
+		expect(first("Lossy")).toContain("Change line 4 to `double x = d * 2;`");
 		expect(first("NoRet")).toContain("Add a `return …;`");
 		expect(first("Unrep")).toContain("Line 4 becomes `void f() throws FileNotFoundException {`");
 		expect(first("Lambda")).toContain("catch it inside the lambda");
@@ -55,7 +55,7 @@ describe("javac errors in plain words", () => {
 		expect(first("Twice")).toContain("`a` is declared twice");
 		expect(first("Static")).toContain("declare it `static`");
 		expect(first("Unreach")).toContain("can never run");
-		expect(first("Applied")).toContain("takes (String) but line 5 passes (int,int)");
+		expect(first("Applied")).toContain("line 5 passes (int,int) to `g`, which line 3 declares with (String)");
 		expect(first("NoMethod")).toContain("`parseRow(String s)` at line 3 takes the same arguments. line 5 becomes `parseRow(\"a\");`");
 		expect(first("NoVar")).toContain("the file has `total`");
 		expect(first("NoImport")).toContain("`import java.io.BufferedReader;`");
@@ -103,7 +103,7 @@ describe("javac errors in plain words", () => {
 		expect(hints[0]!.fix).toBe("`RowData` (lines 10-15) has no field `badValue`; its fields are `name`, `line`, `size`. Use those, or add `badValue` to RowData. It is constructed at line 6: a field set in the constructor is a new constructor parameter, so update that call in the same edit.");
 		expect(hints[0]!.source).toBe("System.err.println(row.badValue);");
 		expect(hints[1]!.fix).toContain("`sizeFromFormatted(String formatted)` (line 9)");
-		expect(hints[2]!.fix).toContain("Argument 3 of `new RowData(…)` on line 6 is `s`, a `java.lang.String`; RowData's parameter 3 is `double size`.");
+		expect(hints[2]!.fix).toContain("Argument 3 of `new RowData(…)` on line 6 is `s`, a `java.lang.String`; RowData's parameter 3 is `double size` (in order: String name, int line, double size).");
 		expect(hints[3]!.fix).toContain("`java.io.PrintStream old = System.out;`");
 	});
 
@@ -113,13 +113,13 @@ describe("javac errors in plain words", () => {
 });
 
 describe("the loop states the fix", () => {
-	it("a failed post-edit build logs compile.hints; the build note and the next move carry the fix", async () => {
+	async function afterBuild(bad: string, diagnostics: string[], report?: string) {
 		const root = mkdtempSync(path.join(tmpdir(), "hints-"));
 		mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
 		writeFileSync(path.join(root, "pom.xml"), "<project></project>");
 		const MAIN = "src/main/java/x/Main.java";
 		writeFileSync(path.join(root, MAIN), "package x;\npublic class Main {}\n");
-		const bad = 'package x;\npublic class Main {\n  void f(String e) {\n    if (e.isEmpty()) {\n    } else ".x".equals(e) {\n    }\n  }\n}\n';
+		if (report) writeFileSync(path.join(root, "src/main/java/x/Report.java"), report);
 		const script: ToolCall[][] = [[{ callId: "w1", name: "write_file", input: { path: MAIN, content: bad } }], [{ callId: "r1", name: "read_file", input: { path: MAIN } }]];
 		const requests: ModelRequest[] = [];
 		const model: ModelPort = { async complete(r): Promise<ModelResponse> { requests.push(r); const calls = script.shift(); return { text: calls ? "" : "Done.", toolCalls: calls ?? [], usage: { inputTokens: 1, outputTokens: 1, cachedTokens: 0 } }; } };
@@ -133,10 +133,28 @@ describe("the loop states the fix", () => {
 		};
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({ runId: "r", log, model, tools, workspaceRoot: root, writable: true,
-			postEditCheck: async () => ({ ok: false, command: "mvn -q test-compile", output: `[ERROR] ${root}/${MAIN}:[5,25] ';' expected` }),
+			postEditCheck: async () => ({ ok: false, command: "mvn -q test-compile", output: diagnostics.map(d => `[ERROR] ${root}/${MAIN}:${d}`).join("\n") }),
 			behavior: { ...defaultBehavior(), planner: { plan: async () => ({ tasks: [], continueIds: [] }) } } });
 		await loop.run("Fix Main.");
-		const events = await log.read();
+		return { events: await log.read(), requests };
+	}
+
+	it("keeps a conflicting nested type out of Next and leaves unrelated diagnostics visible", async () => {
+		const bad = "package x;\nclass Main { void f(Sheet sheet) {\nRow header = sheet.createRow(0);\nReport.Row data = sheet.createRow(1);\nString s = 1;\n} }";
+		const { requests } = await afterBuild(bad, [
+			"[3,1] cannot find symbol\n[ERROR]   symbol:   class Row\n[ERROR]   location: class x.Main",
+			"[4,30] incompatible types: org.apache.poi.ss.usermodel.Row cannot be converted to x.Report.Row",
+			"[5,12] incompatible types: int cannot be converted to java.lang.String",
+		], "package x; class Report { static class Row {} }");
+		const next = JSON.stringify(requests[1]!.messages.at(-1));
+		expect(next).not.toContain("Report.Row header");
+		expect(next).toContain("org.apache.poi.ss.usermodel.Row");
+		expect(next).toContain("int cannot be converted to java.lang.String");
+	});
+
+	it("a failed post-edit build logs compile.hints; the build note and the next move carry the fix", async () => {
+		const bad = 'package x;\npublic class Main {\n  void f(String e) {\n    if (e.isEmpty()) {\n    } else ".x".equals(e) {\n    }\n  }\n}\n';
+		const { events, requests } = await afterBuild(bad, ["[5,25] ';' expected"]);
 		const hints = events.find((e): e is Extract<SessionEvent, { type: "compile.hints" }> => e.type === "compile.hints");
 		expect(hints?.hints[0]?.fix).toContain('`} else if (".x".equals(e)) {`');
 		const check = events.find((e) => e.type === "harness.check" && (e as { ok?: boolean }).ok === false)!;

@@ -1,0 +1,175 @@
+{
+	"about": "pytest.",
+	"setup": {
+		"run": "$PYTEST"
+	},
+	"samples": {
+		"equal": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert size('1KB') == 1024\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert size('1KB') == 1024\nE       AssertionError: assert 1 == 1024\nE        +  where 1 = size('1KB')\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: assert 1 == 1024\n +  where 1 = size('1KB')\n============================================= 1 failed, 1 passed in 0.03s =============================================="
+		},
+		"list": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert names() == ['a', 'b']\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert names() == ['a', 'b']\nE       AssertionError: assert ['b', 'a'] == ['a', 'b']\nE         \nE         At index 0 diff: 'b' != 'a'\nE         \nE         Full diff: (-: missing in left side, +: extra in left side)\nE           [\nE         +     'b',\nE               'a',\nE         -     'b',\nE           ]\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: assert ['b', 'a'] == ['a', 'b']\n  \n  At index 0 diff: 'b' != 'a'\n  \n  Full diff: (-: missing in left side, +: extra in left side)\n    [\n  +     'b',\n        'a',\n  -     'b',\n    ]\n============================================= 1 failed, 1 passed in 0.03s =============================================="
+		},
+		"text": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert 'a\\nx\\nc' == 'a\\nb\\nc'\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert 'a\\nx\\nc' == 'a\\nb\\nc'\nE       AssertionError: assert 'a\\nx\\nc' == 'a\\nb\\nc'\nE         \nE           a\nE         - b\nE         + x\nE           c\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: assert 'a\\nx\\nc' == 'a\\nb\\nc'\n  \n    a\n  - b\n  + x\n    c\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"in": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert 'c' in names()\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert 'c' in names()\nE       AssertionError: assert 'c' in ['b', 'a']\nE        +  where ['b', 'a'] = names()\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: assert 'c' in ['b', 'a']\n +  where ['b', 'a'] = names()\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"truth": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert not names()\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert not names()\nE       AssertionError: assert not ['b', 'a']\nE        +  where ['b', 'a'] = names()\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: assert not ['b', 'a']\n +  where ['b', 'a'] = names()\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"raises": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    with pytest.raises(ValueError):\n        size('x')\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       with pytest.raises(ValueError):\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\nE       Failed: DID NOT RAISE ValueError\n\ntests/test_rows.py:10: Failed\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - Failed: DID NOT RAISE ValueError\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"match": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    with pytest.raises(ValueError, match='bad size'):\n        boom()\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       with pytest.raises(ValueError, match='bad size'):\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nE       AssertionError: Regex pattern did not match.\nE         Expected regex: 'bad size'\nE         Actual message: \"invalid literal for int() with base 10: 'x1'\"\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: Regex pattern did not match.\n  Expected regex: 'bad size'\n  Actual message: \"invalid literal for int() with base 10: 'x1'\"\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"error": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    boom()\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       boom()\n\ntests/test_rows.py:10: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def boom():\n>       return int('x1')\n               ^^^^^^^^^\nE       ValueError: invalid literal for int() with base 10: 'x1'\n\nrows.py:8: ValueError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - ValueError: invalid literal for int() with base 10: 'x1'\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"message": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert size('a') == 2, 'size of a'\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert size('a') == 2, 'size of a'\nE       AssertionError: size of a\nE       assert 1 == 2\nE        +  where 1 = size('a')\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - AssertionError: size of a\nassert 1 == 2\n +  where 1 = size('a')\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"fixture": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it(row):\n    assert row\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .E                                                                                            [100%]\n\n======================================================== ERRORS ========================================================\n______________________________________________ ERROR at setup of test_it _______________________________________________\nfile /work/tests/test_rows.py, line 9\n  def test_it(row):\nE       fixture 'row' not found\n>       available fixtures: anyio_backend, anyio_backend_name, anyio_backend_options, cache, capfd, capfdbinary, caplog, capsys, capsysbinary, capteesys, doctest_namespace, free_tcp_port, free_tcp_port_factory, free_udp_port, free_udp_port_factory, monkeypatch, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, subtests, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/work/tests/test_rows.py:9\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py::test_it\n============================================== 1 passed, 1 error in 0.01s =============================================="
+		},
+		"param": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\n@pytest.mark.parametrize('t,n', [('1KB', 1024), ('1B', 1)])\ndef test_size(t, n):\n    assert size(t) == n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 3 items\n\ntests/test_rows.py .F.                                                                                           [100%]\n\n======================================================= FAILURES =======================================================\n_________________________________________________ test_size[1KB-1024] __________________________________________________\n\nt = '1KB', n = 1024\n\n    @pytest.mark.parametrize('t,n', [('1KB', 1024), ('1B', 1)])\n    def test_size(t, n):\n>       assert size(t) == n\nE       AssertionError: assert 1 == 1024\nE        +  where 1 = size('1KB')\n\ntests/test_rows.py:11: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_size[1KB-1024] - AssertionError: assert 1 == 1024\n +  where 1 = size('1KB')\n============================================= 1 failed, 2 passed in 0.02s =============================================="
+		},
+		"class": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\nclass TestRows:\n    def test_it(self):\n        assert size('a') == 2\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n___________________________________________________ TestRows.test_it ___________________________________________________\n\nself = <test_rows.TestRows object at 0x1096807d0>\n\n    def test_it(self):\n>       assert size('a') == 2\nE       AssertionError: assert 1 == 2\nE        +  where 1 = size('a')\n\ntests/test_rows.py:11: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::TestRows::test_it - AssertionError: assert 1 == 2\n +  where 1 = size('a')\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		},
+		"setup": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\n@pytest.fixture\ndef row():\n    return boom()\n\n\ndef test_it(row):\n    assert row\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .E                                                                                            [100%]\n\n======================================================== ERRORS ========================================================\n______________________________________________ ERROR at setup of test_it _______________________________________________\n\n    @pytest.fixture\n    def row():\n>       return boom()\n               ^^^^^^\n\ntests/test_rows.py:11: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\n    def boom():\n>       return int('x1')\n               ^^^^^^^^^\nE       ValueError: invalid literal for int() with base 10: 'x1'\n\nrows.py:8: ValueError\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py::test_it - ValueError: invalid literal for int() with base 10: 'x1'\n============================================== 1 passed, 1 error in 0.02s =============================================="
+		},
+		"collect": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import nothing\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items / 1 error\n\n======================================================== ERRORS ========================================================\n_________________________________________ ERROR collecting tests/test_rows.py __________________________________________\nImportError while importing test module '/work/tests/test_rows.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/importlib/__init__.py:88: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_rows.py:1: in <module>\n    from rows import nothing\nE   ImportError: cannot import name 'nothing' from 'rows' (/work/rows.py)\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n=================================================== 1 error in 0.06s ==================================================="
+		},
+		"syntax": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "def test_a()\n    pass\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items / 1 error\n\n======================================================== ERRORS ========================================================\n_________________________________________ ERROR collecting tests/test_rows.py __________________________________________\n/private/tmp/claude-501/s/198520364547/scratchpad/smp/pyv/lib/python3.13/site-packages/_pytest/python.py:528: in importtestmodule\n    mod = import_path(\n/private/tmp/claude-501/s/198520364547/scratchpad/smp/pyv/lib/python3.13/site-packages/_pytest/pathlib.py:640: in import_path\n    importlib.import_module(module_name)\n/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/importlib/__init__.py:88: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n<frozen importlib._bootstrap>:1387: in _gcd_import\n    ???\n<frozen importlib._bootstrap>:1360: in _find_and_load\n    ???\n<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked\n    ???\n<frozen importlib._bootstrap>:935: in _load_unlocked\n    ???\n/private/tmp/claude-501/s/198520364547/scratchpad/smp/pyv/lib/python3.13/site-packages/_pytest/assertion/rewrite.py:176: in exec_module\n    source_hash, co = _rewrite_test(fn, self.config)\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/private/tmp/claude-501/s/198520364547/scratchpad/smp/pyv/lib/python3.13/site-packages/_pytest/assertion/rewrite.py:339: in _rewrite_test\n    tree = ast.parse(source, filename=strfn)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/ast.py:50: in parse\n    return compile(source, filename, mode, flags,\nE     File \"/work/tests/test_rows.py\", line 1\nE       def test_a()\nE                   ^\nE   SyntaxError: expected ':'\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n=================================================== 1 error in 0.10s ==================================================="
+		},
+		"no-module": {
+			"files": {
+				"src/app/rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/test_rows.py": "from app.rows import size\ndef test_a(): pass\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items / 1 error\n\n======================================================== ERRORS ========================================================\n_________________________________________ ERROR collecting tests/test_rows.py __________________________________________\nImportError while importing test module '/work/tests/test_rows.py'.\nHint: make sure your test modules/packages have valid Python names.\nTraceback:\n/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/importlib/__init__.py:88: in import_module\n    return _bootstrap._gcd_import(name[level:], package, level)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/test_rows.py:1: in <module>\n    from app.rows import size\nE   ModuleNotFoundError: No module named 'app'\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n=================================================== 1 error in 0.06s ==================================================="
+		},
+		"none": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items\n\n================================================ no tests ran in 0.01s ================================================="
+		},
+		"no-match": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\n\n"
+			},
+			"run": "$PYTEST -k nothing",
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 1 item / 1 deselected / 0 selected\n\n================================================ 1 deselected in 0.01s ================================================="
+		},
+		"no-file": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\n\n"
+			},
+			"run": "$PYTEST tests/test_gone.py",
+			"output": "ERROR: file or directory not found: tests/test_gone.py\n\n================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items\n\n================================================ no tests ran in 0.01s ================================================="
+		},
+		"param-names": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\n@pytest.mark.parametrize('a,b', [(1, 2)])\ndef test_size(a):\n    pass\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 0 items / 1 error\n\n======================================================== ERRORS ========================================================\n_________________________________________ ERROR collecting tests/test_rows.py __________________________________________\nIn tests/test_rows.py::test_size: function uses no argument 'b'\n=============================================== short test summary info ================================================\nERROR tests/test_rows.py - Failed: In tests/test_rows.py::test_size: function uses no argument 'b'\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n=================================================== 1 error in 0.05s ==================================================="
+		},
+		"approx": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"conftest.py": "",
+				"tests/test_rows.py": "from rows import names, size, boom\nimport pytest\n\n\ndef test_ok():\n    assert size('a') == 1\n\n\ndef test_it():\n    assert 0.1 + 0.2 == 0.3\n\n"
+			},
+			"output": "================================================= test session starts ==================================================\nplatform darwin -- Python 3.13.7, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\nplugins: anyio-4.17.0\ncollected 2 items\n\ntests/test_rows.py .F                                                                                            [100%]\n\n======================================================= FAILURES =======================================================\n_______________________________________________________ test_it ________________________________________________________\n\n    def test_it():\n>       assert 0.1 + 0.2 == 0.3\nE       assert (0.1 + 0.2) == 0.3\n\ntests/test_rows.py:10: AssertionError\n=============================================== short test summary info ================================================\nFAILED tests/test_rows.py::test_it - assert (0.1 + 0.2) == 0.3\n============================================= 1 failed, 1 passed in 0.02s =============================================="
+		}
+	}
+}

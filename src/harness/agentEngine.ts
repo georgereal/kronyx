@@ -120,6 +120,7 @@ export interface HarnessAgentEngineOptions {
 	runId: string;
 	sessionId: string;
 	verifier?: VerifierPort;
+	independent?: import("./verification/independent").IndependentHost;
 	transport?: TransportKind;
 	debug?: boolean;
 	knowledgeStore?: KnowledgeStore;
@@ -391,7 +392,9 @@ export class HarnessAgentEngine implements AgentEngine {
 				...(specFiles?.length ? { specFiles } : {}),
 				research: this.opts.host.research ?? createWebResearchProvider(),
 				workspaceRoot: this.opts.host.workspaceRoot,
+				secretValues: this.opts.host.secretValues,
 				tools: assembly.toolPort,
+				independent: this.opts.independent,
 				verifier: this.opts.verifier ?? assembly.verifier,
 				...(assembly.postEditCheck ? { postEditCheck: assembly.postEditCheck } : {}),
 				...(assembly.inspectSources ? { inspectSources: assembly.inspectSources } : {}),

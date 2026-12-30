@@ -1,0 +1,647 @@
+{
+	"about": "What a Python program prints when it fails: one statement in `run()` of main.py each.",
+	"setup": {
+		"run": "python3 main.py",
+		"files": {
+			"helper.py": "def x(): return 1\n",
+			"cyc_a.py": "from cyc_b import b\na = 1\n",
+			"cyc_b.py": "from cyc_a import a\nb = 1\n",
+			"sub/keep.txt": "x"
+		},
+		"latin1": {
+			"latin.txt": "café"
+		}
+	},
+	"samples": {
+		"NameError": {
+			"files": {
+				"main.py": "def run():\n    print(totl)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    print(totl)\n          ^^^^\nNameError: name 'totl' is not defined"
+		},
+		"NameError#self": {
+			"files": {
+				"main.py": "def run():\n    class A:\n        def a(self): return 1\n        def b(self): return a()\n    A().b()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 8, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 5, in run\n    A().b()\n    ~~~~~^^\n  File \"/work/main.py\", line 4, in b\n    def b(self): return a()\n                        ^\nNameError: name 'a' is not defined. Did you mean: 'self.a'?"
+		},
+		"NameError#import": {
+			"files": {
+				"main.py": "def run():\n    print(json.dumps(1))\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    print(json.dumps(1))\n          ^^^^\nNameError: name 'json' is not defined. Did you forget to import 'json'?"
+		},
+		"UnboundLocalError": {
+			"files": {
+				"main.py": "def run():\n    count = 0\n    def add():\n        count += 1\n    add()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 8, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 5, in run\n    add()\n    ~~~^^\n  File \"/work/main.py\", line 4, in add\n    count += 1\n    ^^^^^\nUnboundLocalError: cannot access local variable 'count' where it is not associated with a value"
+		},
+		"TypeError#none-sub": {
+			"files": {
+				"main.py": "def run():\n    row = None\n    print(row['a'])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    print(row['a'])\n          ~~~^^^^^\nTypeError: 'NoneType' object is not subscriptable"
+		},
+		"TypeError#none-iter": {
+			"files": {
+				"main.py": "def run():\n    for x in None: pass\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    for x in None: pass\n             ^^^^\nTypeError: 'NoneType' object is not iterable"
+		},
+		"TypeError#str-int": {
+			"files": {
+				"main.py": "def run():\n    print('n: ' + 3)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    print('n: ' + 3)\n          ~~~~~~^~~\nTypeError: can only concatenate str (not \"int\") to str"
+		},
+		"TypeError#int-str": {
+			"files": {
+				"main.py": "def run():\n    print(3 + 'a')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    print(3 + 'a')\n          ~~^~~~~\nTypeError: unsupported operand type(s) for +: 'int' and 'str'"
+		},
+		"TypeError#args-missing": {
+			"files": {
+				"main.py": "def run():\n    def f(a, b): return a\n    f(1)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    f(1)\n    ~^^^\nTypeError: run.<locals>.f() missing 1 required positional argument: 'b'"
+		},
+		"TypeError#args-many": {
+			"files": {
+				"main.py": "def run():\n    def f(a): return a\n    f(1, 2)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    f(1, 2)\n    ~^^^^^^\nTypeError: run.<locals>.f() takes 1 positional argument but 2 were given"
+		},
+		"TypeError#kw": {
+			"files": {
+				"main.py": "def run():\n    def f(a): return a\n    f(b=1)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    f(b=1)\n    ~^^^^^\nTypeError: run.<locals>.f() got an unexpected keyword argument 'b'"
+		},
+		"TypeError#self": {
+			"files": {
+				"main.py": "def run():\n    class A:\n        def go(): return 1\n    A().go()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 7, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 4, in run\n    A().go()\n    ~~~~~~^^\nTypeError: run.<locals>.A.go() takes 0 positional arguments but 1 was given"
+		},
+		"TypeError#call": {
+			"files": {
+				"main.py": "def run():\n    rows = []\n    rows()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    rows()\n    ~~~~^^\nTypeError: 'list' object is not callable"
+		},
+		"TypeError#none-call": {
+			"files": {
+				"main.py": "def run():\n    f = None\n    f()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    f()\n    ~^^\nTypeError: 'NoneType' object is not callable"
+		},
+		"TypeError#unhashable": {
+			"files": {
+				"main.py": "def run():\n    d = {[1]: 2}\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    d = {[1]: 2}\n        ^^^^^^^^\nTypeError: unhashable type: 'list'"
+		},
+		"TypeError#compare": {
+			"files": {
+				"main.py": "def run():\n    sorted([3, 'a'])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    sorted([3, 'a'])\n    ~~~~~~^^^^^^^^^^\nTypeError: '<' not supported between instances of 'str' and 'int'"
+		},
+		"TypeError#none-compare": {
+			"files": {
+				"main.py": "def run():\n    print(None < 3)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    print(None < 3)\n          ^^^^^^^^\nTypeError: '<' not supported between instances of 'NoneType' and 'int'"
+		},
+		"TypeError#tuple-assign": {
+			"files": {
+				"main.py": "def run():\n    t = (1, 2)\n    t[0] = 3\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    t[0] = 3\n    ~^^^\nTypeError: 'tuple' object does not support item assignment"
+		},
+		"TypeError#list-index": {
+			"files": {
+				"main.py": "def run():\n    rows = [1]\n    print(rows['a'])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    print(rows['a'])\n          ~~~~^^^^^\nTypeError: list indices must be integers or slices, not str"
+		},
+		"TypeError#json": {
+			"files": {
+				"main.py": "def run():\n    import json, datetime\n    json.dumps({'d': datetime.date(2024,1,1)})\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    json.dumps({'d': datetime.date(2024,1,1)})\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/__init__.py\", line 231, in dumps\n    return _default_encoder.encode(obj)\n           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/encoder.py\", line 200, in encode\n    chunks = self.iterencode(o, _one_shot=True)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/encoder.py\", line 261, in iterencode\n    return _iterencode(o, 0)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/encoder.py\", line 180, in default\n    raise TypeError(f'Object of type {o.__class__.__name__} '\n                    f'is not JSON serializable')\nTypeError: Object of type date is not JSON serializable"
+		},
+		"TypeError#len": {
+			"files": {
+				"main.py": "def run():\n    len(5)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    len(5)\n    ~~~^^^\nTypeError: object of type 'int' has no len()"
+		},
+		"TypeError#join": {
+			"files": {
+				"main.py": "def run():\n    ', '.join([1, 2])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    ', '.join([1, 2])\n    ~~~~~~~~~^^^^^^^^\nTypeError: sequence item 0: expected str instance, int found"
+		},
+		"TypeError#abstract": {
+			"files": {
+				"main.py": "def run():\n    import abc\n    class A(abc.ABC):\n        @abc.abstractmethod\n        def go(self): ...\n    A()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 9, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 6, in run\n    A()\n    ~^^\nTypeError: Can't instantiate abstract class A without an implementation for abstract method 'go'"
+		},
+		"TypeError#default": {
+			"files": {
+				"main.py": "def run():\n    from dataclasses import dataclass\n    @dataclass\n    class A:\n        a: int = 1\n        b: str\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 9, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    @dataclass\n     ^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1305, in dataclass\n    return wrap(cls)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1295, in wrap\n    return _process_class(cls, init, repr, eq, order, unsafe_hash,\n                          frozen, match_args, kw_only, slots,\n                          weakref_slot)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1078, in _process_class\n    _init_fn(all_init_fields,\n    ~~~~~~~~^^^^^^^^^^^^^^^^^\n             std_init_fields,\n             ^^^^^^^^^^^^^^^^\n    ...<9 lines>...\n             slots,\n             ^^^^^^\n             )\n             ^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 627, in _init_fn\n    raise TypeError(f'non-default argument {f.name!r} '\n                    f'follows default argument {seen_default.name!r}')\nTypeError: non-default argument 'b' follows default argument 'a'"
+		},
+		"ValueError#dataclass-list": {
+			"files": {
+				"main.py": "def run():\n    from dataclasses import dataclass\n    @dataclass\n    class A:\n        a: list = []\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 8, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    @dataclass\n     ^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1305, in dataclass\n    return wrap(cls)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1295, in wrap\n    return _process_class(cls, init, repr, eq, order, unsafe_hash,\n                          frozen, match_args, kw_only, slots,\n                          weakref_slot)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 1008, in _process_class\n    cls_fields.append(_get_field(cls, name, type, kw_only))\n                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/dataclasses.py\", line 860, in _get_field\n    raise ValueError(f'mutable default {type(f.default)} for field '\n                     f'{f.name} is not allowed: use default_factory')\nValueError: mutable default <class 'list'> for field a is not allowed: use default_factory"
+		},
+		"ValueError#int": {
+			"files": {
+				"main.py": "def run():\n    int('512KB')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    int('512KB')\n    ~~~^^^^^^^^^\nValueError: invalid literal for int() with base 10: '512KB'"
+		},
+		"ValueError#int-float": {
+			"files": {
+				"main.py": "def run():\n    int('1.5')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    int('1.5')\n    ~~~^^^^^^^\nValueError: invalid literal for int() with base 10: '1.5'"
+		},
+		"ValueError#int-empty": {
+			"files": {
+				"main.py": "def run():\n    int('')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    int('')\n    ~~~^^^^\nValueError: invalid literal for int() with base 10: ''"
+		},
+		"ValueError#float": {
+			"files": {
+				"main.py": "def run():\n    float('1,5')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    float('1,5')\n    ~~~~~^^^^^^^\nValueError: could not convert string to float: '1,5'"
+		},
+		"ValueError#unpack-few": {
+			"files": {
+				"main.py": "def run():\n    a, b, c = 'x,y'.split(',')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    a, b, c = 'x,y'.split(',')\n    ^^^^^^^\nValueError: not enough values to unpack (expected 3, got 2)"
+		},
+		"ValueError#unpack-many": {
+			"files": {
+				"main.py": "def run():\n    a, b = 'x,y,z'.split(',')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    a, b = 'x,y,z'.split(',')\n    ^^^^\nValueError: too many values to unpack (expected 2)"
+		},
+		"ValueError#index": {
+			"files": {
+				"main.py": "def run():\n    [1].index(2)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    [1].index(2)\n    ~~~~~~~~~^^^\nValueError: 2 is not in list"
+		},
+		"ValueError#substring": {
+			"files": {
+				"main.py": "def run():\n    'abc'.index('z')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    'abc'.index('z')\n    ~~~~~~~~~~~^^^^^\nValueError: substring not found"
+		},
+		"ValueError#date": {
+			"files": {
+				"main.py": "def run():\n    import datetime\n    datetime.datetime.strptime('2024/01/02', '%Y-%m-%d')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    datetime.datetime.strptime('2024/01/02', '%Y-%m-%d')\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/_strptime.py\", line 789, in _strptime_datetime\n    tt, fraction, gmtoff_fraction = _strptime(data_string, format)\n                                    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/_strptime.py\", line 555, in _strptime\n    raise ValueError(\"time data %r does not match format %r\" %\n                     (data_string, format))\nValueError: time data '2024/01/02' does not match format '%Y-%m-%d'"
+		},
+		"ValueError#iso": {
+			"files": {
+				"main.py": "def run():\n    import datetime\n    datetime.date.fromisoformat('01.02.2024')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    datetime.date.fromisoformat('01.02.2024')\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^\nValueError: Invalid isoformat string: '01.02.2024'"
+		},
+		"ValueError#closed": {
+			"files": {
+				"main.py": "def run():\n    f = open('main.py'); f.close(); f.read()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    f = open('main.py'); f.close(); f.read()\n                                    ~~~~~~^^\nValueError: I/O operation on closed file."
+		},
+		"ValueError#max": {
+			"files": {
+				"main.py": "def run():\n    max([])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    max([])\n    ~~~^^^^\nValueError: max() iterable argument is empty"
+		},
+		"ValueError#zip": {
+			"files": {
+				"main.py": "def run():\n    list(zip([1], [1, 2], strict=True))\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    list(zip([1], [1, 2], strict=True))\n    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nValueError: zip() argument 2 is longer than argument 1"
+		},
+		"KeyError": {
+			"files": {
+				"main.py": "def run():\n    {'a': 1}['b']\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    {'a': 1}['b']\n    ~~~~~~~~^^^^^\nKeyError: 'b'"
+		},
+		"IndexError": {
+			"files": {
+				"main.py": "def run():\n    [1, 2][5]\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    [1, 2][5]\n    ~~~~~~^^^\nIndexError: list index out of range"
+		},
+		"IndexError#str": {
+			"files": {
+				"main.py": "def run():\n    'ab'[5]\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    'ab'[5]\n    ~~~~^^^\nIndexError: string index out of range"
+		},
+		"IndexError#pop": {
+			"files": {
+				"main.py": "def run():\n    [].pop()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    [].pop()\n    ~~~~~~^^\nIndexError: pop from empty list"
+		},
+		"AttributeError#none": {
+			"files": {
+				"main.py": "def run():\n    import re\n    re.match('a', 'b').group(1)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    re.match('a', 'b').group(1)\n    ^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'NoneType' object has no attribute 'group'"
+		},
+		"AttributeError#near": {
+			"files": {
+				"main.py": "def run():\n    [1].add(2)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    [1].add(2)\n    ^^^^^^^\nAttributeError: 'list' object has no attribute 'add'"
+		},
+		"AttributeError#dict": {
+			"files": {
+				"main.py": "def run():\n    {'a': 1}.a\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    {'a': 1}.a\nAttributeError: 'dict' object has no attribute 'a'"
+		},
+		"AttributeError#suggest": {
+			"files": {
+				"main.py": "def run():\n    'a'.uper()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    'a'.uper()\n    ^^^^^^^^\nAttributeError: 'str' object has no attribute 'uper'. Did you mean: 'upper'?"
+		},
+		"AttributeError#module": {
+			"files": {
+				"main.py": "def run():\n    import math\n    math.squareroot(2)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    math.squareroot(2)\n    ^^^^^^^^^^^^^^^\nAttributeError: module 'math' has no attribute 'squareroot'"
+		},
+		"AttributeError#self": {
+			"files": {
+				"main.py": "def run():\n    class A:\n        def go(self): return self.total\n    A().go()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 7, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 4, in run\n    A().go()\n    ~~~~~~^^\n  File \"/work/main.py\", line 3, in go\n    def go(self): return self.total\n                         ^^^^^^^^^^\nAttributeError: 'A' object has no attribute 'total'"
+		},
+		"ZeroDivisionError": {
+			"files": {
+				"main.py": "def run():\n    sum([]) / len([])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    sum([]) / len([])\n    ~~~~~~~~^~~~~~~~~\nZeroDivisionError: division by zero"
+		},
+		"FileNotFoundError": {
+			"files": {
+				"main.py": "def run():\n    open('gone.csv')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    open('gone.csv')\n    ~~~~^^^^^^^^^^^^\nFileNotFoundError: [Errno 2] No such file or directory: 'gone.csv'"
+		},
+		"IsADirectoryError": {
+			"files": {
+				"main.py": "def run():\n    open('sub')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    open('sub')\n    ~~~~^^^^^^^\nIsADirectoryError: [Errno 21] Is a directory: 'sub'"
+		},
+		"PermissionError": {
+			"files": {
+				"main.py": "def run():\n    open('/etc/sudoers')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    open('/etc/sudoers')\n    ~~~~^^^^^^^^^^^^^^^^\nPermissionError: [Errno 13] Permission denied: '/etc/sudoers'"
+		},
+		"FileExistsError": {
+			"files": {
+				"main.py": "def run():\n    import os\n    os.mkdir('sub')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    os.mkdir('sub')\n    ~~~~~~~~^^^^^^^\nFileExistsError: [Errno 17] File exists: 'sub'"
+		},
+		"UnicodeDecodeError": {
+			"files": {
+				"main.py": "def run():\n    open('latin.txt', encoding='utf-8').read()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    open('latin.txt', encoding='utf-8').read()\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^\n  File \"<frozen codecs>\", line 325, in decode\nUnicodeDecodeError: 'utf-8' codec can't decode byte 0xe9 in position 3: unexpected end of data"
+		},
+		"UnicodeEncodeError": {
+			"files": {
+				"main.py": "def run():\n    'é'.encode('ascii')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    'é'.encode('ascii')\n    ~~~~~~~~~~^^^^^^^^^\nUnicodeEncodeError: 'ascii' codec can't encode character '\\xe9' in position 0: ordinal not in range(128)"
+		},
+		"ModuleNotFoundError": {
+			"files": {
+				"main.py": "def run():\n    import pandas_not_here\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    import pandas_not_here\nModuleNotFoundError: No module named 'pandas_not_here'"
+		},
+		"ModuleNotFoundError#own": {
+			"files": {
+				"main.py": "def run():\n    import helper.thing\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    import helper.thing\nModuleNotFoundError: No module named 'helper.thing'; 'helper' is not a package"
+		},
+		"ImportError#name": {
+			"files": {
+				"main.py": "def run():\n    from collections import OrderdDict\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    from collections import OrderdDict\nImportError: cannot import name 'OrderdDict' from 'collections' (/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/collections/__init__.py). Did you mean: 'OrderedDict'?"
+		},
+		"ImportError#moved": {
+			"files": {
+				"main.py": "def run():\n    from collections import Mapping\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    from collections import Mapping\nImportError: cannot import name 'Mapping' from 'collections' (/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/collections/__init__.py)"
+		},
+		"ImportError#cycle": {
+			"files": {
+				"main.py": "def run():\n    import cyc_a\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    import cyc_a\n  File \"/work/cyc_a.py\", line 1, in <module>\n    from cyc_b import b\n  File \"/work/cyc_b.py\", line 1, in <module>\n    from cyc_a import a\nImportError: cannot import name 'a' from 'cyc_a' (consider renaming '/work/cyc_a.py' if it has the same name as a library you intended to import)"
+		},
+		"ImportError#relative": {
+			"files": {
+				"main.py": "def run():\n    from . import helper\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    from . import helper\nImportError: attempted relative import with no known parent package"
+		},
+		"RecursionError": {
+			"files": {
+				"main.py": "def run():\n    def f(): return f()\n    f()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    f()\n    ~^^\n  File \"/work/main.py\", line 2, in f\n    def f(): return f()\n                    ~^^\n  File \"/work/main.py\", line 2, in f\n    def f(): return f()\n                    ~^^\n  File \"/work/main.py\", line 2, in f\n    def f(): return f()\n                    ~^^\n  [Previous line repeated 995 more times]\nRecursionError: maximum recursion depth exceeded"
+		},
+		"RuntimeError#dict-changed": {
+			"files": {
+				"main.py": "def run():\n    d = {1: 1}\n    for k in d: d[k + 1] = 1\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    for k in d: d[k + 1] = 1\n             ^\nRuntimeError: dictionary changed size during iteration"
+		},
+		"RuntimeError#async": {
+			"files": {
+				"main.py": "def run():\n    import asyncio\n    asyncio.get_running_loop()\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    asyncio.get_running_loop()\n    ~~~~~~~~~~~~~~~~~~~~~~~~^^\nRuntimeError: no running event loop"
+		},
+		"StopIteration": {
+			"files": {
+				"main.py": "def run():\n    next(iter([]))\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    next(iter([]))\n    ~~~~^^^^^^^^^^\nStopIteration"
+		},
+		"JSONDecodeError": {
+			"files": {
+				"main.py": "def run():\n    import json\n    json.loads('')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    json.loads('')\n    ~~~~~~~~~~^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/__init__.py\", line 346, in loads\n    return _default_decoder.decode(s)\n           ~~~~~~~~~~~~~~~~~~~~~~~^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/decoder.py\", line 345, in decode\n    obj, end = self.raw_decode(s, idx=_w(s, 0).end())\n               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/decoder.py\", line 363, in raw_decode\n    raise JSONDecodeError(\"Expecting value\", s, err.value) from None\njson.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+		},
+		"JSONDecodeError#single": {
+			"files": {
+				"main.py": "def run():\n    import json\n    json.loads(\"{'a': 1}\")\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    json.loads(\"{'a': 1}\")\n    ~~~~~~~~~~^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/__init__.py\", line 346, in loads\n    return _default_decoder.decode(s)\n           ~~~~~~~~~~~~~~~~~~~~~~~^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/decoder.py\", line 345, in decode\n    obj, end = self.raw_decode(s, idx=_w(s, 0).end())\n               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/json/decoder.py\", line 361, in raw_decode\n    obj, end = self.scan_once(s, idx)\n               ~~~~~~~~~~~~~~^^^^^^^^\njson.decoder.JSONDecodeError: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)"
+		},
+		"CSV": {
+			"files": {
+				"main.py": "def run():\n    import csv\n    next(csv.DictReader(['a,b','1,2']))['c']\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    next(csv.DictReader(['a,b','1,2']))['c']\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^\nKeyError: 'c'"
+		},
+		"AssertionError": {
+			"files": {
+				"main.py": "def run():\n    assert 1 == 2, 'sizes differ'\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    assert 1 == 2, 'sizes differ'\n           ^^^^^^\nAssertionError: sizes differ"
+		},
+		"OverflowError": {
+			"files": {
+				"main.py": "def run():\n    float(10**400)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 5, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 2, in run\n    float(10**400)\n    ~~~~~^^^^^^^^^\nOverflowError: int too large to convert to float"
+		},
+		"re.error": {
+			"files": {
+				"main.py": "def run():\n    import re\n    re.compile('(a')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    re.compile('(a')\n    ~~~~~~~~~~^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/__init__.py\", line 289, in compile\n    return _compile(pattern, flags)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/__init__.py\", line 350, in _compile\n    p = _compiler.compile(pattern, flags)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/_compiler.py\", line 748, in compile\n    p = _parser.parse(p, flags)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/_parser.py\", line 980, in parse\n    p = _parse_sub(source, state, flags & SRE_FLAG_VERBOSE, 0)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/_parser.py\", line 459, in _parse_sub\n    itemsappend(_parse(source, state, verbose, nested + 1,\n                ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                       not nested and not items))\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/re/_parser.py\", line 865, in _parse\n    raise source.error(\"missing ), unterminated subpattern\",\n                       source.tell() - start)\nre.PatternError: missing ), unterminated subpattern at position 0"
+		},
+		"CalledProcessError": {
+			"files": {
+				"main.py": "def run():\n    import subprocess\n    subprocess.run(['false'], check=True)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    subprocess.run(['false'], check=True)\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 577, in run\n    raise CalledProcessError(retcode, process.args,\n                             output=stdout, stderr=stderr)\nsubprocess.CalledProcessError: Command '['false']' returned non-zero exit status 1."
+		},
+		"subprocess-missing": {
+			"files": {
+				"main.py": "def run():\n    import subprocess\n    subprocess.run(['no-such-program'])\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    subprocess.run(['no-such-program'])\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 554, in run\n    with Popen(*popenargs, **kwargs) as process:\n         ~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1039, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                        pass_fds, cwd, env,\n                        ^^^^^^^^^^^^^^^^^^^\n    ...<5 lines>...\n                        gid, gids, uid, umask,\n                        ^^^^^^^^^^^^^^^^^^^^^^\n                        start_new_session, process_group)\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1972, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'no-such-program'"
+		},
+		"subprocess-line": {
+			"files": {
+				"main.py": "def run():\n    import subprocess\n    subprocess.run('ls -l')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    subprocess.run('ls -l')\n    ~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 554, in run\n    with Popen(*popenargs, **kwargs) as process:\n         ~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1039, in __init__\n    self._execute_child(args, executable, preexec_fn, close_fds,\n    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                        pass_fds, cwd, env,\n                        ^^^^^^^^^^^^^^^^^^^\n    ...<5 lines>...\n                        gid, gids, uid, umask,\n                        ^^^^^^^^^^^^^^^^^^^^^^\n                        start_new_session, process_group)\n                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1972, in _execute_child\n    raise child_exception_type(errno_num, err_msg, err_filename)\nFileNotFoundError: [Errno 2] No such file or directory: 'ls -l'"
+		},
+		"TimeoutExpired": {
+			"files": {
+				"main.py": "def run():\n    import subprocess\n    subprocess.run(['sleep','2'], timeout=0.1)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    subprocess.run(['sleep','2'], timeout=0.1)\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 556, in run\n    stdout, stderr = process.communicate(input, timeout=timeout)\n                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1222, in communicate\n    stdout, stderr = self._communicate(input, endtime, timeout)\n                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 2154, in _communicate\n    self.wait(timeout=self._remaining_time(endtime))\n    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 1280, in wait\n    return self._wait(timeout=timeout)\n           ~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/subprocess.py\", line 2058, in _wait\n    raise TimeoutExpired(self.args, timeout)\nsubprocess.TimeoutExpired: Command '['sleep', '2']' timed out after 0.1 seconds"
+		},
+		"KeyError#env": {
+			"files": {
+				"main.py": "def run():\n    import os\n    os.environ['NO_SUCH_VAR']\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    os.environ['NO_SUCH_VAR']\n    ~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"<frozen os>\", line 717, in __getitem__\nKeyError: 'NO_SUCH_VAR'"
+		},
+		"argparse": {
+			"files": {
+				"main.py": "def run():\n    import argparse\n    p = argparse.ArgumentParser(); p.add_argument('--top', type=int); p.parse_args(['--top=x'])\n\n\nrun()\n"
+			},
+			"output": "usage: main.py [-h] [--top TOP]\nmain.py: error: argument --top: invalid int value: 'x'"
+		},
+		"argparse#unknown": {
+			"files": {
+				"main.py": "def run():\n    import argparse\n    p = argparse.ArgumentParser(); p.parse_args(['--sort=size'])\n\n\nrun()\n"
+			},
+			"output": "usage: main.py [-h]\nmain.py: error: unrecognized arguments: --sort=size"
+		},
+		"decimal": {
+			"files": {
+				"main.py": "def run():\n    import decimal\n    decimal.Decimal('1,5')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    decimal.Decimal('1,5')\n    ~~~~~~~~~~~~~~~^^^^^^^\ndecimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]"
+		},
+		"sqlite#table": {
+			"files": {
+				"main.py": "def run():\n    import sqlite3\n    sqlite3.connect(':memory:').execute('select * from users')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    sqlite3.connect(':memory:').execute('select * from users')\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^\nsqlite3.OperationalError: no such table: users"
+		},
+		"sqlite#params": {
+			"files": {
+				"main.py": "def run():\n    import sqlite3\n    sqlite3.connect(':memory:').execute('select ?', ('abc'))\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    sqlite3.connect(':memory:').execute('select ?', ('abc'))\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\nsqlite3.ProgrammingError: Incorrect number of bindings supplied. The current statement uses 1, and there are 3 supplied."
+		},
+		"tz": {
+			"files": {
+				"main.py": "def run():\n    import datetime\n    datetime.datetime.now() < datetime.datetime.now(datetime.timezone.utc)\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 6, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 3, in run\n    datetime.datetime.now() < datetime.datetime.now(datetime.timezone.utc)\nTypeError: can't compare offset-naive and offset-aware datetimes"
+		},
+		"enum": {
+			"files": {
+				"main.py": "def run():\n    import enum\n    class Color(enum.Enum):\n        RED = 'red'\n    Color('blue')\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 8, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 5, in run\n    Color('blue')\n    ~~~~~^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/enum.py\", line 726, in __call__\n    return cls.__new__(cls, value)\n           ~~~~~~~~~~~^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/enum.py\", line 1203, in __new__\n    raise ve_exc\nValueError: 'blue' is not a valid run.<locals>.Color"
+		},
+		"setattr-frozen": {
+			"files": {
+				"main.py": "def run():\n    from dataclasses import dataclass\n    @dataclass(frozen=True)\n    class A:\n        a: int\n    A(1).a = 2\n\n\nrun()\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"/work/main.py\", line 9, in <module>\n    run()\n    ~~~^^\n  File \"/work/main.py\", line 6, in run\n    A(1).a = 2\n    ^^^^^^\n  File \"<string>\", line 15, in __setattr__\ndataclasses.FrozenInstanceError: cannot assign to field 'a'"
+		},
+		"SyntaxError#colon": {
+			"files": {
+				"main.py": "if x == 1\n    print(1)\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    if x == 1\n             ^\nSyntaxError: expected ':'"
+		},
+		"SyntaxError#paren": {
+			"files": {
+				"main.py": "rows = [1, 2\nprint(rows)\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    rows = [1, 2\n           ^\nSyntaxError: '[' was never closed"
+		},
+		"SyntaxError#quote": {
+			"files": {
+				"main.py": "print('a)\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    print('a)\n          ^\nSyntaxError: unterminated string literal (detected at line 1)"
+		},
+		"SyntaxError#assign": {
+			"files": {
+				"main.py": "if x = 1:\n    pass\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    if x = 1:\n       ^^^^^\nSyntaxError: invalid syntax. Maybe you meant '==' or ':=' instead of '='?"
+		},
+		"SyntaxError#print": {
+			"files": {
+				"main.py": "print 'a'\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    print 'a'\n    ^^^^^^^^^\nSyntaxError: Missing parentheses in call to 'print'. Did you mean print(...)?"
+		},
+		"SyntaxError#fstring": {
+			"files": {
+				"main.py": "print(f'{a')\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    print(f'{a')\n              ^\nSyntaxError: f-string: expecting '}'"
+		},
+		"SyntaxError#return": {
+			"files": {
+				"main.py": "return 1\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    return 1\n    ^^^^^^^^\nSyntaxError: 'return' outside function"
+		},
+		"SyntaxError#await": {
+			"files": {
+				"main.py": "def f():\n    await g()\n"
+			},
+			"output": "  File \"/work/main.py\", line 2\n    await g()\n    ^^^^^^^^^\nSyntaxError: 'await' outside async function"
+		},
+		"IndentationError": {
+			"files": {
+				"main.py": "def f():\nreturn 1\n"
+			},
+			"output": "  File \"/work/main.py\", line 2\n    return 1\n    ^^^^^^\nIndentationError: expected an indented block after function definition on line 1"
+		},
+		"IndentationError#unexpected": {
+			"files": {
+				"main.py": "a = 1\n    b = 2\n"
+			},
+			"output": "  File \"/work/main.py\", line 2\n    b = 2\nIndentationError: unexpected indent"
+		},
+		"IndentationError#unindent": {
+			"files": {
+				"main.py": "def f():\n        a = 1\n    b = 2\n"
+			},
+			"output": "  File \"/work/main.py\", line 3\n    b = 2\n         ^\nIndentationError: unindent does not match any outer indentation level"
+		},
+		"TabError": {
+			"files": {
+				"main.py": "def f():\n\tif 1:\n        return 1\n"
+			},
+			"output": "  File \"/work/main.py\", line 3\n    return 1\nTabError: inconsistent use of tabs and spaces in indentation"
+		},
+		"SyntaxError#positional": {
+			"files": {
+				"main.py": "f(a=1, 2)\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    f(a=1, 2)\n            ^\nSyntaxError: positional argument follows keyword argument"
+		},
+		"SyntaxError#default": {
+			"files": {
+				"main.py": "def f(a=1, b): pass\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    def f(a=1, b): pass\n               ^\nSyntaxError: parameter without a default follows parameter with a default"
+		},
+		"SyntaxError#keyword": {
+			"files": {
+				"main.py": "class = 1\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    class = 1\n          ^\nSyntaxError: invalid syntax"
+		},
+		"SyntaxError#brace": {
+			"files": {
+				"main.py": "if x { }\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    if x { }\n         ^\nSyntaxError: invalid syntax"
+		},
+		"SyntaxError#arrow": {
+			"files": {
+				"main.py": "f = x => x + 1\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    f = x => x + 1\n           ^\nSyntaxError: invalid syntax"
+		},
+		"SyntaxError#pp": {
+			"files": {
+				"main.py": "i = 0\ni++\n\n"
+			},
+			"output": "  File \"/work/main.py\", line 2\n    i++\n       ^\nSyntaxError: invalid syntax"
+		},
+		"SyntaxError#nonlocal": {
+			"files": {
+				"main.py": "def f():\n    x = 1\n    global x\n"
+			},
+			"output": "  File \"/work/main.py\", line 3\n    global x\n    ^^^^^^^^\nSyntaxError: name 'x' is assigned to before global declaration"
+		},
+		"SyntaxError#char": {
+			"files": {
+				"main.py": "print(“a”)\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    print(“a”)\n          ^\nSyntaxError: invalid character '“' (U+201C)"
+		},
+		"SyntaxError#comma": {
+			"files": {
+				"main.py": "d = {'a': 1 'b': 2}\n"
+			},
+			"output": "  File \"/work/main.py\", line 1\n    d = {'a': 1 'b': 2}\n              ^^^^^\nSyntaxError: invalid syntax. Perhaps you forgot a comma?"
+		}
+	}
+}

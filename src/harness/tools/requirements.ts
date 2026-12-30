@@ -18,6 +18,7 @@ import { isVerificationCommand, verificationExitCanBeMasked } from "./verificati
 import { checkKey, rankCheck } from "./progress";
 import { runsTests } from "./requirementCheck";
 import { buildErrors } from "../../languages";
+import { inSkippedDir, skipsDir } from "../../tools/buildDirs";
 
 export interface Requirement {
 	/** r1, r2 … in request order; `done` for the "Done means:" clause. */
@@ -111,6 +112,12 @@ export function isSourceEditPath(p: string): boolean {
 	return SOURCE.test(p);
 }
 
+const BUILD_FILES = /(^|\/)(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?|package\.json|tsconfig[\w.-]*\.json|Cargo\.toml|go\.mod|pyproject\.toml|requirements[\w.-]*\.txt|setup\.py|CMakeLists\.txt|Makefile|\.csproj)$/;
+/** A build/dependency configuration file — editing it changes what compiles. */
+export function isBuildFile(path: string): boolean {
+	return BUILD_FILES.test(path.replace(/\\/g, "/"));
+}
+
 const PROSE = /\.(?:md|markdown|rst|adoc|log)$/i;
 
 /** A path whose edit can change what a run gives: code, a build file, or a file the program or a test reads (a fixture,
@@ -122,7 +129,7 @@ export function changesRun(p: string): boolean {
 	const parts = p.replace(/\\/g, "/").replace(/^\.\//, "").split("/");
 	// A .txt is a note unless it sits where programs and tests keep their inputs.
 	if (/\.txt$/i.test(p) && !parts.some((d) => /^(?:resources|fixtures?|testdata|data|inputs?)$/i.test(d))) return false;
-	return !PROSE.test(p) && !parts.slice(0, -1).some((d) => SKIP_DIRS.has(d)) && /\.\w+$/.test(parts.at(-1) ?? "");
+	return !PROSE.test(p) && !inSkippedDir(SKIP_DIRS, parts.join("/")) && /\.\w+$/.test(parts.at(-1) ?? "");
 }
 
 /** Same hash as the workspace observer (`createFsWorkspaceObserver`), so baselines compare with observations. */
@@ -154,7 +161,7 @@ export function resolveProtected(root: string, names: readonly string[]): Protec
 			if (e.name.startsWith(".")) continue;
 			const p = path.join(dir, e.name);
 			if (e.isDirectory()) {
-				if (!SKIP_DIRS.has(e.name)) walk(p);
+				if (!skipsDir(SKIP_DIRS, e.name, dir, root)) walk(p);
 				continue;
 			}
 			seen++;

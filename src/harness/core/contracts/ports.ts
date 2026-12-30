@@ -145,6 +145,7 @@ export interface ToolPort {
 
 /** Acceptance check for a task. The harness calls it before accepting a `done` transition. */
 export interface VerifierPort {
-	check(task: Task): Promise<{ ok: boolean; detail: string }>;
+	/** `stderr`: the part of the output that came there; left out by hosts that only have both together. */
+	check(task: Task): Promise<{ ok: boolean; detail: string; exitCode?: number; stderr?: string }>;
 }
 

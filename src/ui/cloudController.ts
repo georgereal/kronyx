@@ -576,7 +576,7 @@ export class CloudController {
 				const h = sbx.inner;
 				if (!h) return { ok: false, output: "No live sandbox handle." };
 				const r = await h.run(command, { cwd: REPO_DIR, timeoutMs: 120_000 });
-				return { ok: r.exitCode === 0, output: `${r.stdout}${r.stderr}`.trim() };
+				return { ok: r.exitCode === 0, exitCode: r.exitCode, output: `${r.stdout}${r.stderr}`.trim(), stderr: r.stderr.trim() };
 			}),
 		});
 		this.runner = runner;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeOutput } from "../../src/context/ingest/normalizeOutput";
 import { compileFixHints, renderCompileHints } from "../../src/languages/java/compileHints";
+import { certainEdit } from "../../src/harness/tools/certainEdit";
 import { nearJdkClass } from "../../src/languages/java/jdkImports";
 
 // Rules written from the hint corpus (eval/hint-corpus): the errors with an approved fix that got no hint, 2026-12-24.
@@ -11,6 +12,28 @@ const hintsOf = (output: string, files: Record<string, string>, library?: Record
 	compileFixHints(output, (p) => files[p.split("/").pop()!], 10, Object.keys(files).map((f) => P + f), library ? { bySimple: new Map(Object.entries(library)), complete } : undefined);
 
 describe("hint corpus rules", () => {
+	it("rejects inaccessible and contradicted nested types across the diagnostic batch (Solar r18 T43–46)", () => {
+		const missing = mvn("Main.java", 3, 5, "cannot find symbol", "symbol:   class Row", "location: class x.Main");
+		const poi = "org.apache.poi.ss.usermodel.Row";
+		const files = {
+			"Main.java": "package x;\nclass Main { void f(Sheet sheet) {\n    Row headerRow = sheet.createRow(0);\n    Report.Row data = sheet.createRow(1);\n} }",
+			"Report.java": "package x; class Report { private static class Row {} }",
+		};
+		const advice = (extra = "", lib?: Record<string, string[]>) => hintsOf(missing + extra, files, lib).find(h => h.line === 3)?.fix ?? "";
+		expect(advice()).not.toContain("Report.Row");
+		files["Report.java"] = "package x; class Report { static class Row {} }";
+		expect(advice()).not.toContain("Report.Row");
+		const conflict = "\n" + mvn("Main.java", 4, 24, "incompatible types: " + poi + " cannot be converted to x.Report.Row");
+		expect(advice(conflict, { Row: [poi] })).toContain(poi);
+		expect(advice(conflict, { Row: [poi, "other.Row"] })).not.toContain("add `import");
+		files["Main.java"] = files["Main.java"].replace("sheet.createRow(0)", "Report.read()");
+		files["Report.java"] = "package x; class Report { static class Row {} static Row read() { return null; } }";
+		expect(advice()).toContain("Report.Row");
+		expect(advice(conflict)).not.toContain("Report.Row");
+		files["Report.java"] = files["Report.java"].replace("static Row read", "static String read");
+		expect(advice()).not.toContain("Report.Row");
+	});
+
 	it("a type nested in another workspace class is qualified with the owner the line names", () => {
 		const files = {
 			"Main.java": ["package x;", "class Main {", "  void f() {", "    Merged merged = RepoPipeline.read(inputs);", "  }", "}"].join("\n"),
@@ -49,6 +72,17 @@ describe("hint corpus rules", () => {
 		};
 		const [h] = hintsOf(mvn("Main.java", 4, 41, "cannot find symbol", "symbol:   method formatBytes(long)", "location: class x.ExcelReader"), files);
 		expect(h!.fix).toContain('becomes `System.out.println("" + Config.formatBytes(t));`');
+	});
+
+	it("a method missing in a nested class gets its declaration; one another class of the file has is called there (adv-focus-r25)", () => {
+		const file = (extra = "") => ["package x;", "class Main {", "  static class Rows {", "    void add(String s) {", "      double n = parseSize(s);", "    }", "  }", "  static class Sizes {", `    ${extra}`, "  }", "}"].join("\n");
+		const err = mvn("Main.java", 5, 18, "cannot find symbol", "symbol:   method parseSize(java.lang.String)", "location: class x.Main.Rows");
+		const [missing] = hintsOf(err, { "Main.java": file() });
+		expect(missing!.fix).toContain("This file declares no method `parseSize`: declare it as `private static double parseSize(String value) { … }`");
+		expect(missing!.fix).toContain("at line 11");
+		const [elsewhere] = hintsOf(err, { "Main.java": file("static double parseSize(String s) { return 0; }") });
+		expect(elsewhere!.fix).toContain("is declared in class `Sizes` (line 9)");
+		expect(elsewhere!.fix).toContain("call it as `Sizes.parseSize(…)`. Do not declare a copy.");
 	});
 
 	it("a list method on an array becomes indexing and .length", () => {
@@ -177,5 +211,42 @@ describe("a missing brace cascades into parse errors", () => {
 		// Every cascade after the first names the first.
 		for (const h of hints.slice(1)) expect(h.fix.startsWith("This follows from line 5") || !/rewrite the line/.test(h.fix)).toBe(true);
 		expect(parseHints.length).toBeLessThanOrEqual(2);
+	});
+});
+
+describe("a class with no order of its own (nemotron adv-focus-r27 T5-T29)", () => {
+	const file = (line: string, label = "NONE {") => ["package x;", "import java.util.*;", "class T {", "  enum Kind {", `    ${label}`, "      Comparator<Row> get() {", `        ${line}`, "      }", "    };", "    abstract Comparator<Row> get();", "  }", "  static class Row {", "    final String name;", "    Row(String name) { this.name = name; }", "  }", "}"].join("\n");
+	const forms: Array<[string, string, string[]]> = [
+		["return Comparator.naturalOrder();", "incompatible types: inference variable T has incompatible bounds", ["equality constraints: x.T.Row", "lower bounds: java.lang.Comparable<? super T>"]],
+		["return Comparator.naturalOrder(); // won't really be used", "incompatible types: inference variable T has incompatible bounds", ["equality constraints: x.T.Row", "lower bounds: java.lang.Comparable<? super T>"]],
+		["return Comparator.<Row>naturalOrder();", "method naturalOrder in interface java.util.Comparator<T> cannot be applied to given types;", ["reason: explicit type argument x.T.Row does not conform to declared bound(s) java.lang.Comparable<? super x.T.Row>"]],
+		["return Comparator.super.naturalOrder();", "not an enclosing class: java.util.Comparator", []],
+		["return (Comparator<Row>) Comparator.naturalOrder();", "incompatible types: java.util.Comparator<T> cannot be converted to java.util.Comparator<x.T.Row>", []],
+	];
+	it("every spelling gets the same line, which the harness can make itself", () => {
+		for (const [line, msg, detail] of forms) {
+			const [h] = hintsOf(mvn("T.java", 7, 20, msg, ...detail), { "T.java": file(line) });
+			expect(h!.fix).toContain("`Row` has no order of its own");
+			expect(certainEdit(h!.fix)).toEqual({ start: 7, end: 7, text: "return (left, right) -> 0;" });
+		}
+	});
+	it("where the code does not say the rows keep their order, both choices and no line to apply", () => {
+		const [h] = hintsOf(mvn("T.java", 7, 20, forms[0]![1], ...forms[0]![2]), { "T.java": file(forms[0]![0], "BY_NAME {") });
+		expect(h!.fix).toContain("Comparator.comparing((Row r) -> r.name)");
+		expect(certainEdit(h!.fix)).toBeUndefined();
+	});
+	it("a class that has an order, or is not the project's, gets nothing from this rule", () => {
+		const [h] = hintsOf(mvn("T.java", 7, 20, "incompatible types: inference variable T has incompatible bounds", "equality constraints: java.lang.Object"), { "T.java": file("return Comparator.naturalOrder();").replaceAll("<Row>", "<Object>") });
+		expect(h?.fix ?? "").not.toContain("no order of its own");
+	});
+});
+
+describe("a variable main cannot see (nemotron adv-focus-r27 T43)", () => {
+	const src = (own: string) => ["package x;", "class T {", "  public static void main(String[] args) {", `    ${own}`, "    parse(args[0], new int[1]);", "    System.out.println(dropped);", "  }", "  static void parse(String path, int[] dropped) {", "    dropped[0]++;", "  }", "}"].join("\n");
+	const hint = (own: string) => hintsOf(mvn("T.java", 6, 24, "cannot find symbol", "symbol:   variable dropped", "location: class x.T"), { "T.java": src(own) })[0]!.fix;
+	it("names main's own variable of that name, and never a new parameter of main", () => {
+		expect(hint("int[] droppedArray = new int[1];")).toContain("`main` has `int[] droppedArray` (line 4): use that on line 6 (its number is `droppedArray[0]`)");
+		expect(hint("int n = 1;")).toContain("Declare `dropped` in `main` before line 6");
+		for (const own of ["int[] droppedArray = new int[1];", "int n = 1;"]) expect(hint(own)).not.toMatch(/add a parameter/);
 	});
 });

@@ -56,12 +56,30 @@ function findFile(root: string, name: string, depth = 0): string | undefined {
 	return undefined;
 }
 
+/** The text from just inside an opening brace to its closing one. */
+function blockAt(source: string, from: number): string {
+	let depth = 1;
+	for (const m of source.slice(from).matchAll(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[{}]/g)) {
+		if (m[0] === "{") depth++;
+		else if (m[0] === "}" && --depth === 0) return source.slice(from, from + m.index);
+	}
+	return source.slice(from);
+}
+
 /** The method's CSV-style literals, first as the header and then the first row, mapped field by field. */
 export function fixtureMapping(source: string, method: string): string | undefined {
 	const at = source.search(new RegExp(`\\b${method}\\s*\\(`));
 	if (at < 0) return undefined;
 	const next = source.indexOf("@Test", at + 1);
 	const body = source.slice(at, next < 0 ? undefined : next);
+	// A helper that writes the header itself is given rows only (adv-focus-r26: two rows were read as a header and its row).
+	const plain = source.replace(/\/\*[\s\S]*?\*\/|(?<![:"\w])\/\/[^\n]*/g, "");
+	const fields = (l: string) => l.split(/\\n|\n/)[0]!.split(",").length;
+	for (const m of plain.matchAll(/\b(\w+)\s*\([^()]*\)\s*(?:throws\s+[\w.,\s]+)?\{/g)) {
+		if (m[1] === method || !new RegExp(`(?<![.\\w])${m[1]}\\s*\\(`).test(body)) continue;
+		const own = blockAt(plain, m.index + m[0].length);
+		if ([...own.matchAll(/"((?:[^"\\]|\\.)*)"/g)].some((x) => fields(x[1]!) > 1)) return undefined;
+	}
 	// What an assertion expects is output, not input (csv-input run: the expected rows were read as a header and its row).
 	const input = body.replace(/\bassert\w*\s*\((?:"(?:[^"\\]|\\.)*"|[^";])*;/g, "");
 	const literals = [...input.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!.replace(/\\n/g, "\n")).filter((l) => l.includes(","));

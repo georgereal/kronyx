@@ -11,7 +11,7 @@ import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import { project } from "../../src/harness/core/projections";
 import { repairClassNames } from "../../src/harness/planning/planChecks";
-import { skipsBlankRows, unprintedExpects } from "../../src/harness/tools/expectedOutput";
+import { requestProse, skipsBlankRows, unprintedExpects } from "../../src/harness/tools/expectedOutput";
 import { asksForTests } from "../../src/harness/tools/requirementCheck";
 import { judgeRequirement, runCheckOutcome } from "../../src/harness/tools/completionChecks";
 import { resolveRunControl } from "../../src/harness/control/resolve";
@@ -90,7 +90,13 @@ describe("every behavior requirement gets its own check", () => {
 		it(name, async () => {
 			const tasks = await board(plan as unknown[]);
 			for (const id of ["r1", "r2", "r3", "r4", "r5", "r6"]) expect(runsFor(tasks, id).length, `${id} of ${name}`).toBeGreaterThan(0);
-			expect(runsFor(tasks, "r2").flatMap((c) => c.expect)).toContain("1 duplicate");
+			const count = runsFor(tasks, "r2").find((c) => c.message?.count)!;
+			expect(count.sources).toEqual(["derived"]);
+			expect(runCheckOutcome(count, true, "Dropped 1 duplicate").ok).toBe(true);
+			expect(runCheckOutcome(count, true, "Duplicates dropped: 1").ok).toBe(true);
+			expect(runCheckOutcome(count, true, "0 duplicates out of 1").ok).toBe(false);
+			expect(runCheckOutcome(count, true, "11 duplicates dropped").ok).toBe(false);
+			expect(runCheckOutcome(count, true, "Duplicates dropped: 2\n1 row").ok).toBe(false);
 		});
 	}
 
@@ -98,8 +104,18 @@ describe("every behavior requirement gets its own check", () => {
 		const tasks = await board(ONE_TASK);
 		expect(runsFor(tasks, "r4").flatMap((c) => c.expect).filter((e) => e.startsWith("Processed"))).toEqual([]);
 		expect(runsFor(tasks, "r6").flatMap((c) => c.expect).some((e) => /^Processed \d/.test(e))).toBe(true);
+		const limited = runsFor(tasks, "r6").find((c) => c.command.includes("--top=1"))!;
+		expect(limited.expect).toEqual([expect.stringMatching(/^Processed 1 /)]);
+		expect(runsFor(tasks, "r6").some((c) => !c.command.includes("--top="))).toBe(true);
 		// The request's own example still expects the whole output.
 		expect(tasks.find((t) => t.id.startsWith("example"))!.checks!.flatMap((c) => (c as Run).expect).some((e) => /^Processed \d/.test(e))).toBe(true);
+	});
+
+	// nemotron adv-focus-r40: --top without --sort printed the largest rows, and every check with --top also sorted.
+	it("--top is also checked without a sort, where the first rows differ from the sorted ones", async () => {
+		const own = runsFor(await board(NO_CHECKS), "r4").filter((c) => /--top=/.test(c.command) && !/--sort=/.test(c.command));
+		expect(own).toHaveLength(1);
+		expect(own[0]!.expect.length).toBeGreaterThan(0);
 	});
 
 	it("a misspelt class is corrected on the board", async () => {
@@ -190,7 +206,7 @@ Done means: running the program on repos.csv prints the expected rows.`;
 			const c = (await board(plan(check), task)).flatMap((t) => t.checks ?? []).find((x): x is Run => x.kind === "run" && x.exit === "nonzero")!;
 			expect(c, check.command).toMatchObject({ any: true });
 			expect(c.command).not.toContain("grep");
-			for (const said of ["Error: Unsupported file format. Only .csv and .xlsx are supported.", "Unknown file extension: .txt .xyz", "cannot read input.txt repos.xyz"]) expect(runCheckOutcome(c, false, said).ok, said).toBe(true);
+			for (const said of ["Error: Unsupported file format. Only .csv and .xlsx are supported.", "Unknown file extension: .txt .xyz", "cannot read input.txt repos.xyz"]) expect(runCheckOutcome(c, false, said, 1).ok, said).toBe(true);
 			expect(runCheckOutcome(c, false, "").ok).toBe(false);
 			expect(runCheckOutcome(c, true, "Unsupported file extension").ok).toBe(false);
 			expect(runCheckOutcome(c, false, 'Exception in thread "main" java.lang.NullPointerException').reason).toContain("any wording");
@@ -255,5 +271,55 @@ describe("repairClassNames", () => {
 		expect(repairClassNames(task("java x.CsvReader a", "Write CsvReader.java"), new Set(["TsvReader"])).repairs).toEqual([]);
 		expect(repairClassNames(task("java x.Ab a"), new Set(["Aa", "Ac"])).repairs).toEqual([]);
 		expect(repairClassNames(task("java x.Report a"), new Set(["Estimator"])).repairs).toEqual([]);
+	});
+});
+
+it("only runs the program on inputs the project has: an exit rule no input reaches gets no made-up file", async () => {
+	const both = TASK.replace("goes to stderr.", "goes to stderr. Exit 0 if at least one row printed, 2 if none did.");
+	const checks = runsFor(await board(NO_CHECKS, both), "r3");
+	expect(checks.length).toBeGreaterThan(0);
+	// The files the harness writes hold bad values in the project's own rows; none is made for "no row printed".
+	expect(checks.every((c) => c.command.includes("repos_dupes.csv") || (/target\/unreadable-\d\.csv$/.test(c.command) && c.exit === "zero"))).toBe(true);
+});
+
+describe("bad values the project's files do not hold (nemotron adv-focus-r44)", () => {
+	const made = async (task = TASK) => runsFor(await board(NO_CHECKS, task), "r3").filter((c) => c.command.includes("target/unreadable-"));
+	it("each gets a run of its own: the good row prints, the bad one is named", async () => {
+		const checks = await made();
+		expect(checks.map((c) => c.message?.has[0])).toEqual(["x512KB", "1.2.3KB", "12/3"]);
+		const c = checks[2]!;
+		mkdirSync(path.join(root, "target"), { recursive: true });
+		execFileSync("sh", ["-c", c.command.split(" && ").find((x) => x.startsWith("printf"))!], { cwd: root });
+		expect(readFileSync(path.join(root, "target/unreadable-3.csv"), "utf8")).toBe("githuburl,reponame,filesize\nhttps://g/alpha,alpha,512KB\nhttps://g/beta,beta,12/3\n");
+		const good = "[alpha](https://g/alpha),alpha,512.00 KB";
+		const said = "unreadable-3.csv:3: bad size '12/3'";
+		const judge = (out: string, err: string) => runCheckOutcome(c, true, `${out}\n${err}`, 0, err).ok;
+		expect(judge(good, said)).toBe(true);
+		expect(judge(good, "")).toBe(false);
+		expect(judge(`${good}\n[beta](https://g/beta),beta,12 B`, said)).toBe(false);
+		expect(judge(`${good}\n${said}`, "")).toBe(false);
+	});
+	it("a requirement asking for tests of the skipping gets none", async () => {
+		const task = TASK.replace(/^7\. .*$/m, "7. Add JUnit tests covering dedupe, sorting and the malformed-row skip.");
+		expect(runsFor(await board(NO_CHECKS, task), "r7").filter((c) => c.command.includes("unreadable"))).toEqual([]);
+	});
+	it("none when the request does not skip such rows", async () => {
+		expect(await made(TASK.replace(/^3\..*$/m, "3. Rows keep the order of the input."))).toEqual([]);
+	});
+});
+
+describe("a sentence of the request is not output (nemotron adv-focus-r25)", () => {
+	const r5 = "prints a header line githuburl,reponame,filesize and plain-byte sizes instead of the default human-readable rows";
+	it("copied prose is; quoted output, a header and short words are not", () => {
+		expect(requestProse(r5, TASK)).toBe(true);
+		expect(requestProse("Processed <N> repos, total size", TASK)).toBe(false);
+		expect(requestProse("githuburl,reponame,filesize", TASK)).toBe(false);
+		expect(requestProse("Reports the header and all rows", TASK)).toBe(false);
+	});
+	it("the plan's check loses it, and the requirement keeps a check that can pass", async () => {
+		const b = await board([{ id: "t1", title: "Write the program", covers: ["r1", "r2", "r3", "r4", "r5", "r6"], dependsOn: [], acceptance: { kind: "none" }, steps: [STEP], checks: [{ kind: "run", command: `${JAVA} x.Estimator repos.csv --format=csv`, expect: [r5] }] }]);
+		const checks = b.flatMap((t) => t.checks ?? []).filter((c): c is Run => c.kind === "run");
+		expect(checks.some((c) => c.expect.includes(r5))).toBe(false);
+		expect(checks.some((c) => c.for === "r5" && c.command.includes("--format=csv") && c.expect.length > 0)).toBe(true);
 	});
 });

@@ -5,16 +5,22 @@
  * string ending at the first unescaped `"`. The first upstream that answers serves the rest of the run
  * (`provider: {order: [it], allow_fallbacks: false}`); a request that fails while pinned is sent once more unpinned and
  * the pin is dropped, so a down upstream never stops the run. A provider routing set in the profile is left as it is.
+ * A model with a preferred upstream starts on it: the provider reuses a request's start only on the host that saw it, and
+ * in adv-focus-r32 the lookup named no host for 30 of 47 turns (2,134 recorded requests with no known host reused 52% of
+ * what they could, those on one host 65%).
  */
 export class UpstreamPin {
 	private pinned?: string;
-	private dropped = false;
+	/** An upstream that failed while pinned: not pinned again. */
+	private failed?: string;
 
-	constructor(private readonly enabled: boolean) {}
+	constructor(private readonly enabled: boolean, preferred?: string) {
+		this.pinned = preferred;
+	}
 
 	/** The body with the pin, when there is one and the body routes nothing itself. */
 	apply<T extends Record<string, unknown>>(body: T): T {
-		if (!this.enabled || !this.pinned || this.dropped || body.provider !== undefined) return body;
+		if (!this.enabled || !this.pinned || body.provider !== undefined) return body;
 		return { ...body, provider: { order: [this.pinned], allow_fallbacks: false } };
 	}
 
@@ -22,7 +28,7 @@ export class UpstreamPin {
 
 	/** The pinned upstream, when there is one: what later responses that name none were served by. */
 	get current(): string | undefined {
-		return this.enabled && !this.dropped ? this.pinned : undefined;
+		return this.enabled ? this.pinned : undefined;
 	}
 
 	/** Pins the upstream that answered the first request. A response that does not name it (OpenRouter's Responses API
@@ -31,14 +37,14 @@ export class UpstreamPin {
 	answered(upstream: string | undefined, responseId?: string, lookup?: (id: string) => Promise<string | undefined>): void {
 		if (!this.enabled || this.pinned) return;
 		if (upstream) {
-			this.pinned = upstream;
+			if (upstream !== this.failed) this.pinned = upstream;
 			return;
 		}
 		if (!lookup || !responseId || this.looking) return;
 		this.looking = true;
 		void lookup(responseId)
 			.then((name) => {
-				if (name && !this.pinned) this.pinned = name;
+				if (name && !this.pinned && name !== this.failed) this.pinned = name;
 			})
 			.catch(() => undefined)
 			.finally(() => {
@@ -54,7 +60,8 @@ export class UpstreamPin {
 			return await post(pinnedBody);
 		} catch (err) {
 			if ((err as { name?: string })?.name === "AbortError") throw err;
-			this.dropped = true;
+			this.failed = this.pinned;
+			this.pinned = undefined;
 			return post(body);
 		}
 	}
@@ -62,6 +69,10 @@ export class UpstreamPin {
 
 /** Pinning applies to OpenRouter, the router whose upstreams differ. */
 export const pinsUpstream = (providerId: string, baseUrl: string): boolean => providerId === "openrouter" || /openrouter\.ai/i.test(baseUrl);
+
+/** The upstream a model's runs start on. nemotron-3.5-lightning on CoreWeave: the input price of Fireworks and a lower output
+ *  price, full precision (bf16), and in the recorded runs fewer requests with nothing reused (18% against 30%). */
+export const preferredUpstream = (modelId: string): string | undefined => (/^nvidia\/nemotron-3\.5-lightning\b/i.test(modelId) ? "CoreWeave" : undefined);
 
 /** OpenRouter's record of a generation (`GET /generation?id=gen-…`): which upstream served it. The record appears a
  *  moment after the response ends, so it is asked a few times. Undefined when it never says. */

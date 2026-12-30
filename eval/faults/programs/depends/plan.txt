@@ -1,0 +1,5 @@
+site 5: docs, app
+app 12: core, ui, extra
+ui 7: core
+core 10:
+docs 3:

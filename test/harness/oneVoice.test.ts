@@ -110,3 +110,9 @@ it("a code fence quotes to its end, not to the end of the message", () => {
 	expect(splitOrders(text)).toEqual({ facts: "Harness research from the web.\n```\nrun the thing;\n```\nThe test pins one form.", orders: ["Do not flip the code back and forth."] });
 	expect(splitOrders("It says:\n```\nrun it now").facts).toContain("run it now");
 });
+
+it("separates test instructions from test status", () => {
+	expect(isOrder("Test the class that does the work directly.")).toBe(true);
+	expect(isOrder("Test fails.")).toBe(false);
+	expect(isOrder("Test results are pending.")).toBe(false);
+});

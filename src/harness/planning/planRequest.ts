@@ -26,7 +26,7 @@ export const ANALYSIS_SCHEMA = {
 	description: "Written before the tasks, one or two sentences each, from the project facts.",
 	properties: {
 		reuse: { type: "string", description: "Existing code the work will call, and what it gives back: does it return data, or only print it?" },
-		shared: { type: "string", description: "The data or method that several tasks use, with its type, and the task that makes it." },
+		shared: { type: "string", description: "The one method the later tasks get their data from: its return type, name and parameters, its class, and the task that makes it. It returns the data, it does not print it." },
 		risk: { type: "string", description: "The part most likely to go wrong, and the first small check that would show it." },
 	},
 	required: ["reuse", "shared", "risk"],
@@ -36,7 +36,7 @@ export const ANALYSIS_SCHEMA = {
 const EXAMPLE = {
 	analysis: {
 		reuse: "GzipReader.read(path) returns the lines of a .gz file as List<String>; nothing parses a line yet.",
-		shared: "List<Entry> (time, level, text), made by t1; t2, t3 and t4 only read it.",
+		shared: "List<Entry> readLog(String path) in LogTool, made by t1. An Entry holds time, level and text; t2, t3 and t4 only read that list.",
 		risk: "GzipReader may keep a trailing newline on each line, so t2 prints the first parsed entry before anything uses it.",
 	},
 	tasks: [
@@ -57,10 +57,29 @@ export function planRequest(run: string | undefined): string {
 		"- First comes the task that makes what the others share; the riskiest part comes early; tests come after the code they test.",
 		"- A step names the file and the method it adds or changes. Where data comes from code that must stay unchanged, a step says how the new code gets it.",
 		`- "checks" show the task works. ${run ? "For a run give only the program's arguments in \"args\" and the text its output must hold in \"expect\"; the harness adds the command that starts the program." : "For a run give the \"command\" and the text its output must hold in \"expect\"."} A test check names the file and the test.`,
-		"You can change this plan later when something turns out different.",
+		"The first task is done when its check passes and the program uses the method in \"shared\"; the tasks and their order then stand, so think the method through now.",
 		`A plan for a different project, to show the shape (${run ? "yours has its own requirement ids, files and tasks" : "yours has its own requirement ids, files and tasks, and \"command\" in place of \"args\""}):`,
 		JSON.stringify(EXAMPLE),
 	].join("\n");
+}
+
+/** Words that start a remark about a run, not an argument of it. */
+const REMARK = /^(?:with|without|is|are|and|when|using|where|which|should|must|gives|prints|exits|fails|but|so|because)$/i;
+const BARE = /^[A-Za-z][A-Za-z'/-]*[.,]?$/;
+
+/** Arguments without a remark after them. The shell passed "repos.csv with no options" on as four files and could not
+ *  parse "repos.csv (no --format)": no code passes such a check (solar adv-focus-r14, r15, csv-adv-r18: 51 failures, one
+ *  of them for 31 edits). Only a remark after a file, a number or a whole `--option=value` is taken off: a bare word
+ *  after anything else can be an argument. */
+export function withoutRemark(args: string): string {
+	if (/[;&|"'`$\\]/.test(args)) return args;
+	const said = args.replace(/\s+\([^()]*\)\s*$/, "").trim();
+	const words = said.split(/\s+/);
+	for (let i = 1; i < words.length - 1; i++) {
+		if (!REMARK.test(words[i]!) || !/^(?:[\w./-]+\.\w+|\d+|--?[\w-]+=\S+)$/.test(words[i - 1]!)) continue;
+		if (words.slice(i).every((w) => BARE.test(w))) return words.slice(0, i).join(" ");
+	}
+	return said;
 }
 
 /** Run checks given as the program's arguments, with the command that runs it filled in. A command that is there stays. */
@@ -76,11 +95,12 @@ export function withRunCommands(input: unknown, run: string | undefined): unknow
 				...task,
 				checks: task.checks.map((c: unknown) => {
 					const check = c as { kind?: unknown; command?: unknown; args?: unknown };
-					if (check?.kind !== "run" || (typeof check.command === "string" && check.command.trim())) return c;
+					if (check?.kind !== "run") return c;
+					if (typeof check.command === "string" && check.command.trim()) return check.command.startsWith(`${run} `) ? { ...check, command: `${run} ${withoutRemark(check.command.slice(run.length).trim())}`.trim() } : c;
 					const args = Array.isArray(check.args) ? check.args.join(" ") : typeof check.args === "string" ? check.args.trim() : undefined;
 					if (args === undefined) return c;
 					const { args: _args, ...rest } = check;
-					return { ...rest, command: `${run} ${args}`.trim() };
+					return { ...rest, command: `${run} ${withoutRemark(args)}`.trim() };
 				}),
 			};
 		}),
@@ -127,6 +147,15 @@ export function planProblems(o: {
 	if (empty.length && problems.length) problems.push(`The analysis ${o.analysis ? `leaves out ${empty.join(" and ")}` : "(reuse, shared, risk) is missing"}: write it first, the tasks follow from it.`);
 	return problems;
 }
+
+/** From how many requirements on a plan is asked which method its tasks share. */
+export const SHARED_FROM = NEEDS_PARTS;
+
+/** Asked once, of a plan that is otherwise taken, when SHARED is prose. The harness checks that the method exists and is
+ *  used before the second task starts, so it has to have a name: the form asks for one, and none of the eleven recorded
+ *  nemotron plans gave it (adv-focus-r20 to r23 among them). Only the line is asked for, since a whole plan written again
+ *  can lose the good tasks it had. */
+export const SHARED_ASKED = "Your plan is kept as it is. One line is missing: SHARED names no method.\nReply with that line only, one signature with its types and the class it is in, like this:\nSHARED: List<Entry> readLog(String path) in LogTool\nIt is the method that returns the data the later tasks work on. It is not the program's entry point, and it does not print. If the tasks share no data, reply: SHARED: none";
 
 export const planReturned = (problems: readonly string[], text = false): string =>
 	`Not on the board yet. The plan needs a second look:\n${problems.map((p) => `- ${p}`).join("\n")}\nSend the whole plan again with these changed: ${text ? "every task, in the same form" : "one task_replace"}.`;

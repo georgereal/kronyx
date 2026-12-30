@@ -34,9 +34,9 @@ describe("r14: compile errors the request did not explain", () => {
 		expect(errors).toHaveLength(2);
 		expect(errors[0]!.detail.cause).toBe("possible lossy conversion from double to long");
 		const hints = compileFixHints(T2_OUTPUT, () => SRC);
-		expect(hints[0]!.fix).toContain("Use `comparingDouble`");
+		expect(hints[0]!.fix).toContain("use `comparingDouble`");
 		expect(hints[0]!.fix).toContain("allRows.sort(Comparator.comparingDouble((RowData r) -> r.filesizeBytes).reversed());");
-		expect(hints[1]!.fix).toContain("mapToLong(r -> (long) r.filesizeBytes)");
+		expect(hints[1]!.fix).toContain("mapToDouble(r -> r.filesizeBytes)");
 	});
 
 	it("gives the corrected line for one `)` too many (T13-T15) and for one too few", () => {

@@ -8,8 +8,8 @@ import type { ExampleSite, RowProbe } from "./contracts/events";
 import { hashText, callFingerprint } from "./canonical";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
-import { applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
-import type { CodeFinding } from "../../languages";
+import { activeTask, applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
+import type { CodeFinding, FixPart } from "../../languages";
 
 export type Message =
 	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */
@@ -18,7 +18,7 @@ export type Message =
 	| { kind: "tool"; callId: string; name: string; ok: boolean; output: string; seq: number; envelope?: import("../../context").ToolResultEnvelope }
 	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none.
 	 *  `rule` names the harness rule that emitted a steer note, so the projection can decay or aggregate it. */
-	| { kind: "system"; text: string; seq?: number; rule?: string };
+	| { kind: "system"; text: string; seq?: number; rule?: string; /** A check the harness ran: this text is its output. */ check?: { command: string; ok: boolean } };
 
 /** The server-side conversation this session is bound to. `syncedSeq` is the last event it holds; `inFlight` means a request left the log without a result. */
 export interface ConversationState {
@@ -123,7 +123,7 @@ export interface HarnessState {
 	/** compile.hints by the failing build's seq (the last 20). */
 	/** The latest java.findings: what the compiler API said about the run's Java files, and when. */
 	javaFindings?: { seq: number; findings: CodeFinding[] };
-	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[] }>>;
+	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[] }>>;
 	/** Progress from checks (`progress.checked`), for the run that recorded them. */
 	progress?: ProgressState;
 	/** The request's locked requirements (`requirements.set`) and their latest evidence-judged status. */
@@ -132,6 +132,7 @@ export interface HarnessState {
 }
 
 export interface RequirementsState {
+	observations?: Record<string, import("../verification/independent").Observation & { seq: number }>;
 	runId?: string;
 	items: import("./contracts").RequirementRecord[];
 	status: Record<string, { status: "open" | "met" | "unmet"; reason: string; seq: number }>;
@@ -139,16 +140,26 @@ export interface RequirementsState {
 	metAt?: Record<string, number>;
 	/** Judged by covering tasks' checks (PLAN-026): every requirement is shown with its id and status. */
 	keyed?: boolean;
+	/** Start of the current focus interval, including a return to a parked task. */
+	focusSince?: number;
 	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
-	checks?: Record<string, { seq: number; ok: boolean; detail: string; command: string; stopped?: StoppedRun }>;
+	checks?: Record<string, { seq: number; ok: boolean; exitCode?: number; detail: string; command: string; stderr?: string; stopped?: StoppedRun; traced?: string }>;
 	/** Each run check's last results in order (capped): the same failing output over several edits is the loop Next names. */
-	checkHistory?: Array<{ seq: number; ok: boolean; detail: string; command: string }>;
+	checkHistory?: Array<{ key?: string; seq: number; exitCode?: number; ok: boolean; detail: string; command: string }>;
 	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
 	probes?: Record<string, { seq: number } & RowProbe>;
 	/** The harness's calls of value-trace methods on the right value, keyed `command|path|method` (value.probe). */
-	valueProbes?: Record<string, { seq: number; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean }>;
+	valueProbes?: Record<string, { seq: number; command: string; path: string; method: string; input: string; returned: string; expected: string; right: boolean; why?: string }>;
+	/** A failing check's options that change nothing in what the program prints (options.probe). */
+	optionProbe?: { seq: number; command: string; options: string[]; first?: { differs: boolean; passes: boolean }; path?: string; from?: number; end?: number; stop?: number };
+	/** What the program prints for the commands failing tests start, latest last (test.probe). */
+	testProbes?: Array<Omit<Extract<SessionEvent, { type: "test.probe" }>, "type" | "at" | "runId">>;
+	/** What the program was given and printed in failing tests the harness ran again, latest last (test.record). */
+	testRecords?: Array<Omit<Extract<SessionEvent, { type: "test.record" }>, "type" | "at" | "runId">>;
+	/** The method the plan's later tasks build on (design.shared), and how many edits it has been owed for. */
+	design?: { seq: number; taskId: string; signature: string; status: "missing" | "private" | "unused" | "ok" | "waived"; name?: string; path?: string; line?: number; owedFor: number };
 	/** The latest run of the request's own example (example.result). */
-	example?: { seq: number; command: string; exitCode?: number; ok: boolean; output: string; site?: ExampleSite };
+	example?: { seq: number; command: string; exitCode?: number; ok: boolean; output: string; stderr?: string; site?: ExampleSite };
 }
 
 /** Where a run's checks stand: the best rank per check, and the point the stall meter counts from — the last
@@ -228,10 +239,10 @@ export function classifyCallShape(name: string, input: unknown): "write" | "comm
  *  failure on its eighth was counted as its seventh from then on (nemotron adv-pkg-r39). */
 const RESULTS_PER_CHECK = 40;
 
-function withResult<T extends { command: string }>(history: readonly T[] | undefined, result: T): T[] {
+function withResult<T extends { key?: string; command: string }>(history: readonly T[] | undefined, result: T): T[] {
 	const out = [...(history ?? []), result];
-	if (out.filter((h) => h.command === result.command).length <= RESULTS_PER_CHECK) return out;
-	out.splice(out.findIndex((h) => h.command === result.command), 1);
+	if (out.filter((h) => h.key === result.key && h.command === result.command).length <= RESULTS_PER_CHECK) return out;
+	out.splice(out.findIndex((h) => h.key === result.key && h.command === result.command), 1);
 	return out;
 }
 
@@ -366,12 +377,13 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "task.updated":
 			ledger = applyLedgerEvent(ledger, event, outcomes);
 			if (event.to === "in_progress") ledger = markTaskStart(ledger, event.id, event.seq);
+			if (event.to === "done" && ledger.tasks[event.id]?.status === "done") ledger = { ...ledger, tasks: { ...ledger.tasks, [event.id]: { ...ledger.tasks[event.id]!, doneSeq: event.seq } } };
 			// Reason-bearing transitions are harness verdicts the board can't explain — tell the model.
 			if (event.reason) push({ kind: "system", text: /^(?:set aside|proven):/.test(event.reason) ? `Task ${event.id} ${event.reason.replace(/^proven:/, "done:")}` : `Task ${event.id} ${event.to}: ${event.reason}`, seq: event.seq });
 			break;
 		case "verifier.result":
 			ledger = applyLedgerEvent(ledger, event, outcomes);
-			push({ kind: "system", text: `Acceptance check for ${event.taskId} ${event.ok ? "passed" : "failed"}${event.detail ? `: ${event.detail}` : ""}`, seq: event.seq });
+			push({ kind: "system", text: `Acceptance check for ${event.taskId} ${event.ok ? "passed" : "failed"}${event.detail ? `: ${event.detail}` : ""}`, seq: event.seq, ...(event.command === undefined ? {} : { check: { command: event.command, ok: event.ok } }) });
 			if (event.command !== undefined) verdicts = [...verdicts, { command: event.command, seq: event.seq, ok: event.ok }];
 			break;
 		case "stop.refused":
@@ -384,10 +396,14 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			push({ kind: "system", text: `Input token budget at ${event.used} of ${event.limit}.`, seq: event.seq });
 			break;
 		case "steer.note":
-			push({ kind: "system", text: event.text, seq: event.seq, rule: event.rule });
+			{
+				// Before a stop the harness runs the project's tests: a check like any other, with its output in the note.
+				const ran = event.rule === "acceptance.harness-final" ? /tests `([^`]+)`: (PASSED|FAILED)/.exec(event.text) : undefined;
+				push({ kind: "system", text: event.text, seq: event.seq, rule: event.rule, ...(ran ? { check: { command: ran[1]!, ok: ran[2] === "PASSED" } } : {}) });
+			}
 			break;
 		case "test.rechecked":
-			push({ kind: "system", rule: "acceptance.test-recheck", seq: event.seq, text: `Compilation passed after your edit. The harness reran the previously failing test command \`${event.command}\`: ${event.ok ? "PASSED" : "FAILED"}.${event.detail ? `\n${event.detail}` : ""}` });
+			push({ kind: "system", rule: "acceptance.test-recheck", seq: event.seq, text: `Compilation passed after your edit. The harness reran the previously failing test command \`${event.command}\`: ${event.ok ? "PASSED" : "FAILED"}.${event.detail ? `\n${event.detail}` : ""}`, check: { command: event.command, ok: event.ok } });
 			break;
 		case "loop.verdict":
 			// Observational verdicts measure what would have fired under a higher-
@@ -466,6 +482,9 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "requirements.set":
 			requirements = { runId: event.runId, items: event.requirements, status: {}, ...(event.keyed ? { keyed: true } : {}) };
 			break;
+		case "verification.observed":
+			if (requirements && event.runId === requirements.runId) requirements = { ...requirements, observations: { ...requirements.observations, [event.id]: event } };
+			break;
 		case "requirement.status":
 			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } }, ...(event.status === "met" ? { metAt: { ...(requirements.metAt ?? {}), [event.id]: event.seq } } : {}) };
 			break;
@@ -478,11 +497,25 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (event.excerpts?.length) compileExcerpts = { ...Object.fromEntries(Object.entries(compileExcerpts ?? {}).slice(-19)), [event.forSeq]: event.excerpts };
 			break;
 		}
+		case "options.probe":
+			if (requirements) requirements = { ...requirements, optionProbe: { seq: event.seq, command: event.command, options: event.options, ...(event.first ? { first: event.first } : {}), ...(event.path ? { path: event.path, from: event.from, end: event.end, ...(event.stop ? { stop: event.stop } : {}) } : {}) } };
+			break;
+		case "test.probe": {
+			const { path, test, command, args, output, wants, exitCode, nameless, seq } = event;
+			if (requirements) requirements = { ...requirements, testProbes: [...(requirements.testProbes ?? []), { path, test, command, args, output, wants, ...(exitCode === undefined ? {} : { exitCode }), ...(nameless ? { nameless } : {}), seq }].slice(-6) };
+			break;
+		}
+		case "test.record":
+			if (requirements) requirements = { ...requirements, testRecords: [...(requirements.testRecords ?? []), { path: event.path, cls: event.cls, test: event.test, command: event.command, runs: event.runs, seq: event.seq }].slice(-6) };
+			break;
+		case "design.shared":
+			if (requirements) requirements = { ...requirements, design: { seq: event.seq, taskId: event.taskId, signature: event.signature, status: event.status, ...(event.name ? { name: event.name } : {}), ...(event.path ? { path: event.path } : {}), ...(event.line ? { line: event.line } : {}), owedFor: (requirements.design?.owedFor ?? 0) + (event.status === "ok" || event.status === "waived" ? 0 : 1) } };
+			break;
 		case "example.result":
-			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.site ? { site: event.site } : {}) } };
+			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.stderr === undefined ? {} : { stderr: event.stderr }), ...(event.site ? { site: event.site } : {}) } };
 			break;
 		case "check.result":
-			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command, ...(event.stopped ? { stopped: event.stopped } : {}) } }, checkHistory: withResult(requirements.checkHistory, { seq: event.seq, ok: event.ok, detail: event.detail, command: event.command }) };
+			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }), ok: event.ok, detail: event.detail, command: event.command, ...(event.stderr === undefined ? {} : { stderr: event.stderr }), ...(event.stopped ? { stopped: event.stopped } : {}), ...(event.traced ? { traced: event.traced } : {}) } }, checkHistory: withResult(requirements.checkHistory, { key: `${event.taskId}#${event.check}`, seq: event.seq, ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }), ok: event.ok, detail: event.detail, command: event.command }) };
 			break;
 		case "value.probe":
 			if (requirements) {
@@ -532,6 +565,11 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "conversation.reset":
 			conversation = undefined;
 			break;
+	}
+	// Checks can run ahead of their owning task. Keep the evidence, but count
+	// repeated repair attempts only while the same task is in focus.
+	if (ledger !== state.ledger && requirements?.keyed && activeTask(ledger, requirements.runId)?.id !== activeTask(state.ledger, requirements.runId)?.id) {
+		requirements = { ...requirements, focusSince: event.seq };
 	}
 	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(javaFindings ? { javaFindings } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), lastSeq: event.seq };
 }
@@ -597,34 +635,17 @@ export function groupToolResults(messages: readonly Message[], opts: { serverSid
 	return out;
 }
 
-/** Tools whose call arguments carry whole-file/hunk text the file itself now holds. */
-const BULKY_INPUT_TOOLS = new Set(["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "file_editor", "apply_patch", "multi_edit"]);
-/** Assistant turns (from the end) whose call arguments stay verbatim. */
-export const KEEP_RECENT_CALL_TURNS = 2;
-/** Marks a replayed write argument the harness elided. Models imitate their own history: measured
+/** The marker of a placeholder the harness once put in replayed write arguments (it no longer does: a past call is whole or
+ *  gone, `wholeCallsOnly`). Models imitate their own history: measured
  *  2026-12-16 (qwen, twice) — the placeholder was written into the source file as its content. The
  *  loop refuses any write carrying this marker (see writeCarriesElisionMarker). */
 export const ELIDED_ARG_MARKER = "elided-by-harness";
 export const writeCarriesElisionMarker = (input: unknown): boolean => JSON.stringify(input ?? {}).includes(ELIDED_ARG_MARKER);
-/** Old edit fragments (old_text/new_text) are 200-1200 chars each and add up; the file holds the result. */
-const ELIDE_OVER_CHARS = 200;
-
-function elideStrings(v: unknown): unknown {
-	// No truncated prefix: cut-off text reads as a failed/partial write (measured
-	// r4: the model told itself "my write_file only partially wrote the content" and
-	// rewrote a complete file). The stub states completeness and where the copy is.
-	if (typeof v === "string") return v.length > ELIDE_OVER_CHARS ? `[${ELIDED_ARG_MARKER}: ${v.split("\n").length} lines, ${v.length} chars were written in full; this is a history placeholder, NOT file content. The file holds the real text: read_file or Working files for the current copy]` : v;
-	if (Array.isArray(v)) return v.map(elideStrings);
-	if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, elideStrings(x)]));
-	return v;
-}
-
 /**
  * The model's replies are never rewritten with harness text. An earlier version replaced old write calls with an
  * "[earlier: edit_file X — 1 edit(s), ok]" line inside the model's own message; the model learned that writing the
  * line IS editing (solar v21-r1: 12 replies carried it, one real edit was made between seq 240 and 404, and each
- * rebuild failed on the unchanged file). Older calls stay real calls (compactHistory elides their arguments past
- * the full-turn window). Such a line in a reply is therefore always the model's own text, and it claims a call
+ * rebuild failed on the unchanged file). A past call is whole or gone (`wholeCallsOnly` in harnessProjection.ts). Such a line in a reply is therefore always the model's own text, and it claims a call
  * that never happened: these helpers find it (for the loop's note) and strip it from replayed history.
  */
 const FABRICATED_CALL = /\[earlier: ([a-z_]+)\s*([^\s\]—]*)[^\]]*\]/g;
@@ -635,40 +656,4 @@ export function fabricatedCallLines(text: string): Array<{ line: string; tool: s
 
 export function stripFabricatedCallLines(text: string): string {
 	return text.includes("[earlier: ") ? text.replace(FABRICATED_CALL, "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim() : text;
-}
-
-/**
- * Replayed history re-pays every byte each turn. Results are already digested,
- * but the model's own write calls carry whole files as arguments — measured
- * 2026-12-16 (qwen, lean r3): function_call items were 74% of the wire at turn
- * 51 (118k of 160k chars) from 9 whole-file rewrites, while the harness's own
- * estimate saw 14.8k tokens against 35.7k billed. The file on disk (and the
- * write result's echo) is the durable copy; only the newest turns keep full text.
- */
-export function elideOldCallInputs(messages: Message[]): Message[] {
-	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
-	const cutoff = assistantIdx.length > KEEP_RECENT_CALL_TURNS ? assistantIdx[assistantIdx.length - KEEP_RECENT_CALL_TURNS]! : -1;
-	if (cutoff < 0) return messages;
-	return messages.map((m, i) => {
-		if (m.kind !== "assistant" || i >= cutoff) return m;
-		const bulky = (name: string) => BULKY_INPUT_TOOLS.has(name);
-		if (!m.toolCalls.some((c) => bulky(c.name))) return m;
-		const toolCalls = m.toolCalls.map((c) => (bulky(c.name) ? { ...c, input: elideStrings(c.input) } : c));
-		let providerItems = m.providerItems;
-		if (providerItems) {
-			providerItems = {
-				...providerItems,
-				items: providerItems.items.map((it) => {
-					const item = it as { type?: unknown; name?: unknown; arguments?: unknown };
-					if (item?.type !== "function_call" || typeof item.name !== "string" || !bulky(item.name) || typeof item.arguments !== "string") return it;
-					try {
-						return { ...item, arguments: JSON.stringify(elideStrings(JSON.parse(item.arguments))) };
-					} catch {
-						return it;
-					}
-				}),
-			};
-		}
-		return { ...m, toolCalls, ...(providerItems ? { providerItems } : {}) };
-	});
 }

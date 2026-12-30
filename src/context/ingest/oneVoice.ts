@@ -24,10 +24,11 @@ const REPLY_FORM_RULES: ReadonlySet<string> = new Set([
 	"nudge.proceed",
 	"provider.output-truncated",
 	"provider.oversized-reply",
+	"provider.repeated-output",
 	"provider.refusal",
 ]);
 
-const VERBS = "run|re-?run|fix|change|add|write|edit|read|stop|put|send|re-?send|use|call|make|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|correct|re-?issue|re-?read|revert|keep|narrow|answer|decide|state";
+const VERBS = "run|re-?run|fix|change|add|write|edit|read|stop|put|send|re-?send|use|call|make|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test(?=\\s+(?:the|this|that|it|your)\\b)|correct|re-?issue|re-?read|revert|keep|narrow|answer|decide|state";
 /** A sentence that opens with a command. `Edit 1 NOT applied`, `Build memory —` and `Change: x` open with the same
  *  words and state something. */
 const ORDER = new RegExp(`^(?:(?:then|now|first|instead|please|and|or|so),?\\s+)*(?:do not|don't|never|(?:${VERBS})(?!-|\\s*(?:\\d|[:=(;.]|[—-]\\s)|\\s+(?:NOT\\b|memory\\b|results?\\b|outputs?\\b|failed\\b|passed\\b|and test\\b)))\\b`, "i");

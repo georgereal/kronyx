@@ -12,7 +12,7 @@ import { HarnessLoop } from "../../src/harness/core/loop";
 import { project } from "../../src/harness/core/projections";
 import { parseTaskReplaceInput } from "../../src/harness/core/taskLedger";
 import { CommandVerifier } from "../../src/harness/defaults/verifier";
-import { planProblems, withRunCommands } from "../../src/harness/planning/planRequest";
+import { planProblems, withoutRemark, withRunCommands } from "../../src/harness/planning/planRequest";
 import { parsePlanText, planTextRequest } from "../../src/harness/planning/planText";
 
 const TASK = `Extend Main into a report tool. Requirements:
@@ -26,7 +26,7 @@ Done means: running the program on repos.csv prints the rows.`;
 const TEXT = `Here is the plan.
 
 **REUSE:** Reader.read() prints rows and returns nothing.
-**SHARED:** List<Row>, made by task 1.
+**SHARED:** List<Row> readCsv(String path) in Main, made by task 1.
 **RISK:** Sizes come with suffixes;
 print one parsed row first.
 
@@ -132,6 +132,23 @@ describe("a plan in plain text", () => {
 		expect(JSON.stringify(tasks.t3!.checks)).toMatch(/x\.Main repos\.csv --sort=size --top=1/);
 		expect(requests[1]!.tools.length).toBeGreaterThan(0);
 	});
+	it("a good plan whose SHARED is prose is kept, and only that line is asked for, once", async () => {
+		const prose = TEXT.replace("List<Row> readCsv(String path) in Main, made by task 1.", "a Report class that merges and sorts the rows.");
+		const shared = (r: { events: readonly SessionEvent[] }) => r.events.flatMap((e) => (e.type === "model.response" ? e.toolCalls : [])).map((c) => (c.input as { analysis?: { shared: string }; tasks?: unknown[] })).find((i) => i.analysis)!;
+		const named = await run([prose, "SHARED: `List<Row> readCsv(String path)` in Main"]);
+		expect(named.notes("plan.returned")).toHaveLength(1);
+		expect(named.notes("plan.returned")[0]).toContain("Reply with that line only");
+		expect(JSON.stringify(named.requests[1]!.messages)).toContain("Next: reply with the one SHARED line asked for above; the plan itself is kept.");
+		expect(named.plans.map((r) => r.ok)).toEqual([true]);
+		expect(shared(named).analysis!.shared).toContain("List<Row> readCsv(String path)");
+		expect(shared(named).tasks).toEqual(shared(await run([TEXT])).tasks);
+		// No method named, or a whole other plan sent: the first plan goes on the board as it was.
+		for (const reply of ["SHARED: none", "TASK 1: Everything\nCOVERS: r1\nDO: Rewrite Main.java"]) {
+			const kept = await run([prose, reply]);
+			expect(kept.notes("plan.returned")).toHaveLength(1);
+			expect(shared(kept)).toMatchObject({ analysis: { shared: "a Report class that merges and sorts the rows." }, tasks: shared(named).tasks });
+		}
+	});
 	it("a poor plan goes back once in the same form; a reply with no plan is asked again", async () => {
 		const poor = await run(["TASK 1: Everything\nCOVERS: r1, r2, r3, r4\nDO: Rewrite Main.java", TEXT]);
 		expect(poor.notes("plan.returned")[0]).toMatch(/No task covers r5[\s\S]*every task, in the same form/);
@@ -178,6 +195,7 @@ describe("what nemotron-3.5-lightning really wrote (plan-score, 2026-12-27: thes
 		const check = (line: string) => parsePlanText(`TASK 1: a\nCHECK: ${line}`, o)!.tasks[0]!.checks;
 		expect(check('`java -jar target/... --format=csv repos.csv` -> header line + "a,b,c".')).toEqual([{ kind: "run", args: "--format=csv repos.csv", expect: ["a,b,c"] }]);
 		expect(check('`java ... x.ThreadEstimator repos.csv --top=3` prints 3 rows -> "Processed 3 repos, total size ..." appears')).toEqual([]);
+		expect(check('x.ThreadEstimator repos.csv -> exit 2 "malformed"')).toEqual([{ kind: "run", args: "repos.csv", expect: ["malformed"], exit: "nonzero", exitCode: 2 }]);
 		expect(check("`mvn -q compile` -> exits 0")).toEqual([]);
 	});
 });
@@ -188,7 +206,7 @@ describe("a run ends when its requirements are met, not when its plan's steps ar
 2. mvn -q compile succeeds and mvn test passes.`;
 	// Step s2 has no call that closes it: the board alone would keep the run going, as csv-nemotron-r40's did.
 	const PLAN: ToolCall[] = [{ callId: "p", name: "task_replace", input: { tasks: [{ id: "t1", title: "Print the urls", covers: ["r1"], acceptance: { kind: "none" }, steps: [{ id: "s1", text: "Rewrite Main.java", signal: { tool: "write_file", path: "src/main/java/x/Main.java" } }, { id: "s2", text: "Add a helper to Extra.java", signal: { tool: "write_file", path: "src/main/java/x/Extra.java" } }], checks: [{ kind: "run", command: "java -cp target/classes x.Main repos.csv", expect: ["https://g/alpha"] }] }] } }];
-	const WRITE: ToolCall[] = [{ callId: "w", name: "write_file", input: { path: "src/main/java/x/Main.java", content: "package x;\npublic class Main { public static void main(String[] a) { System.out.println(\"https://g/alpha\"); } }\n" } }];
+	const WRITE: ToolCall[] = [{ callId: "w", name: "write_file", input: { path: "src/main/java/x/Main.java", content: "package x;\nimport java.nio.file.*;\npublic class Main { public static void main(String[] a) throws Exception { for (String l : Files.readAllLines(Path.of(a[0]))) System.out.println(l.split(\",\")[0]); } }\n" } }];
 	const test = (n: number): ToolCall[] => [{ callId: `m${n}`, name: "run_command", input: { command: "mvn -q test" } }];
 	const answers = (c: string) => ({ ok: true, output: /x\.Main/.test(c) ? "https://g/alpha\nhttps://g/beta" : "Tests run: 1, Failures: 0, Errors: 0\n[INFO] BUILD SUCCESS" });
 	const met = (events: readonly SessionEvent[]) => Object.values(project(events).requirements!.status).every((s) => s.status === "met");
@@ -211,5 +229,23 @@ describe("a run ends when its requirements are met, not when its plan's steps ar
 		const r = await run([PLAN, WRITE, test(1), "Done."], { task: SMALL, checks: (c) => (/x\.Main/.test(c) ? { ok: true, output: "nothing" } : answers(c)), maxTurns: 6 });
 		expect(r.outcome.status).not.toBe("completed");
 		expect(r.notes("finish.requirements-met")).toEqual([]);
+	});
+});
+
+/** solar adv-focus-r14, r15: "repos.csv with no options" ran with four files, "repos.csv (no --format)" was a shell syntax error. */
+describe("a remark after a check's arguments is not an argument", () => {
+	it("is taken off after a file, a number or a whole option", () => {
+		expect(withoutRemark("repos.csv with no options")).toBe("repos.csv");
+		expect(withoutRemark("repos.csv (no --format)")).toBe("repos.csv");
+		expect(withoutRemark("a.csv b.csv (no sort/top)")).toBe("a.csv b.csv");
+		expect(withoutRemark("a.csv out.txt --sort=size is rejected")).toBe("a.csv out.txt --sort=size");
+		expect(withoutRemark("a.csv --top 3 with default format")).toBe("a.csv --top 3");
+	});
+	it("real arguments stay", () => {
+		for (const a of ["", "a.csv --sort=size --top=3", "--sort name a.csv", "add buy milk", "say.txt with", "--message with love", 'log.txt "with no options"', "a.csv; test $? -ne 0", "data/in.csv name"]) expect(withoutRemark(a)).toBe(a);
+	});
+	it("for arguments and for whole commands", () => {
+		const cmds = (withRunCommands({ tasks: [{ checks: [{ kind: "run", args: "a.csv with no options" }, { kind: "run", command: "java x.Main a.csv (default)" }, { kind: "run", command: "mvn test (all)" }] }] }, "java x.Main") as { tasks: Array<{ checks: Array<{ command: string }> }> }).tasks[0]!.checks.map((c) => c.command);
+		expect(cmds).toEqual(["java x.Main a.csv", "java x.Main a.csv", "mvn test (all)"]);
 	});
 });

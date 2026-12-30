@@ -19,6 +19,14 @@ describe("buildSystemPrompt host awareness", () => {
 		expect(prompt).toContain("Deferred tools (fetch_url, browser_use, switch_environment)");
 	});
 
+	it("names the editor the run offers, and asks for a read only when the text is not already shown", () => {
+		const prompt = buildSystemPrompt("/ws", "code", "", "x", "", new Set(["read_file", "edit_file", "replace_lines", "write_file"]));
+		expect(prompt).toContain("Change files with edit_file (or replace_lines, by line number)");
+		expect(prompt).not.toMatch(/file_editor|replace_function|recall_context|explore_codebase/);
+		expect(prompt).toContain("unless this conversation already shows it as it is now");
+		expect(prompt).not.toContain("Always read_file");
+	});
+
 	it("drops memory_write and the browser rule when the run has neither", () => {
 		const prompt = buildSystemPrompt("/ws", "ask", "", "x", "", new Set(["read_file"]));
 		expect(prompt).not.toContain("memory_write");

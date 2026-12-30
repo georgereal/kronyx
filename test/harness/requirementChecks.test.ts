@@ -26,7 +26,7 @@ describe("judging completion checks", () => {
 		const check: Extract<CompletionCheck, { kind: "run" }> = { kind: "run", command: "java Main bad.csv", expect: ["bad.csv", "not-a-size"] };
 		expect(runCheckOutcome(check, true, "Skipping BAD.CSV line 3:  Not-A-Size")).toEqual({ ok: true, reason: "output and exit as expected" });
 		expect(runCheckOutcome(check, true, "[eta](u),eta,0 B").reason).toBe('output lacks "bad.csv", "not-a-size"');
-		expect(runCheckOutcome({ ...check, exit: "nonzero", expect: ["no rows"] }, false, "no rows printed").ok).toBe(true);
+		expect(runCheckOutcome({ ...check, exit: "nonzero", expect: ["no rows"] }, false, "no rows printed", 1).ok).toBe(true);
 		expect(runCheckOutcome({ ...check, exit: "nonzero", expect: ["no rows"] }, true, "no rows printed").reason).toBe("it exited 0, expected a failure exit");
 	});
 
@@ -367,5 +367,42 @@ describe("plan validation (PLAN-026 phase 3)", () => {
 		expect(provesNothingNew("mvn test", "mvn -q test")).toBe(true);
 		expect(provesNothingNew("java -cp target/classes x.Main a.csv", "mvn -q test")).toBe(false);
 		expect(provesNothingNew("mvn test", undefined)).toBe(false);
+	});
+});
+
+describe("conditional exit evidence", () => {
+	const req = { id: "r3", text: "Exit 0 if at least one row printed, 2 if none did.", checks: [] };
+	const judge = (codes: Array<number | undefined>, stale = false) => judgeRequirement(req, [{
+		id: "t3", covers: ["r3"], status: "in_progress",
+		checks: codes.map((_, i) => ({ kind: "run", command: "node demo.js " + (i ? "empty.csv" : "rows.csv"), expect: [], exitCode: i ? 2 : 0 })),
+	}], ctx({ runResult: (_, i) => ({ ok: true, seq: stale ? 1 : 6, detail: "", exitCode: codes[i] }) }));
+	it("keeps missing, stale and unobserved branches open", () => {
+		expect(judge([0]).reason).toContain("conditional exit 2");
+		expect(judge([0, undefined]).status).toBe("open");
+		expect(judge([0, 2], true).status).toBe("open");
+		expect(judge([0, 2]).status).toBe("met");
+	});
+});
+
+it("a supplemental observation cannot substitute for a missing task check", () => {
+	const result = judgeRequirement({ id: "r1", checks: [] }, [{ id: "t1", covers: ["r1"], status: "in_progress", checks: [] }],
+		ctx({ independent: () => [{ status: "met", reason: "one invariant passed" }] }));
+	expect(result.status).toBe("open");
+});
+
+describe("independent host evidence", () => {
+	const judge = (check: CompletionCheck, trusted = false) => judgeRequirement({ id: "r1", checks: [] },
+		[{ id: "t1", covers: ["r1"], status: "in_progress", checks: [check] }],
+		ctx({ trustedTest: () => trusted, runs: [PASS], readFile: () => "test('rows', () => {})",
+			runResult: () => ({ seq: 10, ok: true, detail: "alpha" }) }));
+	it("requires a supported assertion even when the program prints the proposed literal", () => {
+		for (const source of ["proposal", "request", "derived"] as const) {
+			expect(judge({ kind: "run", command: "node demo", expect: ["alpha"], sources: [source] }).status).toBe(source === "derived" ? "met" : "open");
+		}
+	});
+	it("distinguishes trusted tests from self-authored tests", () => {
+		const check = { kind: "test", file: "demo.test.js", name: "*" } as const;
+		expect(judge(check).status).toBe("open");
+		expect(judge(check, true).status).toBe("met");
 	});
 });

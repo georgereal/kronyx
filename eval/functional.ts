@@ -7,6 +7,7 @@
  * Register a new scenario by adding one line; reuse the scenario's own check function so the in-run gate and
  * the post-run check can't disagree.
  */
+import { PROJECTS, projectChecks } from "./projects";
 import { advancedCsvChecks, csvInputChecks } from "./scenarios";
 
 export interface FunctionalCheck {
@@ -18,6 +19,7 @@ export interface FunctionalCheck {
 export const FUNCTIONAL_CHECKS: Readonly<Record<string, (root: string) => FunctionalCheck[]>> = {
 	"threadestimator-csv-input": csvInputChecks,
 	"threadestimator-csv-advanced": advancedCsvChecks,
+	...Object.fromEntries(PROJECTS.map((p) => [p.id, (root: string) => projectChecks(p, root)])),
 };
 
 export function functionalChecksFor(scenarioId: string | undefined, root: string): FunctionalCheck[] | undefined {

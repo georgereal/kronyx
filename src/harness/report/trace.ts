@@ -4,6 +4,7 @@
  * harness did with it — plus a run summary. Pure over SessionEvents,
  * vscode-free; observability only — nothing here is model-facing.
  */
+import { interventions, renderInterventions, type Interventions } from "./interventions";
 import { summarizeWaste, type WasteSummary } from "./waitStreaks";
 import type { SessionEvent } from "../core/contracts/events";
 import { WRITE_ISH } from "../core/taskLedger";
@@ -130,6 +131,8 @@ export interface TraceSummary {
 	networkRetries: number;
 	budgetPauses: number;
 	turnLimitPauses: number;
+	/** What the harness did and whether it helped. */
+	interventions: Interventions;
 }
 
 export interface Trace {
@@ -587,6 +590,7 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 		networkRetries: scoped.filter((e) => e.type === "harness.error" && e.site === "model.network-retry").length,
 		budgetPauses: scoped.filter((e) => e.type === "run.status" && e.status === "paused" && e.reason?.startsWith("budget")).length,
 		turnLimitPauses: scoped.filter((e) => e.type === "run.status" && e.status === "paused" && /turn/i.test(e.reason ?? "")).length,
+		interventions: interventions(scoped),
 	};
 	return { runId: runId ?? "", turns, summary };
 }
@@ -630,6 +634,7 @@ export function renderTraceSummary(t: Trace): string {
 	out.push(`| text-only turns | ${s.textOnlyTurns} |`);
 	out.push(`| question pauses / auto-answers | ${s.questionPauses} / ${s.autoAnswers} |`);
 	out.push(`| network retries | ${s.networkRetries} |`);
+	out.push(...renderInterventions(s.interventions));
 	out.push(`| budget / turn-limit pauses | ${s.budgetPauses} / ${s.turnLimitPauses} |`);
 	return out.join("\n");
 }

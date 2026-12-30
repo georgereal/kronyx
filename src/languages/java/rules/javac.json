@@ -1,0 +1,735 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "The Java compiler: its command, and what its messages mean where no code reads the source for them.",
+	"tool": {
+		"id": "javac",
+		"name": "javac",
+		"programs": [
+			"javac"
+		],
+		"commands": [
+			{
+				"goal": "compile",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Compiles the sources named on the line. Proves they compile, not that behavior is right; a test source named in the line also compiles, otherwise tests are unchecked."
+			}
+		],
+		"always": [
+			{
+				"why": "javac compiles sources"
+			}
+		]
+	},
+	"compile": [
+		{
+			"when": "^(\\S+) is abstract; cannot be instantiated",
+			"say": "`{1|short}` is an interface or abstract class, so `new` cannot make one. Make an object of a class that implements it."
+		},
+		{
+			"when": "^abstract method (\\S+) in (\\S+) cannot be accessed directly",
+			"say": "`super.{1}` has no body to run: it is abstract in `{2|short}`. Write the code here instead of calling super."
+		},
+		{
+			"when": "^abstract methods cannot have a body",
+			"say": "An abstract method ends with `;` and has no body. Take out `abstract` to keep the body, or take out the body."
+		},
+		{
+			"when": "^interface abstract methods cannot have body",
+			"say": "A method with a body in an interface needs `default` or `static` in front."
+		},
+		{
+			"when": "^native methods cannot have a body",
+			"say": "Take out `native`: it means the method is written in another language."
+		},
+		{
+			"when": "^missing method body, or declare abstract",
+			"say": "The method ends with `;` where its body belongs. Write `{ … }`."
+		},
+		{
+			"when": "^(\\S+) is not abstract and does not override abstract method (.+) in (\\S+)",
+			"say": "`{1|short}` has to have the method `{2|short}` of `{3|short}`. Add it, `public`, with exactly those parameter types."
+		},
+		{
+			"when": "^method does not override or implement a method from a supertype",
+			"say": "No parent class or interface has a method with this name and these parameter types. Correct the name or the parameters, or take out `@Override`."
+		},
+		{
+			"when": "^static methods cannot be annotated with @Override",
+			"say": "A static method overrides nothing. Take out `@Override`, or `static`."
+		},
+		{
+			"when": "attempting to assign weaker access privileges; was (\\w+)",
+			"say": "The method it overrides is `{1}`, so this one has to be `{1}` too."
+		},
+		{
+			"when": "overridden method does not throw (\\S+)",
+			"say": "The method it overrides does not declare `{1|short}`, so this one cannot throw it. Catch it inside the method (a RuntimeException can carry it on) and take it out of `throws`."
+		},
+		{
+			"when": "overridden method is final",
+			"say": "The parent's method is `final` and cannot be replaced. Give this method another name."
+		},
+		{
+			"when": "overriding method is static|overridden method is static",
+			"say": "One of the two methods is static and the other is not. Make both the same, or give this one another name."
+		},
+		{
+			"when": "return type (\\S+) is not compatible with (\\S+)",
+			"say": "The method it overrides returns `{2|short}`; this one returns `{1|short}`. Return the same type, or give the method another name."
+		},
+		{
+			"when": "^cannot inherit from final (\\S+)",
+			"say": "`{1|short}` is final and cannot be extended. Keep one in a field and use it from there."
+		},
+		{
+			"when": "^cyclic inheritance involving (\\S+)",
+			"say": "`{1|short}` extends itself through another class. One of the `extends` has to go."
+		},
+		{
+			"when": "^interface expected here",
+			"say": "`implements` takes interfaces only. For a class write `extends`."
+		},
+		{
+			"when": "^no interface expected here",
+			"say": "A class does not extend an interface. Write `implements`."
+		},
+		{
+			"when": "^repeated interface",
+			"say": "The same interface is listed twice. Take one out."
+		},
+		{
+			"when": "^types (\\S+) and (\\S+) are incompatible",
+			"say": "`{1|short}` and `{2|short}` both bring a method with the same name and parameters. Write that method in this class, to say which one counts."
+		},
+		{
+			"when": "^methods .* are inherited with the same signature",
+			"say": "With this type parameter the parent has two methods with the same parameters. Rename one in the parent."
+		},
+		{
+			"when": "^class (\\S+) is public, should be declared in a file named (\\S+)",
+			"say": "A public class sits in a file of its own name. Take `public` off `{1}`, or put it in `{2}`."
+		},
+		{
+			"when": "^duplicate class: (\\S+)",
+			"say": "`{1|short}` is declared twice. Keep one."
+		},
+		{
+			"when": "^recursive constructor invocation",
+			"say": "The constructors call each other with `this(…)` and never end. One of them has to set the fields itself."
+		},
+		{
+			"when": "^an enclosing instance that contains (\\S+) is required",
+			"say": "`{1|short}` is an inner class, so it can only be made from an object of its outer class. Declare it `static class`."
+		},
+		{
+			"when": "^not an enclosing class: (\\S+)",
+			"say": "This code is not inside `{1|short}`, so `{1|short}.this` or `{1|short}.super` means nothing here. Name an object, or a class this one is in or implements."
+		},
+		{
+			"when": "^qualified new of static class",
+			"say": "A static nested class is made without an outer object: write `new Outer.Name(…)`."
+		},
+		{
+			"when": "^anonymous class implements interface; cannot have arguments",
+			"say": "An interface has no constructor: leave the parentheses after its name empty."
+		},
+		{
+			"when": "^default method (\\S+) in interface \\S+ overrides a member of java\\.lang\\.Object",
+			"say": "An interface cannot give a default `{1}`. Write it in the class."
+		},
+		{
+			"when": "^initializers not allowed in interfaces",
+			"say": "An interface holds no code outside its methods. Move the block into a method or a class."
+		},
+		{
+			"when": "^modifier (\\S+) not allowed here",
+			"say": "`{1}` cannot stand on this declaration. Take it out."
+		},
+		{
+			"when": "^illegal combination of modifiers: (\\S+) and (\\S+)",
+			"say": "`{1}` and `{2}` rule each other out. Take one out."
+		},
+		{
+			"when": "^repeated modifier",
+			"say": "The same modifier is written twice. Take one out."
+		},
+		{
+			"when": "is not public in .*cannot be accessed from outside package|has (?:private|protected) access in",
+			"say": "This code may not use that member or class. Use a public one, or, when it is the project's own, give it wider access."
+		},
+		{
+			"when": "^(\\S+) in (\\S+) is defined in an inaccessible class",
+			"say": "The object's class is hidden. Call the method through a public type it implements."
+		},
+		{
+			"when": "^enum classes may not be instantiated",
+			"say": "An enum's values are made in its own list only. Use one of its constants."
+		},
+		{
+			"when": "^enum classes are not extensible|^classes cannot directly extend java\\.lang\\.Enum|^cannot inherit from an enum",
+			"say": "An enum cannot be a parent class. Put the behaviour in the enum itself, or use an interface."
+		},
+		{
+			"when": "^enums cannot be generic",
+			"say": "An enum takes no type parameter. Take out `<…>`."
+		},
+		{
+			"when": "^enums cannot have finalize",
+			"say": "Take `finalize` out of the enum."
+		},
+		{
+			"when": "^enum constant expected here",
+			"say": "An enum lists its constants first, and that list ends with `;`. Put the `;` after the last constant, before the first field or method."
+		},
+		{
+			"when": "^enum constant not expected here",
+			"say": "The enum's list of constants ended at its first `;`. Move this constant up into that list."
+		},
+		{
+			"when": "^call to super not allowed in enum constructor",
+			"say": "Take out `super(…)`."
+		},
+		{
+			"when": "^illegal reference to static field from initializer",
+			"say": "An enum's constructor runs before its static fields are set. Fill the static field in a `static { … }` block after the constants."
+		},
+		{
+			"when": "^field declaration must be static",
+			"say": "A record has only the fields in its header. Add the value to the header, `record Name(…, type name)`, or declare the field `static`."
+		},
+		{
+			"when": "^record components cannot have modifiers",
+			"say": "Take the modifier out of the record's header: those fields are always private and final."
+		},
+		{
+			"when": "^legacy array notation not allowed",
+			"say": "Write the brackets after the type: `int[] x`."
+		},
+		{
+			"when": "^illegal record component name (\\S+)",
+			"say": "A record cannot have a field named `{1}`: every object has a method of that name. Give it another name."
+		},
+		{
+			"when": "^invalid accessor method in record",
+			"say": "A record's own `x()` method has to be public, take nothing and return exactly the type in the header."
+		},
+		{
+			"when": "^invalid (?:canonical|compact) constructor in record",
+			"say": "A record's full constructor has to have the same parameter names and types as the header and set every field. The short form is `Name { … }`, with no parameters and no `this.x = x`."
+		},
+		{
+			"when": "^constructor is not canonical, so it must invoke another constructor",
+			"say": "Any other constructor of a record has to begin with `this(…)`, giving every value in the header."
+		},
+		{
+			"when": "^instance initializers not allowed in records",
+			"say": "Put this code in the record's constructor."
+		},
+		{
+			"when": "^classes cannot directly extend java\\.lang\\.Record",
+			"say": "Write `record Name(…) { }` instead of extending Record."
+		},
+		{
+			"when": "^cannot assign a value to final variable (\\S+)|^final parameter (\\S+) may not be assigned",
+			"say": "`{1/2}` is `final`, so it gets its value once. Take out `final` where it is declared, or keep the new value in another variable."
+		},
+		{
+			"when": "^cannot assign a value to static final variable (\\S+)",
+			"say": "`{1}` is `final`, so it gets its value once. Take out `final` where it is declared."
+		},
+		{
+			"when": "^variable (\\S+) might already have been assigned|^variable (\\S+) might be assigned in loop",
+			"say": "`{1/2}` is `final` and is set more than once. Take out `final`, or set it in one place only."
+		},
+		{
+			"when": "^variable (\\S+) not initialized in the default constructor",
+			"say": "`{1}` is `final` and never gets a value. Set it where it is declared, or in a constructor."
+		},
+		{
+			"when": "^local variables referenced from (?:a lambda expression|an inner class) must be final",
+			"say": "A lambda or inner class may only read local variables that never change after they are first set. Use a plain `for` loop in its place, or copy the value into a new variable just before it; to count or add up inside it, use a field."
+		},
+		{
+			"when": "^cannot assign to (\\S+), as it was not declared inside the guard",
+			"say": "The condition after `when` may not change `{1}`. Change it in the case's body."
+		},
+		{
+			"when": "^cannot infer type for local variable (\\S+)",
+			"say": "The value does not say what type `{1}` is. Write the type in place of `var`."
+		},
+		{
+			"when": "^'var' is not allowed here",
+			"say": "`var` is only for local variables that get a value at once. Write the type."
+		},
+		{
+			"when": "^'var' is not allowed (?:as an element type of an array|in a compound declaration)",
+			"say": "With `var` declare one variable per line, without `[]`; or write the type."
+		},
+		{
+			"when": "^'?(\\w+)'? not allowed here",
+			"say": "`{1}` has a meaning of its own in Java and cannot be used as a name here. Take another name."
+		},
+		{
+			"when": "^illegal forward reference",
+			"say": "This field uses one declared further down, which has no value yet. Move that one above this line."
+		},
+		{
+			"when": "^self-reference in initializer",
+			"say": "The field is used to work out its own first value. Give it a value that does not need it."
+		},
+		{
+			"when": "^variable declaration not allowed here",
+			"say": "After `if`, `else`, `for` or `case … ->` without braces only a statement can stand, no declaration. Put `{ }` around it, or declare the variable above."
+		},
+		{
+			"when": "^class, interface or enum declarations? not allowed here|^(?:class|enum|record|interface|local \\w+)s? .*not (?:allowed|expected) here",
+			"say": "A class cannot be declared as the only statement of an `if` or a loop. Move it out of the method, or put `{ }` around it."
+		},
+		{
+			"when": "^illegal initializer for (\\S+)",
+			"say": "`{…}` fills an array, and this is a `{1|short}`. Give it one value, or declare an array."
+		},
+		{
+			"when": "^(\\S+) is already defined in this compilation unit|^a type with the same simple name",
+			"say": "Two classes with the same short name are used in this file. Import one, and write the other with its package each time."
+		},
+		{
+			"when": "^reference to (\\S+) is ambiguous",
+			"say": [
+				{
+					"if": {
+						"1": "^[A-Z]"
+					},
+					"say": "Two imported packages have a class `{1}`. Import the one you mean by its full name, such as `import java.util.{1};`."
+				},
+				{
+					"say": "More than one method `{1}` fits these arguments. Say which with a typed argument, such as `(String) null` or a variable of that type."
+				}
+			]
+		},
+		{
+			"when": "^cannot declare both|^name clash: .* have the same erasure",
+			"say": "At run time Java does not see what is between `<` and `>`, nor the difference between `X...` and `X[]`, so these two methods look the same. Give one another name."
+		},
+		{
+			"when": "^cannot find symbol[\\s\\S]*symbol: class (\\S+)",
+			"say": "No class `{1}` is in the project, imported or in the JDK. Correct the name, or import it."
+		},
+		{
+			"when": "^no enclosing instance of type (\\S+) is in scope",
+			"say": "The parent is an inner class, so making it needs an object of its outer class. Declare the parent `static class`."
+		},
+		{
+			"when": "^(?:pattern or enum constant required|pattern or .* required)",
+			"say": "A `case` here takes a type with a variable, `case String s ->`, an enum constant or a literal, not a variable."
+		},
+		{
+			"when": "^case, default, or '}' expected",
+			"say": "Inside a switch every statement belongs to a `case …:` or `default:`. Put one in front, or close the switch before it."
+		},
+		{
+			"when": "^for-each not applicable to expression type",
+			"say": "`for (x : y)` goes through an array or a collection, and this is neither. To count, write `for (int i = 0; i < n; i++)`; for a map use `entrySet()`; for a text `toCharArray()`; for a stream `toList()`."
+		},
+		{
+			"when": "^'void' type not allowed here",
+			"say": "The method called here returns nothing, so its result cannot be printed or passed on. Call it on a line of its own, or have it return a value."
+		},
+		{
+			"when": "^bad operand type (\\S+) for unary operator '(.+)'",
+			"say": [
+				{
+					"if": {
+						"2": "^!$"
+					},
+					"say": "`{2}` does not work on a `{1|short}`. It needs a boolean, such as a comparison or `isEmpty()`."
+				},
+				{
+					"say": "`{2}` does not work on a `{1|short}`. It needs a number."
+				}
+			]
+		},
+		{
+			"when": "^incomparable types: (.+) and (.+)",
+			"say": "A `{1|short}` can never be the same as a `{2|short}`. Turn one into the other's type first, or compare the right variable."
+		},
+		{
+			"when": "^array dimension missing",
+			"say": "A new array needs its size, `new int[n]`, or its values, `new int[] {1, 2}`."
+		},
+		{
+			"when": "^array creation with both dimension expression and initialization",
+			"say": "Give the size or the values, not both: `new int[] {1, 2}`."
+		},
+		{
+			"when": "^cannot create array with",
+			"say": "An array of a type with `<…>` cannot be made. Use a list: `List<List<String>>`."
+		},
+		{
+			"when": "^generic array creation",
+			"say": "An array of a type with `<…>`, or of a type parameter, cannot be made. Use a list."
+		},
+		{
+			"when": "^incompatible types: .* cannot be safely cast|^(\\S+) cannot be safely cast to|reifiable types? .*not safe",
+			"say": "At run time a list does not know what it holds, so `instanceof` cannot ask for `<…>`. Test for `List<?>` and look at the elements."
+		},
+		{
+			"when": "^unexpected type",
+			"say": [
+				{
+					"if": {
+						"msg": "required: reference"
+					},
+					"say": "Between `<` and `>` only classes can stand: `Integer`, `Long`, `Double`, `Boolean` or `Character` in place of the small type."
+				},
+				{
+					"say": "What stands here is a value and not a variable, so nothing can be stored in it. For a comparison use `==`."
+				}
+			]
+		},
+		{
+			"when": "^(?:lambda expression|method reference) not expected here",
+			"say": "A lambda or method reference has no type of its own. Store it in a variable of the interface it is for, such as `Runnable` or `Function<…>`, and use that."
+		},
+		{
+			"when": "^lambda body is not compatible|^lambda body is neither value nor void compatible|bad return type in lambda|lambda body is (?:not|neither)",
+			"say": "Either every path through the lambda returns a value, or none does. Add the missing `return`."
+		},
+		{
+			"when": "^invalid lambda parameter declaration",
+			"say": "Write the type of every parameter of the lambda, or of none."
+		},
+		{
+			"when": "^incompatible thrown types (\\S+) in functional expression",
+			"say": "The method can throw `{1|short}`, which cannot pass through a stream or lambda. Use a plain loop, or a lambda that catches it."
+		},
+		{
+			"when": "^invalid method reference",
+			"say": "No method fits what this place needs. Write it as a lambda, which shows the arguments: `x -> …`."
+		},
+		{
+			"when": "^illegal static interface method call|the receiver expression should be replaced",
+			"say": "A static method of an interface is called on the interface's name: `List.of(…)`, not on an object."
+		},
+		{
+			"when": "^illegal parenthesized expression",
+			"say": "Take the parentheses off the class name."
+		},
+		{
+			"when": "^'\\.class' expected",
+			"say": "A type stands where a value belongs. Write the value, or `Type.class` when the class itself is meant."
+		},
+		{
+			"when": "^cannot select from a type variable",
+			"say": "At run time a type parameter is not known, so `T.class` does not exist. Pass a `Class<T>` in."
+		},
+		{
+			"when": "^type argument (\\S+) is not within bounds of type-variable (\\S+)",
+			"say": "`{1|short}` is not a type that `{2}` allows; its `extends` says which are."
+		},
+		{
+			"when": "^wrong number of type arguments; required (\\d+)",
+			"say": [
+				{
+					"if": {
+						"1": "^1$"
+					},
+					"say": "This type takes 1 type between `<` and `>`, such as `List<String>`."
+				},
+				{
+					"if": {
+						"1": "^2$"
+					},
+					"say": "This type takes 2 types between `<` and `>`, such as `Map<String, Integer>`."
+				},
+				{
+					"say": "This type takes {1} types between `<` and `>`, such as `List<String>`."
+				}
+			]
+		},
+		{
+			"when": "^type (\\S+) does not take parameters",
+			"say": "`{1|short}` takes no `<…>`. Take it out."
+		},
+		{
+			"when": "^improperly formed type",
+			"say": "Give the types on both the outer and the inner class, `Outer<String>.Inner<Integer>`, or declare the inner class `static`."
+		},
+		{
+			"when": "^a type variable may not be followed by other bounds",
+			"say": "After `extends T` nothing more can follow. Take out `& …`."
+		},
+		{
+			"when": "^a generic class may not extend java\\.lang\\.Throwable",
+			"say": "An exception class takes no type parameter. Take out `<…>`."
+		},
+		{
+			"when": "^break outside switch or loop",
+			"say": "`break` ends a loop or a switch, and there is none around it. To leave the method write `return`."
+		},
+		{
+			"when": "^continue outside of loop",
+			"say": "`continue` needs a loop around it. To leave the method write `return`; inside a lambda `return` goes on to the next element."
+		},
+		{
+			"when": "^attempt to (break|continue|return) out of a switch expression",
+			"say": "A switch that gives a value cannot be left with `{1}`. Give the value with `yield`, throw, or use a plain switch or `if` around the `{1}`."
+		},
+		{
+			"when": "^return outside method",
+			"say": "This `return` is in no method. A `}` above it closes the method too early, or the code belongs in a method."
+		},
+		{
+			"when": "^undefined label: (\\S+)",
+			"say": "No loop around this line is named `{1}`. Put `{1}:` in front of the loop to leave, or take the name out."
+		},
+		{
+			"when": "^not a loop label: (\\S+)",
+			"say": "`{1}:` has to stand directly in front of a loop."
+		},
+		{
+			"when": "^label (\\S+) already in use",
+			"say": "A loop inside the one named `{1}` has the same name. Give it another."
+		},
+		{
+			"when": "^initializer must be able to complete normally",
+			"say": "The block always ends in an exception, so the class could never load. Throw only under a condition."
+		},
+		{
+			"when": "^orphaned (\\S+)",
+			"say": "`{1}` stands outside a switch. A `}` above it closes the switch too early."
+		},
+		{
+			"when": "^yield outside of switch expression|^invalid use of a restricted identifier 'yield'",
+			"say": "`yield` gives the value of a switch. Elsewhere write `return`; a method of that name is called with its class or `this.` in front."
+		},
+		{
+			"when": "^duplicate case label",
+			"say": "This value has a case above already. Take one out, or put both bodies together."
+		},
+		{
+			"when": "^duplicate default label",
+			"say": "A switch has one `default`. Take one out."
+		},
+		{
+			"when": "^(?:the switch (?:expression|statement) does not cover all possible input values)",
+			"say": "Some values have no case. Add the missing ones, or `default -> …`."
+		},
+		{
+			"when": "^constant (?:string )?expression required",
+			"say": "A `case` takes a fixed value: a literal, an enum constant, or a `static final` constant. For a value known only at run time use `if`."
+		},
+		{
+			"when": "^different case kinds used in the switch",
+			"say": "Write every case of a switch with `->`, or every one with `:`."
+		},
+		{
+			"when": "^switch rule completes without providing a value|^switch expression completes without providing a value",
+			"say": "Every case of a switch that gives a value has to end in one: `yield value;` as the last line of its block, or a throw."
+		},
+		{
+			"when": "^switch expression does not have any case clauses|^switch expression does not have any result expressions",
+			"say": "No case of this switch gives a value. Give one, or use a plain switch statement."
+		},
+		{
+			"when": "^unexpected statement in case",
+			"say": "After `case … ->` one expression, a block in `{ }` or a throw can stand. Put `{ }` around it."
+		},
+		{
+			"when": "^this case label is dominated by a preceding case label",
+			"say": "A case above already takes everything this one could. Put the narrower case first."
+		},
+		{
+			"when": "^switch has both an unconditional pattern and a default label|^duplicate unconditional pattern|^switch has both boolean values and (?:a default|an unconditional)",
+			"say": "Two cases take every value. Keep one."
+		},
+		{
+			"when": "^illegal fall-through (?:to|from) a pattern",
+			"say": "A case that names a variable cannot be run into from the case above. End that one with `break`, or write the cases with `->`."
+		},
+		{
+			"when": "^invalid case label combination|^default label not allowed here",
+			"say": "These cannot share one `case`. Write them as separate cases; `default` stands alone, except in `case null, default`."
+		},
+		{
+			"when": "^guards are only allowed for case with a pattern",
+			"say": "`when` needs a case that names a type and variable. Put the condition in an `if` inside the case."
+		},
+		{
+			"when": "^this case label has a guard that is a constant expression with value 'false'",
+			"say": "The condition after `when` is never true. Correct it or take the case out."
+		},
+		{
+			"when": "^an enum switch case label must be|^an enum switch constant case label must be",
+			"say": "In a switch over an enum, a case is one of its constants, by its short name."
+		},
+		{
+			"when": "^type pattern expected",
+			"say": "Give the case a variable: `case String s ->`."
+		},
+		{
+			"when": "^constant label of type (\\S+) is not assignment compatible with (?:switch selector type )?(\\S+)",
+			"say": "The switch is over a `{2|short}`, and this case is a `{1|short}`. Write the case in the type of the switch."
+		},
+		{
+			"when": "^deconstruction patterns can only be applied to records, (\\S+) is not",
+			"say": "`{1|short}` is not a record, so it cannot be taken apart here. Write `{1|short} x` and use its methods."
+		},
+		{
+			"when": "^incorrect number of nested patterns",
+			"say": "A record is taken apart with one variable for each value in its header, in that order."
+		},
+		{
+			"when": "^illegal attempt to redefine an existing match binding",
+			"say": "The same variable is named twice in one condition. Give the second another name, or take it out."
+		},
+		{
+			"when": "^exception (\\S+) has already been caught",
+			"say": "A catch above already takes `{1|short}`, as it takes a wider type. Put the catch for `{1|short}` first, or take it out."
+		},
+		{
+			"when": "^Alternatives in a multi-catch statement cannot be related by subclassing",
+			"say": "One of the exceptions in this catch is a kind of the other. Keep only the wider one."
+		},
+		{
+			"when": "^multi-catch parameter (\\S+) may not be assigned",
+			"say": "`{1}` cannot be changed here. Use another variable."
+		},
+		{
+			"when": "^'try' without 'catch', 'finally' or resource declarations",
+			"say": "A `try` needs a `catch` or `finally` after its block. Add one, or take the `try` out."
+		},
+		{
+			"when": "^'(catch|finally|else)' without '(try|if)'",
+			"say": [
+				{
+					"if": {
+						"2": "^if$"
+					},
+					"say": "This `{1}` does not directly follow the block of an `if`. A `}` too many above it ends the `if` early, or something stands between them."
+				},
+				{
+					"if": {
+						"2": "^if$"
+					},
+					"say": "This `{1}` does not directly follow the block of an `if`. A `}` too many above it ends the `try` early, or something stands between them."
+				},
+				{
+					"if": {
+						"2": "^if$"
+					},
+					"say": "This `{1}` does not directly follow the block of a `try`. A `}` too many above it ends the `if` early, or something stands between them."
+				},
+				{
+					"say": "This `{1}` does not directly follow the block of a `try`. A `}` too many above it ends the `try` early, or something stands between them."
+				}
+			]
+		},
+		{
+			"when": "^auto-closeable resource (\\S+) may not be assigned",
+			"say": "`{1}` is opened by the `try` and cannot be changed inside it. Use another variable."
+		},
+		{
+			"when": "^variable (\\S+) used as a try-with-resources resource neither final nor effectively final",
+			"say": "`{1}` is set more than once. Open it in the `try` itself: `try (var {1} = …)`."
+		},
+		{
+			"when": "^the try-with-resources resource must either be",
+			"say": "Give the resource a name: `try (var in = …)`."
+		},
+		{
+			"when": "^unreported exception (\\S+) in default constructor",
+			"say": "The parent's constructor throws `{1|short}`. Write a constructor here that declares it: `Name() throws {1|short} { super(); }`."
+		},
+		{
+			"when": "^empty character literal",
+			"say": "`''` holds nothing, and a char always holds one character. For an empty text write `\"\"`."
+		},
+		{
+			"when": "^illegal line end in character literal|^unclosed character literal",
+			"say": "A character stands between two single quotes on one line; a line break is `'\\n'`. A longer text takes double quotes."
+		},
+		{
+			"when": "^character literal contains more than one UTF-16 code unit",
+			"say": "This sign does not fit in one `char`. Use a text in double quotes."
+		},
+		{
+			"when": "^illegal text block open delimiter sequence",
+			"say": "After the opening `\"\"\"` the line has to end; the text begins on the next line."
+		},
+		{
+			"when": "^unclosed text block",
+			"say": "The text block has no closing `\"\"\"`."
+		},
+		{
+			"when": "^unclosed comment",
+			"say": "A `/*` begins a comment that never ends. Add `*/` where it should end."
+		},
+		{
+			"when": "^illegal non-ASCII digit",
+			"say": "Write numbers with the digits 0 to 9."
+		},
+		{
+			"when": "^illegal digit in an? octal literal",
+			"say": "A number that begins with `0` is read in base 8, which has no 8 or 9. Take the leading `0` off."
+		},
+		{
+			"when": "^illegal digit in a binary literal",
+			"say": "After `0b` only the digits 0 and 1 can follow."
+		},
+		{
+			"when": "^illegal '\\.'",
+			"say": "There is a `.` too many, or a name missing after it."
+		},
+		{
+			"when": "^illegal start of statement",
+			"say": "No statement can begin here. After `if`, `for` or `else` a statement or a `{ }` block has to follow; a `}` here may be one too many."
+		},
+		{
+			"when": "^invalid method declaration; return type required",
+			"say": "The method has no return type. Write the type of what it returns in front of its name, or `void`. If it is meant as a constructor, its name has to be the class's."
+		},
+		{
+			"when": "^illegal underscore",
+			"say": "In a number `_` can stand only between two digits."
+		},
+		{
+			"when": "^integer number too large",
+			"say": "The number does not fit in an `int`. Put `L` after it and keep it in a `long`."
+		},
+		{
+			"when": "^(?:floating-point number too|malformed floating-point)",
+			"say": "This is not a number a `double` can hold. Check its exponent."
+		},
+		{
+			"when": "^(?:binary|hexadecimal) numbers must contain at least one",
+			"say": "After `0b` or `0x` at least one digit has to follow."
+		},
+		{
+			"when": "^varargs parameter must be the last parameter",
+			"say": "`X...` has to be the last parameter. Move it to the end."
+		},
+		{
+			"when": "^import requires canonical name for (\\S+)",
+			"say": "Import it by the class it is declared in: `import {1};`."
+		},
+		{
+			"when": "^compact source file should not have package declaration",
+			"say": "Some code stands outside every class. Move it into a class."
+		},
+		{
+			"when": "^statements not expected outside of methods and initializers",
+			"say": "This statement is in no method. A `}` above it closes the method too early, or it belongs in one."
+		},
+		{
+			"when": "^extraneous semicolon",
+			"say": "Take out the second `;`."
+		},
+		{
+			"when": "^variable (\\S+) might not have been initialized",
+			"say": "On some path `{1}` never gets a value. Give it one where it is declared."
+		}
+	]
+}

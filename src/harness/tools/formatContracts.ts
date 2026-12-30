@@ -10,6 +10,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isTestSourcePath } from "./verification";
+import { skipsDir } from "../../tools/buildDirs";
 
 export interface ContractLine { path: string; line: number; text: string; why: string }
 
@@ -67,7 +68,7 @@ export function testFiles(root: string): string[] {
 		for (const e of entries) {
 			if (out.length >= MAX_FILES) return;
 			if (e.isDirectory()) {
-				if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(path.join(dir, e.name));
+				if (!skipsDir(SKIP_DIRS, e.name, dir, root) && !e.name.startsWith(".")) walk(path.join(dir, e.name));
 			} else if (e.isFile()) {
 				const rel = path.relative(root, path.join(dir, e.name)).split(path.sep).join("/");
 				if (isTestSourcePath(rel)) out.push(rel);
@@ -152,7 +153,8 @@ export function unitQuantityConflicts(root: string, cap = 3): QuantityConflict[]
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
-				if (isAssertionMessage(line, q.index!) || isCallInput(line, q.index!)) continue;
+				const [all, at] = wholeStatement(lines, i, q.index!);
+				if (isAssertionMessage(all, at) || isCallInput(all, at)) continue;
 				for (const m of q[1]!.matchAll(QUANTITY)) {
 					const bytes = Number(m[1]) * UNIT_BYTES[m[2]!]!;
 					if (!Number.isFinite(bytes)) continue;
@@ -181,6 +183,18 @@ function lineHasSize(line: string, value: number, unit: string): boolean {
 const MESSAGE_ONLY = new Set(["assertTrue", "assertFalse", "assertNull", "assertNotNull", "fail", "assertThrows", "assertDoesNotThrow", "assertTimeout"]);
 /** Assertions whose LAST string argument is a message when there are three or more (JUnit 5 order). */
 const TRAILING_MESSAGE = new Set(["assertEquals", "assertNotEquals", "assertArrayEquals", "assertSame", "assertNotSame", "assertIterableEquals", "assertLinesMatch"]);
+
+/** The statement a place on a line belongs to, over all its lines, and the place in it: an assertion's message often stands on
+ *  a line of its own (nemotron adv-focus-r40: `"gamma should be first (2 GB)");` was read as an expected size). */
+export function wholeStatement(lines: readonly string[], i: number, at: number): [text: string, at: number] {
+	const ends = (l: string) => /[;{}]\s*(?:\/\/.*)?$/.test(l) || !l.trim() || /^\s*(?:\/\/|\*|\/\*|@)/.test(l);
+	let from = i;
+	while (from > 0 && i - from < 12 && !ends(lines[from - 1]!)) from--;
+	let to = i;
+	while (to < lines.length - 1 && to - i < 12 && !ends(lines[to]!)) to++;
+	const before = lines.slice(from, i).join("\n");
+	return [lines.slice(from, to + 1).join("\n"), at + (from < i ? before.length + 1 : 0)];
+}
 
 /** Whether the string literal starting at `at` is an assertion's failure message rather than a compared value:
  *  `assertTrue(alpha > beta, "512KB should come before 2KB")` states no expectation about "512KB" (solar
@@ -272,7 +286,8 @@ export function unitPrecisionConflicts(root: string, cap = 3): PrecisionConflict
 		lines.forEach((line, i) => {
 			if (!ASSERTION.test(line)) return;
 			for (const q of line.matchAll(QUOTED)) {
-				if (isAssertionMessage(line, q.index!) || isCallInput(line, q.index!)) continue;
+				const [all, at] = wholeStatement(lines, i, q.index!);
+				if (isAssertionMessage(all, at) || isCallInput(all, at)) continue;
 				for (const m of q[1]!.matchAll(SIZE)) {
 					const decimals = (m[1]!.split(".")[1] ?? "").length;
 					const unit = m[2]!;

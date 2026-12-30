@@ -32,7 +32,7 @@ console.log(`boundary check: ${FREE_DIRS.length} vscode-free directories clean`)
 
 const SHARED = ["src/agent", "src/tools", "src/harness", "src/context"];
 /** Code that names one language: its files, its tools, or a module below the registry. */
-const NAMES_A_LANGUAGE = /languages\/[a-z]+\/|\\?\.java\b|\bjavac\b|\bmvnw?\b|\bmaven\b|\bjunit\b|\bsurefire\b|pom\\?\.xml/i;
+const NAMES_A_LANGUAGE = /languages\/(?!engine\/)[a-z]+\/|\\?\.java\b|\bjavac\b|\bmvnw?\b|\bmaven\b|\bjunit\b|\bsurefire\b|pom\\?\.xml/i;
 const DEBT = new URL("./language-debt.json", import.meta.url);
 const counts = {};
 const count = (dir) => {

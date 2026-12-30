@@ -11,6 +11,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { skipsDir } from "../../tools/buildDirs";
 
 export interface AssertionSite {
 	/** Workspace-relative path of the test file. */
@@ -37,7 +38,7 @@ function findByBasename(root: string, basename: string, limit = 3): string[] {
 		}
 		for (const name of entries) {
 			if (found.length >= limit) return;
-			if (SKIP_DIRS.has(name)) continue;
+			if (skipsDir(SKIP_DIRS, name, dir, root)) continue;
 			const full = path.join(dir, name);
 			let st;
 			try {

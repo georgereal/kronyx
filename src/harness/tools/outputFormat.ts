@@ -178,19 +178,25 @@ export function csvRows(root: string, files: readonly string[]): DataRows[] {
 		} catch {
 			continue;
 		}
-		const lines = text.split(/\r?\n/);
-		const header = (lines[0] ?? "").split(",").map((h) => h.trim());
-		if (header.length < 2 || header.some((h) => !/^[A-Za-z_][\w ]*$/.test(h))) continue;
-		const rows: DataRows["rows"] = [];
-		lines.slice(1).forEach((l, i) => {
-			if (!l.trim()) return;
-			const cells = l.split(",");
-			// Keyed by the lowercased header: files differ in capitals (r8: repos_weird.csv's `FileSize` rendered as undefined).
-			rows.push({ line: i + 2, values: Object.fromEntries(header.map((h, k) => [h.toLowerCase(), (cells[k] ?? "").trim()])) });
-		});
-		out.push({ file: f, header, rows });
+		const data = csvData(f, text);
+		if (data) out.push(data);
 	}
 	return out;
+}
+
+/** The rows of one comma-separated text. */
+export function csvData(file: string, text: string): DataRows | undefined {
+	const lines = text.split(/\r?\n/);
+	const header = (lines[0] ?? "").split(",").map((h) => h.trim());
+	if (header.length < 2 || header.some((h) => !/^[A-Za-z_][\w ]*$/.test(h))) return undefined;
+	const rows: DataRows["rows"] = [];
+	lines.slice(1).forEach((l, i) => {
+		if (!l.trim()) return;
+		const cells = l.split(",");
+		// Keyed by the lowercased header: files differ in capitals (r8: repos_weird.csv's `FileSize` rendered as undefined).
+		rows.push({ line: i + 2, values: Object.fromEntries(header.map((h, k) => [h.toLowerCase(), (cells[k] ?? "").trim()])) });
+	});
+	return { file, header, rows };
 }
 
 /** The entries of a zip archive by name (stored or deflated), read from its central directory. */

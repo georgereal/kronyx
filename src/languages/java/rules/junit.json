@@ -1,0 +1,210 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "JUnit 5 and its assertions.",
+	"command": [
+		{
+			"when": "TestEngine with ID '([^']+)' failed to discover tests",
+			"say": "{1|code} could not read the test classes. The causes are the JUnit parts having different versions in {#file} (use the single `junit-jupiter` dependency), or a test class that does not load; the cause below it in the output says which.",
+			"example": "TestEngine with ID 'junit-jupiter' failed to discover tests"
+		}
+	],
+	"build": [
+		{
+			"when": "package org\\.junit(\\.jupiter)?[\\w.]* does not exist",
+			"say": [
+				{
+					"if": {
+						"1": "[^]"
+					},
+					"say": "{#file} does not bring in JUnit 5. {#junit5}, or write the test with the framework the project already uses."
+				},
+				{
+					"say": "{#file} does not bring in JUnit 4 (`org.junit.Test`). If it has JUnit 5, import `org.junit.jupiter.api.Test` and `org.junit.jupiter.api.Assertions` in its place."
+				}
+			]
+		}
+	],
+	"failure": [
+		{
+			"name": "ParameterResolution",
+			"when": "No ParameterResolver registered for parameter \\[([\\w.$<>[\\], ]+?) (\\w+)\\] in constructor \\[([\\w.$]+)",
+			"say": "JUnit makes the test class itself and has nothing to give its constructor as {1|short|code}. Take the parameter out of {3|short|code}'s constructor and set the value in a `@BeforeEach` method."
+		},
+		{
+			"name": "ParameterResolution",
+			"when": "No ParameterResolver registered for parameter \\[([\\w.$<>[\\], ]+?) (\\w+)\\] in method \\[(?:[\\w.<>$]+ )*[\\w.$]+\\.(\\w+)\\(",
+			"say": [
+				{
+					"if": {
+						"1": "Path$|File$"
+					},
+					"say": "The test `{3}` takes a {1|short|code}, and JUnit does not know which. For a temporary folder put `@TempDir` in front of the parameter."
+				},
+				{
+					"say": "The test `{3}` has a parameter of type {1|short|code}, and nothing gives it a value. Take it out and make the value in the test; for several values use `@ParameterizedTest` in place of `@Test`, with a source that has as many values per run as the method has parameters."
+				}
+			]
+		},
+		{
+			"when": "Failed to convert String \"([^\"]*)\" to type ([\\w.]+)",
+			"say": "The test's source gives the text {1|code} for a parameter of type {2|short|code}. Correct the value, the order of the parameters or their type."
+		},
+		{
+			"name": "ExtensionConfiguration",
+			"when": "Can only resolve @TempDir (\\w+) of type \\S+ or \\S+ but was: ([\\w.]+)",
+			"say": "`@TempDir` gives a `Path` or a `File`, and this {1} is a {2|short|code}. Declare it as `java.nio.file.Path`."
+		},
+		{
+			"name": "ExtensionConfiguration",
+			"say": "JUnit cannot use an annotation of this test as it is written: {msg|line}",
+			"example": "something else"
+		},
+		{
+			"when": "@(BeforeAll|AfterAll) method '[^']*?\\.(\\w+)\\([^']*\\)' must be static",
+			"say": [
+				{
+					"if": {
+						"1": "^BeforeAll$"
+					},
+					"say": "`{2}` carries `@{1}`, which runs before there is an object of the test class. Declare it `static` (with the fields it sets), or use `@BeforeEach`."
+				},
+				{
+					"say": "`{2}` carries `@{1}`, which runs before there is an object of the test class. Declare it `static` (with the fields it sets), or use `@AfterEach`."
+				}
+			]
+		},
+		{
+			"when": "'[^']*?\\.(\\w+)\\([^']*\\)' must not (?:be (private|static)|return a value)",
+			"say": [
+				{
+					"if": {
+						"2": "[^]"
+					},
+					"say": "`{1}` must not be `{2}`: take that word out of its declaration."
+				},
+				{
+					"say": "`{1}` has to be `void`: JUnit does not take a value back."
+				}
+			],
+			"example": "@Test method 'void com.x.RowsTest.size()' must not return a value"
+		},
+		{
+			"when": "Could not find factory method \\[(\\w+)\\] in class \\[([\\w.$]+)\\]",
+			"say": "`@MethodSource(\"{1}\")` names a method {2|short|code} does not have. Correct the name, or write `static Stream<Arguments> {1}()` there."
+		},
+		{
+			"when": "Method '[^']*?\\.(\\w+)\\([^']*\\)' must be static: local factory methods",
+			"say": "`{1}` gives a parameterized test its values and has to be `static`. Add the word to its declaration."
+		},
+		{
+			"when": "Classpath resource \\[([^\\]]+)\\] does not exist",
+			"say": "There is no {1|code} on the class path. Put the file in src/test/resources, or use `files = \"path\"` in place of `resources`."
+		},
+		{
+			"when": "You must configure at least one (?:set of arguments|argument)",
+			"say": "A `@ParameterizedTest` needs to be told its values. Add `@ValueSource`, `@CsvSource` or `@MethodSource`; for a single case use `@Test`."
+		},
+		{
+			"name": "PreconditionViolation",
+			"say": "The test is not set up the way JUnit wants it: {msg|line}"
+		},
+		{
+			"when": "Expected ([\\w.$]+) to be thrown, but nothing was thrown",
+			"say": "The test wants the call to end in {1|short|code}, and it returned normally. Either the code has to refuse this input, or it reports the problem another way (a message, an exit code) and the test should look there."
+		},
+		{
+			"when": "Unexpected exception type thrown, expected: <([\\w.$]+)> but was: <([\\w.$]+)>",
+			"say": "The call failed with {2|short|code} where the test wants {1|short|code}. Throw the wanted one with the first as its cause, or, when {2|short|code} comes from a fault before that point, correct that.",
+			"example": "Unexpected exception type thrown, expected: <java.lang.IllegalStateException> but was: <java.lang.NullPointerException>"
+		},
+		{
+			"when": "Unexpected exception thrown: ([\\w.$]+(?:Exception|Error))(?:: ([^\\n]*))?",
+			"use": "inner",
+			"example": "Unexpected exception thrown: java.lang.IllegalStateException: closed"
+		},
+		{
+			"when": "execution timed out after (\\d+) ms|timed out after (\\d+) milliseconds",
+			"say": "The code did not finish in {1/2} ms. Look for a loop that never ends, a read that waits for input nobody sends, or a process whose output nobody reads; only when the work really takes that long, allow more time."
+		},
+		{
+			"when": "expected: not <null>",
+			"say": "The method returned null where the test wants a value. Find the path on which it returns nothing."
+		},
+		{
+			"when": "expected: <(?!null>)[\\s\\S]*> but was: <null>",
+			"say": "The method returned null where the test wants a value. Find the path on which it returns nothing."
+		},
+		{
+			"when": "array (?:lengths|contents) differ(?: at index \\[(\\d+)\\])?, expected: <([^>]*)> but was: <([^>]*)>",
+			"say": [
+				{
+					"if": {
+						"1": "[^]"
+					},
+					"say": "The arrays are alike up to position {1} (counted from 0); there {2|code} was expected and {3|code} came."
+				},
+				{
+					"say": "The array has {3} values where {2} were expected. Print it to see which is missing or too many."
+				}
+			]
+		},
+		{
+			"when": "iterable (?:lengths|contents) differ(?: at index \\[(\\d+)\\])?, expected: <([^>]*)> but was: <([^>]*)>",
+			"say": [
+				{
+					"if": {
+						"1": "[^]"
+					},
+					"say": "The lists are alike up to position {1} (counted from 0); there {2|code} was expected and {3|code} came."
+				},
+				{
+					"say": "The list has {3} entries where {2} were expected. Compare the entries to see which is missing or too many."
+				}
+			]
+		},
+		{
+			"when": "expected line #(\\d+) doesn't match actual line #(\\d+)",
+			"say": "Line {2} of the output differs from line {1} the test expects; both stand in the message. The expected lines are also read as patterns, so `(`, `[` and `*` in them need `\\\\`."
+		},
+		{
+			"when": "Multiple Failures \\((\\d+) failures?\\)",
+			"say": "One `assertAll` reports {1} failed assertions together. Each stands below it with its own values."
+		},
+		{
+			"when": "expected: \\[([A-Z])(?:[\\w.]+;)?@\\w+<\\[.*?\\]> but was: \\[\\1",
+			"say": "`assertEquals` on two arrays asks whether they are the same array, not whether they hold the same. Use `assertArrayEquals`."
+		},
+		{
+			"when": "expected: ([\\w.$]+)@\\w+<([^>]*)> but was: \\1@",
+			"say": "Both are {2|code}, in two different {1|short|code} objects. `assertSame` asks for the same object: use `assertEquals`; where it was `assertEquals`, the class needs `equals`."
+		},
+		{
+			"when": "expected: ([\\w.$]+)@\\w+<([^>]*)> but was: ([\\w.$]+)@\\w+<",
+			"say": [
+				{
+					"if": {
+						"1": "Long$"
+					},
+					"say": "Both print as {2|code}, but one is {1|short|an} and the other {3|short|an}, and those are never equal. Write the expected value in the same type (`{2}L` for a `long`)."
+				},
+				{
+					"if": {
+						"3": "Long$"
+					},
+					"say": "Both print as {2|code}, but one is {1|short|an} and the other {3|short|an}, and those are never equal. Write the expected value in the same type (`{2}L` for a `long`)."
+				},
+				{
+					"say": "Both print as {2|code}, but one is {1|short|an} and the other {3|short|an}, and those are never equal. Write the expected value in the same type."
+				}
+			]
+		},
+		{
+			"when": "expected: <([\\s\\S]*?)> but was: <([\\s\\S]*?)>",
+			"use": "differ"
+		},
+		{
+			"when": "(?m)^\\[ERROR\\]\\s+(\\w+)\\.<init>:(\\d+) ",
+			"say": "The test class {1|code} fails while JUnit makes it, on line {2}: in a field's starting value or its constructor. Set such values in a `@BeforeEach` method, or correct that line."
+		}
+	]
+}

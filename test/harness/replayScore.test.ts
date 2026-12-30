@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { FailureTrack, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, projectFor, render, repeatedBlocks, scoreEdits, scoreRun, type Report } from "../../eval/replayScore";
+import { FailureTrack, gradeCalls, gradeChecks, gradeEdits, gradeVoice, orders, plainResult, projectFor, render, repeatedBlocks, scoreEdits, scoreRun, type Report } from "../../eval/replayScore";
+import { parseSessionEvent } from "../../src/harness/core/contracts";
 import type { ModelPort, ModelResponse, SessionEvent, ToolCall, ToolPort } from "../../src/harness/core/contracts";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
@@ -37,8 +38,23 @@ describe("edits", () => {
 	}, 60_000);
 
 	it("a repeat is a block with real text, not two closing braces", () => {
+		expect(repeatedBlocks("    return rows;\n  }\n  return rows;\n}")).toEqual([]);
+		expect(repeatedBlocks("    return rows;\n    return rows;")).toEqual(["return rows;"]);
 		expect(repeatedBlocks("a() {\n  }\n}\n}\n")).toEqual([]);
 		expect(repeatedBlocks("int count = 0;\nList<X> rows = x();\n\nint count = 0;\nList<X> rows = x();\n")).toEqual(["int count = 0;\nList<X> rows = x();"]);
+	});
+});
+
+describe("calls", () => {
+	const past = (input: unknown): Message[] => [{ kind: "assistant", text: "", toolCalls: [{ callId: "c1", name: "edit_file", input }], seq: 1 } as unknown as Message, { kind: "tool", callId: "c1", name: "edit_file", ok: true, output: "Edited", seq: 2 } as unknown as Message];
+	const input = { path: "A.java", edits: [{ old_text: "a", new_text: "b" }] };
+	const sent = new Map<string, unknown>([["c1", input]]);
+	it("a call as it was sent passes; harness words in one, a missing argument or a lost result fail", () => {
+		expect(gradeCalls("r@1", past(input), sent).pass).toBe(true);
+		expect(gradeCalls("r@1", past({ path: "A.java", elided: "failed edit at seq 372" }), sent).pass).toBe(false);
+		expect(gradeCalls("r@1", past({ path: "A.java" }), sent).pass).toBe(false);
+		expect(gradeCalls("r@1", past(input).slice(0, 1), sent).pass).toBe(false);
+		expect(gradeCalls("r@1", past(input).slice(1), sent).pass).toBe(false);
 	});
 });
 
@@ -55,6 +71,8 @@ describe("voice", () => {
 	});
 	it("quoted code is not an instruction", () => {
 		expect(orders("The line is `run();` and it prints \"fix it\".")).toEqual([]);
+		expect(orders("1 test fails.")).toEqual([]);
+		expect(orders("Test the class directly.")).toHaveLength(1);
 		expect(orders("That failed. Send the same new_text with start_line 3.")).toHaveLength(1);
 	});
 });
@@ -119,7 +137,15 @@ describe("a log walked end to end", () => {
 		const log = new MemoryEventLog(() => 1);
 		await new HarnessLoop({ runId: "r", log, model, tools, workspaceRoot: root, writable: true, behavior: { ...defaultBehavior(), planner: { plan: async () => ({ tasks: [], continueIds: [] }) } } }).run("Fix A.");
 		const events = (await log.read()) as SessionEvent[];
-		const s = await scoreRun("m/r", events);
+		const snapshots = events.flatMap((e) => e.type === "tool.finished" && e.editBase ? [e.editBase] : []);
+		expect(snapshots).toHaveLength(2);
+		expect(snapshots[0]).toMatchObject({ path: file, hash: expect.any(String) });
+		expect(snapshots[0]).not.toHaveProperty("content");
+		expect(snapshots[1]).toMatchObject({ path: file, content: good.replace("a + 1", "a + 2") });
+		expect(JSON.stringify(events.filter((e) => e.type === "model.request"))).not.toContain("editBase");
+		const s = await scoreRun("m/r", events.map((e) => parseSessionEvent(JSON.parse(JSON.stringify(e)))));
+		expect(s.sent[0]?.before).toBe(good);
+		expect(s.sent.map((e) => e.source)).toEqual(["pre-edit snapshot", "pre-edit snapshot"]);
 		const edits = await scoreEdits(s.sent);
 		expect(edits.cases.map((c) => c.why)).toEqual(["allowed a sound edit", "refused a harmful edit"]);
 		expect(s.cases.filter((c) => c.rule === "voice").length).toBeGreaterThanOrEqual(3);

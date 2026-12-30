@@ -8,6 +8,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { skipsDir } from "../../tools/buildDirs";
 
 /** Basename-matching files under root, for a path that does not resolve: "repos.csv exists at repos.csv". */
 const SKIP_WALK = new Set(["node_modules", "target", "build", "dist", "out", "bin", "obj", "__pycache__", "coverage"]);
@@ -25,7 +26,7 @@ export function sameNameFiles(root: string, base: string, cap = 3, budget = 5000
 		for (const e of entries) {
 			seen++;
 			if (found.length >= cap) return;
-			if (e.name.startsWith(".") || SKIP_WALK.has(e.name)) continue;
+			if (e.name.startsWith(".") || skipsDir(SKIP_WALK, e.name, dir, root)) continue;
 			const full = path.join(dir, e.name);
 			if (e.isDirectory()) walk(full, depth + 1);
 			else if (e.name === base) found.push(path.relative(root, full).split(path.sep).join("/"));

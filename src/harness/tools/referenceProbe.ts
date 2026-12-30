@@ -9,6 +9,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import type { ReferenceProbe } from "../core/policies/references";
+import { skipsDir } from "../../tools/buildDirs";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "target", "build", "dist", "out", ".kronyx", ".gradle", ".idea", ".venv", "__pycache__"]);
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -36,7 +37,7 @@ export function createFsReferenceProbe(root: string): ReferenceProbe {
 					if (scanned >= MAX_FILES) return;
 					const abs = path.join(dir, entry.name);
 					if (entry.isDirectory()) {
-						if (!SKIP_DIRS.has(entry.name)) await walk(abs);
+						if (!skipsDir(SKIP_DIRS, entry.name, dir, root)) await walk(abs);
 						continue;
 					}
 					if (!entry.isFile()) continue;

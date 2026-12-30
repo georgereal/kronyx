@@ -109,11 +109,11 @@ function checkTraits(profile: string, raw: unknown): BehaviorTraits {
 		if (!t.thinking || typeof t.thinking !== "object" || Array.isArray(t.thinking)) fail(profile, "thinking must be an object");
 		const th = t.thinking as Record<string, unknown>;
 		for (const [k, v] of Object.entries(th)) {
-			if (k === "planOutputTokens") {
-				if (!Number.isInteger(v) || (v as number) < 256) fail(profile, "thinking.planOutputTokens must be an integer of at least 256");
+			if (k === "planOutputTokens" || k === "stuckOutputTokens") {
+				if (!Number.isInteger(v) || (v as number) < 256) fail(profile, `thinking.${k} must be an integer of at least 256`);
 				continue;
 			}
-			if (!["plan", "firstWrite", "afterEmpty", "default"].includes(k)) fail(profile, `unknown thinking phase ${k}`);
+			if (!["plan", "firstWrite", "afterEmpty", "default", "stuck"].includes(k)) fail(profile, `unknown thinking phase ${k}`);
 			if (!EFFORTS.includes(v as string)) fail(profile, `thinking.${k} must be one of ${EFFORTS.join(", ")}`);
 		}
 		out.thinking = th as BehaviorTraits["thinking"];

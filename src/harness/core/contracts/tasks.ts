@@ -4,7 +4,7 @@
  * every provider — profiles change behavior, never this format.
  */
 
-import { expectArray, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
+import { expectArray, expectInteger, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
 import { isVerificationCommand } from "../../tools/verification";
 
 export const TASK_STATUSES = ["pending", "in_progress", "blocked", "done", "stale"] as const;
@@ -22,6 +22,8 @@ export interface StepSignal {
 	path?: string;
 }
 
+export type LiteralSource = "derived" | "request" | "proposal";
+
 /** How the harness tells a requirement is met (PLAN-026). `run`: the harness runs the command itself and
  *  checks its output contains every `expect` string and its exit is zero (or non-zero when `exit` says so).
  *  `test`: a test with that name exists in that file and the latest test run after the latest source edit
@@ -32,7 +34,10 @@ export type CompletionCheck =
 			kind: "run";
 			command: string;
 			expect: string[];
+			/** Parallel to expect. Only harness-produced task events may persist these. */
+			sources?: LiteralSource[];
 			exit?: "zero" | "nonzero";
+			exitCode?: number;
 			/** Harness-set only: any one of `expect` is enough. For "a clear error" the request leaves the wording open: the
 			 *  message may name the file, its extension, or the ones that are supported (csv-input run, 2026-12-27: "Unsupported
 			 *  file format. Only .csv and .xlsx are supported." failed a check for "txt" for 14 turns). */
@@ -46,7 +51,10 @@ export type CompletionCheck =
 			 *  in any wording (`repos_dupes.csv line 3: not-a-size`, `repos_dupes.csv:3:not-a-size`). The request asks
 			 *  for "a message naming the file, the line number and the bad value", not for the words "line 3" (nemotron
 			 *  adv-v10-plan-r31 T11–T25 reworded a right message to match that literal). */
-			message?: { has: string[]; number: number };
+			message?: { has: string[]; number: number; count?: boolean; stderr?: boolean };
+			/** Harness-computed only: the lines that belong on stdout, set when the request sends its messages to stderr and
+			 *  so tells the two apart (nemotron adv-focus-r32: the summary went to stderr and its requirement read met). */
+			stdout?: string[];
 			/** Harness-set only: the requirement this check was made for. It judges that requirement (and `done`) only,
 			 *  so a task covering r1–r6 does not report r3's "line 3" as the reason r1 is not met (r25). */
 			for?: string;
@@ -54,7 +62,7 @@ export type CompletionCheck =
 	| { kind: "test"; file: string; name: string }
 	| { kind: "build"; command: string };
 
-export function parseCompletionCheck(value: unknown, path: string): CompletionCheck {
+export function parseCompletionCheck(value: unknown, path: string, durable = false): CompletionCheck {
 	const o = expectObject(value, path);
 	const kind = expectOneOf(o.kind, ["run", "test", "build"] as const, `${path}.kind`);
 	if (kind === "build") return { kind, command: expectString(o.command, `${path}.command`) };
@@ -69,11 +77,21 @@ export function parseCompletionCheck(value: unknown, path: string): CompletionCh
 	// A run check with nothing to look for in the output is a build check: the command must pass. Rejecting it threw away
 	// a whole eight-task plan over one such check (nemotron adv-v9-r1 T6), and the next plan dropped every check.
 	if (!expect.length) return { kind: "build", command: expectString(o.command, `${path}.command`) };
-	const exit = o.exit === undefined ? undefined : expectOneOf(o.exit, ["zero", "nonzero"] as const, `${path}.exit`);
+	const exitCode = o.exitCode == null ? undefined : expectInteger(o.exitCode, path + ".exitCode");
+	if (exitCode !== undefined && exitCode > 255) throw new SchemaError(path + ".exitCode must be 0 through 255");
+	const exit = exitCode !== undefined ? (exitCode === 0 ? "zero" : "nonzero") : o.exit === undefined ? undefined : expectOneOf(o.exit, ["zero", "nonzero"] as const, `${path}.exit`);
 	const lines = o.lines === undefined || o.lines === null ? undefined : expectStringArray(o.lines, `${path}.lines`);
 	const rows = o.rows === undefined || o.rows === null ? undefined : expectStringArray(o.rows, `${path}.rows`);
+	const stdout = durable && Array.isArray(o.stdout) ? expectStringArray(o.stdout, `${path}.stdout`) : undefined;
 	const forReq = typeof o.for === "string" && o.for.trim() ? o.for.trim() : undefined;
-	return { kind, command: expectString(o.command, `${path}.command`), expect, ...(exit ? { exit } : {}), ...(o.any === true ? { any: true } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
+	const message = durable && o.message != null ? expectObject(o.message, `${path}.message`) : undefined;
+	const sources = durable && Array.isArray(o.sources) && o.sources.length === expect.length
+		? o.sources.map((v) => expectOneOf(v, ["derived", "request", "proposal"] as const, `${path}.sources`)) : undefined;
+	return { kind, command: expectString(o.command, `${path}.command`), expect,
+		...(exitCode === undefined ? {} : { exitCode }),
+		...(message ? { message: { has: expectStringArray(message.has, `${path}.message.has`), number: expectInteger(message.number, `${path}.message.number`), ...(message.count === true ? { count: true } : {}), ...(message.stderr === true ? { stderr: true } : {}) } } : {}),
+		...(stdout?.length ? { stdout } : {}),
+		...(sources ? { sources } : {}), ...(exit ? { exit } : {}), ...(o.any === true ? { any: true } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
 }
 
 export interface Step {
@@ -103,6 +121,8 @@ export interface Task {
 	adoptedFrom?: string;
 	/** Log seq at which the task last went in_progress — the calls that prove its steps finished after this. */
 	startedSeq?: number;
+	/** Log seq at which the task last closed as done. Kept when it is reopened: the history before it stays shortened. */
+	doneSeq?: number;
 	/** Seq the task entered the board — proof done while dep-blocked still counts. */
 	createdSeq?: number;
 	/** plan = seeded or model-planned work; divergence = harness-synthesized record of off-plan work the model actually did. Absent means plan (older logs). */
@@ -168,6 +188,6 @@ export function parseTask(value: unknown, path = "task"): Task {
 		...(typeof o.parked === "string" && o.parked ? { parked: o.parked } : {}),
 		...(typeof o.parkedTimes === "number" ? { parkedTimes: o.parkedTimes } : {}),
 		...(typeof o.needs === "string" && o.needs ? { needs: o.needs } : {}),
-		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, `${path}.checks`).map((c, i) => parseCompletionCheck(c, `${path}.checks[${i}]`)) }),
+		...(o.checks === undefined ? {} : { checks: expectArray(o.checks, `${path}.checks`).map((c, i) => parseCompletionCheck(c, `${path}.checks[${i}]`, true)) }),
 	};
 }

@@ -88,7 +88,7 @@ export function createTypeApiTool(root: string, deps: TypeApiDeps = defaultDeps)
 			if (!type) return `${TYPE_API_TOOL}: pass the class name in "type".`;
 			const index = await deps.index(root);
 			if (!index)
-				return `${TYPE_API_TOOL}: no resolved dependency classpath for this workspace (it reads Maven projects via \`mvn dependency:build-classpath\`, offline). For a type already used in code, use get_symbol_context at a usage site.`;
+				return `${TYPE_API_TOOL}: no resolved dependency classpath for this workspace (it reads Maven and Gradle projects, offline). For a type already used in code, use get_symbol_context at a usage site.`;
 			const { fqcn, candidates } = resolveType(index, type);
 			if (!fqcn) {
 				if (candidates.length && (index.bySimple.get(type.slice(type.lastIndexOf(".") + 1))?.length ?? 0) > 1)

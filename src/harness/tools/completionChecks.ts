@@ -12,6 +12,8 @@ import * as path from "node:path";
 import type { CompletionCheck, Task } from "../core/contracts";
 import { checksStatus, type CheckRun, provesFail, provesPass } from "./requirements";
 import { asksForTests, runsTests } from "./requirementCheck";
+import { testFilter } from "./testScope";
+import { outputMatcher } from "../verification/output";
 import { languageOf } from "../../languages";
 
 export type CheckStatus = "met" | "unmet" | "open";
@@ -22,6 +24,9 @@ export interface CheckVerdict {
 }
 
 export interface CheckContext {
+	/** Present only when the host opts into independent evidence. */
+	trustedTest?(requirement: string, file: string, name: string): boolean;
+	independent?(requirement: string): (CheckVerdict & { exitCode?: number })[];
 	/** Build/test runs of this run, in log order. */
 	runs: readonly CheckRun[];
 	/** Seq of the run's latest source edit (-1 when none). */
@@ -30,8 +35,11 @@ export interface CheckContext {
 	readFile(rel: string): string | undefined;
 	/** Whether this run wrote any test file; undefined when the caller cannot say. */
 	testsWritten?: boolean;
+	/** Tests this run wrote that start the program and assert an exact exit code, for the requirement they are about.
+	 *  Absent when the language cannot tell, or when only independent evidence counts. */
+	exitTests?(requirement: string): { file: string; name: string; code: number }[];
 	/** The harness's latest result for a task's `run` check. */
-	runResult(taskId: string, index: number): { seq: number; ok: boolean; detail: string } | undefined;
+	runResult(taskId: string, index: number): { seq: number; ok: boolean; detail: string; exitCode?: number } | undefined;
 }
 
 /** A requirement whose text names a check command (r7 "mvn -q compile succeeds and mvn test passes") is about
@@ -65,18 +73,20 @@ export function exercisesRequirement(check: CompletionCheck, text: string): bool
 
 /** Whether one output line names every piece of `m.has` and the number `m.number` as a whole number (outside the
  *  pieces themselves, so a file name's own digits do not count). */
-export function messageShown(m: { has: string[]; number: number }, output: string): boolean {
+export function messageShown(m: { has: string[]; number: number; count?: boolean }, output: string): boolean {
 	return output.split("\n").some((line) => {
 		const low = line.toLowerCase();
 		if (!m.has.every((h) => low.includes(h.toLowerCase()))) return false;
 		let rest = low;
 		for (const h of m.has) rest = rest.split(h.toLowerCase()).join(" ");
+		// A second number may be a total or a row number. Do not certify an ambiguous count.
+		if (m.count) return rest.match(/[-+]?\d+(?:\.\d+)?/g)?.join(" ") === String(m.number);
 		return new RegExp(`(?<![\\d.])${m.number}(?![\\d.])`).test(rest);
 	});
 }
 
-export function describeMessage(m: { has: string[]; number: number }): string {
-	return `one line naming ${m.has.map((h) => `"${h}"`).join(" and ")} and line number ${m.number}`;
+export function describeMessage(m: { has: string[]; number: number; count?: boolean }): string {
+	return `one line naming ${m.has.map((h) => `"${h}"`).join(" and ")} and ${m.count ? "count" : "line number"} ${m.number}`;
 }
 
 export function describeCheck(check: CompletionCheck): string {
@@ -86,21 +96,21 @@ export function describeCheck(check: CompletionCheck): string {
 	return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} showing ${[...check.expect.map((e) => `"${e}"`), ...(check.message ? [describeMessage(check.message)] : [])].join(", ")}`;
 }
 
-const norm = (s: string) => s.replace(/\s+/g, " ").toLowerCase();
-
 /** Whether a run of a `run` check met its expectation: the exit it asked for, and every expected piece of
- *  output (case and spacing ignored). */
-export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>, ok: boolean, output: string): { ok: boolean; reason: string } {
-	const exitOk = check.exit === "nonzero" ? !ok : ok;
-	const text = norm(output);
-	const found = check.expect.filter((e) => text.includes(norm(e)));
+ *  output (text ignores case and spacing, complete JSON documents preserve values and array order). */
+export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>, ok: boolean, output: string, exitCode?: number, stderr?: string): { ok: boolean; reason: string } {
+	const observed = Number.isInteger(exitCode) && exitCode! >= 0 && ok === (exitCode === 0);
+	const exitOk = check.exitCode !== undefined ? observed && check.exitCode === exitCode
+		: check.exit === "nonzero" ? observed && !ok : ok && (exitCode === undefined || exitCode === 0);
+	const found = check.expect.filter(outputMatcher(output));
 	const missing = check.any ? [] : check.expect.filter((e) => !found.includes(e));
 	const unclear = !!check.any && !found.length;
 	const noMessage = check.message && !messageShown(check.message, output) ? describeMessage(check.message) : "";
-	const exact = [...(check.lines?.length ? linesOutcome(check.lines, check.rows ?? [], output) : []), ...optionsReadAsInput(check.command, output)];
+	const exact = [...(check.lines?.length ? linesOutcome(check.lines, check.rows ?? [], output) : []), ...optionsReadAsInput(check.command, output), ...wrongStream(check, output, stderr)];
 	if (exitOk && !missing.length && !noMessage && !unclear && !exact.length) return { ok: true, reason: "output and exit as expected" };
 	const parts = [
-		exitOk ? "" : check.exit === "nonzero" ? "it exited 0, expected a failure exit" : "it failed (non-zero exit)",
+		exitOk ? "" : check.exitCode !== undefined ? `expected exit ${check.exitCode}, got ${observed ? exitCode : "no verified exit status"}`
+			: check.exit === "nonzero" && !observed && !ok ? "no verified program exit status" : check.exit === "nonzero" ? "it exited 0, expected a failure exit" : "it failed (non-zero exit)",
 		missing.length || noMessage ? `output lacks ${[missing.map((m) => `"${m}"`).join(", "), noMessage].filter(Boolean).join(", and ")}` : "",
 		unclear ? "it prints no error saying what is wrong with the file (its name, its extension or the supported ones; any wording)" : "",
 		...exact,
@@ -121,6 +131,38 @@ export function optionsReadAsInput(command: string, output: string): string[] {
 	return bad.length ? [`it read ${bad.map((b) => `\`${b}\``).join(" and ")} as input file${bad.length === 1 ? "" : "s"} (the output reports ${bad.length === 1 ? "it" : "them"} as a file it could not use)`] : [];
 }
 
+/** The output's lines by stream. Undefined when the host gave only both together, or the command joins them itself. */
+export function byStream(command: string, output: string, stderr?: string): { stdout: string[]; stderr: string[] } | undefined {
+	if (stderr === undefined || /2>&1|&>|\|&/.test(command.replace(/\s+2>&1\s*$/, ""))) return undefined;
+	const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean);
+	const err = lines(stderr);
+	const left = new Map<string, number>();
+	for (const l of err) left.set(l, (left.get(l) ?? 0) + 1);
+	const all = lines(output);
+	// stderr comes last in the joined output, so a line that is on both is counted off from the end.
+	const out = all.reverse().filter((l) => { const n = left.get(l) ?? 0; if (n) left.set(l, n - 1); return !n; }).reverse();
+	return { stdout: out, stderr: err };
+}
+
+/** Lines the request wants on one stream that came only on the other (nemotron adv-focus-r32: the summary was printed with
+ *  System.err, the check read both streams as one, and its requirement stayed met to the end of a run that failed on it). */
+export function wrongStream(check: Extract<CompletionCheck, { kind: "run" }>, output: string, stderr?: string): string[] {
+	const by = byStream(check.command, output, stderr);
+	if (!by) return [];
+	const norm = (l: string) => l.replace(/\s+/g, " ").trim().toLowerCase();
+	const out = new Set(by.stdout.map(norm));
+	const err = new Set(by.stderr.map(norm));
+	// Only what this check looks for: a line taken off its expectations since is another check's.
+	const own = (check.stdout ?? []).filter((l) => check.expect.includes(l) || check.lines?.includes(l));
+	const misplaced = [...new Set(own)].filter((l) => !out.has(norm(l)) && err.has(norm(l)));
+	const m = check.message;
+	const said = m?.stderr && !messageShown(m, by.stderr.join("\n")) ? by.stdout.find((l) => messageShown(m, l)) : undefined;
+	return [
+		...(misplaced.length ? [`printed on stderr, and it belongs on stdout: ${misplaced.slice(0, 3).map((x) => `"${x}"`).join(", ")}`] : []),
+		...(said ? [`printed on stdout, and the request sends it to stderr: "${said}"`] : []),
+	];
+}
+
 /** What departs from the exact lines a harness-computed check expects: a line printed with something more (`524288.0`
  *  for `524288`), a line printed more often than once each (a header before every row), lines out of order, and a row
  *  the run should not print (a skipped row as `0 B`). Lines are compared trimmed; stderr lines that start with no input
@@ -131,23 +173,59 @@ export function linesOutcome(lines: readonly string[], rows: readonly string[], 
 	const want = new Map<string, number>();
 	for (const l of lines) want.set(l, (want.get(l) ?? 0) + 1);
 	const near: string[] = [];
+	// A short line such as "3" occurs in others: that does not make it printed.
+	const inside: string[] = [];
 	for (const [l, n] of want) {
 		const got = out.filter((x) => x === l).length;
 		if (got > n) problems.push(`"${l}" printed ${got} times, expected ${n === 1 ? "once" : `${n} times`}`);
 		if (got === 0) {
 			const close = out.find((x) => x.startsWith(l) || (l.length > 8 && x.includes(l)));
 			if (close) near.push(`"${close}" where the line is "${l}"`);
+			else if (output.includes(l)) inside.push(`"${l}"`);
 		}
 	}
 	if (near.length) problems.push(`printed ${near.slice(0, 3).join("; ")}`);
+	if (inside.length) problems.push(`printed no line that is only ${inside.slice(0, 3).join(" or ")}`);
 	const extra = out.filter((x) => !want.has(x) && rows.some((r) => x.startsWith(r)) && !near.some((n) => n.startsWith(`"${x}"`)));
-	if (extra.length) problems.push(`printed ${extra.length === 1 ? "a row" : `${extra.length} rows`} it should not: ${extra.slice(0, 3).map((x) => `"${x}"`).join(", ")}`);
+	if (extra.length) problems.push(`printed ${extra.length === 1 ? "a line" : `${extra.length} lines`} it should not: ${extra.slice(0, 3).map((x) => `"${x}"`).join(", ")}`);
 	// Order: the expected lines that did print, in the order they printed.
 	const seen = out.filter((x) => want.has(x));
 	const firsts = [...new Set(seen)];
 	const expectedOrder = [...new Set(lines)].filter((l) => firsts.includes(l));
 	if (!problems.length && firsts.join("\n") !== expectedOrder.join("\n")) problems.push(`lines out of order: printed ${firsts.slice(0, 4).map((x) => `"${x}"`).join(", ")}; expected ${expectedOrder.slice(0, 4).map((x) => `"${x}"`).join(", ")}`);
+	else if (problems.length && rows.length) {
+		// Also when a row printed wrong: its place is known by how it starts (nemotron adv-focus-r31 T13-T24: the rows came out
+		// sorted, one of them had a wrong size, and only the size was named).
+		const row = (l: string) => rows.filter((r) => l.startsWith(r)).sort((a, b) => b.length - a.length)[0];
+		const order = (ls: readonly string[]) => [...new Set(ls.map(row).filter((r): r is string => !!r))];
+		const printed = order(out);
+		const wanted = order(lines);
+		const both = printed.filter((r) => wanted.includes(r));
+		const right = wanted.filter((r) => both.includes(r));
+		if (both.length > 1 && both.join("\n") !== right.join("\n")) problems.push(`lines out of order: printed ${both.slice(0, 4).map((x) => `"${x}"`).join(", ")}; expected ${right.slice(0, 4).map((x) => `"${x}"`).join(", ")}`);
+	}
 	return problems;
+}
+
+/** The quoted texts a reason says the output lacks, without what the same reason goes on to say was printed. */
+export function lackedIn(reason: string): string {
+	return /(?:^|; )output lacks (.*?)(?=; (?:printed |lines out of order|it (?:read|prints|exited|failed) |"(?:[^"\\]|\\.)*" printed \d)|$)/.exec(reason)?.[1] ?? "";
+}
+
+const wordsOf = (name: string): string[] => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[\s_]+/).filter((w) => w && !/^(?:test|tests|should)$/.test(w));
+
+/** The test in `source` a check means: the one with that name, else the one whose name says the same and more, word for
+ *  word (`sortBySize` is `sortBySizeAcrossCsvs`). A plan names its tests before they are written (nemotron adv-focus-r36:
+ *  four green tests were not counted for their longer names, and four turns went by on that). */
+export function testNamed(file: string, source: string, name: string): string | undefined {
+	const bare = name.replace(/^.*[#.]/, "").replace(/\(\)$/, "");
+	const tests = languageOf(file)?.tests?.names(source);
+	if (!tests) return hasTest(file, source, name) ? bare : undefined;
+	if (tests.includes(bare)) return bare;
+	const wanted = wordsOf(bare);
+	const same = (a: string, b: string) => a === b || (a.length >= 4 && b.startsWith(a) && b.length - a.length <= 3) || (b.length >= 4 && a.startsWith(b) && a.length - b.length <= 3);
+	const fits = tests.filter((t) => { const has = wordsOf(t); let at = 0; return wanted.length > 0 && wanted.every((w) => { while (at < has.length && !same(w, has[at]!)) at++; return at++ < has.length; }); });
+	return fits.sort((a, b) => a.length - b.length)[0];
 }
 
 /** Whether `name` is a test in `source`: one its language finds, else the name anywhere in the file. */
@@ -158,11 +236,6 @@ export function hasTest(file: string, source: string, name: string): boolean {
 	const bare = name.replace(/^.*[#.]/, "").replace(/\(\)$/, "");
 	if (tests) return tests.includes(bare);
 	return new RegExp(`\\b${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(source);
-}
-
-/** A test run's filter (`-Dtest=X`, `--tests X`, `-k X`) when it has one. */
-function testFilter(command: string): string | undefined {
-	return /-Dtest=(\S+)|--tests[=\s](\S+)|\s-k\s+(\S+)|\s-t\s+(\S+)/.exec(command)?.slice(1).find(Boolean)?.replace(/^["']|["']$/g, "");
 }
 
 export function judgeCheck(task: Pick<Task, "id">, index: number, check: CompletionCheck, ctx: CheckContext): CheckVerdict {
@@ -179,15 +252,20 @@ export function judgeCheck(task: Pick<Task, "id">, index: number, check: Complet
 	const source = ctx.readFile(check.file);
 	if (source === undefined) return { status: "open", reason: `${check.file} does not exist yet` };
 	const any = check.name === "*";
-	if (!hasTest(check.file, source, check.name)) return { status: "open", reason: any ? `${check.file} has no tests yet` : `${check.file} has no test named ${check.name}` };
+	const found = any ? undefined : testNamed(check.file, source, check.name);
+	if (any ? !hasTest(check.file, source, check.name) : !found) {
+		const has = any ? [] : (languageOf(check.file)?.tests?.names(source) ?? []);
+		return { status: "open", reason: any ? `${check.file} has no tests yet` : `${check.file} has no test named ${check.name.replace(/^.*[#.]/, "")}${has.length ? ` (its tests: ${has.slice(0, 8).join(", ")}${has.length > 8 ? ", …" : ""})` : ""}` };
+	}
 	const stem = check.file.replace(/^.*\//, "").replace(/\.\w+$/, "");
-	const bare = any ? stem : check.name.replace(/^.*[#.]/, "");
+	const bare = any ? stem : found!;
 	const covering = ctx.runs.filter((r) => r.seq > ctx.lastEditSeq && runsTests(r.command) && (() => {
 		const f = testFilter(r.command);
-		return !f || f.includes(stem) || f.includes(bare);
+		// `FooTest#sorts` ran one test of the file, not the others in it.
+		return !f || f.split(",").some((p) => p.includes(bare) || (p.includes(stem) && (any || !new RegExp(`${stem}[#.]\\w`).test(p))));
 	})());
 	const latest = covering.at(-1);
-	const label = any ? `the tests in ${check.file}` : check.name;
+	const label = any ? `the tests in ${check.file}` : found!;
 	if (!latest) return { status: "open", reason: `${label} not run since the latest edit` };
 	const named = latest.output.split("\n").find((l) => l.includes(bare) && /FAIL|ERROR|✕|×|AssertionFailed|expected/i.test(l));
 	if (named && provesFail(latest)) return { status: "unmet", reason: `${label} failed: ${named.trim().slice(0, 240)}` };
@@ -201,6 +279,16 @@ export function judgeCheck(task: Pick<Task, "id">, index: number, check: Complet
 export interface RequirementVerdict extends CheckVerdict {
 	/** Per check, for the stop note: what it asks and where it stands. */
 	checks: Array<{ taskId: string; check: CompletionCheck; verdict: CheckVerdict }>;
+}
+
+/** Numeric conditional exits are separate observations. An unspecified
+ * nonzero status, a setup failure or an old result cannot prove a branch. */
+export function conditionalExits(text: string): number[] {
+	const codes = new Set<number>();
+	for (const clause of text.matchAll(/\bexit(?:s| code| status)?\s+(\d{1,3})\s+(?:if|when)\b[^.\n]*?(?:,|;|\band\b|\bor\b)\s*(?:otherwise\s+|(?:exit\s+)?)?(\d{1,3})\s+(?:if|when|otherwise)\b/gi)) {
+		for (const n of clause.slice(1)) if (Number(n) <= 255) codes.add(Number(n));
+	}
+	return codes.size > 1 ? [...codes] : [];
 }
 
 /** A requirement's status from the checks of the live tasks that cover it, plus the check commands its own
@@ -225,6 +313,7 @@ export function judgeRequirement(
 	// only build checks judge it (a task covering r1 and r7 must not fail r7 on r1's run check).
 	const behavior = isBehaviorRequirement(req);
 	const own = hasOwnCheck(covering, req.id);
+	const missingExits = new Set(conditionalExits(req.text ?? ""));
 	for (const t of covering) (t.checks ?? []).forEach((check, i) => {
 		if (!behavior && req.id !== "done" && check.kind !== "build") return;
 		// A check made for another requirement judges that one only.
@@ -233,7 +322,12 @@ export function judgeRequirement(
 		if (check.kind === "build" && checks.some((c) => c.check.kind === "build" && c.check.command === check.command)) return;
 		// A run check that never uses this requirement's flags or quoted output does not show it.
 		if (behavior && req.text && !exercisesRequirement(check, req.text)) return;
-		checks.push({ taskId: t.id, check, verdict: judgeCheck(t, i, check, ctx) });
+		const verdict = judgeCheck(t, i, check, ctx);
+		if (missingExits.size && check.kind === "run" && verdict.status === "met") {
+			const observed = ctx.runResult(t.id, i)?.exitCode;
+			if (observed !== undefined && observed === (check.exitCode ?? (check.exit !== "nonzero" ? 0 : undefined))) missingExits.delete(observed);
+		}
+		checks.push({ taskId: t.id, check, verdict });
 	});
 	if (req.id === "done") {
 		const waiting = [...(others ?? new Map()).entries()].filter(([id, s]) => id !== "done" && s !== "met").map(([id]) => id);
@@ -246,6 +340,12 @@ export function judgeRequirement(
 		const f = requirementFeatures(req.text);
 		return { status: "open", reason: `no check uses ${[...f.flags, ...f.literals.map((l) => `"${l}"`)].join(" or ")}: add a run check whose command passes it (or whose output must show it)`, checks };
 	}
+	const independent = ctx.independent?.(req.id) ?? [];
+	for (const result of independent) if (result.status === "met" && result.exitCode !== undefined) missingExits.delete(result.exitCode);
+	const failed = independent.find(v => v.status === "unmet");
+	if (failed) return { ...failed, checks };
+	const unavailable = independent.find(v => v.status === "open");
+	if (unavailable) return { ...unavailable, checks };
 	if (!checks.length) return { status: "open", reason: covering.length ? `the task covering it (${covering.map((t) => t.id).join(", ")}) has no check` : "no task covers it with a check", checks };
 	if (isBehaviorRequirement(req) && !checks.some((c) => c.check.kind !== "build")) {
 		return { status: "open", reason: "only a build check covers it, and a passing build does not show this behavior: add a run or test check", checks };
@@ -254,6 +354,38 @@ export function judgeRequirement(
 	if (unmet.length) return { status: "unmet", reason: unmet.map((c) => c.verdict.reason).join("; "), checks };
 	const open = checks.filter((c) => c.verdict.status === "open");
 	if (open.length) return { status: "open", reason: open.map((c) => c.verdict.reason).join("; "), checks };
+	// No project input may reach a branch at all. A test the run wrote that makes such an input, starts the program and
+	// asserts the code shows it, once it has passed on the current code.
+	const byTest: string[] = [];
+	if (missingExits.size && ctx.exitTests) {
+		const waiting: string[] = [];
+		const tests = ctx.exitTests(req.id);
+		for (const code of [...missingExits]) {
+			const judged = tests.filter((t) => t.code === code).map((t) => {
+				const check: CompletionCheck = { kind: "test", file: t.file, name: t.name };
+				return { check, name: t.name, verdict: judgeCheck({ id: "" }, -1, check, ctx) };
+			});
+			const best = judged.find((j) => j.verdict.status === "met") ?? judged[0];
+			if (!best) continue;
+			missingExits.delete(code);
+			// A red test leaves the branch unproven; whether the test or the program is wrong is not known here.
+			const status = best.verdict.status === "met" ? "met" : "open";
+			checks.push({ taskId: "", check: best.check, verdict: { ...best.verdict, status } });
+			if (status === "met") byTest.push(`exit ${code} by ${best.name}, a test written in this run`);
+			else waiting.push(`exit ${code} is checked by a test that has not passed yet: ${best.verdict.reason}`);
+		}
+		if (!missingExits.size && waiting.length) return { status: "open", reason: waiting.join("; "), checks };
+	}
+	if (missingExits.size) return { status: "open", reason: `Missing evidence for conditional exit ${[...missingExits].join(", ")}. ${ctx.exitTests ? "A run on a project input shows it, or a test written in this run that starts the program and asserts that exit code." : "Identify an existing project input and check its exact exit status."}`, checks };
+	// Adding tests is itself verifiable work, but those same tests cannot
+	// independently establish the behavior of the implementation under test.
+	if (behavior && ctx.trustedTest && !independent.length && !asksForTests(req.text ?? "")) {
+		const trusted = checks.some(({ check }) => check.kind === "test"
+			? ctx.trustedTest!(req.id, check.file, check.name)
+			: check.kind === "run" && check.sources?.includes("derived") && !check.any);
+		if (!trusted) return { status: "open", reason: "Missing independent evidence. A matching proposed or quoted value alone cannot verify this behavior.", checks };
+	}
+	if (byTest.length) return { status: "met", reason: `the checks passed after the latest edit, ${byTest.join(", ")}`, checks };
 	return { status: "met", reason: checks.length === 1 ? checks[0]!.verdict.reason : `all ${checks.length} checks passed after the latest edit`, checks };
 }
 

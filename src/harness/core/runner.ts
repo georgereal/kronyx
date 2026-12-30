@@ -61,11 +61,13 @@ export interface HarnessRunDeps {
 	/** Workspace root — enables intake path normalization so absolute and
 	 *  relative spellings of the same file key identically everywhere. */
 	workspaceRoot?: string;
+	secretValues?: () => Iterable<string>;
 	/** Opt-in unattended question answering (eval jobs): a would-be "question"
 	 *  pause gets an injected user.input answer instead. Absent → pause. */
 	answerQuestion?: (question: string) => Promise<string | undefined>;
 	tools: ToolPort;
 	verifier?: VerifierPort;
+	independent?: import("../verification/independent").IndependentHost;
 	/** Post-edit compile check forwarded to the loop (see HarnessDeps.postEditCheck). */
 	postEditCheck?: () => Promise<{ ok: boolean; output: string; command?: string; purged?: number } | undefined>;
 	/** Java source check forwarded to the loop (see HarnessDeps.inspectSources). */
@@ -539,15 +541,25 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 		case "java.findings":
 			// Silent when it found nothing, like a passing build.
 			return e.findings.length ? [{ type: "harness-step", kind: "hints", title: `Checked the Java code: ${e.findings.length} finding${e.findings.length === 1 ? "" : "s"}`, detail: e.findings.map(renderFinding).join("\n") }] : [];
+		case "design.shared":
+			return e.status === "waived" ? [] : [{ type: "harness-step", kind: "check", title: `Looked for the plan's shared method \`${e.signature}\`${{ ok: ": the program uses it", missing: ": not written yet", private: ": the program cannot reach it", unused: ": the program does not call it" }[e.status]}`, ok: e.status === "ok" }];
 		case "example.result":
 			return [{ type: "harness-step", kind: "example", title: `Ran the request's example: \`${shortCommand(e.command)}\``, ok: e.ok, detail: `$ ${e.command}\n${e.output}` }];
+		case "verification.observed":
+			return [{ type: "harness-step", kind: "check", title: `Independent ${e.domain} check ${e.id} for ${e.requirement}`, ...(e.status === "open" ? {} : { ok: e.status === "met" }), detail: e.reason }];
 		case "check.result":
 			// A task that has not come up yet is not failing, it is not written: its red checks filled the chat after every
 			// edit (user review of adv-focus-r9, r10: "it seems like all round work and failures").
 			if (notYet(st, e.taskId)) return [];
 			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
+		case "options.probe":
+			return [{ type: "harness-step", kind: "check", title: `Ran it without ${e.options.map((o) => `\`${o}\``).join(", ")}: the output is the same${e.first?.differs ? "; with the options first it is not" : ""}`, ok: false, detail: `$ ${e.command}` }];
+		case "test.probe":
+			return [{ type: "harness-step", kind: "check", title: `Ran the program the way ${e.test} does: \`${shortCommand(e.command)}\``, ok: !e.nameless && e.exitCode === 0, detail: `$ ${e.command}\n${e.output}` }];
+		case "test.record":
+			return e.runs.length ? [{ type: "harness-step", kind: "check", title: `Ran ${e.test} again and recorded the program it starts`, ok: false, detail: e.runs.map((r) => `$ ${r.args.join(" ")}\n${r.stdout}${r.stderr ? `\nstderr:\n${r.stderr}` : ""}`).join("\n\n") }] : [];
 		case "value.probe":
-			return [{ type: "harness-step", kind: "check", title: `Checked \`${e.method}\` on the right value: ${e.right ? "it is right" : "it gives the wrong value"}`, ok: e.right, detail: `${e.method}(${e.input}) returned ${e.returned}; ${e.expected} belongs there` }];
+			return [{ type: "harness-step", kind: "check", title: `Checked \`${e.method}\` on the right value: ${e.right ? "it is right" : "it gives the wrong value"}`, ok: e.right, detail: `${e.method}(${e.input}) returned ${e.returned}; ${e.expected} belongs there${e.why ? `. ${e.why}` : ""}` }];
 		case "probe.result": {
 			const first = e.probe.inputs[0];
 			return [{ type: "harness-step", kind: "check", title: `Traced where the rows are dropped: ${e.probe.path.split("/").pop()} line ${e.probe.gateLine}`, ...(first?.kept !== undefined ? { ok: first.kept } : {}), detail: e.probe.inputs.map((i) => `${e.probe.method}(${JSON.stringify(i.value)}) returned ${i.returned ?? "nothing"}`).join("\n") }];
@@ -679,9 +691,11 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		...(deps.pace ? { pace: deps.pace } : {}),
 		...(deps.specFiles?.length ? { specFiles: deps.specFiles } : {}),
 		...(deps.workspaceRoot ? { workspaceRoot: deps.workspaceRoot } : {}),
+		secretValues: deps.secretValues,
 		...(deps.answerQuestion ? { answerQuestion: deps.answerQuestion } : {}),
 		tools: deps.tools,
 		verifier: deps.verifier,
+		independent: deps.independent,
 		...(deps.postEditCheck ? { postEditCheck: deps.postEditCheck } : {}),
 		...(deps.inspectSources ? { inspectSources: deps.inspectSources } : {}),
 		limits: deps.limits,

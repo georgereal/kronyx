@@ -3,7 +3,8 @@ import { HarnessLoop } from "../../src/harness/core/loop";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { commandServesAcceptance } from "../../src/harness/core/taskLedger";
 import { resolveBehaviorProfile } from "../../src/harness/behaviors";
-import { buildMemoryNote, factsNote } from "../../src/context/adapters/harnessProjection";
+import { buildHarnessContextProjection, buildMemoryNote, factsNote } from "../../src/context/adapters/harnessProjection";
+import { project } from "../../src/harness/core/projections";
 import type { ModelPort, ToolCall, ToolPort, ToolResult, ToolSpec } from "../../src/harness/core/contracts";
 import type { SessionEvent } from "../../src/harness/core/contracts";
 
@@ -143,19 +144,22 @@ describe("harness-run acceptance (bookkeeping is facts)", () => {
 			() => ({ ok: false, detail: "exit 1: grep matched new XSSFWorkbook" }),
 		);
 		const note = events.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "acceptance.harness-check") as { text: string } | undefined;
-		expect(note?.text).toMatch(/FAILED —\nexit 1: grep matched new XSSFWorkbook/);
+		expect(note?.text).toMatch(/FAILED; its output is in the check result above/);
+		expect(events.some((e) => e.type === "verifier.result" && (e as { detail?: string }).detail === "exit 1: grep matched new XSSFWorkbook")).toBe(true);
 		expect(events.some((e) => e.type === "task.updated" && (e as { id?: string }).id === "t1" && (e as { to?: string }).to === "done")).toBe(false);
 	});
 
-	it("a failing Maven check quotes the error lines, not the [INFO] head", async () => {
-		const detail = ["failed: mvn compile", ...Array.from({ length: 40 }, (_, i) => `[INFO] Downloading artifact ${i}`), "[ERROR] /ws/src/main/java/com/x/ExcelReader.java:[12,5] cannot find symbol"].join("\n");
+	it("a failing Maven check stands in the request once, whole, without Maven's progress lines", async () => {
+		const detail = ["failed: mvn compile", ...Array.from({ length: 40 }, (_, i) => `[INFO] Downloading from central: https://repo/a/${i}.jar`), "[ERROR] /ws/src/main/java/com/x/ExcelReader.java:[12,5] cannot find symbol"].join("\n");
 		const { events } = await run(
 			[acting(plan(steps)), acting(call("w", "write_file", { path: "src/main/java/com/x/ExcelReader.java", content: "x" })), acting(call("c", "run_command", { command: "mvn compile" })), finish()],
 			() => ({ ok: false, detail }),
 		);
 		const note = events.find((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "acceptance.harness-check") as { text: string } | undefined;
-		expect(note?.text).toMatch(/ExcelReader\.java:\[12,5\] cannot find symbol/);
-		expect(note?.text).not.toMatch(/\[INFO\]/);
+		expect(note?.text).not.toContain("cannot find symbol");
+		const sent = buildHarnessContextProjection(project(events), [], "").messages.filter((m) => m.kind === "system" && m.text.startsWith("Acceptance check for t1")) as { text: string }[];
+		expect(sent.at(-1)!.text).toMatch(/ExcelReader\.java:\[12,5\] cannot find symbol/);
+		expect(sent.at(-1)!.text).not.toMatch(/Downloading/);
 	});
 
 	it("does not run before any mutation (baseline compile proves nothing about the work)", async () => {
@@ -266,7 +270,7 @@ describe("verify-starvation escape", () => {
 		const secondRefusal = events.findIndex((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "e2");
 		expect(checks).toBeGreaterThanOrEqual(1);
 		expect(harnessCheck).toBeGreaterThan(secondRefusal);
-		expect((events[harnessCheck] as { text: string }).text).toMatch(/FAILED —\n.*\[ERROR\] Foo\.java/);
+		expect((events[harnessCheck] as { text: string }).text).toMatch(/FAILED; its output is in the check result above/);
 	});
 });
 

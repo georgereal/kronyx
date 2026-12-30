@@ -66,7 +66,7 @@ describe("in the loop", () => {
 		const ran: Array<{ name: string; input: unknown }> = [];
 		const script = [...calls.map(([name, input], i) => ({ text: "", toolCalls: [{ callId: `c${i}`, name, input }] as ToolCall[] })), { text: "done", toolCalls: [] as ToolCall[] }];
 		const model: ModelPort = { complete: async () => ({ ...(script.shift() ?? { text: "done", toolCalls: [] }), usage: { inputTokens: 10, outputTokens: 1, cachedTokens: 0 } }) };
-		const tools: ToolPort = { specs: () => ["run_command", "write_file"].map((name) => ({ name, description: "", inputSchema: {} })), execute: async (name, input) => { ran.push({ name, input }); return { ok: true, output: "ok" }; } };
+		const tools: ToolPort = { specs: () => ["run_command", "write_file", "edit_file"].map((name) => ({ name, description: "", inputSchema: {} })), execute: async (name, input) => { ran.push({ name, input }); return { ok: true, output: "ok" }; } };
 		const log = new MemoryEventLog(() => 1);
 		await new HarnessLoop({ runId: "r", log, model, tools, verifier: { check: async () => ({ ok: true, detail: "" }) }, workspaceRoot: root }).run("do it");
 		return { ran, said: (await log.read()).flatMap((e) => (e.type === "tool.finished" ? [e.output] : [])) };
@@ -75,6 +75,13 @@ describe("in the loop", () => {
 		const { ran, said } = await run(["run_command", { command: 'cd /w && java x.Main a.csv 2>&1; echo "EXIT: $?"' }]);
 		expect((ran[0]!.input as { command: string }).command).toMatch(/^cd \/w && mvn -q compile .*&& java -cp "target\/classes[:;]\$\(cat target\/cp\.txt\)" x\.Main a\.csv 2>&1; echo/);
 		expect(said[0]).toContain("run with its classpath");
+	});
+	it("an edit without a path goes to the one file that holds its text", async () => {
+		const edit = (old_text: string) => ["edit_file", { edits: [{ old_text, new_text: "x" }] }] as [string, unknown];
+		const { ran, said } = await run(edit("void skips() {"), edit("nowhere at all"));
+		expect(ran.map((r) => (r.input as { path: string }).path)).toEqual(["src/test/java/x/ReaderTest.java"]);
+		expect(said[0]).toMatch(/^ok\nThe call named no file\. Only src\/test\/java\/x\/ReaderTest\.java holds the text/);
+		expect(said[1]).toContain("No file in the workspace holds the text");
 	});
 	it("a command that has its classpath is left as it is", async () => {
 		const command = 'java -cp "target/classes" x.Main a.csv';

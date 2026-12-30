@@ -40,3 +40,7 @@ it("unsalvageable garbage returns undefined", () => {
 it("trailing comma inside a closed root", () => {
 	expect(salvageJson('{"a": 1,}')).toEqual({ a: 1 });
 });
+
+it("reads a text with real line ends and tabs in it", () => {
+	expect(salvageJson('{"path": "A.java", "content": "class A {\n\tint n;\n}"}')).toEqual({ path: "A.java", content: "class A {\n\tint n;\n}" });
+});

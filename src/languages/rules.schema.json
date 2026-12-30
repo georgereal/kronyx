@@ -1,0 +1,626 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"title": "Rules of one tool or library",
+	"description": "See docs/language-rules.md.",
+	"type": "object",
+	"required": [
+		"about"
+	],
+	"additionalProperties": false,
+	"properties": {
+		"$schema": {
+			"type": "string"
+		},
+		"about": {
+			"type": "string",
+			"description": "What this file is for, in one sentence."
+		},
+		"tool": {
+			"$ref": "#/definitions/tool"
+		},
+		"tools": {
+			"type": "array",
+			"items": {
+				"$ref": "#/definitions/tool"
+			}
+		},
+		"server": {
+			"type": "array",
+			"description": "What tells that a program runs until it is stopped, so no check starts it.",
+			"items": {
+				"type": "object",
+				"required": [
+					"starts"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"starts": {
+						"$ref": "#/definitions/pattern",
+						"description": "Looked for in the program's own file."
+					},
+					"library": {
+						"$ref": "#/definitions/pattern",
+						"description": "Looked for among the project's dependencies."
+					}
+				}
+			}
+		},
+		"frame": {
+			"type": "object",
+			"description": "A line of a stack trace.",
+			"required": [
+				"at"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"at": {
+					"$ref": "#/definitions/pattern",
+					"description": "Groups: path, line, name."
+				},
+				"skip": {
+					"$ref": "#/definitions/pattern",
+					"description": "Names that belong to a library."
+				},
+				"last": {
+					"type": "boolean",
+					"description": "The place of the error comes last."
+				}
+			}
+		},
+		"command": {
+			"type": "array",
+			"description": "Said about the whole command. Read first.",
+			"items": {
+				"$ref": "#/definitions/rule"
+			}
+		},
+		"build": {
+			"type": "array",
+			"description": "Said by a build about the code or the tests.",
+			"items": {
+				"$ref": "#/definitions/rule"
+			}
+		},
+		"compile": {
+			"type": "array",
+			"description": "A compiler's own messages.",
+			"items": {
+				"$ref": "#/definitions/rule"
+			}
+		},
+		"compileAndBuild": {
+			"type": "array",
+			"description": "Met by the compiler's reader and by the build's.",
+			"items": {
+				"$ref": "#/definitions/rule"
+			}
+		},
+		"failure": {
+			"type": "array",
+			"description": "Exceptions and failed assertions.",
+			"items": {
+				"$ref": "#/definitions/rule"
+			}
+		}
+	},
+	"definitions": {
+		"pattern": {
+			"type": "string",
+			"minLength": 1,
+			"description": "A JavaScript regular expression. `(?m)`, `(?i)` or `(?s)` may stand in front."
+		},
+		"rule": {
+			"type": "object",
+			"required": [],
+			"additionalProperties": false,
+			"properties": {
+				"name": {
+					"type": "string",
+					"description": "The failure's name without Exception or Error, or the compiler's code. Left out: any."
+				},
+				"when": {
+					"$ref": "#/definitions/pattern"
+				},
+				"near": {
+					"type": "object",
+					"description": "Finds the word nearest to a group, for {near}.",
+					"required": [
+						"of",
+						"words"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"of": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"words": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					}
+				},
+				"say": {
+					"description": "The sentence, or cases of which the first that fits counts.",
+					"anyOf": [
+						{
+							"type": "string",
+							"minLength": 1
+						},
+						{
+							"type": "array",
+							"minItems": 1,
+							"items": {
+								"type": "object",
+								"required": [
+									"say"
+								],
+								"additionalProperties": false,
+								"properties": {
+									"if": {
+										"type": "object",
+										"additionalProperties": {
+											"$ref": "#/definitions/pattern"
+										},
+										"description": "A pattern per group number, `msg` or `near`."
+									},
+									"say": {
+										"type": "string",
+										"description": "Empty: nothing is said, and no later rule is asked."
+									}
+								}
+							}
+						}
+					]
+				},
+				"use": {
+					"type": "string",
+					"description": "A function of the language's module, for what a sentence cannot work out."
+				},
+				"example": {
+					"type": "string",
+					"description": "A text this rule answers. Needed unless a recorded output reaches the rule."
+				}
+			},
+			"anyOf": [
+				{
+					"required": [
+						"say"
+					]
+				},
+				{
+					"required": [
+						"use"
+					]
+				}
+			]
+		},
+		"tool": {
+			"type": "object",
+			"required": [
+				"id",
+				"name",
+				"programs"
+			],
+			"additionalProperties": false,
+			"properties": {
+				"id": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Short name, one of a kind among all tools."
+				},
+				"name": {
+					"type": "string",
+					"minLength": 1,
+					"description": "The name people use."
+				},
+				"files": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Any of these at the project's top means the project uses it. `*.py` stands for any such file."
+				},
+				"runners": {
+					"type": "array",
+					"description": "What stands for {run}: the first whose file is there, else the one without a file.",
+					"items": {
+						"type": "object",
+						"required": [
+							"run"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"file": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The file that makes this the runner."
+							},
+							"run": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The program."
+							}
+						}
+					}
+				},
+				"programs": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "What a command calls it by, the main one first."
+				},
+				"compile": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Compiles everything, tests included, and runs nothing."
+				},
+				"compiles": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "The endings of the files that command reads."
+				},
+				"compileNeeds": {
+					"type": "string",
+					"minLength": 1,
+					"description": "The compile command is used only when this file is there."
+				},
+				"test": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Runs all tests."
+				},
+				"testNeeds": {
+					"type": "object",
+					"description": "The project has tests for it only when one of these files holds this pattern.",
+					"required": [
+						"file",
+						"has"
+					],
+					"additionalProperties": false,
+					"properties": {
+						"file": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								}
+							]
+						},
+						"has": {
+							"$ref": "#/definitions/pattern"
+						}
+					}
+				},
+				"testOne": {
+					"type": "string",
+					"minLength": 1,
+					"description": "Runs one test: {class}, {test}, {file}."
+				},
+				"filter": {
+					"allOf": [
+						{
+							"$ref": "#/definitions/pattern"
+						}
+					],
+					"description": "How a call says which tests to run; group 1 is what it names."
+				},
+				"commands": {
+					"type": "array",
+					"description": "What a goal does and proves.",
+					"items": {
+						"type": "object",
+						"required": [
+							"goal",
+							"capability",
+							"validates",
+							"scope",
+							"note"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"executable": {
+								"type": "string",
+								"minLength": 1,
+								"description": "Only for this program. Left out: every one of `programs`."
+							},
+							"goal": {
+								"type": "string",
+								"minLength": 1,
+								"description": "As it stands after the program."
+							},
+							"capability": {
+								"enum": [
+									"test",
+									"compile",
+									"check",
+									"package",
+									"resolve",
+									"read",
+									"search",
+									"run",
+									"mutate",
+									"none"
+								]
+							},
+							"validates": {
+								"type": "boolean",
+								"description": "A pass shows something about the code."
+							},
+							"scope": {
+								"enum": [
+									"tests",
+									"test-compile",
+									"main-compile",
+									"style",
+									"none"
+								]
+							},
+							"note": {
+								"type": "string",
+								"minLength": 1,
+								"description": "Why it is classed this way."
+							}
+						}
+					}
+				},
+				"ownGoals": {
+					"type": "boolean",
+					"description": "Only the goals in `commands` make a call of it a check."
+				},
+				"always": {
+					"type": "array",
+					"description": "Calls that check something whatever the goal.",
+					"items": {
+						"type": "object",
+						"required": [
+							"why"
+						],
+						"additionalProperties": false,
+						"properties": {
+							"program": {
+								"type": "string",
+								"minLength": 1,
+								"description": "Only for this program."
+							},
+							"first": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Only with one of these first words."
+							},
+							"why": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The reason."
+							}
+						}
+					}
+				},
+				"compilesTests": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Goals that compile the tests too."
+				},
+				"mainOnly": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Goals that compile only the program."
+				},
+				"skipsTests": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Options that leave the tests out."
+				},
+				"output": {
+					"type": "string",
+					"minLength": 1,
+					"description": "The folder a build writes to."
+				},
+				"classes": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "Folders of compiled classes."
+				},
+				"state": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"description": "What the tool keeps about its last build."
+				},
+				"mark": {
+					"allOf": [
+						{
+							"$ref": "#/definitions/pattern"
+						}
+					],
+					"description": "Its output, or a command of it, is known by this; {#word} in a rule then stands for its `words`."
+				},
+				"words": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "string"
+					},
+					"description": "What {#word} in a rule stands for."
+				},
+				"noise": {
+					"type": "array",
+					"description": "Lines it writes about itself.",
+					"items": {
+						"$ref": "#/definitions/pattern"
+					}
+				},
+				"frames": {
+					"allOf": [
+						{
+							"$ref": "#/definitions/pattern"
+						}
+					],
+					"description": "A run of a trace's frames that are not the project's."
+				},
+				"reads": {
+					"type": "object",
+					"description": "How its output is read, by patterns with named groups.",
+					"required": [],
+					"additionalProperties": false,
+					"properties": {
+						"error": {
+							"type": "array",
+							"description": "Groups: path, line, column, message, code.",
+							"items": {
+								"$ref": "#/definitions/pattern"
+							}
+						},
+						"failure": {
+							"type": "array",
+							"description": "An uncaught error. Groups: name, message.",
+							"items": {
+								"$ref": "#/definitions/pattern"
+							}
+						},
+						"tests": {
+							"type": "object",
+							"description": "How its test output is read.",
+							"required": [
+								"seen",
+								"start",
+								"counts"
+							],
+							"additionalProperties": false,
+							"properties": {
+								"seen": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "The output is this runner's."
+								},
+								"start": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "Where each failing test begins. Groups: name, and cls, path, line, message."
+								},
+								"stop": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "Where its part ends."
+								},
+								"skip": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "A part with this in it is no test of its own."
+								},
+								"file": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "The file the tests stand in, named once above them. Group: path."
+								},
+								"place": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "The places a part names. Groups: path, line."
+								},
+								"message": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "What went wrong. Group: message, or said."
+								},
+								"lines": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "One line of the message each time. Group: message."
+								},
+								"kind": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "The kind of error, printed apart from the message. Group: kind."
+								},
+								"values": {
+									"allOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										}
+									],
+									"description": "Two short values that were compared. Groups: expected, was."
+								},
+								"counts": {
+									"type": "object",
+									"description": "Numbers of the whole run, each with one group.",
+									"required": [],
+									"additionalProperties": false,
+									"properties": {
+										"ran": {
+											"$ref": "#/definitions/pattern"
+										},
+										"passed": {
+											"$ref": "#/definitions/pattern"
+										},
+										"failed": {
+											"$ref": "#/definitions/pattern"
+										},
+										"errors": {
+											"$ref": "#/definitions/pattern"
+										},
+										"skipped": {
+											"$ref": "#/definitions/pattern"
+										}
+									}
+								},
+								"reports": {
+									"type": "string",
+									"minLength": 1,
+									"description": "The runner's report files, for one whose output leaves the messages out."
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

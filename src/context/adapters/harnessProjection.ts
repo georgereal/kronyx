@@ -13,18 +13,26 @@
  * execution state rides as its own component.
  */
 
+import { optionsAfterInputs, printedText, reordered } from "../../harness/tools/optionOrder";
 import { blockAround, lineFor, fallbackLine, renderBlock, roundsOf, rungFor, wordsOf } from "../../harness/tools/repeatLadder";
 import { oneVoice } from "../ingest/oneVoice";
 import { renderRowProbe } from "../../languages/java/rowDrop";
 import type { ValueTrace } from "../../harness/tools/valueMismatch";
 import { printedAt, renderSite } from "../../harness/tools/printSites";
-import { inputsOf, renderTrace, traceValue, type RowPrinter } from "../../harness/tools/valueMismatch";
+import { inputsOf, renderTrace, traceValue, wrongMethod, type RowPrinter } from "../../harness/tools/valueMismatch";
 import { canonicalJson, hashText , shellWriteTargets, shellWriteUnknown } from "../../harness/core/canonical";
-import { changesRun, isSourceEditPath } from "../../harness/tools/requirements";
-import { provesNothingNew } from "../../harness/planning/planChecks";
+import { changesRun, isBuildFile, isSourceEditPath } from "../../harness/tools/requirements";
+import { inferStepSignal } from "../../harness/planning/stepSignals";
+import { aboutWhich, provesNothingNew } from "../../harness/planning/planChecks";
 import { COMPILE_ONLY_GOALS, compilesTestSources, isTestSourcePath, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationSegment } from "../../harness/tools/verification";
 import { failureDigest, renderFailureDigest } from "../ingest/failureDigest";
-import { buildErrors, languageOf, missingImports, programStartedBy } from "../../languages";
+import { cleanCommandOutput, limitOutput, OUTPUT_LIMIT, RESENT_LIMIT } from "../ingest/commandOutput";
+import { failedTests, failureFinding, failureKey, printedIn, type FailedTest } from "../ingest/testFailures";
+import { filterRuns, standingRuns, testFilter } from "../../harness/tools/testScope";
+import { noRepeats } from "../../harness/tools/dataClaims";
+import { programRules, refusedExtension } from "../../harness/tools/expectedOutput";
+import { csvData } from "../../harness/tools/outputFormat";
+import { buildErrors, errorPlace, explainFailure, languageOf, mendFailure, missingImports, programNameIn, programStartedBy, sourceName } from "../../languages";
 import { renderExcerpts } from "../../languages/excerpts";
 import { apiFactLines, factIdentifiers } from "../ingest/apiLookupFacts";
 import { signatureFacts } from "../ingest/signatureFacts";
@@ -32,11 +40,13 @@ import { bracketBalance, checkCutAtQuote, findMatches, missingReplacement, mostS
 import { activeTask, BUILD_FAILED_WAS, SET_ASIDE, tasksOfRun } from "../../harness/core/taskLedger";
 import { focusOf, type Focus } from "../../harness/planning/taskFocus";
 import { RUNS_ONLY } from "../../harness/core/taskLedger";
-import { parseAnalysis } from "../../harness/planning/planRequest";
-import { closestLine, mismatchCause, renderMismatch, rowPrinters } from "../../harness/tools/valueMismatch";
+import { parseAnalysis, SHARED_ASKED } from "../../harness/planning/planRequest";
+import { closestLine, mismatchCause, printPattern, renderMismatch, rowPrinters, sizeScale, statementAt } from "../../harness/tools/valueMismatch";
+import { neededType } from "../../harness/tools/neededType";
+import { inputRow, messageSites, nearMessage, renderMessage, siteForInput, wantedMessage } from "../../harness/tools/messageSource";
 import { unreadLocals } from "../../languages/java/unreadRows";
 import type { StoppedRun, CompletionCheck, Task, ToolCall, ToolSpec } from "../../harness/core/contracts";
-import { exercisesRequirement, hasOwnCheck, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
+import { byStream, describeMessage, exercisesRequirement, hasOwnCheck, lackedIn, PATH_REJECTED, requirementFeatures } from "../../harness/tools/completionChecks";
 import type { HarnessState, Message } from "../../harness/core/projections";
 import { stripFabricatedCallLines } from "../../harness/core/projections";
 import type { ProjectedContext } from "../../harness/core/policies/context";
@@ -131,7 +141,8 @@ const clip = (s: string, max: number): string => {
 function boardCheck(c: CompletionCheck): string {
 	if (c.kind === "test") return c.name === "*" ? `the tests in ${c.file} pass` : `test ${c.name} in ${c.file}`;
 	if (c.kind === "build") return `build \`${shortCommand(c.command, 80)}\``;
-	const exit = c.exit === "nonzero" ? ", non-zero exit" : c.exit === "zero" ? ", exit 0" : "";
+	const exit = c.exitCode !== undefined ? `, exit ${c.exitCode}` : c.exit === "nonzero" ? ", non-zero exit" : c.exit === "zero" ? ", exit 0" : "";
+	if (c.message?.count) return `run \`${shortCommand(c.command, 100)}\` expects ${describeMessage(c.message)}${exit}`;
 	if (c.any) return `run \`${shortCommand(c.command, 100)}\` expects a clear error${exit}`;
 	return `run \`${shortCommand(c.command, 100)}\` expects ${c.expect.map((e) => `"${clip(e, 60)}"`).join(", ")}${exit}`;
 }
@@ -225,13 +236,16 @@ export function taskBoard(state: HarnessState, runId?: string): string | undefin
 		? `\n\nNo implementation plan exists yet: the investigation sketch is retired. Write your plan with one task_replace — the harness mints the task ids; the sketch ids above are history, and task_update on an id not listed here fails.${requirementsOf(state)}`
 		: !boardHasWork(state, ids) ? `\n\nThe board has no step that changes code yet. Before you write code, add the tasks that cover the task's requirements with one task_replace — the harness mints the task ids, and task_update on an id not listed here fails.${requirementsOf(state)}` : "";
 	// The plan call itself leaves the history once it is on the board; what its author worked out about the code stays.
-	const planCall = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool" && m.name === "task_replace" && m.ok);
-	const analysis = planCall && parseAnalysis(toolInputsByCallId(state).get(planCall.callId));
-	const thought = analysis ? `\nFrom the plan's analysis: ${[analysis.reuse && `reuse: ${clip(analysis.reuse, 220)}`, analysis.shared && `shared: ${clip(analysis.shared, 220)}`, analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean).join(" · ")}` : "";
+	const analysis = planAnalysis(state);
+	const parts = analysis ? [analysis.reuse && `reuse: ${clip(analysis.reuse, 300)}`, analysis.shared && `shared: ${clip(analysis.shared, 300)}`, !focus && analysis.risk && `risk: ${clip(analysis.risk, 220)}`].filter(Boolean) : [];
+	// One task at a time hides the tasks to come, so this is the only place that says what they will need from the code
+	// written now. It was left out from adv-focus-r11 on: r19 had planned a "merged list of rows passed to sort/top/dedup",
+	// never saw that line again, wrote a reader that prints, and rebuilt it for every task after.
+	const thought = parts.length ? `\n${focus ? "Your plan's design, for this task and the ones after it" : "From the plan's analysis"}: ${parts.join(" · ")}` : "";
 	const left = focus ? live.filter((id) => id !== focus.active.id && ["pending", "in_progress"].includes(ledger.tasks[id]!.status) && !ledger.tasks[id]!.parked).length : 0;
 	if (left) lines.push(`${left} more ${left === 1 ? "task follows" : "tasks follow"}. The harness brings each up when this one's check passes.`);
 	if (focus) lines.unshift(`${live.filter((id) => ledger.tasks[id]!.status === "done").length} of ${live.length} tasks done. One at a time: the harness closes a task when its check passes and brings up the next.`);
-	return `Task board:\n${lines.join("\n")}${focus ? "" : `${thought}${owed}`}${footer}`;
+	return `Task board:\n${lines.join("\n")}${thought}${focus ? "" : owed}${footer}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -366,9 +380,8 @@ export interface WorkingFilesBudget {
 	maxFileChars: number;
 	/** "written": pin only files this run changed (the state being built); "all" also pins read files. Default "all". */
 	scope?: "written" | "all";
-	/** Where the block sits. "front" (default): before history, part of the cached prefix, so only a change to a pinned
-	 *  file invalidates what follows it. "tail": with the trailing state, re-sent uncached every turn because the next
-	 *  turn is inserted before it. Replay with live caps: front cut uncached tokens 22% (v15) and 37% (v16). */
+	/** Where the block sits. "tail" (default): with the trailing state, after the history. "front": before the history; every
+	 *  change to a pinned file then changes what the whole history is cached behind. */
 	placement?: "tail" | "front";
 	/** Opt-in: up to a few small read-only files pinned beyond maxFiles (see the small-reads block in collectWorkingFiles). */
 	smallReads?: boolean;
@@ -387,7 +400,7 @@ const normPath = (p: string): string => p.replace(/\\/g, "/").replace(/^\.\//, "
 
 /** Headered file block — `<path> (lines A-B of N)` in a read result, or the
  *  post-edit `Current content of <path> (lines A-B of N):` echo. */
-const FILE_BLOCK_HEADER = /(\S+\.\w+) \(lines (\d+)-(\d+) of (\d+)\)[.:]?/;
+const FILE_BLOCK_HEADER = /(\S+\.\w+) \(lines (\d+)-(\d+) of (\d+)(?:, current)?\)[.:]?/;
 
 /** Whole-file copies inside a tool result: a block qualifies only when its
  *  header covers the entire file (lines 1-N of N). */
@@ -922,8 +935,9 @@ export function executionStateNote(state: HarnessState): string | undefined {
 	};
 	// Only the newest failure per tool and target: older repeats of it say nothing new.
 	const newest = new Map<string, Extract<Message, { kind: "tool" }>>();
-	for (const m of tools) if (!m.ok && !resolved.has(keyOf(m.name, inputs.get(m.callId))) && !writtenAfter(m)) newest.set(keyOf(m.name, inputs.get(m.callId)), m);
+	for (const m of tools) if (!m.ok && !EDITING.has(m.name) && !resolved.has(keyOf(m.name, inputs.get(m.callId))) && !writtenAfter(m)) newest.set(keyOf(m.name, inputs.get(m.callId)), m);
 	const open = [...newest.values()].sort((a, b) => a.seq - b.seq).slice(-4);
+	sections.push(...failedEditsNote(state));
 	if (open.length) {
 		sections.push(`Unresolved failures: ${open.map((m) => `${m.name} at seq ${m.seq} — recover with log_slice`).join("; ")}`);
 	}
@@ -1016,14 +1030,69 @@ function compactText(text: string, seq: number): string {
 	return `${text.slice(0, COMPACT_HEAD_CHARS)}\n${elision(text.length - COMPACT_HEAD_CHARS, seq)}`;
 }
 
-function compactCalls(calls: ToolCall[], seq: number): ToolCall[] {
+/** Marks a call the assembled request will not carry. It is a signal between the steps here and never leaves the
+ *  projection: `wholeCallsOnly` turns every marked call into a line of the harness, or into nothing. */
+const gone = (path: string | undefined, line?: string): Record<string, unknown> => ({ ...(path ? { path } : {}), [GONE]: line ?? "" });
+const GONE = "\u0000gone";
+const goneLine = (input: unknown): string | undefined => {
+	const v = asRecord(input)?.[GONE];
+	return typeof v === "string" ? v : undefined;
+};
+
+function compactCalls(calls: ToolCall[]): ToolCall[] {
 	return calls.map((c) => {
-		const size = canonicalJson(c.input).length;
-		if (size <= COMPACT_OVER_CHARS) return c;
-		const change = callChange(c.name, c.input);
-		const target = pathsOfInput(c.input)[0];
-		return { ...c, input: { ...(target ? { path: target } : {}), ...(change ? { changed: change } : {}), elided: `${size} chars of arguments at seq ${seq}; log_slice from ${seq} to ${seq} recovers them.` } };
+		if (goneLine(c.input) !== undefined || canonicalJson(c.input).length <= COMPACT_OVER_CHARS) return c;
+		const command = asRecord(c.input)?.command;
+		const said = callChange(c.name, c.input) ?? (typeof command === "string" ? `\`${command.split("\n")[0]!.slice(0, 160)}\`` : undefined);
+		return { ...c, input: gone(pathsOfInput(c.input)[0], said) };
 	});
+}
+
+/**
+ * A past call is in the request whole, or not at all. A model writes its next call the way its earlier ones look, so a
+ * shortened one is an example of a call no tool accepts: nemotron adv-focus-r39 sent `{path, elided: "failed edit at seq
+ * 372…"}` 17 times, 28% of that run, and qwen and solar had copied two older forms of the same thing before it.
+ *
+ * What an old call did is said by the harness, in a message of its own, where the result was. A failed edit is said
+ * nothing about here: Execution state counts them (`failedEditsNote`).
+ */
+export function wholeCallsOnly(messages: readonly Message[], original?: (callId: string) => unknown, current?: (m: Extract<Message, { kind: "tool" }>) => boolean): Message[] {
+	const results = new Map(messages.flatMap((m) => (m.kind === "tool" ? [[m.callId, m] as const] : [])));
+	const left = new Map<string, string>(); // callId → the line in its place ("" for none)
+	const out: Message[] = [];
+	for (const m of messages) {
+		if (m.kind === "assistant" && m.toolCalls.some((c) => goneLine(c.input) !== undefined)) {
+			const calls: ToolCall[] = [];
+			const lines: string[] = [];
+			for (const c of m.toolCalls) {
+				const said = goneLine(c.input);
+				const result = results.get(c.callId);
+				if (said === undefined) { calls.push(c); continue; }
+				// Its result is the file as it is now, or has not come yet: the call stays, as it was sent.
+				const sent = original?.(c.callId);
+				if (sent !== undefined && (!result || current?.(result))) { calls.push({ ...c, input: sent }); continue; }
+				const target = pathsOfInput(c.input)[0];
+				const failedEdit = !!result && !result.ok && EDITING.has(c.name);
+				const line = failedEdit ? "" : c.name === "task_replace" && result?.ok ? "[earlier call: your plan was accepted; the task board further down has its tasks]" : `[earlier call, seq ${m.seq}: ${c.name}${target ? ` ${target}` : ""}${said ? ` — ${said}` : ""}${!result ? "" : EDITING.has(c.name) ? ". Applied." : `\n${result.output}`}]`;
+				left.set(c.callId, line);
+				if (line) lines.push(line);
+			}
+			if (calls.length) { out.push({ ...m, toolCalls: calls }); continue; }
+			// A reply with no call left in it would show a turn that did nothing. Its words go with the line about the call;
+			// with nothing to say about the call, they were about an edit that never happened.
+			if (!lines.length) continue;
+			const words = m.text.trim();
+			if (words) out.push({ kind: "system", seq: m.seq, text: `[earlier reply, seq ${m.seq}: ${words}]` });
+			continue;
+		}
+		if (m.kind === "tool" && left.has(m.callId)) {
+			const line = left.get(m.callId)!;
+			if (line) out.push({ kind: "system", seq: m.seq, text: line });
+			continue;
+		}
+		out.push(m);
+	}
+	return out;
 }
 
 /** What an elided write changed, in one line: each edit's first line that differs, old → new (at most 2 edits), or a
@@ -1069,41 +1138,71 @@ export function earlierBuildMarker(text: string, seq: number): string {
 }
 
 const TEXT_EDIT_TOOLS = new Set(["edit_file", "file_editor", "str_replace_editor", "apply_patch", "search_replace"]);
+const LINE_EDIT_TOOLS = new Set(["replace_lines", "insert_lines"]);
 
-/** Failed text-matching edits of one file, after the second: only the newest keeps its arguments and result.
- *  Measured nemotron adv-v9: one ~10.6k-char edit of ExcelReader failed 5x on the same backslash and every copy
- *  replayed on every later request (~43k chars); the copies taught the model nothing new. The newest failure
- *  says so and points at an edit by line numbers, which needs no text to match. */
-export function collapseRepeatedFailedEdits(messages: readonly Message[], offered: readonly string[] = []): Message[] {
-	const callOf = new Map<string, { name: string; input: unknown }>();
-	for (const m of messages) if (m.kind === "assistant") for (const c of m.toolCalls) callOf.set(c.callId, c);
-	const failedByPath = new Map<string, string[]>();
+const EDITING: ReadonlySet<string> = new Set([...TEXT_EDIT_TOOLS, ...LINE_EDIT_TOOLS, "write_file", "append_file", "multi_edit"]);
+
+/** Failed edits leave the history: they changed nothing, and their text is not the file's. Only the newest one of a file
+ *  stays, because the next edit is corrected from it, until a later turn changes that file. Why the others failed is one
+ *  fact in Execution state. The latest turn is never touched. */
+export function dropFailedEdits(messages: readonly Message[]): Message[] {
+	const last = messages.map((m) => m.kind).lastIndexOf("assistant");
+	const pathOf = new Map<string, string>();
+	const turnOf = new Map<string, number>();
+	messages.forEach((m, i) => {
+		if (m.kind === "assistant") for (const c of m.toolCalls) if (EDITING.has(c.name)) { pathOf.set(c.callId, normPath(pathsOfInput(c.input)[0] ?? "")); turnOf.set(c.callId, i); }
+	});
+	const newest = new Map<string, string>();
+	const landed = new Map<string, number>();
 	for (const m of messages) {
-		if (m.kind !== "tool" || m.ok || !TEXT_EDIT_TOOLS.has(m.name)) continue;
-		const call = callOf.get(m.callId);
-		const p = call ? pathsOfInput(call.input)[0] : undefined;
-		if (!p) continue;
-		failedByPath.set(p, [...(failedByPath.get(p) ?? []), m.callId]);
+		if (m.kind !== "tool" || !pathOf.has(m.callId)) continue;
+		if (m.ok) landed.set(pathOf.get(m.callId)!, turnOf.get(m.callId)!);
+		else newest.set(pathOf.get(m.callId)!, m.callId);
 	}
-	const older = new Map<string, { path: string; latest: string }>();
-	const latest = new Map<string, { path: string; count: number }>();
-	for (const [p, ids] of failedByPath) {
-		if (ids.length < 2) continue;
-		for (const id of ids.slice(0, -1)) older.set(id, { path: p, latest: ids.at(-1)! });
-		latest.set(ids.at(-1)!, { path: p, count: ids.length });
+	const drop = new Set<string>();
+	for (const m of messages) {
+		if (m.kind !== "tool" || m.ok || !pathOf.has(m.callId)) continue;
+		const p = pathOf.get(m.callId)!;
+		const turn = turnOf.get(m.callId)!;
+		if (turn === last) continue;
+		if (newest.get(p) !== m.callId || (landed.get(p) ?? -1) >= turn || /already has exactly this content/.test(m.output)) drop.add(m.callId);
 	}
-	if (!older.size) return [...messages];
-	const lineTool = offered.includes("replace_lines") ? "replace_lines (start_line, end_line and the new lines, numbered from your latest read)" : offered.includes("write_file") ? "write_file with the whole file" : "a smaller edit";
-	return messages.map((m) => {
-		if (m.kind === "assistant" && m.toolCalls.some((c) => older.has(c.callId))) {
-			return { ...m, toolCalls: m.toolCalls.map((c) => (older.has(c.callId) ? { ...c, input: { path: older.get(c.callId)!.path, elided: `failed edit at seq ${m.seq}; a later edit of this file also failed — its arguments are below.` } } : c)) };
-		}
-		if (m.kind === "tool" && older.has(m.callId)) return { ...m, output: `[failed edit of ${older.get(m.callId)!.path}; the latest failure is below.]` };
-		if (m.kind === "tool" && latest.has(m.callId)) {
-			const l = latest.get(m.callId)!;
-			return { ...m, output: `${m.output}\n\nThis is failed edit ${l.count} of ${l.path} by matching text; the earlier ones are dropped. Edit by line numbers instead: ${lineTool}.` };
-		}
-		return m;
+	if (!drop.size) return [...messages];
+	return messages.map((m) => (m.kind === "assistant" && m.toolCalls.some((c) => drop.has(c.callId)) ? { ...m, toolCalls: m.toolCalls.map((c) => (drop.has(c.callId) ? { ...c, input: gone(pathsOfInput(c.input)[0]) } : c)) } : m));
+}
+
+/** Why an edit did not go in, in a few words, from the tool's own message. */
+export function editFailureReason(output: string): string {
+	const t = output.replace(/^tool error: /, "").slice(0, 1200);
+	if (/^edits (?:array )?(?:is|looks|must)|^edits\[\d|received keys/.test(t)) return /cannot be (?:parsed|read)|plain text/.test(t) ? "`edits` could not be read" : "the call had no `edits`";
+	if (/^Not re-run|^Blocked: this call repeats/.test(t)) return "the same call as before";
+	if (/are identical|exactly like|exactly as it|exactly this content|already in|its new_text already is|unchanged/.test(t)) return "it changed nothing";
+	if (/no longer parse/.test(t)) return "the file would no longer parse";
+	if (/never closed|too many|would be (?:extra|missing)|your new_text (?:would|has)/.test(t)) return "its brackets did not add up";
+	if (/matches \d+ places/.test(t)) return "old_text is in the file more than once";
+	if (/old_text/.test(t)) return "old_text is not the file's text";
+	if (/not been shown/.test(t)) return "the lines had not been read";
+	if (/^Refused/.test(t)) return "it was refused";
+	return "the call was not complete";
+}
+
+/** Edits that failed since the last one that changed the file: how many, and why. */
+export function failedEditsNote(state: HarnessState): string[] {
+	const inputs = toolInputsByCallId(state);
+	const byPath = new Map<string, string[]>();
+	for (const m of state.messages) {
+		if (m.kind !== "tool") continue;
+		const input = inputs.get(m.callId);
+		if (m.ok && isWriteToolCall(m.name, input)) for (const p of pathsOfInput(input)) byPath.delete(normPath(p));
+		if (m.ok || !EDITING.has(m.name)) continue;
+		const p = pathsOfInput(input)[0];
+		if (p) byPath.set(normPath(p), [...(byPath.get(normPath(p)) ?? []), editFailureReason(m.output)]);
+	}
+	return [...byPath].slice(-3).map(([p, why]) => {
+		const count = new Map<string, number>();
+		for (const w of why) count.set(w, (count.get(w) ?? 0) + 1);
+		if (why.length === 1) return `Your last edit of ${p} failed and changed nothing: ${why[0]}`;
+		return `Your last ${why.length} edits of ${p} failed and changed nothing: ${[...count].sort((a, b) => b[1] - a[1]).map(([w, n]) => `${n}× ${w}`).join("; ")}`;
 	});
 }
 
@@ -1187,18 +1286,41 @@ export function cleanedWriteCalls(messages: readonly Message[], changes: Harness
 	return { messages: out, ids };
 }
 
+/** The write_file calls that a whole copy of the file replaced once and whose file has changed since. They stay out of the
+ *  request: the copy that replaced one goes stale at the next edit and becomes a pointer, and the old write used to come
+ *  back whole for a turn (nemotron adv-focus-r44 T19), which also cost the cached start from there on. */
+export function replacedWrites(messages: readonly Message[], lastWrite: ReadonlyMap<string, number>): Set<string> {
+	const out = new Set<string>();
+	const copied = new Set<string>();
+	const done = new Map(messages.flatMap((m) => (m.kind === "tool" && m.ok ? [[m.callId, m.seq] as const] : [])));
+	for (const m of [...messages].reverse()) {
+		if (m.kind === "tool" && m.ok) for (const p of fullFileBlocks(m.output).keys()) copied.add(normPath(p));
+		if (m.kind !== "assistant") continue;
+		for (const c of [...m.toolCalls].reverse()) {
+			const input = asRecord(c.input);
+			const at = done.get(c.callId);
+			if (c.name !== "write_file" || typeof input?.content !== "string" || typeof input.path !== "string" || at === undefined) continue;
+			const p = normPath(input.path);
+			if (copied.has(p) && (lastWrite.get(p) ?? -1) > at) out.add(c.callId);
+			copied.add(p);
+		}
+	}
+	return out;
+}
+
 /** A write_file call's content once a later whole copy of the same file is in the request (a later write_file call,
- *  or a result showing the whole file: a read, an edit's echo) is a version that is no longer the file: it keeps its
- *  path and a pointer. Measured nemotron adv-v10-plan-r25: the T5 write (42.7k chars) was replaced by edits whose
+ *  or a result showing the whole file: a read, an edit's echo) is a version that is no longer the file: it leaves the
+ *  request (`wholeCallsOnly` says what it was). Measured nemotron adv-v10-plan-r25: the T5 write (42.7k chars) was replaced by edits whose
  *  echoes showed the whole file, and was still sent at T14, 35% of the request. */
-export function elideSupersededWrites(messages: readonly Message[]): Message[] {
-	const laterCopy = new Map<string, string>(); // path → where its newer whole copy is
-	const elide = new Map<string, string>(); // callId → pointer text
+export function elideSupersededWrites(messages: readonly Message[], replaced: ReadonlySet<string> = new Set()): Message[] {
+	const laterCopy = new Set<string>();
+	const old = new Map<string, string>(); // callId → what it wrote
 	const okCalls = new Set(messages.flatMap((m) => (m.kind === "tool" && m.ok ? [m.callId] : [])));
+	const last = messages.map((m) => m.kind).lastIndexOf("assistant");
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const m = messages[i]!;
 		if (m.kind === "tool") {
-			for (const p of fullFileBlocks(m.output).keys()) if (!laterCopy.has(normPath(p))) laterCopy.set(normPath(p), `the ${m.name} result at seq ${m.seq}`);
+			for (const p of fullFileBlocks(m.output).keys()) laterCopy.add(normPath(p));
 			continue;
 		}
 		if (m.kind !== "assistant") continue;
@@ -1206,16 +1328,15 @@ export function elideSupersededWrites(messages: readonly Message[]): Message[] {
 			const input = asRecord(c.input);
 			if (c.name !== "write_file" || typeof input?.content !== "string" || typeof input.path !== "string" || !okCalls.has(c.callId)) continue;
 			const p = normPath(input.path);
-			const newer = laterCopy.get(p);
-			if (newer) elide.set(c.callId, `${input.content.length} chars of an older version of ${input.path}; its newer whole copy is in ${newer}. log_slice from ${m.seq} to ${m.seq} recovers them.`);
-			else laterCopy.set(p, `your write_file call at seq ${m.seq}`);
+			if (!laterCopy.has(p) && !replaced.has(c.callId)) laterCopy.add(p);
+			else if (i !== last) old.set(c.callId, `${callChange(c.name, c.input)}, changed since`);
 		}
 	}
-	if (!elide.size) return [...messages];
-	return messages.map((m) => (m.kind === "assistant" && m.toolCalls.some((c) => elide.has(c.callId)) ? { ...m, toolCalls: m.toolCalls.map((c) => (elide.has(c.callId) ? { ...c, input: { path: asRecord(c.input)!.path, elided: elide.get(c.callId)! } } : c)) } : m));
+	if (!old.size) return [...messages];
+	return messages.map((m) => (m.kind === "assistant" && m.toolCalls.some((c) => old.has(c.callId)) ? { ...m, toolCalls: m.toolCalls.map((c) => (old.has(c.callId) ? { ...c, input: gone(asRecord(c.input)!.path as string, old.get(c.callId)) } : c)) } : m));
 }
 
-export function compactHistory(messages: readonly Message[]): Message[] {
+export function compactHistory(messages: readonly Message[], keepFrom?: number): Message[] {
 	// The model's last FULL_TURNS turns stay as it wrote them: its reasoning (solar has no separate reasoning
 	// channel — the text IS its thinking) and its edits in full. Older turns take their replay form. Measured
 	// v18: with only a 120-char intent line per turn, the model lost what it had already concluded and re-read
@@ -1225,19 +1346,22 @@ export function compactHistory(messages: readonly Message[]): Message[] {
 	// eleventh turn back on every request (v18 replay: 79% → 70% reusable, ~450k more uncached tokens).
 	const assistantIdx = messages.flatMap((m, i) => (m.kind === "assistant" ? [i] : []));
 	const compacted = assistantIdx.length <= FULL_TURNS ? 0 : Math.floor((assistantIdx.length - FULL_TURNS) / FULL_TURNS) * FULL_TURNS;
-	const fullFrom = compacted > 0 ? assistantIdx[compacted]! : 0;
+	// With a boundary (historyBoundary) every turn from it on is whole, and every turn before it takes its replay form.
+	const atBoundary = keepFrom === undefined ? -1 : assistantIdx.find((i) => (messages[i] as { seq: number }).seq >= keepFrom) ?? messages.length;
+	const fullFrom = keepFrom !== undefined ? atBoundary : compacted > 0 ? assistantIdx[compacted]! : 0;
+	const longText = keepFrom !== undefined ? KEPT_CAP_CHARS : LONG_REASONING_CHARS;
 	const lastAssistant = assistantIdx.at(-1) ?? -1;
 	return messages.map((m, i) => {
 		// A "[earlier: tool …]" line in a reply is the model's own text claiming a call that never ran: replaying it
 		// would keep telling the model an edit happened (solar v21-r1). The harness never writes such lines.
 		if (m.kind === "assistant" && m.text.includes("[earlier: ")) m = { ...m, text: stripFabricatedCallLines(m.text) };
-		if (m.kind === "assistant" && i >= fullFrom && i !== lastAssistant && m.text.length > LONG_REASONING_CHARS) return { ...m, text: conclusionOf(m.text, m.seq) };
+		if (m.kind === "assistant" && i >= fullFrom && i !== lastAssistant && m.text.length > longText) return { ...m, text: conclusionOf(m.text, m.seq) };
 		if (m.kind !== "assistant" || i >= fullFrom) return m;
 		// Older calling turns keep a one-line intent: their decisions live in the calls, the code, the board
 		// and Current state. Measured (qwen 2m-r2): 29k- and 25k-char monologues replayed on every request.
-		if (m.toolCalls.length) return { ...m, text: intentLine(m.text), toolCalls: compactCalls(m.toolCalls, m.seq) };
+		if (m.toolCalls.length) return { ...m, text: intentLine(m.text), toolCalls: compactCalls(m.toolCalls) };
 		const text = m.text.length > COMPACT_OVER_CHARS ? compactText(m.text, m.seq) : trimNarration(m.text);
-		return { ...m, text, toolCalls: compactCalls(m.toolCalls, m.seq) };
+		return { ...m, text, toolCalls: compactCalls(m.toolCalls) };
 	});
 }
 
@@ -1260,6 +1384,25 @@ export function conclusionOf(text: string, seq: number): string {
 	let tail = kept.join("\n\n");
 	if (tail.length > CONCLUSION_CHARS) tail = `…${tail.slice(-CONCLUSION_CHARS)}`;
 	return `[${text.length - tail.length} chars of reasoning at seq ${seq} left out; log_slice from ${seq} to ${seq} recovers them. Its conclusion:]\n${tail}`;
+}
+
+/** Inside the kept history, one reply or one result past this many chars still takes its short form. */
+export const KEPT_CAP_CHARS = 12_000;
+
+/** Where the history that stays whole starts: the turn that finished the latest task (its own results are the new task's
+ *  starting point), or the first turn while no task is finished. Everything before it takes its short form: what was
+ *  tried, what changed, what passed. It moves only when a task finishes, so in between nothing already sent is rewritten
+ *  except copies of a file that has changed since. */
+export function historyBoundary(state: HarnessState): number {
+	const done = Math.max(-1, ...Object.values(state.ledger.tasks).filter((t) => t.origin !== "divergence" && !investigationSketch(t)).map((t) => t.doneSeq ?? -1));
+	if (done < 0) return 0;
+	return state.messages.filter((m) => m.kind === "assistant" && m.seq < done).at(-1)?.seq ?? 0;
+}
+
+/** Later boundaries to fall back to when the request is nearly full, FULL_TURNS turns at a time, the last FULL_TURNS never. */
+function laterBoundaries(state: HarnessState, from: number): number[] {
+	const turns = state.messages.flatMap((m) => (m.kind === "assistant" ? [m.seq] : []));
+	return turns.filter((seq, i) => i % FULL_TURNS === 0 && seq > from && i <= turns.length - FULL_TURNS);
 }
 
 /** Model turns kept whole (text and tool-call inputs) at the end of history. */
@@ -1367,16 +1510,49 @@ function currentFileContent(m: Extract<Message, { kind: "tool" }>, input: unknow
 	return (lastWrite.get(ANY_FILE) ?? -1) <= m.seq && paths.every((p) => (lastWrite.get(p) ?? -1) <= m.seq);
 }
 
-/** A long test file in the facts while the task in hand writes no tests: a pointer stands in for it. In adv-focus-r1 the
- *  14,000-character ExcelReaderTest went along with all 38 requests, and no test was ever reached. It is back, whole, from
- *  the first task that is about tests, and a read of it before then is a real read. */
+/** An edit's echo of a file that a later write changed. Reads have their own rule, by the lines the write touched (supersededResultSeqs). */
+function changedEcho(m: Extract<Message, { kind: "tool" }>, input: unknown, lastWrite: Map<string, number>): boolean {
+	return m.ok && !READ_TOOLS.test(m.name) && m.output.includes("Current content of ") && pathsOfInput(input).map(normPath).some((p) => (lastWrite.get(p) ?? -1) > m.seq);
+}
+
+/** When a long test file of the facts is wanted: from the first task about tests, or the first failing test run. In
+ *  adv-focus-r1 the 14,000-character ExcelReaderTest went along with all 38 requests, and no test was ever reached. Once
+ *  wanted it stays, at that place in the conversation: put back into the facts at the start, it made the provider read the
+ *  whole request again (adv-focus-r31 T38: 37,842 tokens, none cached). Undefined while it is not. */
+function testsUpSince(state: HarnessState): number | undefined {
+	const failed = verificationTimeline(state, toolInputsByCallId(state)).runs.find((r) => !r.ok && runsTests(r.command) && /Tests run:[^\n]*(?:Failures|Errors): [1-9]/.test(r.output));
+	const live = state.ledger.order.map((id) => state.ledger.tasks[id]!).filter((t) => t && t.status !== "stale");
+	const writesTests = (t: (typeof live)[number]) => t.steps.some((s) => isTestWritingStep(s.text) || (!!s.signal?.path && isTestSourcePath(s.signal.path)))
+		// The last task that covers a requirement is the one it is worked on in.
+		|| (state.requirements?.items ?? []).some((r) => asksForTests(r.text) && live.filter((x) => x.covers?.includes(r.id)).at(-1) === t);
+	const seqs = [...(failed ? [failed.seq] : []), ...live.filter((t) => t.startedSeq !== undefined && writesTests(t)).map((t) => t.startedSeq!)];
+	return seqs.length ? Math.min(...seqs) : undefined;
+}
+
+const longTestFile = (file: { path: string; block: string }): boolean => file.block.length >= 4000 && isTestSourcePath(file.path);
+
+/** The first build that passed after the run changed source: from then on the run's code uses what the facts told it. */
+function firstGreenSince(state: HarnessState): number | undefined {
+	const { runs, writes } = verificationTimeline(state, toolInputsByCallId(state));
+	const wrote = writes.find((w) => isSourceEditPath(w.path));
+	return wrote ? runs.find((r) => r.ok && !r.masked && r.seq > wrote.seq)?.seq : undefined;
+}
+
+/** A facts file whose copy has done its work, and what the facts still say about it: a build file (its settings are listed
+ *  under "Build"), and a class that must stay unchanged once code that uses it compiles (what it offers, what it prints and how to
+ *  read that are listed under "Files that must stay unchanged"). They were about 1,800 of every request's tokens. */
+function factsUsedUp(text: string, file: { path: string; block: string }): string | undefined {
+	if (isBuildFile(file.path)) return `${file.path}: its settings are under "Build" above; read_file shows the file.`;
+	if (file.block.length > 2000 && text.includes(`(${file.path}, must stay unchanged) — what other classes can call:`)) return `${file.path}: unchanged; what it offers is under "Files that must stay unchanged" above, and read_file shows the file.`;
+	return undefined;
+}
+
+/** Whether a facts file's copy is left out of the request now, so that a read of it is a real read. */
 export function factsHeldBack(state: HarnessState, file: { path: string; block: string }): boolean {
-	if (file.block.length < 4000 || !isTestSourcePath(file.path)) return false;
-	const focus = focusOf(state.ledger, state.requirements, state.requirements?.runId);
-	if (!focus) return false;
-	const t = focus.active;
-	const owned = state.requirements!.items.filter((r) => focus.owned.includes(r.id)).map((r) => r.text);
-	return ![t.title, ...t.steps.map((s) => s.text), ...owned].some((x) => /\btests?\b|Test\b/i.test(x)) && !state.verdicts.some((v) => !v.ok && runsTests(v.command));
+	if (!focusOf(state.ledger, state.requirements, state.requirements?.runId)) return false;
+	if (longTestFile(file)) return testsUpSince(state) === undefined;
+	const facts = state.messages.find((m) => m.kind === "user" && m.factsFiles?.some((f) => f.path === file.path));
+	return !!facts && "text" in facts && firstGreenSince(state) !== undefined && factsUsedUp(facts.text, file) !== undefined;
 }
 
 /** The initial facts with each core file's copy as it stands: a file changed since run start (tool write, shell write,
@@ -1384,6 +1560,8 @@ export function factsHeldBack(state: HarnessState, file: { path: string; block: 
  *  message changes once per file's first change, so the cached prefix breaks at most that often. */
 function currentFacts(m: Extract<Message, { kind: "user" }>, lastWrite: Map<string, number>, state: HarnessState, inputs: Map<string, unknown>): Message {
 	let text = m.text;
+	const focused = !!focusOf(state.ledger, state.requirements, state.requirements?.runId);
+	const green = focused ? firstGreenSince(state) : undefined;
 	// Whole reads of a facts file later in the conversation (any path form: providers send absolute paths).
 	const rereadAt = new Map<string, number>();
 	for (const t of state.messages) {
@@ -1399,42 +1577,49 @@ function currentFacts(m: Extract<Message, { kind: "user" }>, lastWrite: Map<stri
 		if (changed) text = text.replace(f.block, `${f.path}: changed since run start — this copy was removed; its current text is in your latest edit result or a fresh read_file.`);
 		// The model's own read carries the same text: one copy is enough, and the read is the one it works from.
 		else if (rereadAt.has(f.path)) text = text.replace(f.block, `${f.path}: you read it again at seq ${rereadAt.get(f.path)}; that copy is the one shown.`);
-		else if (factsHeldBack(state, f)) text = text.replace(f.block, `${f.path}: left out while the current task writes no tests; it is shown whole when the tests come up, and read_file shows it now.`);
+		else if (focused && longTestFile(f)) text = text.replace(f.block, `${f.path}: shown whole further down once the tests come up; read_file shows it before then.`);
+		else if (green !== undefined && factsUsedUp(m.text, f)) text = text.replace(f.block, factsUsedUp(m.text, f)!);
 	}
 	const { factsFiles: _files, ...rest } = m;
 	return { ...rest, text };
 }
 
-/** The request as the current task sees it: its own requirement and the ones that already work. The others follow one at
- *  a time. Shown all eight, the model wrote all eight in its first call, whatever the board said (nemotron adv-focus-r9,
- *  r10). Text the harness cannot match to the requirements stays as the user wrote it. */
-export function requestForTask(text: string, state: HarnessState, focus: Focus): string {
-	const items = state.requirements?.items ?? [];
-	const plain = (s: string) => s.replace(/\s+/g, " ").trim();
-	const lines = text.split("\n");
-	const starts = lines.flatMap((l, i) => { const m = /^\s*(?:\d+[.)]|[-*])\s+(.*)$/.exec(l); const r = m && items.find((x) => x.id !== "done" && plain(m[1]!).length >= 12 && plain(x.text).startsWith(plain(m[1]!).slice(0, 60))); return r ? [{ i, id: r.id }] : []; });
-	const wanted = items.filter((r) => r.id !== "done");
-	if (starts.length < 2 || starts.length !== wanted.length) return text;
-	const now = new Set([...focus.owned, ...(focus.active.covers ?? [])]);
-	const met = (id: string) => state.requirements?.status[id]?.status === "met";
-	const hidden = starts.filter((s) => !now.has(s.id) && !(met(s.id) && !focus.later.has(s.id)));
-	// Nothing to show for the current task (it names no requirement): then the whole request stands.
-	if (!hidden.length || !starts.some((s) => now.has(s.id))) return text;
-	const drop = new Set<number>();
-	for (const s of hidden) {
-		const next = starts.find((x) => x.i > s.i)?.i ?? lines.findIndex((l, i) => i > s.i && (!l.trim() || /^\S/.test(l)));
-		for (let i = s.i; i < (next < 0 ? lines.length : next); i++) drop.add(i);
-	}
-	// How the finished program is judged is about all of them.
-	lines.forEach((l, i) => { if (/^\s*done means\b/i.test(l)) drop.add(i); });
-	const out = lines.filter((_, i) => !drop.has(i)).join("\n").trimEnd();
-	return `${out}\n(${hidden.length} more ${hidden.length === 1 ? "requirement follows" : "requirements follow"}, one at a time, each after the one before it works. Write complete, working code for the requirement${now.size === 1 ? "" : "s"} above.)`;
+/** The facts' long test files, at the place in the conversation where the tests came up (testsUpSince). */
+function withTestFiles(messages: readonly Message[], state: HarnessState, lastWrite: Map<string, number>): Message[] {
+	const since = testsUpSince(state);
+	const facts = state.messages.find((m): m is Extract<Message, { kind: "user" }> => m.kind === "user" && !!m.factsFiles?.length);
+	if (since === undefined || !facts || !focusOf(state.ledger, state.requirements, state.requirements?.runId)) return [...messages];
+	const blocks = facts.factsFiles!.filter((f) => longTestFile(f) && (lastWrite.get(normPath(f.path)) ?? -1) <= facts.seq && (lastWrite.get(ANY_FILE) ?? -1) <= facts.seq)
+		// The model's own whole read of it is the copy.
+		.filter((f) => !messages.some((m) => m.kind === "tool" && m.ok && [...fullFileBlocks(m.output).keys()].some((p) => normPath(p) === f.path || normPath(p).endsWith(`/${f.path}`))))
+		.map((f) => f.block);
+	if (!blocks.length) return [...messages];
+	const at = messages.findIndex((m) => m.kind === "assistant" && m.seq > since);
+	const note: Message = { kind: "system", text: `Project facts, continued: the tests come up now, so here is the project's existing test code.\n${blocks.join("\n\n")}`, seq: since };
+	return at < 0 ? [...messages, note] : [...messages.slice(0, at), note, ...messages.slice(at)];
 }
 
-/** The plan call with the tasks that are due or done, by title. */
-function planForTask(input: unknown, state: HarnessState, focus: Focus): unknown {
-	const ids = state.ledger.order.filter((id) => id === focus.active.id || state.ledger.tasks[id]?.status === "done");
-	return { tasks: ids.map((id) => ({ id, title: state.ledger.tasks[id]!.title })) };
+/** What the plan's author worked out about the code, from the newest plan that says it: a later plan for the tasks that
+ *  are left need not write it again. */
+export function planAnalysis(state: HarnessState): ReturnType<typeof parseAnalysis> {
+	const inputs = toolInputsByCallId(state);
+	for (const m of [...state.messages].reverse()) {
+		const found = m.kind === "tool" && m.name === "task_replace" && m.ok ? parseAnalysis(inputs.get(m.callId)) : undefined;
+		if (found) return found;
+	}
+	return undefined;
+}
+
+/** The request, whole, with one line on how it is worked through. What is up now is said by the board and Next, which
+ *  change with the task; this text does not, so the cached start of the request holds. The later requirements used to be
+ *  left out, because shown all eight the model wrote all eight in its first call (nemotron adv-focus-r9, r10). With them
+ *  hidden (adv-focus-r11 to r23) --format=csv, the summary and exit 2 passed less often than before. A message that does not list the requirements stays as the user wrote it. */
+export function requestForTask(text: string, state: HarnessState): string {
+	const items = (state.requirements?.items ?? []).filter((r) => r.id !== "done");
+	const plain = (s: string) => s.replace(/\s+/g, " ").trim();
+	const listed = text.split("\n").filter((l) => { const m = /^\s*(?:\d+[.)]|[-*])\s+(.*)$/.exec(l); return m && plain(m[1]!).length >= 12 && items.some((x) => plain(x.text).startsWith(plain(m[1]!).slice(0, 60))); });
+	if (listed.length < 2 || listed.length !== items.length) return text;
+	return `${text.trimEnd()}\n(These requirements are done one at a time: the task board and the Next line say which one is up. The others are here so that the code you write now leaves room for them.)`;
 }
 
 /** Identifiers in the latest failing check's error lines — the symbols a repair is about. */
@@ -1533,14 +1718,14 @@ export function buildMemoryNote(state: HarnessState, inputs: Map<string, unknown
 		const cmd = asRecord(inputs.get(m.callId))?.command;
 		if (typeof cmd !== "string" || !isVerificationCommand(cmd)) continue;
 		const segment = verificationSegment(cmd).replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
-		runs.push({ seq: m.seq, ok: m.ok, family: verificationFamily(segment), command: segment.slice(0, 80), errors: m.ok ? [] : errorLines(m.output, 4), output: m.output });
+		runs.push({ seq: m.seq, ok: m.ok, family: verificationFamily(segment), command: segment, errors: m.ok ? [] : errorLines(m.output, 4), output: m.output });
 	}
 	if (!runs.length) return undefined;
 	// A failure is no longer a mistake to avoid once a later run of the same check passes (or, for a
 	// compile-only failure, any later pass — the rule Current state applies). Measured r24: a compile
 	// error fixed at seq 118 was still listed "do not repeat" at seq 149.
 	const resolved = (r: (typeof runs)[number]): boolean =>
-		runs.some((x) => x.seq > r.seq && ((x.ok && x.family === r.family) || (isCompileOnly(r.family) && provesCompile(x))));
+		runs.some((x) => x.seq > r.seq && ((x.ok && x.family === r.family && [undefined, testFilter(r.command)].includes(testFilter(x.command))) || (isCompileOnly(r.family) && provesCompile(x))));
 	for (let i = runs.length - 1; i >= 0; i--) if (!runs[i]!.ok && resolved(runs[i]!)) runs[i] = { ...runs[i]!, errors: [] };
 	if (!runs.some((r) => r.errors.length)) return undefined;
 	// The latest result per check lives in Current state; Build memory is the history of distinct
@@ -1632,6 +1817,59 @@ export function verificationTimeline(state: HarnessState, inputs: Map<string, un
  *  as a new failure, and made a round of no change (nemotron adv-pkg-r41, solar adv-v18-r3). */
 const roundBuilds = (runs: readonly VerificationRun[]): readonly VerificationRun[] => (runs.at(-1)?.harness ? runs.filter((r) => r.harness) : runs);
 
+/** Tries at one build error before the approach changes. */
+export const STUCK_ATTEMPTS = 3;
+/** Turns without progress on it, and tries, before the run stops to ask. Measured on 300 recorded runs: at 6 turns alone 44
+ *  of 84 builds were mended later; at 6 turns and 8 tries, 3 of 14. */
+export const STUCK_BUILD_TURNS = 6;
+export const STUCK_BUILD_ATTEMPTS = 8;
+export const STUCK_OUTPUT_TOKENS = 6000;
+
+type SourceError = ReturnType<typeof buildErrors>[number];
+const errorKey = (e: SourceError): string => `${e.path.split("/").pop()}|${e.message}|${e.detail.symbol ?? ""}`.replace(/\d+/g, "#");
+
+/** The build error that has lasted longest, while the build is broken. A try is a build that still has it, or a turn
+ *  whose edits were all refused: in adv-focus-r28 17 of 27 edits were refused, and counting builds alone saw one try in
+ *  ten turns. `turns` counts from the last build that left fewer errors than any before it. */
+export function stuckBuild(state: HarnessState, inputs: Map<string, unknown>, after = -1): { key: string; error: SourceError; attempts: number; turns: number; round: number } | undefined {
+	const builds = roundBuilds(verificationTimeline(state, inputs).runs.filter((r) => !r.masked)).map((r) => ({ seq: r.seq, errors: r.ok ? [] : buildErrors(r.output) }));
+	const streak: typeof builds = [];
+	for (let i = builds.length - 1; i >= 0 && builds[i]!.errors.length; i--) streak.unshift(builds[i]!);
+	const last = streak.at(-1);
+	if (!last) return undefined;
+	const lasted = (e: SourceError) => { let n = 0; for (let i = streak.length - 1; i >= 0 && streak[i]!.errors.some((x) => errorKey(x) === errorKey(e)); i--) n++; return n; };
+	const error = last.errors.slice(0, 6).reduce((a, b) => (lasted(b) > lasted(a) ? b : a));
+	const held = streak.slice(streak.length - lasted(error));
+	let least = Infinity;
+	let since = held[0]!.seq;
+	for (const b of held) {
+		const n = new Set(b.errors.map((e) => `${errorKey(e)}|${e.line}`)).size;
+		if (n < least) { least = n; since = b.seq; }
+	}
+	// Turns after the error first came up: how many there were since the last progress, and how many only had edits refused.
+	let turns = 0;
+	let refused = 0;
+	// Which of two ways Next asks for: it changes with every build and with every turn after one. By tries alone two
+	// builds with a refusal between them got the same words (adv-focus-r1 T13).
+	let sinceBuild = 0;
+	let turn: { failed: boolean; wrote: boolean } | undefined;
+	const close = () => { if (turn?.failed && !turn.wrote) refused++; };
+	for (const m of state.messages) {
+		if (m.seq === undefined || m.seq <= held[0]!.seq) continue;
+		if (m.kind === "assistant") {
+			close();
+			turn = { failed: false, wrote: false };
+			if (m.seq > last.seq) sinceBuild++;
+			if (m.seq > Math.max(since, after)) turns++;
+		} else if (m.kind === "tool" && turn && isWriteToolCall(m.name, inputs.get(m.callId))) {
+			if (m.ok) turn.wrote = true;
+			else turn.failed = true;
+		}
+	}
+	close();
+	return { key: errorKey(error), error, attempts: held.length + refused, turns, round: held.length + sinceBuild };
+}
+
 const isCompileOnly = (family: string): boolean => {
 	const [tool, goal] = family.split(" ");
 	return goal ? COMPILE_ONLY_GOALS.has(goal) : tool === "tsc" || tool === "javac";
@@ -1678,10 +1916,11 @@ function staleAwareDigest(lines: readonly string[], laterWrites: ReadonlyArray<{
  *  why — so the plan's `covers` can name them and the model sees which ones its checks have not shown. */
 export { shortCommand } from "../../harness/tools/commandText";
 import { shortCommand } from "../../harness/tools/commandText";
+import { auditFailure, testDiagnosis } from "../../harness/verification/integrity";
 import { asksForTests, blankStringsAndComments, isTestWritingStep, runsTests } from "../../harness/tools/requirementCheck";
 import { caseSensitiveKeyLines } from "../../harness/tools/caseOrder";
 import { findingsForRequirement, renderFinding } from "../../languages/findings";
-import type { CodeFinding } from "../../languages";
+import type { CodeFinding, StartedProgram } from "../../languages";
 
 const shortenCommands = (text: string): string => text.replace(/`([^`]{71,})`/g, (_, c: string) => `\`${shortCommand(c)}\``);
 
@@ -1709,13 +1948,41 @@ function requirementLines(state: HarnessState, runId = state.requirements?.runId
 /** The request's own example as the harness last ran it (example.result): the command, whether it exited 0, and
  *  what the program printed, with whether a source edit came after. Kept outside the cap like the requirements:
  *  it is the one place the model sees the program's real output. */
-function exampleLines(state: HarnessState, writes: ReadonlyArray<{ seq: number; path: string }>): string[] {
-	const ex = state.requirements?.example;
-	if (!ex) return [];
+/** The project's files the run holds or wrote, workspace-relative. */
+export function knownFiles(state: HarnessState, inputs: Map<string, unknown>): string[] {
+	return [...new Set([
+		...state.messages.flatMap((m) => (m.kind === "user" ? (m.factsFiles ?? []).map((f) => f.path) : m.kind === "tool" && m.ok && isWriteToolCall(m.name, inputs.get(m.callId)) ? pathsOfInput(inputs.get(m.callId)).map(normPath) : [])),
+		...(state.fileChanges ?? []).flatMap((r) => r.changes.map((c) => c.path)),
+	])].filter((p) => p && !p.startsWith("/"));
+}
+
+/** What runs of single tests have shown since a run of all of them failed. */
+function passedAlone(run: VerificationRun, runs: readonly VerificationRun[]): string | undefined {
+	if (run.ok || testFilter(run.command) !== undefined) return undefined;
+	const said = failedTests(run.output).flatMap((f) => {
+		const own = runs.filter((r) => r.seq > run.seq && r.family === run.family && !r.masked && filterRuns(testFilter(r.command) ?? "", f)).at(-1);
+		return own ? [`${f.name} ${own.ok ? "passes" : "still fails"} (seq ${own.seq})`] : [];
+	});
+	return said.length ? `Run on its own after that: ${said.join(", ")}. The other tests below were not run again.` : undefined;
+}
+
+/** Failing check results that no later run of the same check has replaced: the text the next fix is made from. */
+function openFailures(state: HarnessState, inputs: Map<string, unknown>): Set<number> {
+	const segment = (command: string) => verificationSegment(command).replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim() || command;
+	const own = state.messages.flatMap((m) => (m.kind === "system" && m.check && m.seq !== undefined ? [{ seq: m.seq, ok: m.check.ok, command: segment(m.check.command), family: verificationFamily(segment(m.check.command)), output: m.text }] : []));
+	const runs = [...own, ...verificationTimeline(state, inputs).runs.filter((r) => !r.harness)].sort((a, b) => a.seq - b.seq);
+	return new Set(standingRuns(runs).filter((r) => !r.ok).map((r) => r.seq));
+}
+
+function exampleLines(state: HarnessState, writes: ReadonlyArray<{ seq: number; path: string }>, files: readonly string[]): string[] {
+	const held = state.requirements?.example;
+	if (!held) return [];
+	const ex = { ...held, output: limitOutput(cleanCommandOutput(held.command, held.output, files), RESENT_LIMIT) };
 	const stale = writes.some((w) => w.seq > ex.seq && isSourceEditPath(w.path));
-	const body = ex.output ? ex.output.split("\n").map((l) => `    ${l}`) : ["    (no output)"];
+	const by = ex.stderr ? byStream(ex.command, ex.output, ex.stderr) : undefined;
+	const body = by?.stderr.length ? [...by.stdout.map((l) => `    ${l}`), ...by.stderr.map((l) => `    [stderr] ${l}`)] : ex.output ? ex.output.split("\n").map((l) => `    ${l}`) : ["    (no output)"];
 	return [
-		`- The request's own example, run by the harness after your build passed (seq ${ex.seq})${stale ? " — ran before your later edits" : ""}: \`${ex.command.length > 220 ? `${ex.command.slice(0, 217)}…` : ex.command}\` ${ex.ok ? "exited 0" : "exited non-zero"}. Its output (stdout and stderr) — compare it with what the request says it must print:`,
+		`- The request's own example, run by the harness after your build passed (seq ${ex.seq})${stale ? " — ran before your later edits" : ""}: \`${ex.command.length > 220 ? `${ex.command.slice(0, 217)}…` : ex.command}\` ${ex.ok ? "exited 0" : "exited non-zero"}. Its output${by?.stderr.length ? ", stdout first, then what came on stderr" : " (stdout and stderr)"} — compare it with what the request says it must print:`,
 		...body,
 	];
 }
@@ -1730,9 +1997,7 @@ export function currentStateNote(state: HarnessState, inputs: Map<string, unknow
 	const changed = new Map<string, number>();
 	for (const w of writes) if (w.seq > lastRunSeq) changed.set(w.path, w.seq);
 	// Latest run per check; a compile-only failure is resolved by any later passing run.
-	const latest = new Map<string, VerificationRun>();
-	for (const r of runs) latest.set(r.family, r);
-	const entries = [...latest.values()]
+	const entries = standingRuns(runs)
 		.filter((r) => !(isCompileOnly(r.family) && !r.ok && runs.some((x) => x.seq > r.seq && provesCompile(x))))
 		.sort((a, b) => a.seq - b.seq);
 	const lines = ["Current state (after your latest change):"];
@@ -1740,7 +2005,7 @@ export function currentStateNote(state: HarnessState, inputs: Map<string, unknow
 	const reqs = state.requirements;
 	// Requirement lines are bounded per line and kept whole; the cap below applies to the rest, so a long
 	// requirement list never pushes the failure lines out.
-	const reqLines = [...requirementLines(state), ...exampleLines(state, writes)];
+	const reqLines = [...requirementLines(state), ...exampleLines(state, writes, knownFiles(state, inputs))];
 	const withReqs = (rest: string[]) => [rest[0]!, ...reqLines, ...rest.slice(1)].join("\n");
 	for (const r of reqs?.keyed ? [] : (reqs?.items ?? [])) {
 		const st = reqs!.status[r.id];
@@ -1762,6 +2027,8 @@ export function currentStateNote(state: HarnessState, inputs: Map<string, unknow
 		if (unchecked.length && compilesTestSources(r.command) === false) lines.push(`    does not compile test sources — ${unchecked.join(", ")} changed after it and is unchecked. Run a command that compiles tests (e.g. \`mvn test\`).`);
 		if (!r.ok || r.masked) {
 			const digest = renderFailureDigest(r.output, 10);
+			const since = passedAlone(r, runs);
+			if (since) lines.push(`    ${since}`);
 			if (digest) lines.push(...staleAwareDigest(digest.split("\n"), writes.filter((w) => w.seq > r.seq), r.seq).map((l) => `    ${l}`));
 		}
 	}
@@ -1813,7 +2080,7 @@ const REDUCTION_LEVELS: ReductionLevel[] = [
 	{ tight: true, digestHead: 0, protectEmphasized: false, keepRecentResults: 2, recentCapChars: 1200 },
 ];
 
-export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFilesBudget?: WorkingFilesBudget, scope?: ContextScope): ProjectedContext {
+export function buildHarnessContextProjection(state: HarnessState, tools: readonly ToolSpec[], system: string, runId?: string, budget: ProjectionBudget = DEFAULT_PROJECTION_BUDGET, workingFilesBudget?: WorkingFilesBudget, scope?: ContextScope, history: "task" | "recent" = "task"): ProjectedContext {
 	const fixedTokens = countTokens(system) + countJsonTokens(tools);
 	const messageBudget = Math.max(0, budget.inputTokens - fixedTokens);
 	const purpose = inferHarnessPurpose(state);
@@ -1835,8 +2102,10 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	}
 
 	const inputs = toolInputsByCallId(state);
+	const files = knownFiles(state, inputs);
+	const failing = openFailures(state, inputs);
 	const lastWrite = lastWriteSeqs(state);
-	const workingWhere = workingFilesBudget?.placement === "tail" ? "below" : "at the start of this conversation";
+	const workingWhere = workingFilesBudget?.placement === "front" ? "at the start of this conversation" : "below";
 	// Working files: pinned current content, computed once per projection —
 	// level-independent, so the digested map below can collapse every result a
 	// pinned path produced without re-walking the log per reduction level.
@@ -1865,7 +2134,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		const after = editedAfter(m.seq);
 		return after === undefined ? m : { ...m, output: `[ran before your edit at seq ${after} — the Current state section at the end says what is known now]\n${m.output}` };
 	};
-	const assembleAt = (level: ReductionLevel): Message[] => {
+	const assembleAt = (level: ReductionLevel, keepFrom?: number): Message[] => {
 		// Position-graded detail tiers: the answering turn is privileged. The
 		// newest result keeps the full cap — the model is acting on it right now —
 		// while positions further back decay: the same information is worth less
@@ -1893,19 +2162,30 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		const onTask = focusOf(state.ledger, state.requirements, state.requirements?.runId);
 		const digested = state.messages.flatMap((m, idx): Message[] => {
 			if (m.kind === "user" && m.factsFiles) return [currentFacts(m, lastWrite, state, inputs)];
-			if (m.kind === "user" && onTask) return [{ ...m, text: requestForTask(m.text, state, onTask) }];
+			if (m.kind === "user" && onTask) return [{ ...m, text: requestForTask(m.text, state) }];
 			// The plan and what the harness changed in it hold every later task: the board shows what is due.
 			if (m.kind === "system" && onTask && m.rule === "plan.checks" && !m.text.includes("Still open")) return [];
-			if (m.kind === "assistant" && onTask && m.toolCalls.some((c) => c.name === "task_replace")) return [{ ...m, toolCalls: m.toolCalls.map((c) => (c.name === "task_replace" ? { ...c, input: planForTask(c.input, state, onTask) } : c)) }];
+			if (m.kind === "assistant" && onTask && m.toolCalls.some((c) => c.name === "task_replace")) return [{ ...m, toolCalls: m.toolCalls.map((c) => (c.name === "task_replace" ? { ...c, input: gone(undefined) } : c)) }];
+			if (m.kind === "system" && m.check && !m.check.ok && m.seq !== undefined) {
+				// What a check the harness ran printed is kept like the model's own runs, until the check runs again
+				// (nemotron adv-focus-r36: `mvn test` was one line from the second turn on, for 6 of 18 turns, with nothing newer).
+				if (!failing.has(m.seq)) return [{ ...m, text: noteMarker(m) }];
+				const text = cleanCommandOutput(m.check.command, m.text, files);
+				if (level.tight) return [{ ...m, text: text.length > level.recentCapChars ? `${text.split("\n")[0]}\n${renderFailureDigest(text) || limitOutput(text, level.recentCapChars)}` : text }];
+				const after = editedAfter(m.seq);
+				return [{ ...m, text: `${after === undefined ? "" : `[ran before your edit at seq ${after}]\n`}${limitOutput(text)}` }];
+			}
 			if (m.kind === "system" && m.seq !== undefined) {
 				// Facts live in the Facts block. Errors (output of a failing check) stay in full until the work is complete:
 				// dropping them makes the model re-derive the failure and re-run the check. Steer notes are shown in full
 				// for NOTE_KEEP_TURNS, then a marker.
 				const kind = noteKind(m.rule);
 				if (kind === "fact") return [];
+				if (m.rule === "implementation.test-conflict" && [...state.verdicts, ...timeline.runs.filter((v) => !v.masked)].some((v) => v.seq > m.seq! && v.ok && runsTests(v.command))) return [];
 				if (m.rule === "implementation.build" && (m.seq < latestBuildNote || (state.harnessBuilds ?? []).some((b) => b.seq > m.seq!))) return [{ ...m, text: earlierBuildMarker(m.text, m.seq) }];
 				if (kind === "error" && workOpen) return [m];
 				// What a plan must hold stays whole while the plan is owed: a plan that went back is corrected from it.
+				if (m.rule === "plan.returned" && planOwed) return [{ ...m, text: m.text.replace(/\nSend the whole plan again[^\n]*$/, "") }];
 				if (m.rule === "plan.first" && planOwed) return [m];
 				return [turnsAfterIdx[idx]! >= NOTE_KEEP_TURNS ? { ...m, text: noteMarker(m) } : m];
 			}
@@ -1913,6 +2193,8 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		});
 		function digestOne(m: Message): Message {
 			if (m.kind !== "tool") return m;
+			const command = RUN_COMMAND_TOOLS.test(m.name) ? asRecord(inputs.get(m.callId))?.command : undefined;
+			if (typeof command === "string") m = { ...m, output: cleanCommandOutput(command, m.output, files) };
 			// A read stays as the model received it until its file changes or context is tight: it is the text
 			// the model reasons and edits from, and a pointer in its place sent solar back to re-read (v18: 97
 			// reads of one file). Appended once and never rewritten, it also stays in the cached prefix.
@@ -1930,12 +2212,15 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 					const current = currentFileContent(m, inputs.get(m.callId), lastWrite);
 					return { ...m, output: current
 						? `[content of ${pin} is unchanged; the full current text is in Working files ${workingWhere}]`
-						: `[earlier copy of ${pin} — the file changed after this; its current text is in Working files ${workingWhere}]` };
+						: `[earlier copy of ${pin} — the file changed after this; its current text is further down]` };
 				}
 			}
 			// A resolved or diagnostically stale failure collapses the moment the
 			// verdict lands — even inside the recent window, its error log is dead.
-			const resolution = resolutions.get(m.seq);
+			// An old copy of a file goes whatever its age: the model copies its next edit from the text it finds.
+			if (keepFrom !== undefined && !currentTurn.has(m.seq) && changedEcho(m, inputs.get(m.callId), lastWrite)) return { ...m, output: supersededPointerFor(m, m.seq) };
+			const whole = keepFrom !== undefined && ((m.seq >= keepFrom && m.output.length <= KEPT_CAP_CHARS) || (failing.has(m.seq) && !level.tight && m.output.length <= OUTPUT_LIMIT));
+			const resolution = whole ? undefined : resolutions.get(m.seq);
 			if (resolution) return { ...m, output: resolution };
 			const update = observedUpdates.get(m.seq);
 			if (update !== undefined) {
@@ -1965,6 +2250,8 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 				return { ...m, output: `[plan admin: ${m.name} at seq ${m.seq} — the authoritative current board is in the Task board section below. This was plan management, not work output.]` };
 			}
 			if (pos !== undefined) return firstExposure(m, level);
+			// The current task's results stay as the model saw them.
+			if (whole) return m;
 			const retention0 = m.envelope?.retentionClass;
 			if (consumedEvidence.has((m as { callId?: string }).callId ?? "") && retention0 !== "critical" && m.output.length > KEEP_WHOLE_CHARS) {
 				const answer = answerOf(m);
@@ -2009,7 +2296,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			return { ...m, output: digestFor(m, m.seq, effectiveHead) };
 		}
 		const cleaned = cleanedWriteCalls(digested, state.fileChanges);
-		const compacted = compactHistory(elideSupersededWrites(collapseRepeatedFailedEdits(cleaned.messages, tools.map((t) => t.name))));
+		const compacted = compactHistory(elideSupersededWrites(dropFailedEdits(cleaned.messages), replacedWrites(state.messages, lastWrite)), keepFrom);
 		// Messages covered by a recap are replaced by it; the recap boundary sits on a chunk edge, so the prefix stays stable.
 		// User inputs of the active task are never compacted away (retention matrix: canonical user
 		// requirements always retained) — anything a task-closeout recap covered belongs to a finished
@@ -2030,6 +2317,9 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		}
 		// Task scope: the active task's own turns behind a handoff of facts (no run history).
 		if (scope) messages = scopeToTask(messages, state, inputs, scope, runId);
+		messages = withTestFiles(messages, state, lastWrite);
+		const sentCalls = new Map(cleaned.messages.flatMap((m) => (m.kind === "assistant" ? m.toolCalls.map((c) => [c.callId, c.input] as const) : [])));
+		messages = wholeCallsOnly(messages, (id) => (goneLine(sentCalls.get(id)) === undefined ? sentCalls.get(id) : undefined), (m) => m.ok && !!currentFileContent(m, inputs.get(m.callId), lastWrite));
 		// One copy per file: a file whose whole, current text the request already shows (a read or an edit's echo kept as
 		// returned) is not repeated in Working files. Measured nemotron adv-v10-plan-r4: from turn 2 every read file was
 		// in the request twice, and requests grew 17k → 114k chars in six turns. Under pressure those reads become
@@ -2048,7 +2338,10 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 					const done = resultOf.get(c.callId);
 					if (!done?.ok || !(cleaned.ids.has(c.callId) || writeCallIsCopy(input.content, done.output))) continue;
 					const p = normPath(input.path);
-					if ((lastWrite.get(p) ?? -1) <= done.seq && (lastWrite.get(ANY_FILE) ?? -1) <= done.seq) {
+					// The read-back that made this call's text the file's own is logged just after the call: it is not a later change
+					// (nemotron adv-focus-r31 T5: the call, a read and Working files each held the same 317 lines).
+					const landed = Math.max(done.seq, ...(cleaned.ids.has(c.callId) ? (state.fileChanges ?? []).filter((x) => x.callId === c.callId).map((x) => x.seq) : []));
+					if ((lastWrite.get(p) ?? -1) <= landed && (lastWrite.get(ANY_FILE) ?? -1) <= landed) {
 						shownWhole.add(p);
 						shownAt.set(p, `in your write_file call for it (seq ${done.seq})`);
 					}
@@ -2070,15 +2363,14 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 			const where = (p: string): string | undefined => shownAt.get(p) ?? [...shownAt.entries()].find(([q]) => q.endsWith(`/${p}`) || p.endsWith(`/${q}`))?.[1];
 			messages = messages.map((m) => {
 				if (m.kind !== "tool") return m;
-				const hit = /^\[(earlier copy of|content of) (\S+) (— the file changed after this; its current text is|is unchanged; the full current text is) in Working files [^\]]*\]$/.exec(m.output);
+				const hit = /^\[(content of) (\S+) (is unchanged; the full current text is) in Working files [^\]]*\]$/.exec(m.output);
 				const at = hit && leftOut.includes(hit[2]!) ? where(hit[2]!) : undefined;
 				return at ? { ...m, output: `[${hit![1]} ${hit![2]} ${hit![3]} ${at}]` } : m;
 			});
 		}
-		// Front placement: after the task and the facts, before history. Only a change to a pinned file breaks the
-		// cache there; at the tail the block is re-sent uncached every turn, because the next turn is inserted before it.
-		// (It used to open the request, ahead of the task itself.)
-		if (levelWorkingNote && workingFilesBudget?.placement !== "tail") {
+		// The block goes with the trailing state (below). In front of the history, every edit of a pinned file, and the block's
+		// coming and going, changed the text the whole history is cached behind (adv-focus-r31 T9, T10).
+		if (levelWorkingNote && workingFilesBudget?.placement === "front") {
 			const firstTurn = messages.findIndex((m) => m.kind === "assistant" || m.kind === "tool");
 			const at = firstTurn === -1 ? messages.length : firstTurn;
 			messages = [...messages.slice(0, at), { kind: "system", text: levelWorkingNote }, ...messages.slice(at)];
@@ -2089,7 +2381,7 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 		if (note) messages.push({ kind: "system", text: note });
 		if (memoryNote) messages.push({ kind: "system", text: memoryNote });
 		if (facts) messages.push({ kind: "system", text: facts });
-		if (levelWorkingNote && workingFilesBudget?.placement === "tail") messages.push({ kind: "system", text: levelWorkingNote });
+		if (levelWorkingNote && workingFilesBudget?.placement !== "front") messages.push({ kind: "system", text: levelWorkingNote });
 		const board = taskBoard(state, runId);
 		if (board) messages.push({ kind: "system", text: board });
 		const pin = pinnedRefusedPlan(state.messages, inputs);
@@ -2103,8 +2395,20 @@ export function buildHarnessContextProjection(state: HarnessState, tools: readon
 	};
 
 	let reductionLevel = 0;
-	let messages = assembleAt(REDUCTION_LEVELS[0]!);
+	// Everything since the last finished task stays whole. When the request is nearly full the boundary moves on, and when
+	// that is not enough the history takes the form it has without a boundary.
+	let keepFrom = history === "task" && !scope ? historyBoundary(state) : undefined;
+	let messages = assembleAt(REDUCTION_LEVELS[0]!, keepFrom);
 	let messageTokens = countMessagesTokens(messages);
+	if (keepFrom !== undefined) {
+		const full = budget.inputTokens * PRESSURE_SHARE;
+		for (const next of [...laterBoundaries(state, keepFrom), undefined]) {
+			if (fixedTokens + messageTokens < full) break;
+			keepFrom = next;
+			messages = assembleAt(REDUCTION_LEVELS[0]!, keepFrom);
+			messageTokens = countMessagesTokens(messages);
+		}
+	}
 	// Pressure decisions measure the level-0 cost — before graduated reduction.
 	// Otherwise the lossy hard collapse would mask utilization and preempt the
 	// higher-quality recap compaction the pressure trigger exists to fire.
@@ -2340,6 +2644,8 @@ export function ownRefusedDeclaration(state: HarnessState, inputs: Map<string, u
 			let body = lines.slice(0, end).join("\n").trimEnd();
 			const b = bracketBalance(body);
 			if (b.brace < 0 || b.paren !== 0 || b.square !== 0 || b.openStrings !== 0) continue;
+			// A new_text that held only the header (r27 seq 132): completing it would be an empty method, not the fix.
+			if (/\{\s*$/.test(body) && bracketBalance(body).brace === 1 || /\{\s*\}\s*$/.test(body) && !/\bvoid\b/.test(body.split("(")[0]!)) continue;
 			body += " }".repeat(b.brace);
 			return { seq: m.seq, text: body.trim() };
 		}
@@ -2423,6 +2729,9 @@ const buildFailure = (output: string): string | undefined => {
 	return errors.length ? [...new Set(errors)].sort().join(" | ") : undefined;
 };
 
+/** Whether a move is about this check: it names its command and quotes why it failed. */
+const saidIn = (core: string, c: { command: string; detail: string }): boolean => core.includes(shortCommand(c.command)) && core.includes(c.detail.split("\n")[0]!.trim().slice(0, 80));
+
 /** The failure Next is about, back again after further edits: another approach than last round (repeatLadder.ts).
  *  Undefined when the failure is new, or when this round's approach is what Next says already. */
 export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unknown>, core: string): string | undefined {
@@ -2438,6 +2747,16 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 		return b ? { b, name: file.path.split("/").pop()!, text: renderBlock(source, b) } : undefined;
 	};
 
+	// One error through three tries, refused edits counted: the block it is in, whole, and every other time a way that
+	// does without what fails (nemotron adv-focus-r28: "replace only line 305" for 29 turns; the fault was that the
+	// constant had no body, which no reading of that line shows).
+	const stuck = stuckBuild(state, inputs);
+	const ownFix = /failed only because| builds in a row on the same error|Make the call with start_line|reuse_call_id/.test(core);
+	if (stuck && stuck.attempts >= STUCK_ATTEMPTS && !ownFix && /failed|was not written|did not apply|unchanged/.test(core)) {
+		const said = stuckBuildMove(state, stuck, held, shown);
+		if (said) return said;
+	}
+
 	// A build. The wording is failedBuildMove's; a refused edit or a planned class says something else, and stays.
 	const lastRun = runs.filter((x) => !x.masked).at(-1);
 	if (/^Next: `[^`]+` (?:has )?failed/.test(core)) {
@@ -2445,7 +2764,7 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 		const builds = roundBuilds(runs.filter((x) => !x.masked));
 		const rounds = roundsOf(builds.map((x) => ({ seq: x.seq, failure: x.ok ? undefined : buildFailure(x.output) })), edits);
 		// "Send the whole file" comes every third failed build: that round's new approach.
-		if (/ builds in a row, with small edits/.test(core)) return undefined;
+		if (/ builds in a row on the same error/.test(core)) return undefined;
 		// "Replace only the line the error names" first appears at the third failed build; the block comes a round later.
 		const newAtThree = / has stayed through /.test(core);
 		if (rungFor(rounds - (newAtThree ? 1 : 0), false) !== "block") return undefined;
@@ -2467,24 +2786,70 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 	const editSeq = Math.max(-1, ...sourceWrites);
 	// "Work on another check instead" stays inside the task: moving to another task is the harness's call (setAsideWhenStuck).
 	const focus = focusOf(state.ledger, state.requirements, state.requirements?.runId);
-	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([k, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command) && (!focus || focus.now.has(k.split("#")[0]!)));
-	const named = failing.find(([, c]) => core.includes(shortCommand(c.command)));
+	const failing = Object.entries(state.requirements?.checks ?? {}).filter(([k, c]) => !c.ok && c.seq > editSeq && !runsTests(c.command) && (!focus || focus.now.has(k.split("#")[0]!) || saidIn(core, c)));
+	// By its reason too: two checks can run one command (adv-focus-r22: the duplicates and the summary).
+	const named = failing.find(([, c]) => saidIn(core, c)) ?? failing.find(([, c]) => core.includes(shortCommand(c.command)));
 	if (!named) return undefined;
 	const reasonOf = (c: { detail: string }) => c.detail.split("\n")[0]!.trim();
-	const roundsFor = (command: string) => roundsOf((state.requirements?.checkHistory ?? []).filter((h) => h.command === command).map((h) => ({ seq: h.seq, failure: h.ok ? undefined : reasonOf(h).replace(/\d+/g, "#") })), edits);
-	const [, mine] = named;
-	const rounds = roundsFor(mine.command);
-	const others = failing.filter(([, c]) => c.command !== mine.command).sort((a, b) => roundsFor(a[1].command) - roundsFor(b[1].command));
+	const since = focus ? state.requirements?.focusSince ?? 0 : 0;
+	const roundsFor = (key: string, command: string) => roundsOf((state.requirements?.checkHistory ?? []).filter((h) => h.seq > since && (!h.key || h.key === key) && h.command === command).map((h) => ({ seq: h.seq, failure: h.ok ? undefined : reasonOf(h).replace(/\d+/g, "#") })), edits);
+	const [mineKey, mine] = named;
+	const rounds = roundsFor(mineKey, mine.command);
+	const others = failing.filter(([, c]) => c.command !== mine.command).sort((a, b) => roundsFor(a[0], a[1].command) - roundsFor(b[0], b[1].command));
 	const rung = rungFor(rounds, others.length > 0);
+	// The task is back from being set aside and its rounds start again, with the result as it was: every other result says
+	// so, counted over all of them (solar adv-focus-r14 @1133, r15 @1508: the words of the round before).
+	const results = (state.requirements?.checkHistory ?? []).filter((h) => h.command === mine.command && (!h.key || h.key === mineKey));
+	const before = results.filter((h) => h.seq < mine.seq).at(-1);
+	const ever = roundsOf(results.map((h) => ({ seq: h.seq, failure: h.ok ? undefined : reasonOf(h).replace(/\d+/g, "#") })), edits);
+	const same = !!before && before.detail.trim() === mine.detail.trim();
+	// The cause is measured, not guessed: no other line and no other check is offered in its place.
+	const known = knownCause(state, inputs, (k) => k === mineKey);
+	if (known?.keys.includes(mineKey) && core.includes(known.text)) {
+		// A task back from being set aside starts its rounds again; the cause has been there all along.
+		const n = rounds > 1 ? rounds : since > 0 ? ever : 0;
+		if (n < 2) return undefined;
+		const p = state.requirements?.optionProbe;
+		const loop = p?.first?.differs && known.text.startsWith("The cause: the options") && p.from && p.end;
+		// Its lines are given as they have to read: "written another way" would ask for something else.
+		const ask = n === 2 ? "" : p && !p.first?.differs && known.text.includes(" nothing. The harness ran ") ? (n % 2 ? " In the next edit make the option change what is printed, and nothing else." : " The edits so far did not reach the output: start at the line that prints it and work back to the option.") : /does not fit its type|is two variables with one name/.test(known.text) ? " Make exactly these changes and no others." : n % 2 ? (loop ? ` Rewrite lines ${p.from}-${p.end} as one loop over all the arguments: an option sets its variable, and anything else is an input file.` : " Correct the lines shown, and nothing else, in the next edit.") : " The edits so far went to other lines, or left these doing the same: replace the lines shown as one block, written another way.";
+		return `${core} This cause was still there after ${n - 1} ${n === 2 ? "edit" : "rounds of edits"}.${ask}`;
+	}
+	if (rounds <= 1 && since > 0 && ever > 1 && ever % 2 === 0 && same) {
+		return `${core} The last edit before this result left it exactly as it was: read the line that prints it, or the one that ends the program, before the next edit.`;
+	}
+	// The second round: what the edit between them proved.
+	if (rounds === 2) {
+		const edited = [...new Set(writes.filter((w) => isSourceEditPath(w.path) && w.seq < mine.seq && w.seq > (before?.seq ?? -1)).map((w) => w.path.split("/").pop()!))];
+		const edit = `Your last edit${edited.length ? ` (${edited.slice(0, 3).join(", ")})` : ""}`;
+		// The same reason with other output: the edit did reach it (adv-focus-r29 T23: "line bad value" had become "line 2",
+		// and four turns read that it changed nothing).
+		if (!same && before) return `${core} ${edit} changed the output${outputChange(before.detail, mine.detail)}, and the check still fails for the same reason. That code does reach this output; something else in it is still missing.`;
+		return `${core} ${edit} left this output exactly as it was: either this run does not go through the lines it changed, or they still give the same value. Follow the value to those lines before changing more.`;
+	}
 	if (rung === "core") return undefined;
+	// "Not changed" is said only of output that is the same, word for word.
+	const history = results.filter((h) => h.seq > since).slice(-rounds);
+	const fixed = history.every((h) => h.detail.trim() === mine.detail.trim());
+	const still = (what: string) => (fixed ? `${rounds} rounds of ${what} have not changed this result` : `after ${rounds} rounds of ${what} this check still fails for the same reason`);
 	const aside = () => {
 		const [key, other] = others[0]!;
-		return `Next: leave \`${shortCommand(mine.command)}\` for now; ${rounds} rounds of edits have not changed it, and the harness will check it again. Work on \`${shortCommand(other.command)}\` instead: ${reasonOf(other).slice(0, 300)}.${failedCheckDetail(state, [], inputs, key)}`;
+		return `Next: leave \`${shortCommand(mine.command)}\` for now; ${fixed ? `${rounds} rounds of edits have not changed it` : `it still fails after ${rounds} rounds of edits`}, and the harness will check it again. Work on \`${shortCommand(other.command)}\` instead: ${reasonOf(other).slice(0, 300)}.${failedCheckDetail(state, [], inputs, key)}`;
 	};
 	if (rung === "aside") return aside();
 	const words = wordsOf(mine.command, reasonOf(mine));
-	const places = held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => { const traced = new RegExp(`\\b${f.path.split("/").pop()!.replace(/\./g, "\\.")} line (\\d+)`).exec(core)?.[1]; const line = traced && Number(traced) <= f.lines.length ? Number(traced) : lineFor(f.lines.join("\n"), words); const at = line ? shown(f, line) : undefined; return at ? [{ ...at, line: line! }] : []; });
-	const at = places.find((x) => core.includes(x.name)) ?? places[0] ?? held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => {
+	// The value's trace names the place, or rules some out: `Your code prints these rows at … line 94` came first in the text and was
+	// taken for the likely place, while the same text said the failure is not in the lines both inputs share (r27 T35: the
+	// model rewrote the print loop and the summary printed twice).
+	const traced = tracedPlace(state, inputs, mine);
+	if (traced === "elsewhere") {
+		if (others.length) return aside();
+		return `Next: ${still("edits")}, and the lines that print it are right for another input, so leave them as they are. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${failedCheckDetail(state, [], inputs, mineKey)} Fix the code that reads this input.`;
+	}
+	// A message: the place is where its text is put together. Not found means no place is named, never the nearest guess.
+	const message = messageCause(state, mine, inputs);
+	const places = message ? (message.place ? held.filter((f) => normPath(f.path) === normPath(message.place!.path)).flatMap((f) => { const x = shown(f, message.place!.line); return x ? [{ ...x, line: message.place!.line }] : []; }) : []) : traced ? held.filter((f) => normPath(f.path) === normPath(traced.path)).flatMap((f) => { const s = shown(f, traced.line); return s ? [{ ...s, line: traced.line }] : []; }) : held.filter((f) => !isTestSourcePath(f.path)).flatMap((f) => { const traced = new RegExp(`\\b${f.path.split("/").pop()!.replace(/\./g, "\\.")} line (\\d+)`).exec(core)?.[1]; const line = traced && Number(traced) <= f.lines.length ? Number(traced) : lineFor(f.lines.join("\n"), words); const at = line ? shown(f, line) : undefined; return at ? [{ ...at, line: line! }] : []; });
+	const at = places.find((x) => core.includes(x.name)) ?? places[0] ?? (message ? [] : held).filter((f) => !isTestSourcePath(f.path)).flatMap((f) => {
 		// The result's words are in no literal (a URL, `.txt`, an option's own name): the code that handles options for a
 		// failure about one, else the code that printed what the run showed. Silence here gave the last round's Next again (adv-rules-full-r36-b, -c).
 		const line = fallbackLine(f.lines.join("\n"), /\bthe option\b/.test(core), mine.detail.split("\n").slice(1, 6).join("\n"));
@@ -2494,11 +2859,110 @@ export function repeatedFailureMove(state: HarnessState, inputs: Map<string, unk
 	// Nothing to show at all: another failing check, or this one traced before it is changed again.
 	if (!at) {
 		if (others.length) return aside();
-		return `Next: ${rounds} rounds of edits have not changed this result, so find where it is made before changing more. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}. Read the file that prints this output once, from its main method to the print, and send the one method that decides it, complete.`;
+		return `Next: ${still("edits")}, so find where it is made before changing more. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${message?.text ?? ""} Read the file that prints this output once, from its main method to the print, and send the one method that decides it, complete.`;
 	}
 	const printed = mine.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
-	const lacks = [...(/(?:^|; )output lacks (.*)$/.exec(reasonOf(mine))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
-	return `Next: ${rounds} rounds of small edits have not changed this result, so replace the code behind it as one block. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${rowGapFacts(lacks, printed)}${numberCause(state, mine, printed, inputs)} The likely place is ${at.name} line ${at.line}; if it is not, say which line it is. Send replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
+	const lacks = [...lackedIn(reasonOf(mine)).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	return `Next: ${still("small edits")}, so replace the code behind it as one block. \`${shortCommand(mine.command)}\`: ${reasonOf(mine).slice(0, 300)}.${message ? message.text : rowGapFacts(lacks, printed)}${message?.text ? "" : numberCause(state, mine, printed, inputs)} The likely place is ${at.name} line ${at.line}; if it is not, say which line it is. Send replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines. The block as it is now:\n${at.text}`;
+}
+
+/** The first line that differs between two results of one check. */
+function outputChange(was: string, now: string): string {
+	const lines = (d: string) => d.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+	const gone = lines(was).find((l) => !lines(now).includes(l));
+	const come = lines(now).find((l) => !lines(was).includes(l));
+	return gone && come ? ` (\`${gone.slice(0, 140)}\` is now \`${come.slice(0, 140)}\`)` : come ? ` (it now prints \`${come.slice(0, 140)}\`)` : gone ? ` (\`${gone.slice(0, 140)}\` is gone)` : "";
+}
+
+/** The line on stderr that names the row by its other values and none of what is asked for (nemotron adv-focus-r41 T10-T20:
+ *  "Skipped eta in https://…: bad filesize value"). */
+function rowMessage(state: HarnessState, has: readonly string[], read: readonly string[], stderr: string | undefined): string | undefined {
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	if (!stderr || !facts || !("text" in facts)) return undefined;
+	const data = new Map([...fullFileBlocks(facts.text)].filter(([p]) => read.some((r) => normPath(r) === p)));
+	const cells = has.map((h) => inputRow(data, h)).find(Boolean)?.cells.map((c) => c.value).filter((v) => v.length >= 3 && !has.includes(v)) ?? [];
+	const lines = stderr.split("\n").map((l) => l.trim()).filter((l) => cells.some((c) => new RegExp(`(?<![\\w-])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(l)));
+	return lines.length === 1 ? lines[0] : undefined;
+}
+
+/** A check that lacks one message: where that message is made and which value in it is wrong. Undefined when the check is
+ *  about something else; without a place when the code that makes it is not found. */
+export function messageCause(state: HarnessState, failing: { command: string; detail: string; stderr?: string }, inputs?: Map<string, unknown>): { text: string; place?: { path: string; line: number } } | undefined {
+	const want = wantedMessage(failing.detail.split("\n")[0] ?? "");
+	if (!want || !inputs) return undefined;
+	const printed = failing.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+	const files = collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && !isTestSourcePath(f.path));
+	const read = inputsOf(failing.command);
+	const near = nearMessage(want, printed) ?? rowMessage(state, want.has, read, failing.stderr);
+	if (!near) return { text: "" };
+	const site = siteForInput(messageSites(near, files), files, read.length === 1 ? read[0]!.split(".").pop() : undefined);
+	if (!site) return { text: "" };
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	const known = facts && "text" in facts ? fullFileBlocks(facts.text) : new Map<string, string[]>();
+	const data = new Map([...known].filter(([p]) => read.some((r) => normPath(r) === p)));
+	const row = want.has.map((h) => inputRow(data, h)).find(Boolean);
+	return { text: renderMessage(want, near, site, files.find((f) => f.path === site.path)!.lines, row), place: { path: site.path, line: site.line } };
+}
+
+const FIX_ELSEWHERE = /\badd `import |declares no method `|Pass it in: |has no field `|[Ll]ine \d+ becomes `|Replace the line with: `/;
+
+/** The move for a build error that small edits do not reach: its whole block to rewrite, with everything known about it. */
+function stuckBuildMove(state: HarnessState, stuck: NonNullable<ReturnType<typeof stuckBuild>>, held: ReadonlyArray<{ path: string; lines: readonly string[] }>, shown: (file: never, line: number) => { b: { from: number; to: number }; name: string; text: string } | undefined): string | undefined {
+	const { error: e, attempts, round } = stuck;
+	const name = e.path.split("/").pop()!;
+	const file = held.find((f) => f.path.split("/").pop() === name);
+	const at = file && shown(file as never, e.line);
+	const last = (state.harnessBuilds ?? []).at(-1);
+	const seqs = Object.keys(state.compileHints ?? {}).map(Number);
+	const seq = seqs.length ? Math.max(...seqs) : -1;
+	if (!file || !at) return undefined;
+	const fixes = state.compileHints?.[seq] ?? [];
+	const errors = last && !last.ok ? buildErrors(last.output) : [e];
+	const own = hintOf(e, errors, fixes);
+	// The fix is known and is not in this block (an import, a method to declare, a parameter to pass in), or is one given
+	// line: rewriting the block is not the fix.
+	if (own && (FIX_ELSEWHERE.test(own.fix) || /The harness compiled it this way/.test(own.fix))) return undefined;
+	// The block's other errors go in the same rewrite.
+	// The compiler's second message about a line it already has a fix for only follows from the first.
+	const also = errors.filter((x) => errorKey(x) !== errorKey(e) && x.path.split("/").pop() === name && x.line >= at.b.from && x.line <= at.b.to)
+		.filter((x, i, all) => !all.slice(0, i).some((y) => y.line === x.line && hintOf(y, errors, fixes))).slice(0, 4)
+		.map((x) => `\n- line ${x.line}: ${x.message}${x.detail.symbol ? ` (${x.detail.symbol})` : ""}.${hintOf(x, errors, fixes) ? ` ${hintOf(x, errors, fixes)!.fix}` : ""}`);
+	const away = errors.filter((x, i) => errors.findIndex((y) => errorKey(y) === errorKey(x) && y.line === x.line) === i && (x.path.split("/").pop() !== name || x.line < at.b.from || x.line > at.b.to)).slice(0, 4)
+		.map((x) => { const h = hintOf(x, errors, fixes); return `\n- ${x.path.split("/").pop()} line ${x.line}: ${x.message}.${h ? ` ${h.fix}` : ""}`; });
+	const send = `Send it as one replace_lines with start_line ${at.b.from} and end_line ${at.b.to}, and the complete new lines.`;
+	const how = round % 2 === 1
+		? `Changing single lines has not worked, so rewrite the whole block it is in, lines ${at.b.from}-${at.b.to}. ${send}`
+		: `Rewriting it the same way has not worked, so write lines ${at.b.from}-${at.b.to} a simpler way that does without what the compiler rejects. Keep the names the rest of the file uses. ${send}`;
+	return `Next: ${name} line ${e.line} still fails the build after ${attempts} tries: ${e.message}${e.detail.symbol ? ` (${e.detail.symbol})` : ""}.${own ? ` ${own.fix.replace(/; rewrite the line, not the lines around it/, "")}` : ""} ${how}${also.length ? `\nAlso wrong in this block:${also.join("")}` : ""}${away.length ? `\nOther errors, outside this block:${away.join("")}` : ""}${usesOutside(file.lines, at.b)}\nThe block as it is now:\n${at.text}`;
+}
+
+/** The lines outside a block that use the type or method it declares: what a rewrite has to keep working. */
+function usesOutside(lines: readonly string[], b: { from: number; to: number }): string {
+	const head = lines.slice(b.from - 1, b.from + 2).join(" ").split("{")[0]!;
+	const name = /\b(?:class|enum|record|interface)\s+(\w+)/.exec(head)?.[1] ?? /(\w+)\s*\([^()]*\)\s*(?:throws[\w.,\s]+)?$/.exec(head.trim())?.[1];
+	if (!name || /^(?:if|for|while|switch|catch|try|synchronized)$/.test(name)) return "";
+	const uses = lines.flatMap((l, i) => (i + 1 < b.from || i + 1 > b.to) && new RegExp(`\\b${name}\\b`).test(blankStringsAndComments(l)) ? [`${i + 1}| ${l.trim().slice(0, 140)}`] : []).slice(0, 6);
+	return uses.length ? `\nUsed outside it:\n${uses.join("\n")}` : "";
+}
+
+/** Where a wrong value's trace puts the fix: the method that makes it, else the last step it reached. "elsewhere" when it ended in
+ *  lines that print the same row right for another input, so no line it saw is the place. Undefined without a trace. */
+function tracedPlace(state: HarnessState, inputs: Map<string, unknown>, failing: { command: string; detail: string; seq: number }): { path: string; line: number } | "elsewhere" | undefined {
+	const data = valueTraceForCheck(state, inputs, failing);
+	// No step at all: what is known is only whether another input prints the same row right.
+	if (!data) return valueAnalysis(state, failing, failing.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean), inputs)?.cause.rightIn ? "elsewhere" : undefined;
+	const { t, file } = data;
+	const probes = Object.values(state.requirements?.valueProbes ?? {}).filter((p) => p.command === failing.command && p.path === file.path && p.seq > failing.seq);
+	const probe = probes.find((p) => p.method === t.source?.method);
+	const wrong = t.calls.find((c) => probes.some((p) => p.method === c.method && !p.right));
+	// The trace went on past that method, to what is passed to it.
+	const last = t.steps.at(-1);
+	const beyond = !!t.source && !!last && last.line !== t.source.line;
+	if (wrong) return { path: file.path, line: wrong.declared };
+	if (probe && !(beyond && t.stopped)) return { path: file.path, line: beyond ? last!.line : t.source!.line };
+	if (!probe && t.source && !t.stopped && !beyond) return { path: file.path, line: t.source.declared };
+	if (!t.stopped && t.steps.length) return { path: file.path, line: t.steps.at(-1)!.line };
+	return data.otherInputRight ? "elsewhere" : undefined;
 }
 
 /** Every requirement of the request is shown met, by results newer than the last change to what a run gives. */
@@ -2522,20 +2986,32 @@ function secondTry(state: HarnessState, runId?: string): string {
 	// Set aside over a build that has passed since: that trouble is over, and "a different way" would start it again.
 	const last = verificationTimeline(state, toolInputsByCallId(state)).runs.filter((r) => !r.masked).at(-1);
 	if (why?.includes(BUILD_FAILED_WAS) && last?.ok) return "";
-	return ` You are back on ${active.id} after it was set aside${active.parkedTimes > 1 ? ` ${active.parkedTimes} times` : ""}${why ? ` (${why.slice(0, 260).replace(/\.$/, "")})` : ""}: solve it a different way this time.`;
+	// Set aside for evidence nobody here can give: its code was not what failed.
+	if (why && /^Missing (?:evidence for conditional exit|independent evidence)/.test(why)) return "";
+	return ` You are back on ${active.id} after it was set aside${active.parkedTimes > 1 ? ` ${active.parkedTimes} times` : ""}${why ? ` (${why.slice(0, 260).replace(/\.$/, "")})` : ""}. The edits before that did not get there, so do not send them again.`;
 }
 
 export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
 	if (allRequirementsMet(state, inputs)) return FINISH;
 	const core = nextMoveCore(state, inputs, runId);
 	if (!core) return core;
-	const move = `${repeatedFailureMove(state, inputs, core) ?? core}${secondTry(state, runId)}`;
+	// Classify only after selecting the recovery step. Changing the build
+	// prefix earlier would bypass the repeated-failure ladder.
+	const selected = repeatedFailureMove(state, inputs, core) ?? core;
+	let diagnosis = "";
+	if (/^Next: `[^`]+` (?:has )?failed/.test(core)) {
+		const latest = verificationTimeline(state, inputs).runs.filter(r => !r.masked).at(-1);
+		const errors = latest && !latest.ok ? buildErrors(latest.output) : [];
+		if (errors.length && errors.every(e => isTestSourcePath(e.path))) diagnosis = " The errors are in test compilation. No test verdict is available from this build.";
+	}
+	// Beside a cause that is known there is one thing to do, not another way to look for (adv-focus-r34 T18-T24).
+	const move = `${selected}${diagnosis}${/one known cause|Make exactly these changes/.test(selected) ? "" : secondTry(state, runId)}`;
 	const again = repeatedCommand(state, inputs);
 	// Not beside a red test run: there the tests are what failed, and the sentence is about another check.
 	const elsewhere = /^Next: the test run /.test(core) ? undefined : testedElsewhere(state, inputs, core);
 	const spent = programRunsSpent(state, inputs, runId, core);
-	if (spent) return move.replace(/^Next: /, `Next: you have run the program ${spent} times since your last change, so commands are off until you change a file. `);
-	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} Change the code first. `);
+	if (spent) return move.replace(/^Next: /, `Next: you have run the program ${spent} times since your last change, and the code is the same, so another run shows nothing new: change the code first. `);
+	if (again) return move.replace(/^Next: /, `Next: you ran \`${shortCommand(again.command)}\` ${again.times} times since your last change and it printed the same each time, so running it again will print the same.${elsewhere ? ` ${elsewhere}` : ""} ${/^Next: (?:what is left of \S+ is a test|write the tests)/.test(core) ? "The next thing is" : "Change the code first."} `).replace("The next thing is what is left of", "What is left of").replace("The next thing is write the tests", "Write the tests");
 	return elsewhere ? move.replace(/^Next: /, `Next: ${elsewhere} `) : move;
 }
 
@@ -2543,7 +3019,7 @@ export function nextMoveLine(state: HarnessState, inputs: Map<string, unknown>, 
  *  the same code says what is wrong. The harness runs every check after an edit, so a third run shows nothing new.
  *  Undefined while Next itself asks for a run. */
 export function programRunsSpent(state: HarnessState, inputs: Map<string, unknown>, runId?: string, core = nextMoveCore(state, inputs, runId)): number | undefined {
-	if (!core || !/ is not met — |not changed this result|took away/.test(core)) return undefined;
+	if (!core || !/ is not met — |not changed this result|took away|the same check failed the same way|fails for one known cause/.test(core)) return undefined;
 	const tools = state.messages.filter((m): m is Extract<Message, { kind: "tool" }> => m.kind === "tool");
 	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.map((w) => w.seq));
 	if (!Object.values(state.requirements?.checks ?? {}).some((r) => !r.ok && r.seq > lastWrite)) return undefined;
@@ -2577,6 +3053,254 @@ export function testedElsewhere(state: HarnessState, inputs: Map<string, unknown
 /** The check results Next may be about: with one task in focus, that task's and the closed ones'. */
 const checksNow = (state: HarnessState, focus: Focus | undefined) =>
 	Object.entries(state.requirements?.checks ?? {}).filter(([k]) => !focus || focus.now.has(k.split("#")[0]!)).map(([, r]) => r);
+
+interface KnownCause { text: string; keys: string[]; /** Every check with an option after an input fails for it, run or not. */ order?: boolean }
+
+/** The cause of one check's failure when that is known, else the first cause known of any (`knownCauses`). */
+export function knownCause(state: HarnessState, inputs: Map<string, unknown>, about?: (key: string) => boolean): KnownCause | undefined {
+	const all = knownCauses(state, inputs);
+	return (about && all.find((c) => c.keys.some(about))) ?? all[0];
+}
+
+/** The causes the harness has measured on the current code, each with the failing checks it explains:
+ *  - options.probe: the options are not read where the checks put them;
+ *  - a run stopped where it gave up, for every check that ended with the same line. Only one run in a round is stopped, so
+ *    another check of the same failure used to be answered without it (nemotron adv-focus-r30 T15-T24: `path = "--sort=size"`
+ *    was logged for one check while Next was about its neighbour, and said "trace the first differing value").
+ *  - a method that gives a wrong value for the right input, for every check that printed that value (nemotron
+ *    adv-focus-r31: the wrong size was chased once per check).
+ *  - a row with an unreadable value that was kept, and a printing method called twice (`badRowKept`, `printedTwice`). */
+function knownCauses(state: HarnessState, inputs: Map<string, unknown>): KnownCause[] {
+	const reqs = state.requirements;
+	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path)).map((w) => w.seq));
+	const failing = Object.entries(reqs?.checks ?? {}).filter(([k, r]) => !r.ok && r.seq > lastWrite && state.ledger.tasks[k.split("#")[0]!]?.status !== "stale");
+	const same = (keys: readonly string[]) => {
+		const ids = [...new Set(keys.flatMap((k) => {
+			const [id, i] = k.split("#");
+			const task = state.ledger.tasks[id!];
+			const def = task?.checks?.[Number(i)];
+			return (def?.kind === "run" && def.for ? [def.for] : task?.covers ?? []).filter((r) => r !== "done");
+		}))];
+		return ids.length > 1 ? ` ${ids.slice(0, -1).join(", ")} and ${ids.at(-1)} all fail for this one reason: correct it once.` : "";
+	};
+	const out: KnownCause[] = [];
+	const probe = reqs?.optionProbe;
+	if (probe && probe.seq > lastWrite && failing.some(([, r]) => r.command === probe.command)) {
+		const names = probe.options.map((o) => `\`${o}\``).join(" and ");
+		const name = probe.path?.split("/").pop();
+		const source = probe.path ? programFiles(state, inputs).find((f) => normPath(f.path) === normPath(probe.path!)) : undefined;
+		const loop = source && probe.from && probe.end && probe.end - probe.from < 40 ? `\n${source.lines.slice(probe.from - 1, probe.end).map((l, i) => `${probe.from! + i === probe.stop ? "> " : "  "}${probe.from! + i}| ${l}`).join("\n")}\n` : "";
+		const heard = `The harness ran \`${shortCommand(probe.command)}\` without ${names} and it printed exactly the same.`;
+		if (probe.first?.differs) {
+			const keys = failing.filter(([, r]) => optionsAfterInputs(r.command)).map(([k]) => k);
+			const where = probe.stop
+				? ` ${name} line ${probe.stop} ends the loop that reads them (lines ${probe.from}-${probe.end}) at the first argument that is not an option. Go on to the next argument there, so an option is read wherever it stands.`
+				: probe.from ? ` The loop that reads them is at ${name} lines ${probe.from}-${probe.end}: have it look at every argument, wherever the options stand.` : " Have the code that reads them look at every argument, wherever the options stand.";
+			out.push({ keys, order: true, text: `The cause: the options are read only in front of the input files. ${heard} With them in front it prints something else${probe.first.passes ? " and passes this check" : ""}.${where}${same(keys)}${loop}` });
+		} else {
+			const keys = failing.filter(([, r]) => r.command === probe.command).map(([k]) => k);
+			out.push({ keys, text: `The cause: ${names} ${probe.options.length === 1 ? "changes" : "change"} nothing. ${heard}${probe.first ? " Putting them in front of the files makes no difference." : ""}${optionPath(state, inputs, probe.options, failing.find(([, r]) => r.command === probe.command)![1].detail) || ` Follow the option's value from where it is read${probe.from ? ` (${name} lines ${probe.from}-${probe.end})` : ""} to where it should be used.${loop}`}` });
+		}
+	}
+	const crash = (r: { detail: string }) => /^Exception in thread "[^"]*" (.*)$/m.exec(r.detail)?.[1];
+	// A run that gave up without a word gave up all the same (adv-focus-r40: exit 2, and nothing printed).
+	const ended = (r: { detail: string }) => /non-zero exit/.test(r.detail.split("\n")[0]!) ? crash(r) ?? r.detail.split("\n").slice(1).map((l) => l.trim()).find((l) => l && !RUNTIME_NOISE.test(l) && !/^at\s/.test(l)) ?? "nothing printed" : undefined;
+	const squeezed = tooSmallType(state, inputs, failing);
+	if (squeezed) out.push({ keys: squeezed.keys, text: `${squeezed.text}${same(squeezed.keys)}` });
+	// A crash is where its stack trace says, not at a message printed before it (recorded before `thrown`: four of four wrong).
+	const stop = failing.find(([, r]) => r.stopped && ended(r) && (!crash(r) || r.stopped.thrown));
+	// It gave up because a field was empty, and a method keeps the rows meant for that field in a list of its own (nemotron
+	// adv-focus-r40 T58-T78: `rows.isEmpty()` ended the run, and `rows` was not among the variables shown).
+	const field = stop && freshJavaFindings(state, inputs).find((f) => f.kind === "result-dropped" && f.type && !isTestSourcePath(f.path) && stop[1].stopped!.lines.some((l) => new RegExp(`\\bif\\s*\\(.*\\b${f.type!.split(":")[0]}\\s*\\.\\s*(?:isEmpty|size)\\s*\\(`).test(l)));
+	if (stop && field) {
+		const own = field.type!.split(":")[0]!;
+		const keys = failing.filter(([k, r]) => k === stop[0] || r.stopped?.line === stop[1].stopped!.line || ended(r) === ended(stop[1])).map(([k]) => k);
+		out.push({ keys, text: `The cause: the harness ran \`${shortCommand(stop[1].command)}\` again, and it ended at ${stop[1].stopped!.path.split("/").pop()} line ${stop[1].stopped!.line} because \`${own}\` was empty. ${renderFinding(field)}${same(keys)}` });
+	} else if (stop) {
+		const keys = failing.filter(([k, r]) => k === stop[0] || ended(r) === ended(stop[1])).map(([k]) => k);
+		const own = `The harness ran \`${shortCommand(stop[1].command)}\` again and stopped it`;
+		out.push({ keys, text: `${stop[1].stopped!.thrown && stop[1].traced ? stop[1].traced : renderStop(stop[1].stopped!).replace("The harness ran it again and stopped it", own)}${same(keys)}` });
+	}
+	// The followed row was gone after the method that read it, and what that method returns is thrown away.
+	const gone = field ? [] : failing.filter(([, r]) => /After them nothing held it any more/.test(r.traced ?? ""));
+	const thrownAway = gone.length ? freshJavaFindings(state, inputs).find((f) => f.kind === "result-dropped" && !isTestSourcePath(f.path)) : undefined;
+	if (thrownAway) {
+		const keys = gone.map(([k]) => k);
+		const row = /followed the row of (`[^`]*`)/.exec(gone[0]![1].traced!)?.[1];
+		out.push({ keys, text: `The cause: the harness ran \`${shortCommand(gone[0]![1].command)}\` again${row ? `, and the row of ${row} was read and then gone` : " and followed a missing row"}. ${renderFinding(thrownAway)}${same(keys)}` });
+	}
+	// The followed row went into a list, and another variable of the same name is the one that is read.
+	for (const f of freshJavaFindings(state, inputs).filter((x) => x.kind === "hides-field" && !isTestSourcePath(x.path))) {
+		const mine = failing.filter(([, r]) => (r.traced?.includes(`put it into \`${f.name}\``) || r.traced?.includes(`It is in \`${f.name}\`,`)));
+		const keys = mine.map(([k]) => k);
+		const row = /followed the row of (`[^`]*`)/.exec(mine[0]?.[1].traced ?? "")?.[1];
+		if (keys.length) out.push({ keys, text: `The cause: the harness ran \`${shortCommand(mine[0]![1].command)}\` again${row ? ` and followed ${row}` : ""}: it went into \`${f.name}\` and never came out. ${renderFinding(f)}${same(keys)}` });
+	}
+	const wrong = stop ? undefined : wrongMethodCause(state, inputs, failing, lastWrite, same);
+	for (const c of [wrong, badRowKept(state, inputs, failing), printedTwice(state, inputs, failing)]) if (c) out.push(c === wrong ? c : { ...c, text: `${c.text}${same(c.keys).replace("all fail for this one reason: correct it once.", "all show it: correct it once.")}` });
+	// A recorded run says more than any reading of the source, and less than a cause measured for certain.
+	// A message that is printed and says too little: the line that makes it, not the way of the value it leaves out.
+	for (const [k, r] of failing) {
+		const said = out.some((c) => c.keys.includes(k)) || !r.traced ? undefined : messageCause(state, r, inputs);
+		if (said?.place) out.push({ keys: [k], text: said.text.trim() });
+	}
+	for (const [k, r] of failing) if (r.traced && !out.some((c) => c.keys.includes(k))) out.push({ keys: [k], text: r.traced });
+	return out;
+}
+
+/** A row whose value cannot be read, printed as if it could: which row, what the program made of it, and the lines that turn
+ *  an unreadable text into an ordinary number (nemotron adv-focus-r37 T24-T33, T43-T50: `not-a-size` came out as `0 B`; Next
+ *  named a counter nobody reads, and not the row). */
+function badRowKept(state: HarnessState, inputs: Map<string, unknown>, failing: ReadonlyArray<[string, { command: string; detail: string; stderr?: string }]>): KnownCause | undefined {
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	if (!failing.length || !facts || !("text" in facts)) return undefined;
+	const blocks = [...fullFileBlocks(facts.text)].filter(([p]) => /\.csv$/i.test(p));
+	const bad = new Map(Object.values(state.ledger.tasks).filter((t) => t.status !== "stale").flatMap((t) => (t.checks ?? []).flatMap((c) => (c.kind === "run" && c.message && !c.message.count && c.message.has.length > 1 ? [[c.message.has[0]!, c.message.has[1]!] as const] : []))));
+	for (const [value, file] of bad) {
+		const block = blocks.find(([p]) => p.split("/").pop() === file);
+		const row = block && csvData(file, block[1].join("\n"))?.rows.find((r) => Object.values(r.values).includes(value));
+		const cells = row ? Object.values(row.values).filter((v) => v && v !== value) : [];
+		if (!row || !cells.length) continue;
+		// The same row with a good value in another file is printed rightly.
+		if (blocks.some(([p, ls]) => csvData(p, ls.join("\n"))?.rows.some((r) => { const v = Object.values(r.values); return !v.includes(value) && cells.every((c) => v.includes(c)); }))) continue;
+		// The row itself, all its other cells in one line, and never the bad value: with it the line is the message about it.
+		// What came on stderr is a message about the row, not the row (nemotron adv-focus-r41 T10-T19: "Skipped eta in …: bad
+		// filesize value" was quoted as the row printed as a good one). With both streams in one, a line that says so in words
+		// and has no number is taken for a message too.
+		const lineOf = (r: { command: string; detail: string; stderr?: string }) => {
+			const body = r.detail.split("\n").slice(1).join("\n");
+			const by = byStream(r.command, body, r.stderr);
+			const numbered = (l: string) => /\d/.test(cells.reduce((t, c) => t.split(c).join(" "), l));
+			return (by?.stdout ?? body.split("\n").map((l) => l.trim()).filter((l) => numbered(l) || !/\b(?:skip\w*|invalid|bad|malformed|cannot|could not|unparse\w*|error|warn\w*|ignor\w*)\b/i.test(l))).find((l) => cells.every((c) => l.includes(c)) && !l.includes(value));
+		};
+		const hits = failing.flatMap(([k, r]) => { const line = lineOf(r); return line ? [{ k, line }] : []; });
+		if (!hits.length) continue;
+		const line = hits[0]!.line;
+		const rest = cells.reduce((l, c) => l.split(c).join(" "), line);
+		const made = [...rest.matchAll(/(?<![\w.])-?\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+		const files = programFiles(state, inputs).map((f) => ({ path: f.path, text: f.lines.join("\n") }));
+		const from = files.length ? (languageOf(files[0]!.path)?.fallbacks?.(files) ?? []).filter((f) => made.includes(f.value)) : [];
+		const at = (p: string) => p.split("/").pop()!;
+		const quote = (p: string, n: number) => files.find((f) => f.path === p)!.text.split("\n")[n - 1]!.trim();
+		const head = `\`${value}\` (${file} line ${row.line}) cannot be read, and the program prints its row as a good one: "${clip(line, 200)}".`;
+		if (!from.length) return { keys: hits.map((h) => h.k), text: `${head} The code took the value for ${made.length === 1 ? `\`${made[0]}\`` : "an ordinary number"}; the lines that do it could not be told from the text. Find where that column is turned into a number, and report the row there instead of keeping it.` };
+		const f = from[0]!;
+		const where = from.map((x) => `\`${x.method}\` in ${at(x.path)} line${x.lines.length === 1 ? "" : "s"} ${x.lines.join(", ")} (\`${quote(x.path, x.lines[0]!)}\`)`);
+		const test = from.length === 1 ? f.tests[0] : undefined;
+		return { keys: hits.map((h) => h.k), text: `The cause: ${head} ${from.length === 1 ? `${where[0]} answers \`${f.value}\` for a text it cannot read` : `Each of these answers \`${f.value}\` for a text it cannot read: ${where.join("; ")}. One of them reads this value, and it`}, so nothing after it can tell the row from a real ${f.value}.${test ? ` ${at(test.path)} line ${test.line} \`${test.text}\` is the program's test for a bad value, and ${f.value} does not meet it: return a negative number instead.` : " Return a value no good row can have, or throw, and leave the row out where that value arrives."}` };
+	}
+	return undefined;
+}
+
+/** Rows that come out twice because the method that prints them is called twice (nemotron adv-focus-r37 T16-T23: once in
+ *  front of the capture and once inside it; Next said "printed 2 times" and named no place). */
+function printedTwice(state: HarnessState, inputs: Map<string, unknown>, failing: ReadonlyArray<[string, { command: string; detail: string }]>): KnownCause | undefined {
+	const keys = failing.filter(([, r]) => /" printed [2-9] times, expected once/.test(r.detail.split("\n")[0]!)).map(([k]) => k);
+	const files = keys.length ? programFiles(state, inputs).map((f) => ({ path: f.path, text: f.lines.join("\n") })) : [];
+	if (!files.length) return undefined;
+	// A class the run left as it was is held only in the project facts.
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	const written = verificationTimeline(state, inputs).writes;
+	const others = facts && "text" in facts ? [...fullFileBlocks(facts.text)].filter(([p]) => languageOf(p) && !files.some((f) => samePath(f.path, p)) && !written.some((w) => samePath(w.path, p))).map(([p, ls]) => ({ path: p, text: ls.join("\n") })) : [];
+	const calls = languageOf(files[0]!.path)?.repeatedPrints?.(files, others) ?? [];
+	// Two such places: the output does not say which.
+	if (calls.length !== 1) return undefined;
+	const c = calls[0]!;
+	const at = (p: string) => p.split("/").pop()!;
+	return { keys, text: `The cause: ${c.texts ? `${c.texts.map((t, i) => `\`${t}\` (line ${c.lines[i]})`).join(" and ")} in ${at(c.path)} make the same call` : `\`${c.text}\` stands in ${at(c.path)} at lines ${c.lines.join(" and ")}`}, and both run. \`${c.method}\` prints its rows itself (${at(c.prints.path)} line ${c.prints.line}), so each call puts them out once more. ${c.drop ? `Delete line ${c.drop.line}: ${c.drop.why}.` : "Keep the one whose output the program uses, and delete the other."}` };
+}
+
+/** What becomes of options that change nothing: nothing looks for them, their branch is empty, or what they set is not used. The
+ *  loop that reads them is right in the last case and is not what to correct (nemotron adv-focus-r35 T16-T20). */
+function optionPath(state: HarnessState, inputs: Map<string, unknown>, options: readonly string[], detail: string): string {
+	const files = programFiles(state, inputs);
+	const said = options.map((o) => {
+		const word = o.replace(/^--/, "").split("=")[0]!;
+		if (files.length && !files.some((f) => f.lines.some((l) => [...l.matchAll(/"((?:[^"\\]|\\.)*)"/g)].some((m) => new RegExp(`(?:^|[^\\w])${word}(?:$|[^\\w])`).test(m[1]!))))) return `Nothing in the program looks for \`--${word}\`: read it where the arguments are read, and use it.`;
+		for (const f of files) {
+			const use = languageOf(f.path)?.program?.optionUse?.(f.lines.join("\n"), o);
+			const name = f.path.split("/").pop()!;
+			if (!use) continue;
+			if (use.kind === "empty") return `${name} line ${use.line} looks for \`${o}\`, and its branch does nothing: keep the choice in a variable there, and use it where it matters.`;
+			const own = `${name} line ${use.line} sets \`${use.name}\` for \`${o}\``;
+			return use.kind === "unused" ? `${own}, which is right, and nothing reads \`${use.name}\` after it: use it in the code that has to act on it.` : `${own}, which is read again on line${use.uses!.length === 1 ? "" : "s"} ${use.uses!.slice(0, 6).join(", ")}: what is wrong is there or after it, not in the lines that read the arguments.`;
+		}
+		return "";
+	});
+	if (said.some((x) => !x)) return "";
+	const printed = detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+	const printer = printed.map((l) => rowPrinters(l, files.map((f) => ({ path: f.path, lines: f.lines, own: true })))[0]).find(Boolean);
+	return ` ${said.join(" ")}${printer ? ` What the run printed comes from ${printer.file.split("/").pop()} line ${printer.line}.` : ""}`;
+}
+
+/** A right number that does not fit the type it goes through. The data says which type that is, so the harness names it and
+ *  every line on the value's way that has to change (nemotron adv-focus-r34 T20-T25: a total of 2.16 billion went through
+ *  `int` in two places; the lines were in the request, and what made them wrong was not). Only lines the printed value
+ *  really passes are named: they are followed back from the print. */
+const saturated = (files: ReadonlyArray<{ path: string; text: string }>) => (files.length ? languageOf(files[0]!.path)?.saturating?.(files) ?? [] : []);
+
+function tooSmallType(state: HarnessState, inputs: Map<string, unknown>, failing: ReadonlyArray<[string, { command: string; detail: string }]>): { text: string; keys: string[] } | undefined {
+	const files = programFiles(state, inputs).map((f) => ({ path: f.path, lines: f.lines, text: f.lines.join("\n") }));
+	for (const [key, r] of failing) {
+		const printed = r.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+		for (const want of missingOf(r.detail)) {
+			// The same line with other numbers: an overflow makes the number much longer, too far off for closestLine.
+			const words = (l: string) => l.replace(/-?\d+(?:\.\d+)?(?:E[+-]?\d+)?(?:\s*[KMGT]?B\b)?/gi, "#");
+			const got = closestLine(want, printed) ?? printed.find((l) => l !== want && /[a-z]{3}/i.test(words(l)) && words(l) === words(want));
+			const data = got ? neededType(want, got) : undefined;
+			if (!got || !data) continue;
+			const sites = [
+				...messageSites(got, files).map((s) => ({ path: s.path, line: s.line, exprs: s.values.filter((v) => !want.includes(v.printed) || v.printed.trim() === data.got || data.got.startsWith(`${v.printed.trim()} `)).map((v) => v.expr) })),
+				...rowPrinters(want, files.map((f) => ({ ...f, own: true }))).map((p) => ({ path: p.file, line: p.line, exprs: printPattern(statementAt(files.find((f) => f.path === p.file)!.lines, p.line))?.args ?? [] })),
+			];
+			// Exactly the largest `int`: a decimal number was turned into one, which stops there; a sum would have wrapped round.
+			// The value may have gone through a printed text since, so the places are looked for in the whole program.
+			const stopped = data.need === "long" && /(?<!\d)2147483647(?!\d)/.test(data.got);
+			for (const site of stopped ? [...sites, undefined] : sites) {
+				const places = !site ? saturated(files) : site.exprs.flatMap((expr) => languageOf(site.path)?.narrowings?.(files, { path: site.path, line: site.line, expr }, data.need) ?? []);
+				const unique = places.filter((p, i) => places.findIndex((x) => x.path === p.path && x.line === p.line) === i);
+				if (!unique.length) continue;
+				const size = data.need === "long" ? `about ${Math.round(data.value).toLocaleString("en-US")}, and an \`int\` holds at most 2,147,483,647` : `${data.value}, and a whole-number type cuts off what is after the point`;
+				const why = unique.every((p) => p.why === unique[0]!.why) ? unique[0]!.why : undefined;
+				const list = unique.slice(0, 6).map((p) => `${p.path.split("/").pop()} line ${p.line}${!site && why ? "" : ` ${p.why}`}: \`${clip(p.text, 160)}\` → \`${clip(p.fixed, 160)}\``).join("\n");
+				const keys = failing.filter(([k, x]) => k === key || x.detail.split("\n").slice(1).some((l) => l.trim() === got)).map(([k]) => k);
+				return { keys, text: `The cause: \`${data.got}\` is printed where \`${data.want}\` belongs, because the number does not fit its type. The right number is ${size}. ${site ? "On its way to the print it goes through" : `The program turns a decimal number into an \`int\`${why ? `: each of these lines ${why}` : " here"}`}:\n${list}\n${site ? `Use \`${data.need}\` in ${unique.length === 1 ? "that place" : "all of these places, in one edit"}.` : `Change ${unique.length === 1 ? "it" : "all of these, in one edit per file"}.`}` };
+			}
+		}
+	}
+	return undefined;
+}
+
+function wrongMethodCause(state: HarnessState, inputs: Map<string, unknown>, failing: ReadonlyArray<[string, { command: string; detail: string }]>, lastWrite: number, same: (keys: readonly string[]) => string): { text: string; keys: string[] } | undefined {
+	const p = Object.values(state.requirements?.valueProbes ?? {}).filter((x) => !x.right && x.seq > lastWrite && failing.some(([, r]) => r.command === x.command)).sort((a, b) => b.seq - a.seq)[0];
+	if (!p) return undefined;
+	// A bare number (`0`) can be in any output: then only the check it was measured for.
+	const shown = /\d[\d.]*\s*[A-Za-z]/.test(p.returned) && !p.returned.startsWith("threw ") ? p.returned.trim() : undefined;
+	const token = shown && new RegExp(`(?<![\\w.])${shown.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`);
+	const keys = failing.filter(([, r]) => r.command === p.command || (token && r.detail.split("\n").slice(1).some((l) => token.test(l)) && !lackedIn(r.detail.split("\n")[0]!).includes(shown!))).map(([k]) => k);
+	// The method itself, so the fix needs no read.
+	const lines = collectWorkingFiles(state, inputs, HELD_FILES).find((f) => normPath(f.path) === normPath(p.path))?.lines ?? [];
+	const from = lines.findIndex((l) => new RegExp(`\\bstatic\\b[^=;(]*\\b${p.method}\\s*\\(`).test(l)) + 1;
+	const block = from ? blockAround(lines.join("\n"), from) : undefined;
+	const code = block && block.to - from < 40 ? `\n${lines.slice(from - 1, block.to).map((l, i) => `  ${from + i}| ${l}`).join("\n")}\n` : "";
+	const good = Object.values(state.requirements?.valueProbes ?? {}).filter((x) => x.right && x.seq > lastWrite && x.command === p.command && x.path === p.path).map((x) => `\`${x.method}(${x.input})\` returned \`${x.returned}\``);
+	return { keys, text: `The cause: ${wrongMethod(p, `${p.path.split("/").pop()}${from ? ` line ${from}` : ""}`)}${good.length ? ` ${good.join(" and ")}, which is right: leave that as it is.` : ""}${same(keys)}${code}` };
+}
+
+/** Two runs on the current code with the same arguments in another order that printed different things: the order is what
+ *  the program gets wrong (nemotron adv-focus-r30 T44-T45: it saw both outputs and went on reading the sort). */
+function orderOfArguments(state: HarnessState, inputs: Map<string, unknown>, failing: { command: string; detail: string; seq: number }): string {
+	if (failing.detail.length > 1150) return "";
+	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.map((w) => w.seq));
+	const theirs = printedText(failing.detail.split("\n").slice(1).join("\n"));
+	for (const m of state.messages) {
+		if (m.kind !== "tool" || m.seq <= lastWrite || !RUN_COMMAND_TOOLS.test(m.name)) continue;
+		const command = String(asRecord(inputs.get(m.callId))?.command ?? "").split(/\s*;\s*echo\b/)[0]!;
+		if (!reordered(command, failing.command) || printedText(m.output) === theirs) continue;
+		return ` You ran the same arguments in another order, \`${shortCommand(command)}\`, and it printed something else: \`${clip(m.output.split("\n").filter((l) => l.trim() && !/^exit \d+$/.test(l)).slice(-2).join(" / "), 200)}\`. The program depends on the order of its arguments, and the check's order is the one it has to take.`;
+	}
+	return "";
+}
 
 /** A failing check or the request's example, run on the current code, whose output reports one of its own `--`
  *  options as a file it could not use: the printed line, the command, and the code lines that take that option only
@@ -2644,6 +3368,60 @@ export function repeatedCommand(state: HarnessState, inputs: Map<string, unknown
 	return first && times >= 2 ? { command: first.command, times } : undefined;
 }
 
+/** What stands between the program and the method the plan's later tasks build on. */
+export function sharedMissing(d: { status: string; name?: string; path?: string; line?: number }): string {
+	const at = `\`${d.name}\` (${d.path?.split("/").pop()} line ${d.line})`;
+	return d.status === "private" ? `${at} is private, so the program cannot call it` : d.status === "unused" ? `${at} is there, but the program does not call it` : "no method like it is there yet";
+}
+
+/** The first task works, and what the later ones build on is not in place: that comes before any new feature. */
+function sharedMove(state: HarnessState, focus: Focus | undefined): string | undefined {
+	const d = state.requirements?.design;
+	if (!d || !focus || d.taskId !== focus.active.id || !["missing", "private", "unused"].includes(d.status)) return undefined;
+	if (focus.owned.some((r) => state.requirements!.status[r]?.status !== "met")) return undefined;
+	const how = d.status === "missing" ? "Write it" : d.status === "private" ? "Make it callable" : "Keep it";
+	return `Next: ${focus.active.id} prints what it should. The tasks after it build on \`${d.signature}\` from your plan, and ${sharedMissing(d)}. ${how}, and have the program get its data from what it returns and print from that, so the output stays the same. The harness builds and checks again after your edit, then brings up the next task.`;
+}
+
+/** A default can constrain the first task even when the option belongs to a later one. */
+function defaultOrder(state: HarnessState): string {
+	for (const item of state.requirements?.items ?? []) {
+		const clause = item.text.split(/(?<=[.!?;])\s+/).find(s =>
+			/\bdefault\b/i.test(s) && /\b(?:keep|preserve|retain)s?\s+(?:the\s+)?(?:original\s+)?input order\b/i.test(s));
+		if (clause) return ` ${item.id}: ${clip(clause, 160)}`;
+	}
+	return "";
+}
+
+/** Quote a unique current sort call as a location to inspect. Its reachability is unknown. */
+function orderDetail(state: HarnessState, inputs: Map<string, unknown>, command: string): string {
+	if (/(?:^|\s)["']?--(?:sort|order)\b/i.test(command)) return "";
+	const rule = defaultOrder(state);
+	if (!rule) return "";
+	const sites = collectWorkingFiles(state, inputs, HELD_FILES).flatMap(f => {
+		if (!languageOf(f.path) || isTestSourcePath(f.path)) return [];
+		return blankStringsAndComments(f.lines.join("\n")).split("\n").flatMap((line, i) =>
+			/\.\s*sort(?:ed)?\s*\(/.test(line) ? [` ${f.path.split("/").pop()} line ${i + 1}: \`${clip(f.lines[i]!.trim(), 140)}\`.`] : []);
+	});
+	return rule + (sites.length === 1 ? sites[0] : "");
+}
+
+/** The first piece of code is what the later tasks build on, so its Next says what they need from it. */
+function sharedPart(state: HarnessState): string {
+	if (!focusOf(state.ledger, state.requirements, state.requirements?.runId) || Object.values(state.ledger.tasks).some((t) => t.status === "done")) return "";
+	const shared = planAnalysis(state)?.shared;
+	if (!shared) return "";
+	// Only a method is asked for by name. The plan's prose holds the later tasks' work too ("merged, deduped, sorted"), and
+	// quoting it here had the first task sort rows that must keep their order (nemotron adv-focus-r20 T2, T12-T21).
+	const paths = [
+		...state.messages.flatMap((m) => (m.kind === "user" ? (m.factsFiles ?? []).map((f) => f.path) : [])),
+		...Object.values(state.ledger.tasks).flatMap((t) => t.steps.flatMap((s) => [s.signal?.path ?? "", ...s.text.split(/[\s`"'(),]+/)])),
+	];
+	const method = paths.map((p) => languageOf(p)?.shared).find(Boolean)?.signature(shared);
+	const order = /\b(?:sort|order)(?:ed|ing|s)?\b/i.test(shared) ? defaultOrder(state) : "";
+	return `${method ? ` The later tasks get their data from \`${method.text}\`, from your plan: write that method now, have it return the data, and print from what it returns.` : ""}${order ? ` Keep the shared data in input order until sorting is requested.${order}` : ""}`;
+}
+
 function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?: string): string | undefined {
 	const ids = (runId === undefined ? state.ledger.order : tasksOfRun(state.ledger, runId)).filter((id) => state.ledger.tasks[id]?.origin !== "divergence");
 	const hasFacts = state.messages.some((m) => m.kind === "user" && m.text.startsWith("Project facts"));
@@ -2656,6 +3434,9 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const last = runs.filter((r) => !r.masked).at(-1);
 		return !!last && !last.ok && writes.some((w) => isSourceEditPath(w.path)) && !!failedBuildMove(state, inputs, 0);
 	};
+	const form = !ids.length ? [...state.messages].reverse().find((m) => m.kind === "system" && (m.rule === "plan.first" || m.rule === "plan.returned")) : undefined;
+	if (form?.kind === "system" && form.text === SHARED_ASKED && planFirstOwed(state)) return "Next: reply with the one SHARED line asked for above; the plan itself is kept.";
+	if (form?.kind === "system" && form.rule === "plan.returned" && planFirstOwed(state)) return "Next: correct the issues listed above and resend the complete plan in the same form.";
 	if (!ids.length) return planFirstOwed(state) && !broken() ? `Next: ${planIsText(state) ? "write your plan, in the form shown above" : "send your plan — one task_replace call"}.${hasFacts ? " The project facts above hold every file and input it needs; no read comes first." : ""}` : editThenBuild(failedEditMove(state, inputs), failedBuildMove(state, inputs, 0));
 	const tasks = ids.map((id) => state.ledger.tasks[id]!).filter((t) => t.status !== "stale");
 	const since = Math.min(...tasks.map((t) => t.createdSeq ?? 0));
@@ -2680,16 +3461,41 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	if (failed) return failed;
 	// A test-file edit that no test run has seen: the results above are from before it (review of r39; the old run was
 	// chased for six edits). Only after a build that compiles, since a failing build leads above.
+	const owed = programFails ? undefined : sharedMove(state, focus);
+	if (owed && lastRun?.ok && lastWrite && lastRun.seq > lastWrite.seq) return owed;
 	const stale = programFails ? undefined : staleTestMove(state, inputs, since);
 	if (stale) return stale;
 	if (lastWrite && (!lastRun || lastWrite.seq > lastRun.seq)) return `Next: build — run ${cmd}; your change to ${normPath(lastWrite.path)} has not been built yet.`;
 	// A task that has just come up has no code yet: its red check is the work to do, not a failure to look into.
 	const up = focus?.active;
 	const upStep = up?.steps.find((st) => st.signal?.tool !== "run_command");
-	if (up && upStep && !up.parkedTimes && !RUNS_ONLY.test(up.id) && sourceWrites.length && !sourceWrites.some((w) => w.seq > (up.startedSeq ?? Infinity)) && focus.owned.some((r) => state.requirements!.status[r]?.status !== "met")) {
-		const file = normPath(sourceWrites.at(-1)!.path).split("/").pop();
-		const tests = isTestWritingStep(upStep.text) || asksForTests(upStep.text);
-		return `Next: ${up.id}, the task that is up now. ${upStep.text.replace(/\s+/g, " ").trim().replace(/[.]?$/, ".")} ${tests ? "Write it now." : `Add it to the code that is there in ${file}, by edits or as the whole file with write_file, and keep what works.`} The harness builds and runs its check after your edit.`;
+	// A task introduction is useful once. Once the program has been run
+	// under this focus, lead with its failing check instead (r21 T16–30).
+	const checkedHere = programFails && state.messages.some(m => m.kind === "tool" && m.name === "run_command" && m.seq > (state.requirements?.focusSince ?? up?.startedSeq ?? state.lastSeq));
+	if (!checkedHere && up && upStep && !up.parkedTimes && !RUNS_ONLY.test(up.id) && sourceWrites.length && !sourceWrites.some((w) => w.seq > (up.startedSeq ?? Infinity)) && focus.owned.some((r) => state.requirements!.status[r]?.status !== "met")) {
+		// The last write may belong to a different task (adv-focus-r16 T11).
+		const target = upStep.signal?.path;
+		// A file the request keeps unchanged is no place to add anything (adv-focus-r34 T6: "in ExcelReader.java").
+		const kept = target && state.requirements!.items.some((r) => r.protects?.some((p) => normPath(p.path) === normPath(target)));
+		const file = target && !kept && isSourceEditPath(target) ? normPath(target).split("/").pop() : undefined;
+		const tests = isTestWritingStep(upStep.text) || asksForTests(upStep.text) || up.checks?.some((c) => c.kind === "test" && upStep.text.includes(c.file.split("/").pop()!));
+		// A step may do one part of its requirement (adv-focus-r24: "Return 0 … 2 if none" for the whole bad-row rule).
+		const flat = (t: string) => t.replace(/\s+/g, " ").trim();
+		const whole = focus.owned.flatMap((id) => { const r = state.requirements!.items.find((x) => x.id === id); return r && !flat(upStep.text).includes(flat(r.text)) ? [` The task is done when all of ${id} holds: "${clip(flat(r.text), 400)}"`] : []; }).join("");
+		// Written already, or stopped by something else that is known: that is the work, not adding it again.
+		const known = tests ? undefined : knownCause(state, inputs, (k) => k.split("#")[0] === up.id);
+		if (known?.keys.some((k) => k.split("#")[0] === up.id)) return `Next: ${up.id}, the task that is up now, fails for one known cause.${whole || ` ${flat(upStep.text).replace(/[.]?$/, ".")}`} ${known.text}`;
+		// Its line is printed already, with something wrong on it: adding it again is not the work (nemotron adv-focus-r31
+		// T32-T34: "Add it to the code that is there" about a summary line that printed with a wrong total).
+		const there = tests ? undefined : Object.entries(state.requirements?.checks ?? {}).find(([k, r]) => k.split("#")[0] === up.id && !r.ok && r.seq > (lastWrite?.seq ?? -1) && missingOf(r.detail).some((want) => closestLine(want, r.detail.split("\n").slice(1).map((l) => l.trim()))));
+		if (there) return `Next: ${up.id}, the task that is up now. ${flat(upStep.text).replace(/[.]?$/, ".")}${whole} The code already prints it, but not right, so correct what is there: ${clip(there[1].detail.split("\n")[0]!, 300)}.${rowGapFacts(missingOf(there[1].detail), there[1].detail.split("\n").slice(1).map((l) => l.trim()))}${failedCheckDetail(state, [up.id], inputs, there[0])} The harness builds and runs its check after your edit.`;
+		// The code shows why its check fails: a branch to add, not the whole task again (nemotron adv-focus-r32 T45-T47).
+		const missed = tests ? [] : Object.entries(state.requirements?.checks ?? {}).flatMap(([k, r]) => {
+			const why = k.split("#")[0] === up.id && !r.ok && r.seq > (lastWrite?.seq ?? -1) ? noBranchFor(state, inputs, r, r.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean)) : "";
+			return why ? [`\`${shortCommand(r.command)}\`: ${clip(r.detail.split("\n")[0]!, 300)}.${why}`] : [];
+		});
+		if (missed.length) return `Next: ${up.id}, the task that is up now, is not done yet.${whole || ` ${flat(upStep.text).replace(/[.]?$/, ".")}`} ${missed[0]} The harness builds and runs its check after your edit.`;
+		return `Next: ${up.id}, the task that is up now. ${flat(upStep.text).replace(/[.]?$/, ".")}${whole} ${tests ? testIsolation(state, inputs).trim() || "Write it now." : `Add it to the code that is there${file && !upStep.text.includes(file) ? ` in ${file}` : ""} and keep what works.`}${tests ? exitTestAsk(state) : sharedPart(state)} The harness builds and runs its check after your edit.`;
 	}
 	const reqs = state.requirements?.keyed ? state.requirements : undefined;
 	// What the harness already ran on the current code, so the model does not run it again (r13 T13-14: it rebuilt
@@ -2709,21 +3515,21 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const words = step.text.length > 140 ? `${step.text.slice(0, 137)}…` : step.text;
 		const run = step.signal?.tool === "run_command" && step.signal.path ? ` — run \`${shortCommand(step.signal.path)}\`` : "";
 		const fresh = !sourceWrites.length && hasFacts ? " The files and inputs it needs are shown whole in Project facts: write the code now, as this response's tool call." : "";
-		const whole = step.signal?.tool !== "run_command" ? wholeRewriteMove(state, step.signal?.path ?? step.text, writes) : "";
-		return `Next: ${t.id} ${step.id} "${words}"${run}.${fresh}${whole}${already}`;
+		const whole = step.signal?.tool !== "run_command" ? wholeRewriteMove(state, step.signal?.path ?? inferStepSignal(step.text)?.path ?? "", writes) : "";
+		return `Next: ${t.id} ${step.id} "${words}"${run}.${isTestWritingStep(step.text) || asksForTests(step.text) ? exitTestAsk(state) : ""}${sharedPart(state)}${fresh}${whole}${already}`;
 	};
 	// The program the checks run has not been written yet in this run: its checks fail because the plan is not done,
 	// so the step that writes it comes first (r25 T3–T4: after the parser step, Next quoted "r1 is not met" for the
 	// untouched main class, and the model read it twice before writing it at T5).
-	const mainClass = Object.values(state.ledger.tasks).flatMap((t) => (t.checks ?? []).map((c) => (c.kind === "run" ? /\s([a-z_][\w]*(?:\.[a-z_][\w]*)*\.([A-Z]\w*))(?=\s|$)/.exec(c.command)?.[2] : undefined))).find(Boolean);
+	const mainClass = programOf(state);
 	// Written in the run, not since the current plan: a replan does not unwrite the program (nemotron adv-v10-plan-r30
 	// T28–T35: after the T27 replan, Next was "t2 s1 Fix formatSize … write the code now" for code written at T2).
 	const runStart = Math.min(...ids.map((id) => state.ledger.tasks[id]?.createdSeq ?? 0));
-	if (act && mainClass && !writes.some((w) => w.seq >= runStart && isSourceEditPath(w.path) && normPath(w.path).split("/").pop() === `${mainClass}.java`)) {
+	if (act && mainClass && !writes.some((w) => w.seq >= runStart && isSourceEditPath(w.path) && sourceName(normPath(w.path)) === mainClass)) {
 		// The task's first open step, as long as one of its open steps writes the program (an earlier step, like the
 		// parser it calls, comes first).
 		const open = (act.steps ?? []).filter((st) => st.status !== "done" && st.status !== "failed");
-		const writesMain = open.some((st) => st.signal?.tool !== "run_command" && (new RegExp(`\\b${mainClass}\\b`).test(st.text) || (st.signal?.path ?? "").split("/").pop() === `${mainClass}.java`));
+		const writesMain = open.some((st) => st.signal?.tool !== "run_command" && (new RegExp(`\\b${mainClass}\\b`).test(st.text) || sourceName(st.signal?.path ?? "") === mainClass));
 		if (writesMain && open[0]) return stepMove(act, open[0]);
 	}
 	// An option read as an input file breaks every check that passes it, whichever requirement Next would name: it
@@ -2744,13 +3550,13 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	if (compiles && !checkFailsNow) {
 		for (const t of focus ? [focus.active] : tasks) {
 			if (t.status === "done" || t.status === "stale") continue;
-			const step = (t.steps ?? []).find((st) => (st.status === "in_progress" || st.status === "pending") && (isTestWritingStep(st.text) || /Test\.java$/.test(st.signal?.path ?? "")));
+			const step = (t.steps ?? []).find((st) => (st.status === "in_progress" || st.status === "pending") && (isTestWritingStep(st.text) || isTestSourcePath(st.signal?.path ?? "")));
 			if (step) {
 				// "Write the tests" only while the file does not exist (review of r39: the move said it after the file was written).
-				const exists = writes.some((w) => /Test\.java$/.test(normPath(w.path)));
+				const exists = writes.some((w) => isTestSourcePath(normPath(w.path)));
 				return exists
 					? `${stepMove(t, step)} The test file exists: run the tests and fix the first failing test.`
-					: `${stepMove(t, step)} The program compiles, so write the tests now; the checks that still fail are fixed after.`;
+					: `${stepMove(t, step)} The program compiles, so write the tests now.${testIsolation(state, inputs)}`;
 			}
 		}
 	}
@@ -2766,14 +3572,15 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	if (example) return `${example}${already}`;
 	const activeProgram = activeUnmet && failingCheckOf(state, tasks, activeUnmet);
 	const unmet = (programFails && !activeProgram ? programFails : activeUnmet) ?? reqs?.items.find((r) => reqs.status[r.id]?.status === "unmet" && !focus?.later.has(r.id) && !(focus?.later.size && r.id === "done"));
-	if (unmet) {
+	const unmetMove = (unmet: { id: string; text: string }): string => {
 		// One failure: the first failing check that judges this requirement, its reason, its output and its fix (r25: Next
 		// named r3's "line 3" check, then showed another check's output and the hint for that one).
 		const one = failingCheckOf(state, tasks, unmet);
 		const detail = failedCheckDetail(state, tasks.filter((t) => t.covers?.includes(unmet.id)).map((t) => t.id), inputs, one?.key);
 		// A traced cause already says where to change the code; "change the code so it does what rN says" would send
 		// the model back to the line that prints it.
-		const close = / where `[^`]*` belongs|The cause: |Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
+		const audit = one && one.reason.startsWith("output lacks ") ? checkAudit(state, one.key, one.reason) : undefined;
+		const close = audit ? ` ${audit}` : / where `[^`]*` belongs|The cause: |Change what line \d+ passes/.test(detail) ? "" : ` Change the code so it does what ${unmet.id} says.`;
 		const why = one ? `\`${shortCommand(one.command)}\`: ${one.reason}` : clipReasons(shortenCommands(reqs!.status[unmet.id]!.reason));
 		const more = one && one.others ? ` (${one.others} more of its checks fail; Current state lists them)` : "";
 		// A sort the request says is case-insensitive, with a case-sensitive String key (nemotron adv-pkg-r39: the
@@ -2781,9 +3588,17 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 		const caseNote = /case-insensitive/i.test(unmet.text) ? caseOrderNote(state, inputs) : "";
 		// A counter or list the program keeps for this requirement and never reads: the likely cause, not only the symptom
 		// ("output lacks "1 duplicate"" while `duplicateCount` is counted and never printed).
-		const cause = findingsForRequirement(freshJavaFindings(state, inputs).filter((f) => !isTestSourcePath(f.path)), unmet.text).slice(0, 2).map((f) => ` Likely cause: ${renderFinding(f)}`).join("");
-		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${cause}${close}${already}`;
-	}
+		// A result thrown away explains missing output whatever it is called (adv-focus-r24: `rows = readCsv(…)`, never used).
+		const cause = likelyCause(state, inputs, unmet.text, !!one && /(?:^|; )output lacks /.test(one.reason), unwritten(one ? reqs?.checks?.[one.key] : undefined));
+		const fresh = cause.split(" Likely cause: ").filter((c) => c && !detail.includes(c.trim())).map((c) => ` Likely cause: ${c}`).join("");
+		return `Next: ${unmet.id} is not met — ${why}${more}.${detail}${caseNote}${fresh}${close}${already}`;
+	};
+	if (unmet) return unmetMove(unmet);
+	// The program does its part and what is left of this task only a test can show: that, not the first step again (nemotron
+	// adv-focus-r34 T44-T45: the task came back for its exit code 2, and Next said "Add parseRow…", written 38 turns before).
+	const onlyByTest = focus && sourceWrites.length ? reqs?.items.find((r) => focus.owned.includes(r.id) && reqs.status[r.id]?.status !== "met" && BY_TEST.test(reqs.status[r.id]?.reason ?? "")) : undefined;
+	const gapLeft = onlyByTest && (up!.parkedTimes || !up!.steps.some((st) => st.status !== "done" && st.status !== "failed")) ? onlyByTest : undefined;
+	if (gapLeft) return branchMove(state, inputs, gapLeft.id);
 	// A step held open by working-out or placeholders left in its file: say so, with the lines (nemotron adv-v10-plan-r8:
 	// Next repeated "t2 s1 Rewrite ThreadEstimator.main…" after a good build, and the model rewrote the whole file).
 	const leftovers = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "system" }> => m.kind === "system" && m.rule === "implementation.leftovers");
@@ -2801,7 +3616,17 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	// The program does what the task asks and only its test is missing: say that, not the step's words again.
 	const ran = focus ? Object.entries(state.requirements?.checks ?? {}).filter(([k]) => k.split("#")[0] === focus.active.id).map(([, r]) => r) : [];
 	const untested = focus && ran.length && ran.every((r) => r.ok && r.seq > editSeq) ? focus.owned.find((id) => /does not exist yet|has no tests? (?:named|yet)|no test was added/.test(reqs?.status[id]?.reason ?? "")) : undefined;
-	if (untested) return `Next: ${focus!.active.id} runs as it should; only its test is missing: ${clipReasons(reqs!.status[untested]!.reason)}. Write that test now, then the harness runs it.${already}`;
+	// Edits went elsewhere since it was asked for: say so, and ask for less each other time (solar adv-solar-v10-plan-r1: three
+	// edits of the program under the same words).
+	const strayed = untested ? writes.filter((w) => w.seq > (focus!.active.startedSeq ?? 0) && isSourceEditPath(w.path) && !isTestSourcePath(w.path)).length : 0;
+	if (untested && strayed) {
+		const why = clipReasons(reqs!.status[untested]!.reason);
+		const names = `Your last ${strayed === 1 ? "edit" : `${strayed} edits`} changed the program, which already does what ${focus!.active.id} asks.`;
+		return strayed % 2 === 1
+			? `Next: ${why}. ${names} The next call is the write_file that creates the test file, with one test method; add the others once it passes.${testIsolation(state, inputs)}${already}`
+			: `Next: leave the program as it is and write the missing test: ${why}. ${names} One write_file with the whole test class closes this task.${exitTestAsk(state)}${testIsolation(state, inputs)}${already}`;
+	}
+	if (untested) return `Next: ${focus!.active.id} runs as it should; only its test is missing: ${clipReasons(reqs!.status[untested]!.reason)}. Write that test now, then the harness runs it.${exitTestAsk(state)}${testIsolation(state, inputs)}${already}`;
 	const ready = focus ? [focus.active] : tasks.filter((t) => t.status === "in_progress" || (t.status === "pending" && (t.dependsOn ?? []).every(settled)));
 	for (const t of ready) {
 		const step = (t.steps ?? []).find((st) => st.status !== "done" && st.status !== "failed");
@@ -2810,7 +3635,29 @@ function nextMoveCore(state: HarnessState, inputs: Map<string, unknown>, runId?:
 	}
 	const unchecked = reqs?.items.find((r) => r.id !== "done" && reqs.status[r.id]?.status !== "met" && /no check|no task covers/.test(reqs.status[r.id]?.reason ?? ""));
 	if (unchecked) return `Next: ${unchecked.id} has no check — give the task covering it a run or test check (one task_replace for that task).${already}`;
-	const open = reqs?.items.find((r) => reqs.status[r.id]?.status !== "met");
+	// Steering is one requirement at a time: one whose task is not up is not named without its words (nemotron
+	// adv-focus-r21 T32-T41, r23 T12-T17: "r2 is not shown met yet" beside a request that held only r1 and r3).
+	const left = reqs?.items.filter((r) => reqs.status[r.id]?.status !== "met") ?? [];
+	const gap = (id: string) => /^Missing evidence for conditional exit ([\d, ]+)\./.exec(reqs!.status[id]?.reason ?? "")?.[1];
+	const open = left.find((r) => !focus?.later.has(r.id) && !(focus?.later.size && (r.id === "done" || gap(r.id))));
+	const after = left.find((r) => focus?.later.has(r.id));
+	// Its check has already run on this code: what fails, not only its words (r25 T46).
+	if (!open && after && state.ledger.tasks[focus!.later.get(after.id)!]?.startedSeq !== undefined && failingCheckOf(state, tasks, after)) return unmetMove(after);
+	// Named by its words before, edited for, and its check still fails: what fails (adv-focus-r22 @231, @268: the same words after each edit).
+	const stillFails = !open && after ? failingCheckOf(state, tasks, after) : undefined;
+	if (stillFails && (state.requirements?.checkHistory ?? []).filter((h) => !h.ok && h.key === stillFails.key && h.seq > (state.requirements?.focusSince ?? 0)).length > 1) return unmetMove(after!);
+	if (!open && after) return `Next: ${after.id}, which comes after the task that is up now: ${clip(after.text, 400).replace(/[.]?$/, ".")} Add it to the code that is there and keep what works.${already}`;
+	// No input of the project reaches this branch, so no run of the program can show it here. Asked to find one, solar
+	// adv-focus-r23 probed its own files for ten turns (T23-T32) on a program that was right.
+	const branch = open && gap(open.id);
+	if (open && branch && BY_TEST.test(reqs!.status[open.id]!.reason)) return branchMove(state, inputs, open.id);
+	if (open && branch) return `Next: ${open.id} says when the program exits with ${branch}, and no input of this project makes it do that, so the harness cannot check it by a run. Read the code that sets the exit status once, correct it if it is wrong, and finish with a short summary that says this part was not checked. Runs on inputs you make yourself do not change this.`;
+	// Nothing is written yet, whatever the steps say: a read or a run had ticked the only step of r24's first task, and
+	// four turns were told that r1 "is not shown met yet" without being told to write anything.
+	if (open && !sourceWrites.length && hasFacts) return `Next: ${open.id}, and no code has been written for it yet: ${clip(open.text, 400).replace(/[.]?$/, ".")}${sharedPart(state)} The files and inputs it needs are shown whole in Project facts: write the code now, as this response's tool call.`;
+	// What is missing is a test: in the request's words, with how to write it ("r8 is not shown met yet — no test was added"
+	// said neither, nemotron adv-focus-r34 T27-T31).
+	if (open && /no test was added|has no tests? yet|does not exist yet/.test(reqs!.status[open.id]?.reason ?? "")) return `Next: write the tests ${open.id} asks for: "${clip(open.text, 400)}" So far: ${clipReasons(shortenCommands(reqs!.status[open.id]!.reason))}. One write_file or edit with the test methods, now.${exitTestAsk(state)}${testIsolation(state, inputs)}`;
 	if (open) return `Next: ${open.id} is not shown met yet — ${clipReasons(shortenCommands(reqs!.status[open.id]?.reason ?? "no passing check since the latest edit"))}.`;
 	return "Next: the plan's steps and the requirements are done — reply with a short summary to finish.";
 }
@@ -2903,7 +3750,17 @@ function wholeRewriteMove(state: HarnessState, target: string, writes: ReadonlyA
 	return short ? ` ${base} is ${short.lines} lines, shown whole in ${short.where}: send it whole with write_file (path and its complete new text) rather than edits, so there is no old_text to copy.` : "";
 }
 
+/** Whether the line a refusal quotes is one the edit itself wrote. */
+function sentLine(input: unknown, said: string): boolean {
+	const line = /would be `([^`]*)`/.exec(said)?.[1]?.trim();
+	return !line || editNewTexts(input).concat(String(asRecord(input)?.new_text ?? "")).some((t) => t.split("\n").some((l) => l.trim() === line));
+}
+
 export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>): string | undefined {
+	return editRecovery(state, inputs)?.move;
+}
+
+export function editRecovery(state: HarnessState, inputs: Map<string, unknown>): { move: string; tool?: "edit_file" | "replace_lines" | "write_file"; reuse?: boolean } | undefined {
 	const msgs = state.messages;
 	let lastTurn = -1;
 	for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i]!.kind === "assistant") { lastTurn = i; break; }
@@ -2917,15 +3774,20 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 		// A range refused for unbalanced brackets names the range that keeps the file balanced (the refusal's own text,
 		// from the file as it is). Quote that call while nothing has changed since (nemotron adv-pkg-r40: the model was
 		// told "start_line 93 and end_line 97" and sent 93-98 instead, three times).
-		const suggested = m.name === "replace_lines" ? /Send the same new_text with start_line (\d+) and end_line (\d+) instead/.exec(m.output) : null;
-		if (suggested) {
+		const refusal = m.name === "replace_lines" && !m.ok ? original?.output ?? m.output : "";
+		const suggested = /Send the same new_text with start_line (\d+) and end_line (\d+) instead/.exec(refusal);
+		// The file has that text already: whatever is next is not this edit.
+		if (/ already reads? exactly like your new_text/.test(refusal)) return undefined;
+		if (suggested || refusal.includes("nothing was written. No range of the file fits this new_text")) {
 			const lastWriteAny = lastWriteSeqs(state);
 			const input = inputs.get(m.callId) as { path?: string; new_text?: string } | undefined;
 			const path = input?.path;
 			const changedSince = !!path && [...lastWriteAny.entries()].some(([q, seq]) => seq > m.seq && (q === path || q.endsWith(`/${path}`) || path.endsWith(`/${q}`) || q === ANY_FILE));
 			if (path && !changedSince) {
+				if (!suggested) return { tool: "edit_file", move: `Next: replace_lines left ${path} unchanged. No range fits that replacement while keeping blocks balanced. Use edit_file with the smallest unique old_text from the current file and preserve the surrounding blocks.` };
 				const from = suggested[1], to = suggested[2];
-				return `Next: your last replace_lines was refused for unbalanced brackets, and the file is unchanged. Make the call with start_line ${from} and end_line ${to} and the same new_text: replace_lines is line-numbered, so the lines outside ${from}-${to} stay as they are.`;
+				if (!original && refusal.startsWith("[verified range retry]")) return { tool: "replace_lines", reuse: true, move: `Next: replace_lines left ${path} unchanged. To reuse the exact rejected text, call replace_lines with path ${JSON.stringify(path)}, start_line ${from}, end_line ${to}, reuse_call_id ${JSON.stringify(m.callId)} and omit new_text.` };
+				return { tool: "replace_lines", move: `Next: your last replace_lines was refused for unbalanced brackets, and the file is unchanged. Make the call with start_line ${from} and end_line ${to} and the same new_text: replace_lines is line-numbered, so the lines outside ${from}-${to} stay as they are.` };
 			}
 		}
 		// Held back because the file would stop parsing: Next names the line and the error, not old_text, which matched.
@@ -2933,9 +3795,10 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 		if (wouldBreak) {
 			const target = wouldBreak[1]!;
 			if ([...lastWriteSeqs(state).entries()].some(([q, seq]) => seq > m.seq && (q === target || q.endsWith(`/${target}`) || target.endsWith(`/${q}`) || q === ANY_FILE))) return undefined;
-			return `Next: your edit to ${target.split("/").pop()} was not written, and the file is unchanged: it would no longer parse. ${wouldBreak[2]} Send the same edit again with that line corrected.`;
+			return { move: `Next: your edit to ${target.split("/").pop()} was not written, and the file is unchanged: it would no longer parse. ${wouldBreak[2]} ${sentLine(inputs.get(m.callId), wouldBreak[2]!) ? "Send the same edit again with that line corrected." : "That line is not one you sent: your new text does not fit in front of it, so the change has to be a different one."}` };
 		}
-		const region = failedEditRegion(m.name, inputs.get(m.callId), original?.output ?? m.output);
+		const output = original?.output ?? m.output;
+		const region = failedEditRegion(m.name, inputs.get(m.callId), output);
 		if (!region) continue;
 		// Nothing else changed the file after the failed call (a later edit in the same turn, an observed change).
 		const lastWrite = lastWriteSeqs(state);
@@ -2943,14 +3806,25 @@ export function failedEditMove(state: HarnessState, inputs: Map<string, unknown>
 		if (changed) return undefined;
 		const to = region.from + region.lines.length - 1;
 		const name = region.path.split("/").pop();
+		// A successful batch can still have misses. Only the final echo reflects all
+		// siblings, including edits applied after the failed match shifted lines.
+		const batch = /^Edited [^\n]+: applied (\d+) of (\d+) edits\./.exec(output);
+		if (batch && Number(batch[1]) > 0 && Number(batch[1]) < Number(batch[2])) {
+			const report = output.split("\n\nCurrent content of ", 1)[0]!;
+			const applied = [...report.matchAll(/^Edit (\d+): replaced /gm)].map(hit => hit[1]);
+			const rejected = [...report.matchAll(/^Edit (\d+) NOT applied:/gm)].map(hit => hit[1]);
+			const landed = applied.length === Number(batch[1]) ? `Applied edits ${applied.join(", ")}` : `Applied ${batch[1]} of ${batch[2]} edits`;
+			const retry = rejected.length === 1 ? `edit ${rejected[0]}` : `the rejected edits (${rejected.join(", ")})`;
+			return { tool: "replace_lines", move: `Next: ${landed} to ${name}. Retry only ${retry}. Current lines ${region.from}-${to}:\n${renderExcerpts([region])}\nUse replace_lines for the missed change shown here. Preserve applied edits.` };
+		}
 		// An edit whose old_text spans most of a short file is a rewrite: the whole file with write_file has no old_text
 		// to copy (nemotron adv-v10-plan-r21 T3: old_text was the first 20 lines of a 31-line file, from memory).
 		const short = shortWholeFile(state, region.path);
 		const oldLines = editOldTexts(inputs.get(m.callId)).reduce((n, t) => n + t.split("\n").length, 0);
 		const newLines = editNewTexts(inputs.get(m.callId)).reduce((n, t) => n + t.split("\n").length, 0);
 		const scale = oldLines * 2 >= (short?.lines ?? Infinity) ? `It covered ${oldLines} of the file's ${short?.lines} lines` : newLines >= (short?.lines ?? Infinity) ? `Its new_text is ${newLines} lines, longer than the whole ${short?.lines}-line file` : undefined;
-		if (short && scale) return `Next: your edit to ${name} did not apply — its old_text is not the file's text (the result above names the first difference). ${scale}, so it is a rewrite: send ${region.path} whole with write_file (path and its complete new text), which needs no old_text. The file as it is now is in ${short.where}.`;
-		return `Next: your edit to ${name} did not apply — its old_text is not the file's text (the result above names the first difference). Lines ${region.from}-${to} of ${region.path} as they are now:\n${renderExcerpts([region])}\nReplace the lines you mean by number with replace_lines (path, start_line, end_line, and new_text: those lines as they should read), so there is no old_text to copy: this turn edits by line number.`;
+		if (short && scale) return { tool: "write_file", move: `Next: your edit to ${name} did not apply — its old_text is not the file's text (the result above names the first difference). ${scale}, so it is a rewrite: send ${region.path} whole with write_file (path and its complete new text), which needs no old_text. The file as it is now is in ${short.where}.` };
+		return { tool: "replace_lines", move: `Next: your edit to ${name} did not apply — its old_text is not the file's text (the result above names the first difference). Lines ${region.from}-${to} of ${region.path} as they are now:\n${renderExcerpts([region])}\nReplace the lines you mean by number with replace_lines (path, start_line, end_line, and new_text: those lines as they should read), so there is no old_text to copy: this turn edits by line number.` };
 	}
 	return undefined;
 }
@@ -2964,12 +3838,13 @@ function staleTestMove(state: HarnessState, inputs: Map<string, unknown>, since:
 	const { runs, writes } = verificationTimeline(state, inputs);
 	// Also a file the tests read, when they failed before it was written (csv-input run, 2026-12-27).
 	const lastRed = runs.filter((r) => r.seq >= since && !r.harness && runsTests(r.command)).at(-1);
-	const testWrite = writes.filter((w) => w.seq >= since && (/Test\.java$/.test(normPath(w.path)) || (!!lastRed && !lastRed.ok && !isSourceEditPath(w.path) && changesRun(w.path)))).at(-1);
+	const testWrite = writes.filter((w) => w.seq >= since && ((isTestSourcePath(normPath(w.path)) && isSourceEditPath(w.path)) || (!!lastRed && !lastRed.ok && !isSourceEditPath(w.path) && changesRun(w.path)))).at(-1);
 	if (!testWrite) return undefined;
 	const lastTest = runs.filter((r) => r.seq >= since && !r.harness && runsTests(r.command)).at(-1);
+	// The harness ran the tests itself since (nemotron adv-focus-r34 T43 asked for the run it had just made).
+	if (state.verdicts.some((v) => v.seq > testWrite.seq && runsTests(v.command))) return undefined;
 	if (lastTest && lastTest.seq > testWrite.seq) return undefined;
-	const cmd = lastTest ? shortCommand(lastTest.command) : "mvn -q test";
-	return `Next: run \`${cmd}\`: your edit to ${normPath(testWrite.path)} at seq ${testWrite.seq} has not been run since your edit, so the results above are from before it.`;
+	return `Next: run ${lastTest ? `\`${shortCommand(lastTest.command)}\`` : "the project's tests"}: your edit to ${normPath(testWrite.path)} at seq ${testWrite.seq} has not been run since your edit, so the results above are from before it.`;
 }
 
 /** The compiler API's findings that still describe the files: none of a file written after the check read it. */
@@ -3028,36 +3903,314 @@ function redTestMove(state: HarnessState, inputs: Map<string, unknown>, since: n
 	const lastWrite = writes.filter((w) => w.seq >= since && changesRun(w.path)).at(-1);
 	// A test run the harness made to settle a task counts like the model's own; a later one that passed ends the red.
 	const own = state.verdicts.filter((v) => v.seq >= since && runsTests(v.command)).map((v) => ({ seq: v.seq, ok: v.ok, command: v.command, output: state.messages.flatMap((m) => (m.kind === "system" && m.seq === v.seq ? [m.text] : [])).join("\n") }));
-	const red = [...runs.filter((r) => r.seq >= since && !r.ok && !r.masked && !r.harness && runsTests(r.command)), ...own.filter((v) => !v.ok)].sort((a, b) => a.seq - b.seq).at(-1);
-	if (red && own.some((v) => v.ok && v.seq > red.seq)) return undefined;
-	if (!red || (lastWrite && lastWrite.seq > red.seq)) return undefined;
+	const tests = [...runs.filter((r) => r.seq >= since && !r.masked && !r.harness && runsTests(r.command)), ...own].sort((a, b) => a.seq - b.seq);
+	const last = tests.at(-1);
+	if (!last || (lastWrite && lastWrite.seq > last.seq)) return undefined;
+	// A run of one test answers for that test. What else failed in the last run of all of them still has to pass.
+	const whole = testFilter(last.command) === undefined ? undefined : tests.filter((r) => testFilter(r.command) === undefined).at(-1);
+	const ofWhole = whole && !whole.ok ? failedTests(whole.output) : [];
+	const lately = (f: FailedTest) => tests.filter((r) => r.seq > whole!.seq && filterRuns(testFilter(r.command)!, f)).at(-1);
+	const waiting = ofWhole.filter((f) => { const r = lately(f); return !r || (!r.ok && r !== last); });
+	if (last.ok && !waiting.length) return undefined;
+	const red = last.ok ? whole! : last;
+	const before = whole && lastWrite && lastWrite.seq > whole.seq ? ", from before your later edits" : "";
+	const names = (fs: readonly FailedTest[]) => fs.map((f) => `${f.name} (line ${f.line})`).join(", ");
+	const lead = last.ok ? `\`${shortCommand(last.command)}\` passes, and it ran only what it names. The last run of all the tests${before} had more to correct. ` : "";
+	const tail = !last.ok && waiting.length ? `\nAlso failing in the last run of all the tests${before}, and not run again: ${names(waiting)}.` : "";
 	// The run's own totals; the markers appear once per class and again per test (csv-input run: "7 tests fail" over
 	// "Tests run: 4, Failures: 0, Errors: 2").
 	const totals = [...red.output.matchAll(/Tests run:\s*\d+,\s*Failures:\s*(\d+),\s*Errors:\s*(\d+)/g)].at(-1);
-	const failing = totals ? Number(totals[1]) + Number(totals[2]) : (red.output.match(/<<< (?:ERROR|FAILURE)!/g) ?? []).length;
-	const digest = renderFailureDigest(red.output, 80);
-	const hints = [...new Set(digest.split("\n").map((l) => runtimeErrorHint(l)).filter((h): h is string => !!h))];
+	const failing = last.ok ? waiting.length : totals ? Number(totals[1]) + Number(totals[2]) : (red.output.match(/<<< (?:ERROR|FAILURE)!/g) ?? []).length;
+	const passed = last.ok ? ofWhole.filter((f) => !waiting.includes(f)) : [];
+	const digest = renderFailureDigest(red.output, 80).split("\n").filter((l) => !passed.some((f) => new RegExp(`\\b${f.name}\\b`).test(l))).join("\n");
+	const hints = failureMeanings(state, inputs, red.output, digest, passed);
 	// A list the test file fills and never reads: nothing it holds reaches the run (review of r39: `cmd` was never passed
 	// to ProcessBuilder, so the test ran with no arguments).
 	hints.push(...unreadNotes(state, inputs, true));
 	// Tests that cannot see the program's output fail whatever the program does: said first, before any of its results.
 	hints.unshift(...collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => isTestSourcePath(f.path) && digest.includes(f.path.split("/").pop()!.replace(/\.\w+$/, ""))).flatMap((f) => {
-		const why = languageOf(f.path)?.tests?.blind?.(f.lines.join("\n"));
+		const why = languageOf(f.path)?.tests?.blind?.(f.lines.join("\n"), digest);
 		return why ? [`${f.path.split("/").pop()} ${why} Fix the test file, not the program.`] : [];
 	}));
-	const proven = programShownRight(state) ? " The harness's checks show every requirement about the program met, so the program is right and these tests are not: change the test file only. A test that cuts a printed line apart to compare it is the usual fault: assert that the whole output contains the expected text instead." : "";
+	const right = programShownRight(state, inputs);
+	const launch = launchFacts(state, inputs, red.output, lastWrite?.seq ?? since, right);
+	hints.unshift(...launch.facts);
+	const previous = tests[tests.indexOf(red) - 1];
+	const diagnosis = previous && !previous.ok && previous.command === red.command && lastWrite && lastWrite.seq > previous.seq
+		? testDiagnosis(digest, renderFailureDigest(previous.output, 80)) : undefined;
+	const tested = testFindings(state, inputs, red.output, right).filter((t) => !passed.some((f) => f.name === t.name && f.cls === t.cls));
+	const faults = new Map(tested.flatMap((t) => { const p = programFaultOf(state, inputs, t, writes); return p ? [[t, p] as const] : []; }));
+	// Tests that cannot reach the program or its output fail for that alone; so does a run that ended early.
+	const setup = launch.facts.length > 0 || !!diagnosis || hints.some((h) => h.includes("Fix the test file, not the program."));
+	// A test that fails for what a requirement's own check fails for is right: the program is what to change (nemotron
+	// adv-focus-r42 T54-T62: the test of the bad-row message was rewritten five times, and r3 was not met all along).
+	const theirs = setup ? undefined : [...faults][0];
+	if (theirs?.[1].exit && tested.length > 1 && !failedTests(red.output).some((f) => f.threw)) return `Next: ${lead}${programFaultText(theirs[0], theirs[1])}\nAlso failing, for after it: ${tested.filter((t) => t !== theirs[0]).map((t) => `${t.name} (line ${t.line})`).join(", ")}.${tail}`;
+	if (theirs && tested.every((t) => faults.has(t))) return `Next: ${lead}${programFaultText(theirs[0], theirs[1])}${tested.length > 1 ? `\nAlso red, and for the program too: ${tested.filter((t) => t !== theirs[0]).map((t) => t.name).join(", ")}.` : ""}${tail}`;
+	for (const [t, p] of setup ? [] : faults) hints.push(p.exit ? programFaultText(t, p) : `${t.name}: leave this test as it is. ${p.id}'s own check fails for the same reason: the program is what to change there.`);
+	const again = setup ? undefined : repeatedTest(tests, tested.filter((t) => !faults.has(t)), writes.filter((w) => changesRun(w.path)).map((w) => w.seq), (t) => right && !exitAsked(state, t));
+	if (again) return `Next: ${lead}${again.replace("%RUN%", `\`${shortCommand(red.command)}\``)}${tail}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}`;
+	hints.push(...tested.filter((t) => setup || !faults.has(t)).flatMap((t) => (t.finding ? [`${t.name}: ${t.finding}`] : [])));
+	const proven = right && !launch.nameless ? "The program checks passed for their inputs. Compare the failing test's setup, inputs and expectations with the request before deciding which code to change." : "";
+	if (proven) hints.push(...failingCalls(state, inputs, digest, new Set(tested.filter((t) => t.finding).map((t) => t.name))));
+	const listed = digest.split("\n").filter((l) => /^(?:[\w$]+\.)*[\w$]+(?::\d+)?(?:->\S+)?:?\s\S/.test(l) && !/^(?:Tests run:|\d+ tests?:)/.test(l)).length;
 	const count = failing ? `${failing} test${failing === 1 ? " fails" : "s fail"}` : "the run failed";
-	return `Next: the test run \`${shortCommand(red.command)}\` is red: ${count}. Every failure, with its project frame:\n${digest}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}${proven ? `\n${proven.trim()}` : ""}`;
+	return `Next: ${lead}${lead ? "The" : "the"} test run \`${shortCommand(red.command)}\` is red: ${count}. ${diagnosis ? diagnosis + " " : ""}${listed && listed < failing ? `The output was cut: ${listed} of the ${failing} failures are listed` : "Every failure, with its project frame"}:\n${digest}${tail}${hints.length ? `\n${hints.map((h) => `What it means: ${h}`).join("\n")}` : ""}${proven ? `\n${proven.trim()}` : ""}`;
+}
+
+interface ProgramFault { id: string; text: string; detail: string; /** The test asks for an exit code the program has nowhere. */ exit?: string }
+
+/** The requirement a failing test is about, when that requirement's own run check fails on the program as it is now. */
+function programFaultOf(state: HarnessState, inputs: Map<string, unknown>, t: TestFinding, writes: ReadonlyArray<{ path: string; seq: number }>): ProgramFault | undefined {
+	const items = (state.requirements?.keyed ? state.requirements.items : []).filter((r) => r.id !== "done" && !asksForTests(r.text));
+	const asked = exitAsked(state, t);
+	if (asked && t.expected === asked.code && /^\d+$/.test(t.was ?? "")) {
+		const main = programFiles(state, inputs).find((f) => f.path.split("/").pop()!.replace(/\.\w+$/, "") === programOf(state));
+		const exits = main && languageOf(main.path)?.program?.exitCodes?.(main.lines.join("\n"));
+		if (main && exits && !exits.open && !exits.codes.includes(Number(asked.code))) return { id: asked.id, text: asked.text, exit: asked.code, detail: `The program ended with ${t.was}, and no line of ${main.path.split("/").pop()} exits with ${asked.code}. Write that line where the program knows the case has come up.${t.finding ? ` ${t.finding}` : ""}` };
+	}
+	const since = Math.max(-1, ...writes.filter((w) => isSourceEditPath(w.path) && !isTestSourcePath(w.path)).map((w) => w.seq));
+	const about = `${t.name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ")} ${t.message.join(" ")} ${t.code}`;
+	const own = aboutWhich(items, about);
+	if (!own || state.requirements!.status[own.id]?.status !== "unmet") return undefined;
+	const one = failingCheckOf(state, Object.values(state.ledger.tasks).filter((x) => x.status !== "stale"), own);
+	const result = one && state.requirements!.checks?.[one.key];
+	if (!one || !result || result.ok || runsTests(one.command) || result.seq <= since) return undefined;
+	const cause = knownCause(state, inputs, (k) => k === one.key);
+	const detail = `\`${shortCommand(result.command)}\`: ${clip(result.detail.split("\n")[0]!, 300)}. ${cause?.keys.includes(one.key) ? cause.text : failedCheckDetail(state, [one.key.split("#")[0]!], inputs, one.key).trim()}`;
+	return { id: own.id, text: own.text, detail };
+}
+
+/** The requirement whose exit code this test is to show, while it has not. */
+function exitAsked(state: HarnessState, t: { name: string }): { id: string; text: string; code: string } | undefined {
+	for (const r of state.requirements?.keyed ? state.requirements.items : []) {
+		const s = state.requirements!.status[r.id];
+		const m = s?.status === "met" ? null : /exit (\d+) is checked by a test that has not passed yet: (\w+)/.exec(s?.reason ?? "");
+		if (m && m[2] === t.name) return { id: r.id, text: r.text, code: m[1]! };
+	}
+	return undefined;
+}
+
+const programFaultText = (t: TestFinding, p: ProgramFault): string =>
+	p.exit ? `${t.name} is right, and red: it expects exit code ${p.exit}, which is what ${p.id} asks for ("${clip(p.text.replace(/\s+/g, " ").trim(), 300)}"). Change the program, not the test. ${p.detail}` :
+	`${t.name} is red because the program does not do what ${p.id} says yet ("${clip(p.text.replace(/\s+/g, " ").trim(), 300)}"), and ${p.id}'s own check shows the same. Change the program, not the test. ${p.detail}`;
+
+/** What each failure means, once per meaning. The whole text of a failure is read: Mockito's and a text comparison's
+ *  messages go over several lines, and the digest keeps one. */
+function failureMeanings(state: HarnessState, inputs: Map<string, unknown>, output: string, digest: string, passed: readonly FailedTest[]): string[] {
+	const out = new Set<string>();
+	const blocks = output.split(/^(?=.*<<< (?:ERROR|FAILURE)!)/m).filter((b) => /<<< (?:ERROR|FAILURE)!/.test(b.split("\n")[0]!) && !/Tests run:/.test(b.split("\n")[0]!));
+	for (const b of blocks) {
+		const head = b.split("\n")[0]!;
+		if (passed.some((f) => new RegExp(`\\b${f.name}\\b`).test(head))) continue;
+		const h = outputHint(b);
+		if (h) out.add(h + mendOf(state, inputs, b));
+	}
+	for (const l of digest.split("\n")) { const h = runtimeErrorHint(l); if (h && ![...out].some((o) => o.startsWith(h))) out.add(h); }
+	return [...out].slice(0, 6);
+}
+
+interface TestFinding extends FailedTest { path: string; from: number; to: number; code: string; printed: string[]; finding?: string }
+
+/** Each failing test the run holds the code of, with what its assertion and the printed output say together. */
+function testFindings(state: HarnessState, inputs: Map<string, unknown>, output: string, right: boolean): TestFinding[] {
+	const items = state.requirements?.items.filter((r) => r.id !== "done") ?? [];
+	const asks = (line: string) => items.find((r) => requirementFeatures(r.text).literals.some((l) => l.length >= 4 && line.trim().startsWith(l)))?.id;
+	const files = testFilesNamed(state, inputs, output);
+	const lastWrite = Math.max(-1, ...verificationTimeline(state, inputs).writes.filter((w) => changesRun(w.path)).map((w) => w.seq));
+	const helpers = new Set<string>();
+	return failedTests(output).flatMap((f) => {
+		const file = files.find((x) => x.path.split("/").pop()!.replace(/\.\w+$/, "") === f.cls);
+		const text = file?.lines.join("\n") ?? "";
+		const at = file ? languageOf(file.path)?.tests?.assertion?.(text, f.name, f.line) : undefined;
+		if (!file || !at) return [];
+		const code = file.lines.slice(at.from - 1, at.to);
+		// A test that writes its own input decides what is in it, whatever the file is called.
+		const data = right && !f.threw && !at.not && !/\b(?:write\w*|create(?!Director)\w*|\w*Writer)\s*\(/i.test(code.join("\n")) ? withoutRepeat(state, at.files, `${at.text ?? ""} ${at.said ?? ""}`) : undefined;
+		const record = (state.requirements?.testRecords ?? []).filter((r) => r.path === file.path && r.test === f.name && r.seq > lastWrite).at(-1);
+		// With more than one start, which one the assertion is about is not known.
+		const run = record?.runs.length === 1 ? record.runs[0] : undefined;
+		const asserted = file.lines.slice(f.line - 1, f.line + 2).join(" ").split(";")[0]!;
+		const stream = /\bstderr|\berr\b|errOut|errorOutput/i.test(asserted) ? "stderr" as const : /\bstdout|\bout\b|\boutput\b/i.test(asserted) || at.count !== undefined ? "stdout" as const : undefined;
+		const linesOf = (t: string) => t.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
+		const own = failureFinding(f, at, { right, asks, ...(run && stream ? { recorded: { stream, lines: linesOf(run[stream]) } } : {}) });
+		// The program is right and printed nothing like what the test looks for: its input is the next thing to look at.
+		const wrote = run && (!own || /has nothing like it/.test(own)) ? writtenBy(file, f.name, run, linesOf, helpers, right) : "";
+		const started = run ? startedFact(run, own, linesOf) + acceptedInput(state, run, `${at.text ?? ""} ${at.said ?? ""} ${f.message.join(" ")}`) + wrote : "";
+		return [{ ...f, path: file.path, from: at.from, to: at.to, code: renderExcerpts([{ path: file.path, from: at.from, lines: code }]), printed: printedIn(f, at.said), ...(started ? { finding: `${own ? `${own}\n` : ""}${data ? `${data}\n` : ""}${started}` } : data ? { finding: `${own ? `${own.replace(/ The program's own checks pass: correct the test\.$/, "")} ` : ""}${data}` } : own ? { finding: own } : {}) }];
+	});
+}
+
+/** The helper that wrote a test's input files, with its lines, and what became of the values the test gave it. Each helper's
+ *  code once. */
+function writtenBy(file: { path: string; lines: string[] }, test: string, run: StartedProgram, linesOf: (t: string) => string[], told: Set<string>, right: boolean): string {
+	for (const x of run.files) {
+		const w = languageOf(file.path)?.tests?.writer?.(file.lines.join("\n"), test, x.name);
+		if (!w || told.has(w.method)) continue;
+		const lost = lostValues(w.given, linesOf(x.text), x.name.split("/").pop()!);
+		// While the program is not shown right, only what the file itself shows to be wrong.
+		if (!right && !lost) continue;
+		told.add(w.method);
+		const name = x.name.split("/").pop()!;
+		return `\n\`${w.method}\` (lines ${w.from}-${w.to}) wrote ${name}. Line ${w.line} calls it: \`${w.call.slice(0, 300)}\`.${lost}\n${renderExcerpts([{ path: file.path, from: w.from, lines: file.lines.slice(w.from - 1, w.to) }])}`;
+	}
+	return "";
+}
+
+/** Values given one by one, written in the same order, whose lines do not come out even or which are not all there: the places
+ *  where the helper starts and stops are off. Nothing when the file is anything else than those values. */
+export function lostValues(given: readonly string[] | undefined, lines: readonly string[], name: string): string {
+	if (!given || lines.length < 2) return "";
+	const sep = [",", ";", "\t", "|"].find((s) => lines.some((l) => l.includes(s)));
+	const rows = lines.map((l) => (sep ? l.split(sep) : [l]).map((v) => v.trim()));
+	const flat = rows.flat();
+	if (!flat.every((v, i) => v === given[i]?.trim())) return "";
+	const lost = given.slice(flat.length);
+	const uneven = rows.findIndex((r) => r.length !== rows[0]!.length);
+	if (uneven < 0) return "";
+	const count = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
+	return ` The cause: line 1 of ${name} got ${count(rows[0]!.length)} and line ${uneven + 1} got ${count(rows[uneven]!.length)}, so every later value stands one line or column off${lost.length ? `, and ${lost.slice(0, 4).map((v) => `\`${v}\``).join(", ")} ${lost.length === 1 ? "was" : "were"} not written` : ""}. Correct how many values the first line takes and where the next line starts.`;
+}
+
+/** What the test gave the program and what came back, as the harness recorded it. */
+function startedFact(run: StartedProgram, finding: string | undefined, linesOf: (t: string) => string[]): string {
+	const short = (a: string) => (a.includes("/") ? `…/${a.split("/").pop()}` : a);
+	const stream = (name: string, text: string) => { const l = linesOf(text); return `on ${name} ${l.length ? clipLines(l, (x) => `"${x.slice(0, 160)}"`) : "nothing"}`; };
+	const files = run.files.map((f) => `  ${short(f.name)} holds:\n${linesOf(f.text).slice(0, 12).map((l) => `    ${l.slice(0, 200)}`).join("\n")}`);
+	return `The harness ran this test again and recorded the program: it was started with ${run.args.length ? `\`${run.args.map(short).join(" ")}\`` : "no arguments"}${finding?.includes("\n    1. ") ? "" : `, and printed ${stream("stdout", run.stdout)}; ${stream("stderr", run.stderr)}`}.${files.length ? `\n${files.join("\n")}` : ""}`;
+}
+
+/** A test of a refused kind of file that hands the program a kind the request accepts (nemotron adv-focus-r40 T64-T78: its
+ *  helper names every file `.csv`). */
+export function acceptedInput(state: HarnessState, run: StartedProgram, about: string): string {
+	const rule = (state.requirements?.items ?? []).find((r) => refusedExtension(r.text, "a.kronyx"));
+	const files = run.args.filter((a) => !a.startsWith("-") && /\.[a-z0-9]+$/i.test(a));
+	if (!rule || !/\bextension|\bunsupported|\bunknown (?:file|type|format)|file (?:type|format)/i.test(about) || !files.length || files.some((a) => refusedExtension(rule.text, a))) return "";
+	const ext = [...new Set(files.map((a) => a.slice(a.lastIndexOf("."))))].join(" and ");
+	return `\nThe input is the reason: the file it gives the program ends in \`${ext}\`, which ${rule.id} accepts, so the program is right to read it. Correct the test: give it a file whose name has an extension the request does not name.`;
+}
+
+/** A test that waits for a duplicate its input files do not hold (nemotron adv-focus-r36: `repos_dupes.csv` alone). */
+function withoutRepeat(state: HarnessState, named: readonly string[], about: string): string | undefined {
+	const key = programRules((state.requirements?.items ?? []).map((r) => r.text)).dedupe;
+	if (!key || !/duplicat|dedup/i.test(about) || /\b(?:no|not|without|never|zero|0)\b/i.test(about)) return undefined;
+	const facts = state.messages.find((m) => m.kind === "user" && m.text.startsWith("Project facts"));
+	const files = facts && "text" in facts ? [...fullFileBlocks(facts.text)].filter(([p]) => /\.csv$/i.test(p)) : [];
+	const rowsOf = (f: string) => { const lines = files.find(([p]) => p === f)?.[1]; return lines ? csvData(f, lines.join("\n")) : undefined; };
+	const request = (state.requirements?.items ?? []).map((r) => r.text).join("\n");
+	const at = (p: string) => { const i = request.indexOf(p.split("/").pop()!); return i < 0 ? Infinity : i; };
+	const all = files.map(([p]) => p).sort((a, b) => at(a) - at(b));
+	const said = noRepeats(rowsOf, all.filter((p) => named.some((n) => n.split("/").pop() === p.split("/").pop())), all, key);
+	return said ? `The input is the reason: ${said} Give the test an input that has one.` : undefined;
+}
+
+/** From the second run in which the same test fails the same way after an edit: that one test, its code, its output and
+ *  what is wrong, in one place. The others are named and wait (nemotron adv-focus-r36: the same three failures were listed
+ *  in the same words for 14 runs, while the model reworded their messages). Each further run takes up the next one. */
+function repeatedTest(runs: ReadonlyArray<{ seq: number; ok: boolean; output: string; command: string }>, now: readonly TestFinding[], edits: readonly number[], right: (t: TestFinding) => boolean): string | undefined {
+	const read = runs.map((r) => ({ seq: r.seq, filter: testFilter(r.command), keys: new Set(r.ok ? [] : failedTests(r.output).map(failureKey)) }));
+	const rounds = (f: FailedTest) => {
+		// Only the runs that ran this test, and of several without an edit between them the last.
+		const mine = read.filter((r) => r.filter === undefined || filterRuns(r.filter, f));
+		const past = mine.filter((r, i) => !mine[i + 1] || edits.some((e) => e > r.seq && e < mine[i + 1]!.seq)).map((r) => r.keys);
+		let n = 0; for (let i = past.length - 1; i >= 0 && past[i]!.has(failureKey(f)); i--) n++;
+		return n;
+	};
+	const stuck = now.map((t) => ({ t, n: rounds(t) })).filter((x) => x.n >= 2 && !x.t.threw).sort((a, b) => Number(!!b.t.finding) - Number(!!a.t.finding));
+	if (!stuck.length) return undefined;
+	const most = Math.max(...stuck.map((x) => x.n));
+	const { t, n } = stuck[(most - 2) % stuck.length]!;
+	const others = now.filter((x) => x !== t);
+	const message = t.finding ? "" : `\nIts whole message:\n${t.message.slice(0, 14).map((l) => `  ${l.slice(0, 300)}`).join("\n")}${t.expected !== undefined ? `\n  expected: ${t.expected.slice(0, 200)}, but was: ${t.was!.slice(0, 200)}` : ""}`;
+	const ask = /Correct the test|Count the rows without/.test(t.finding ?? "") ? "The test is what to change; the program is right here."
+		: n % 2 ? (right(t) ? "The wording and the order of its messages do not matter: change what it looks for, or the input it gives the program." : "Hold what it expects against the request first: that says whether the program or the test is to change.") : "Correct this one now, in one edit; the edits so far did not change its result.";
+	return `${t.cls}.${t.name} fails the same way in the last ${n} runs of %RUN%, with edits in between. ${ask}\n${t.finding ? `What is wrong: ${t.finding}` : ""}${message}\nIts code (numbered for replace_lines):\n${t.code}${others.length ? `\nAlso failing, for after it: ${others.map((x) => `${x.name} (line ${x.line})`).join(", ")}.` : ""}`;
+}
+
+/** The program the plan's run checks start, by its full name. */
+function fullProgramOf(state: HarnessState): string | undefined {
+	return Object.values(state.ledger.tasks).flatMap((t) => (t.checks ?? []).map((c) => (c.kind === "run" ? programNameIn(c.command.split(/\s+&&\s+/).at(-1)!) : undefined))).find(Boolean);
+}
+const programOf = (state: HarnessState): string | undefined => { const full = fullProgramOf(state); return full && (sourceName(full) ?? full.split(".").pop()); };
+
+/** The test files the run holds that a test run's output names. */
+const testFilesNamed = (state: HarnessState, inputs: Map<string, unknown>, output: string) =>
+	collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => isTestSourcePath(f.path) && output.includes(f.path.split("/").pop()!.replace(/\.\w+$/, "")));
+export const testFilesIn = (state: HarnessState, inputs: Map<string, unknown>, output: string): string[] => testFilesNamed(state, inputs, output).map((f) => f.path);
+
+/** How the failing tests start the program, and what it prints for that command when the harness runs it (test.probe).
+ *  nemotron adv-focus-r33 T24-T40: the helper left the program's name out of `java -cp …`; every test saw empty output and
+ *  Next repeated "expected: <true> but was: <false>". Undefined when the text does not say it for certain. */
+function launchFacts(state: HarnessState, inputs: Map<string, unknown>, output: string, since: number, right: boolean): { facts: string[]; nameless: boolean } {
+	const program = fullProgramOf(state);
+	let nameless = false;
+	if (!program) return { facts: [], nameless };
+	const probes = (state.requirements?.testProbes ?? []).filter((p) => p.seq > since);
+	const q = (l: string) => `"${l.slice(0, 160)}"`;
+	const facts = testFilesNamed(state, inputs, output).flatMap((f) => {
+		const file = f.path.split("/").pop()!;
+		const launches = (languageOf(f.path)?.tests?.launches?.(f.lines.join("\n"), program) ?? []).filter((l) => new RegExp(`\\b${l.test}\\b`).test(output));
+		const lone = launches.find((l) => l.noRuntime);
+		if (lone?.noRuntime) {
+			const n = lone.noRuntime;
+			nameless = true;
+			return [`${file} line ${n.line}: \`${n.method}\` starts \`${n.first}\` itself as the command: the call has only the program's arguments, not what runs it. Put the start of the command in front of them: ${n.add}. Change nothing in the program for this.`];
+		}
+		const bare = launches.find((l) => l.nameless);
+		if (bare?.nameless) {
+			const n = bare.nameless;
+			nameless = true;
+			const first = bare.args?.[0];
+			const ran = probes.find((p) => p.path === f.path && p.nameless);
+			const said = ran?.output.split("\n").map((l) => l.trim()).find(Boolean);
+			return [`${file}: the command in \`${n.method}\` does not name the program, so Java takes ${first ? `\`${first}\`` : "the first argument"} for it and the program never runs.${said ? ` Run that way it prints: ${q(said)}.` : ""} That is why these tests find no output. ${n.own ? `After line ${n.line} add the line \`${n.add}\`` : `On line ${n.line} put \`${n.add}\` right after the class path`}, before any argument. Change nothing in the program for this.`];
+		}
+		if (!right) return [];
+		return probes.filter((p) => p.path === f.path && !p.nameless).flatMap((p) => {
+			const l = launches.find((x) => x.test === p.test);
+			if (!l) return [];
+			const lines = p.output.split("\n").map((x) => x.trim()).filter(Boolean);
+			const absent = p.wants.filter((w) => !p.output.includes(w));
+			const how = `run with that test's arguments (${p.args.length ? `\`${p.args.join(" ")}\`` : "none"}) the program prints ${lines.length ? clipLines(lines, q) : "nothing"}`;
+			// The program is shown right for its own checks, so a text it does not print here is the test's to correct.
+			if (absent.length) return [`${p.test} looks for ${absent.slice(0, 3).map(q).join(", ")}, and ${how}. The program's own checks pass: correct what the test expects, or the input it uses.`];
+			return p.wants.length ? [`${how[0]!.toUpperCase()}${how.slice(1)}. That holds every text ${p.test} looks for with assertTrue: compare its other assertions, and how the test starts the program and reads it.`] : [];
+		});
+	});
+	return { facts, nameless };
+}
+
+/** What a failing test asks the program, when the program is shown right: the call itself, and the request's options it
+ *  leaves out. nemotron adv-focus-r26 T28-T35: a test expected rows sorted by size and passed only `--top=2`; Next quoted
+ *  the assertion eight times and never the call. */
+function failingCalls(state: HarnessState, inputs: Map<string, unknown>, digest: string, explained: ReadonlySet<string> = new Set()): string[] {
+	const reqs = state.requirements?.items.filter((r) => r.id !== "done") ?? [];
+	const known = [...new Set(reqs.flatMap((r) => requirementFeatures(r.text).flags.map((f) => f.split("=")[0]!)))];
+	const program = programOf(state);
+	if (!program) return [];
+	return collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => isTestSourcePath(f.path)).flatMap((f) => {
+		const cls = f.path.split("/").pop()!.replace(/\.\w+$/, "");
+		return (languageOf(f.path)?.tests?.calls?.(f.lines.join("\n"), program) ?? []).filter((c) => !explained.has(c.name) && new RegExp(`(?:\\b${cls}\\.|^[\\s-]*)${c.name}\\b`, "m").test(digest)).map((c) => {
+			const missing = known.filter((o) => !c.options.includes(o));
+			// The requirement that names an option the test passes says what the other options of it would do.
+			const about = missing.length ? reqs.find((r) => c.options.some((o) => r.text.includes(o)) && missing.some((o) => r.text.includes(o))) : undefined;
+			return `${c.name} runs the program at line ${c.line}: \`${clip(c.call, 300)}\`. ${!known.length ? "" : missing.length ? `It passes ${c.options.length ? `only ${c.options.map((o) => `\`${o}\``).join(", ")}` : "no option"}, not ${missing.map((o) => `\`${o}\``).join(", ")}: if an assertion needs one of them, the test's call is what to change.` : "It passes every option the request names."}${about ? ` ${about.id} says: "${clip(about.text, 300)}"` : ""}`.trim();
+		});
+	}).slice(0, 2);
 }
 
 /** Every requirement a run of the program can show is met; what is open is the tests and the build (solar adv-focus-r6:
  *  ten rounds on five tests that compared half a row with two thirds of one). */
-function programShownRight(state: HarnessState): boolean {
+function programShownRight(state: HarnessState, inputs: Map<string, unknown>): boolean {
 	const reqs = state.requirements;
 	if (!reqs?.keyed) return false;
 	const tasks = Object.values(state.ledger.tasks);
 	const shown = reqs.items.filter((r) => r.id !== "done" && tasks.some((t) => t.covers?.includes(r.id) && t.checks?.some((c) => c.kind === "run" && (!c.for || c.for === r.id) && !runsTests(c.command))));
-	return shown.length >= 2 && shown.every((r) => reqs.status[r.id]?.status === "met");
+	// A requirement can stay open for a part no project input shows (an exit code): then its own runs, all passed on the
+	// program as it is, say the program is right (nemotron adv-focus-r33: r3 waited for exit 2, and the test advice with it).
+	const written = Math.max(-1, ...verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path) && !isTestSourcePath(w.path)).map((w) => w.seq));
+	const runsPass = (id: string) => tasks.filter((t) => t.status !== "stale").flatMap((t) => (t.covers?.includes(id) ? (t.checks ?? []).flatMap((c, i) => (c.kind === "run" && (!c.for || c.for === id) && !runsTests(c.command) ? [reqs.checks?.[`${t.id}#${i}`]] : [])) : [])).every((r) => !!r?.ok && r.seq > written);
+	return shown.length >= 2 && shown.every((r) => reqs.status[r.id]?.status === "met" || (reqs.status[r.id]?.status === "open" && runsPass(r.id)));
 }
 
 export function runtimeErrorHint(line: string): string | undefined {
@@ -3074,19 +4227,42 @@ export function runtimeErrorHint(line: string): string | undefined {
 	// --sort=size: --sort=size (No such file or directory)" was answered "check the path it builds").
 	const option = /(?<![\w-])(--[a-z][\w-]*(?:=[^\s:,)]*)?)/i.exec(line)?.[1];
 	if (option && PATH_REJECTED.test(line)) return `The program read the option \`${option}\` as an input file: the code that collects input paths takes every argument. Options start with \`--\`: handle them first and pass only the other arguments on as paths.`;
-	if (/NoSuchFileException|FileNotFoundException|No such file or directory/.test(line)) return "The program opened a path that does not exist from where it runs (the workspace root): check the path it builds.";
-	if (/NumberFormatException/.test(line)) return "A value was parsed as a number that is not one: the row should be skipped with its message, not crash the run.";
-	return undefined;
+	// The operating system could not start a command: no file of the program is involved (nemotron adv-focus-r34 T35: `Cannot
+	// run program "repos.csv"` was answered "the program opened a path that does not exist").
+	const started = /Cannot run program "([^"]+)"/.exec(line)?.[1];
+	if (started) return `\`${started}\` was started as a command of its own, and there is no such command. The first word of the command has to be what runs the program (\`java\`), with its arguments after it.`;
+	if (/NoSuchFileException|FileNotFoundException|No such file or directory/.test(line)) {
+		const file = /(?:NoSuchFileException|FileNotFoundException):\s*([^\s(]+)|([\w./-]+)\s*\(No such file or directory\)/.exec(line);
+		const name = file?.[1] ?? file?.[2];
+		return `${name ? `\`${name}\`` : "A path"} does not exist from where the program runs (the workspace root). Either the path is put together wrong, or the file was never made: compare it with the argument the run was given.`;
+	}
+	return explainFailure(line);
 }
 
-/** Where a Java run failed in the project's own code: the first stack frame of a source file the workspace has
- *  (`at com.x.ThreadEstimator.readCsv(ThreadEstimator.java:212)`), skipping JDK and library frames. */
+/** The same for a whole output: what a single line shows first, else the exception, assertion or tool message in it. */
+function outputHint(output: string): string | undefined {
+	// A line's own reading needs the program's words; the general one reads the whole text, where the cause stands last.
+	for (const l of output.split("\n")) { const h = runtimeErrorHint(l); if (h && h !== explainFailure(l)) return h; }
+	return explainFailure(output);
+}
+
+/** The exact edit for a failed run, read off the files the run holds; never in one the request keeps unchanged. */
+function mendOf(state: HarnessState, inputs: Map<string, unknown> | undefined, output: string): string {
+	if (!inputs) return "";
+	let held: WorkingFile[] | undefined;
+	const edit = mendFailure(output, (file) => {
+		held ??= collectWorkingFiles(state, inputs, HELD_FILES);
+		const named = held.filter((f) => f.path.split("/").pop() === file);
+		const kept = state.requirements?.items.some((r) => r.protects?.some((p) => normPath(p.path) === normPath(named[0]?.path ?? "")));
+		return named.length === 1 && !kept ? { path: named[0]!.path, text: named[0]!.lines.join("\n") } : undefined;
+	});
+	return edit ? ` ${edit}` : "";
+}
+
+/** Where a run failed in the project's own code: the frame of its trace that is in a file of the workspace. */
 export function programErrorAt(output: string): string | undefined {
-	for (const m of output.matchAll(/^\s*at\s+([\w$.]+)\.([\w$<>]+)\(([\w$]+\.java):(\d+)\)/gm)) {
-		if (/^(?:java|javax|jdk|sun|org\.apache|org\.junit|com\.sun)\./.test(m[1]!)) continue;
-		return `${m[3]} line ${m[4]} (in ${m[1]!.split(".").pop()}.${m[2]})`;
-	}
-	return undefined;
+	const at = errorPlace(output);
+	return at && `${at.path.split("/").pop()} line ${at.line}${at.name ? ` (in ${at.name.split(".").slice(-2).join(".")})` : ""}`;
 }
 
 /** The first failing run check (in plan order) that judges a requirement: a check made for another requirement and a
@@ -3108,9 +4284,63 @@ export function failingCheckOf(state: HarnessState, tasks: ReadonlyArray<{ id: s
 }
 
 const renderStop = (s: StoppedRun): string =>
-	`The harness ran it again and stopped it where it gave up: ${s.path.split("/").pop()} line ${s.line}, in \`${s.method}\`. The variables there held:\n${s.values.map((v) => `  ${v.name} = ${v.value}`).join("\n")}\nThe lines that led there (numbered for replace_lines):\n${s.lines.map((l, i) => `${s.from + i === s.line ? "> " : "  "}${s.from + i}| ${l}`).join("\n")}\nThe cause: with these values the code takes the branch that ends at line ${s.line}. Change the lines so that these values go the right way.\n`;
+	`The harness ran it again and stopped it where it gave up: ${s.path.split("/").pop()} line ${s.line}, in \`${s.method}\`. The variables there held:\n${s.values.map((v) => `  ${v.name} = ${v.value}`).join("\n")}\nThe lines that led there (numbered for replace_lines):\n${s.lines.map((l, i) => `${s.from + i === s.line ? "> " : "  "}${s.from + i}| ${l}`).join("\n")}\n${stopCause(s)}\n`;
+
+/** An exit taken because there is nothing to print is right; what emptied the value is the cause. */
+const stopCause = (s: StoppedRun): string => {
+	if (s.thrown) return `The cause: line ${s.line} throws \`${clip(s.thrown, 240)}\` with these values.${runtimeErrorHint(s.thrown) ? ` ${runtimeErrorHint(s.thrown)}` : ""}`;
+	const o = s.origin;
+	if (!o) return `The cause: with these values the code takes the branch that ends at line ${s.line}. Change the lines so that these values go the right way.`;
+	return o.call
+		? `The cause: \`${o.name}\` is already empty when line ${s.line} is reached. It comes from \`${o.call}(…)\` on line ${o.line}, declared at ${o.path!.split("/").pop()} line ${o.declared}. Find where that method loses the data and correct it there, not at line ${s.line}.`
+		: `The cause: \`${o.name}\` is still empty when line ${s.line} is reached. It should have been filled at line${o.fills!.length === 1 ? "" : "s"} ${o.fills!.slice(0, 5).join(", ")}. Find why nothing was added and correct that, not line ${s.line}.`;
+};
 
 /** The program's own files as they are now. */
+/** The open reason of a requirement whose exit code a test may show (`judgeRequirement`). */
+const BY_TEST = /^Missing evidence for conditional exit ([\d, ]+)\..* a test written in this run/;
+
+/** An exit code no input of the project produces is shown by a test that makes such an input. Asked for while tests are
+ *  being written, in the request's own words. */
+function exitTestAsk(state: HarnessState, only?: string, code?: string): string {
+	const reqs = state.requirements;
+	const r = reqs?.items.find((x) => (!only || x.id === only) && BY_TEST.test(reqs.status[x.id]?.reason ?? ""));
+	if (!r) return "";
+	const exit = code ?? BY_TEST.exec(reqs!.status[r.id]!.reason)![1]!;
+	const words = r.text.split(/(?<=[.;])\s+/).find((c) => /\bexits?\b/i.test(c) && exit.split(", ").some((n) => new RegExp(`\\b${n}\\b`).test(c))) ?? r.text;
+	return ` Write a test for "${clip(words.trim(), 200)}" (${r.id}): make an input of that kind in a temporary folder, start the program on it as its own process, ${exit.includes(", ") ? `and assert its exit code, one test each for ${exit.split(", ").join(" and ")}` : `and assert that its exit code equals ${exit}`}.`;
+}
+
+/** A requirement whose open part is an exit code no project input produces. */
+function branchMove(state: HarnessState, inputs: Map<string, unknown>, id: string): string {
+	const code = BY_TEST.exec(state.requirements!.status[id]!.reason)![1]!;
+	// Edits of the program since it was asked for: say so, in other words each time (adv-focus-r34 T45-T46, two of them).
+	const since = Math.max(state.requirements?.focusSince ?? 0, focusOf(state.ledger, state.requirements, state.requirements?.runId)?.active.startedSeq ?? 0);
+	const strayed = verificationTimeline(state, inputs).writes.filter((w) => w.seq > since && isSourceEditPath(w.path) && !isTestSourcePath(w.path)).length;
+	const other = !strayed ? "" : strayed % 2 ? " Your last edit changed the program and added no test, so this is as open as before: the next edit goes to the test file." : ` ${strayed} edits have changed the program since this was asked for, and none of them can show it. Leave the program and send the test.`;
+	return `Next: what is left of ${id} is a test.${other} The rest of it is shown by runs of the program; ${id} also says when the program exits with ${code.split(", ").join(" or ")}, and no input of this project makes it do that.${exitTestAsk(state, id, code)} Add it to the tests that are there. Then the harness runs them.${testIsolation(state, inputs)}`;
+}
+
+function testIsolation(state: HarnessState, inputs: Map<string, unknown>): string {
+	for (const f of programFiles(state, inputs)) {
+		const isolation = languageOf(f.path)?.tests?.isolation;
+		const fact = isolation?.(blankStringsAndComments(f.lines.join("\n")));
+		if (fact) {
+			// A helper shown in startup facts may have been edited since.
+			const facts = state.messages.find(m => m.kind === "user" && m.text.startsWith("Project facts"));
+			const writes = lastWriteSeqs(state);
+			const helpers = facts?.kind === "user" && !writes.has(ANY_FILE) ? facts.text.split("\n").flatMap(line => {
+				const match = /^([^\s]+) (?:\(package [^)]+\))?:?\s*tests .*?; helpers: (.+)$/.exec(line);
+				if (!match || writes.has(normPath(match[1]!))) return [];
+				const helper = match[2]!.split("; ").find(h => /captur|stdout|stderr|process|command/i.test(h) && !h.includes("[private"));
+				return helper && helper.length <= 160 ? [` Existing helper in ${match[1]!.split("/").pop()}: ${helper}.`] : [];
+			}) : [];
+			return ` ${f.path.split("/").pop()} ${fact}${helpers[0] ?? ""}`;
+		}
+	}
+	return "";
+}
+
 const programFiles = (state: HarnessState, inputs: Map<string, unknown>) => collectWorkingFiles(state, inputs, HELD_FILES).filter((f) => languageOf(f.path) && !isTestSourcePath(f.path));
 
 /** An option of the failing run that no text in the program names, with the line that looks for its value alone: `--sort=size`
@@ -3144,18 +4374,96 @@ function capturedRows(state: HarnessState, inputs: Map<string, unknown>, def: Co
 
 /** What a failing run check of these tasks printed (the one named by `key`, else the latest): the program's own lines
  *  (logging setup skipped), its failure place, and what that means where it is certain. */
+function ignoredProgramInput(state: HarnessState, command: string): string {
+	const facts = [...state.messages].reverse().find((m): m is Extract<Message, { kind: "user" }> => m.kind === "user" && !!m.factsFiles?.length);
+	const entries = facts?.factsFiles?.filter(f => languageOf(f.path)?.program?.startedBy(command) === f.path.split("/").pop()?.replace(/\.[^.]+$/, ""));
+	if (entries?.length !== 1) return "";
+	const f = entries[0]!;
+	if (!shortWholeFile(state, f.path)) return "";
+	const lines = fullFileBlocks(f.block).get(f.path);
+	const arg = lines && languageOf(f.path)?.program?.ignoredArguments?.(lines.join("\n"));
+	return arg ? ` ${f.path.split("/").pop()} starts this command. Its entry point never reads \`${arg}\`. Pass the input arguments to the implementation from there.` : "";
+}
+
+/** A source file the run created that neither the program nor any file it leads to names: the check runs the program, so
+ *  nothing in that file can change the result (nemotron adv-focus-r20 T4-T11: the whole report class was written and `main`
+ *  still did only what it did before). Followed through the files the run wrote; said only when all of them are held. */
+function unusedNewFile(state: HarnessState, inputs: Map<string, unknown>, command: string): string {
+	const stem = (p: string) => p.split("/").pop()!.replace(/\.[^.]+$/, "");
+	const source = (p: string) => !!languageOf(p) && !isTestSourcePath(p);
+	const held = new Map(programFiles(state, inputs).map((f) => [normPath(f.path), f.lines.join("\n")]));
+	const written = [...new Set(verificationTimeline(state, inputs).writes.map((w) => normPath(w.path)).filter(source))];
+	const created = [...new Set(state.messages.flatMap((m) => (m.kind === "tool" && m.ok ? (/^Created (\S+)/.exec(m.output)?.[1] ?? []) : [])).map(normPath).filter(source))];
+	if (!created.length || written.some((p) => !held.has(p))) return "";
+	const program = [...held.keys(), ...state.messages.flatMap((m) => (m.kind === "user" ? (m.factsFiles ?? []).map((f) => normPath(f.path)) : []))].find((p) => source(p) && languageOf(p)?.program?.startedBy(command) === stem(p));
+	if (!program || created.includes(program)) return "";
+	// A file the run did not write was there before the new ones, so it names none of them.
+	const reached = new Set([program]);
+	for (const at of reached) for (const p of written) if (new RegExp(`\\b${stem(p).replace(/[^\w]/g, "\\$&")}\\b`).test(held.get(at) ?? "")) reached.add(p);
+	const unused = created.filter((p) => !reached.has(p));
+	return unused.length ? ` ${stem(program)} is what this command starts, and nothing it uses names ${unused.map((p) => `\`${stem(p)}\``).join(" or ")}, which you wrote in this run: call it from ${program.split("/").pop()}.` : "";
+}
+
+const clipLines = (lines: readonly string[], q: (l: string) => string): string =>
+	lines.length <= 12 ? lines.map(q).join(", ") : `\n${limitOutput(lines.map((l) => `    ${l}`).join("\n"), RESENT_LIMIT)}\n`;
+
+/** The requirement whose own words a line this run should not print starts with: it says when that line is printed (nemotron
+ *  adv-focus-r32 T26-T38: "printed a row it should not: Processed 7 repos…" for --format=csv, never with r6's "(default
+ *  format only)", and the model tried other streams and other counts for 300k tokens). */
+export function forbiddenBy(state: HarnessState, failing: { detail: string; command: string }): string {
+	const reason = failing.detail.split("\n")[0] ?? "";
+	const unwanted = [.../it should not: ((?:"[^"]*"(?:, )?)+)/.exec(reason)?.[1]?.matchAll(/"([^"]*)"/g) ?? []].map((m) => m[1]!);
+	for (const line of unwanted) {
+		const req = (state.requirements?.items ?? []).find((r) => r.id !== "done" && requirementFeatures(r.text).literals.some((l) => { const head = l.split("<")[0]!.trim(); return head.length >= 4 && line.startsWith(head); }));
+		if (!req) continue;
+		const options = [...new Set([...failing.command.matchAll(/(?<![\w-])--[a-z][\w-]*(?:=[^\s'"|;&]*)?/gi)].map((m) => `\`${m[0]}\``))];
+		return ` ${req.id} says when "${line}" is printed: "${clip(req.text, 400)}"${options.length ? ` This run has ${options.join(" ")}, so that line must not be printed in it, on either stream.` : ""}`;
+	}
+	return "";
+}
+
+/** A run the request wants an error from, that ended without one: the if/else chain none of whose texts fits its input, with
+ *  no last `else` to catch it (nemotron adv-focus-r32: `.xlsx` and `.csv` branches, `input.txt` matched neither, and about 250k
+ *  tokens went by on "it prints no error"). */
+export function noBranchFor(state: HarnessState, inputs: Map<string, unknown> | undefined, failing: { detail: string; command: string }, printed: readonly string[]): string {
+	if (!inputs || (printed.length && !/prints no error/.test(failing.detail.split("\n")[0] ?? ""))) return "";
+	const last = failing.command.split(/\s+&&\s+/).at(-1)!;
+	// Only what follows the program's own name (`com.x.Main`) is an input.
+	const program = programStartedBy(last)?.name;
+	const words = last.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, ""));
+	const at = program ? words.findIndex((w) => w === program || w.endsWith(`.${program}`)) : -1;
+	if (at < 0) return "";
+	const args = words.slice(at + 1).filter((w) => /^[\w./-]+\.\w+$/.test(w) && !w.startsWith("-"));
+	for (const f of freshJavaFindings(state, inputs)) {
+		if (f.kind !== "no-else" || isTestSourcePath(f.path)) continue;
+		const texts = f.members ?? [];
+		// The texts are of the input's kind (an extension, an ending), and this input has none of them.
+		const lost = args.find((a) => texts.every((t) => /^\.?\w{1,8}$/.test(t) && !a.toLowerCase().endsWith(t.toLowerCase())));
+		if (lost) return ` Likely cause: ${renderFinding(f)} \`${lost}\` fits none of them, so the program passes over it. Add a last \`else\` there that prints the error and exits as the request says.`;
+	}
+	return "";
+}
+
 function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inputs?: Map<string, unknown>, key?: string): string {
 	const results = Object.entries(state.requirements?.checks ?? {}).filter(([k, r]) => (key ? k === key : taskIds.includes(k.split("#")[0]!)) && !r.ok).sort((a, b) => b[1].seq - a[1].seq);
 	const latest = results[0]?.[1];
 	if (!latest) return "";
 	const body = latest.detail.split("\n").slice(1).map((l) => l.trim()).filter((l) => l && !RUNTIME_NOISE.test(l) && !/^at\s/.test(l));
 	const at = programErrorAt(latest.detail);
-	const hint = body.map(runtimeErrorHint).find(Boolean);
+	const raw = latest.detail.split("\n").slice(1).join("\n");
+	const meaning = outputHint(raw);
+	const hint = meaning && meaning + mendOf(state, inputs, raw);
 	// The whole output when it is short, else its start and its end: a missing last line (the summary) sits at the end,
 	// and "… (5 more lines)" hid that it was never printed (nemotron adv-v10-plan-r31 T30–T35).
-	const q = (l: string) => `"${l.slice(0, 160)}"`;
-	const shown = body.length <= 12 ? body.map(q).join(", ") : `${body.slice(0, 4).map(q).join(", ")}, … (${body.length - 7} more lines) …, ${body.slice(-3).map(q).join(", ")}`;
-	const printed = body.length ? ` It printed: ${shown}.` : " It printed nothing.";
+	const q = (l: string) => `"${l.slice(0, 1000)}"`;
+	const shown = clipLines(body, q);
+	const order = inputs && /lines out of order/i.test(latest.detail.split("\n")[0]!) ? orderDetail(state, inputs, latest.command) : "";
+	const input = /\b(?:arguments?|args|input paths?|command.line|CLI)\b/i.test(state.requirements?.items.map(r => r.text).join(" ") ?? "") ? ignoredProgramInput(state, latest.command) : "";
+	const beside = inputs ? unusedNewFile(state, inputs, latest.command) : "";
+	// Which stream each line came on, when the host tells: the request sends some of it to one and some to the other.
+	const by = latest.stderr ? byStream(latest.command, body.join("\n"), latest.stderr.split("\n").map((l) => l.trim()).filter((l) => body.includes(l)).join("\n")) : undefined;
+	const listed = by?.stderr.length ? (by.stdout.length ? ` It printed on stdout: ${clipLines(by.stdout, q)}; and on stderr: ${clipLines(by.stderr, q)}.` : ` It printed nothing on stdout, and on stderr: ${clipLines(by.stderr, q)}.`) : body.length ? ` It printed: ${shown}.` : " It printed nothing.";
+	const printed = input + beside + order + forbiddenBy(state, latest) + listed + noBranchFor(state, inputs, latest, body);
 	// No row printed: a collection main fills and never reads is the cause, stated from the file as it is (r23: four
 	// turns of "It printed nothing" while main returned right after filling allRows). Only for a check that expects
 	// rows: a check of an error exit prints none by design (r31 T12: `flags` named for `input.txt`'s error).
@@ -3172,10 +4480,14 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
 	// Where the rows went, traced and measured by the harness after this check (probe.result).
 	const probe = state.requirements?.probes?.[results[0]![0]];
 	const dropped = probe && probe.seq > latest.seq ? ` ${renderRowProbe(probe)}` : "";
-	// The run itself, stopped where it gave up: nothing guessed from the text stands beside it.
-	if (latest.stopped) return `${printed} ${renderStop(latest.stopped)}`;
-	const unheard = inputs ? `${optionNeverRead(state, inputs, latest.command)}${capturedRows(state, inputs, def, body)}` : "";
-	return `${printed}${unheard}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}`;
+	// What the harness measured on this code explains the failure: nothing guessed from the text stands beside it.
+	const cause = inputs ? knownCause(state, inputs, (k) => k === results[0]![0]) : undefined;
+	if (cause?.keys.includes(results[0]![0])) return `${printed}${latest.stopped && inputs ? lostMatches(state, inputs, latest.detail) : ""} ${cause.text}`;
+	// The run itself, stopped where it gave up.
+	if (latest.stopped && (latest.stopped.thrown || !/^Exception in thread "/m.test(latest.detail))) return `${printed}${inputs ? lostMatches(state, inputs, latest.detail) : ""} ${renderStop(latest.stopped)}`;
+	const unheard = inputs ? `${orderOfArguments(state, inputs, latest)}${optionNeverRead(state, inputs, latest.command)}${capturedRows(state, inputs, def, body)}` : "";
+	const oneMatch = inputs ? lostMatches(state, inputs, latest.detail) : "";
+	return `${printed}${unheard}${oneMatch}${at ? ` It failed at ${at}.` : ""}${hint ? ` ${hint}` : ""}${site}${dropped}${unread}${exitOnly(state, latest, body, inputs)}${messageCause(state, latest, inputs)?.text || numberCause(state, latest, body, inputs)}${valueCause(state, latest, body, inputs)}${sizeScale(missingOf(latest.detail), body)}`;
 }
 
 /** An expected literal with a number that printed with another number (`line 3` expected, `line 4` printed): the
@@ -3183,7 +4495,7 @@ function failedCheckDetail(state: HarnessState, taskIds: readonly string[], inpu
  *  adv-v10-plan-r27 T12-T14: Next said only "output lacks "line 3"" while the output read "line 4"; two no-op edits
  *  and a read went by before the model found `int lineNum = 2` above `lineNum++`. */
 export function numberCause(state: HarnessState, failing: { detail: string }, printed: readonly string[], inputs?: Map<string, unknown>): string {
-	const missing = [...(/(?:^|; )output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const missing = [...lackedIn(failing.detail.split("\n")[0] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	// A message check ("one line naming "not-a-size" and "repos_dupes.csv" and line number 3"): the program's own
 	// message line with its one other number put right is the line the check wants, in the program's wording.
 	const lineNo = /\bline number (\d+)\b/.exec(failing.detail.split("\n")[0] ?? "")?.[1];
@@ -3289,7 +4601,7 @@ export function valueTraceForCheck(state: HarnessState, inputs: Map<string, unkn
 }
 
 function valueAnalysis(state: HarnessState, failing: { command: string; detail: string }, printed: readonly string[], inputs?: Map<string, unknown>) {
-	const missing = [...(/(?:^|; )output lacks (.*)$/.exec(failing.detail.split("\n")[0] ?? "")?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const missing = [...lackedIn(failing.detail.split("\n")[0] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	if (!missing.length) return undefined;
 	const checks = Object.values(state.requirements?.checks ?? {});
 	const ex = state.requirements?.example;
@@ -3321,11 +4633,11 @@ function valueAnalysis(state: HarnessState, failing: { command: string; detail: 
 function valueTraceOf(state: HarnessState, cause: NonNullable<ReturnType<typeof mismatchCause>>, failing: { command: string }, printed: readonly string[], printers: readonly RowPrinter[], held: ReadonlyArray<{ path: string; lines: readonly string[] }>, factsText?: string): string | undefined {
 	const data = valueTraceData(state, cause, failing, printed, printers, held, factsText);
 	if (!data) return undefined;
-	// The harness's measurement of the trace's method on the right value, when it ran after this check (value.probe).
+	// The harness's calls of the trace's methods on the right value, when they ran after this check (value.probe).
 	// Only a probe newer than this check's latest result: the code it measured is the code that check ran.
 	const checkSeq = Math.max(-1, ...Object.values(state.requirements?.checks ?? {}).filter((c) => c.command === failing.command).map((c) => c.seq));
-	const probe = Object.values(state.requirements?.valueProbes ?? {}).filter((p) => p.command === failing.command && p.method === data.t.source?.method && p.path === data.file.path && p.seq > checkSeq).sort((a, b) => b.seq - a.seq)[0];
-	return renderTrace(data.file.path, data.t, data.d.got, data.d.want, data.raw, data.right, probe);
+	const probes = Object.values(state.requirements?.valueProbes ?? {}).filter((p) => p.command === failing.command && p.path === data.file.path && p.seq > checkSeq);
+	return renderTrace(data.file.path, data.t, data.d.got, data.d.want, data.raw, data.right, probes);
 }
 
 export interface ValueTraceData {
@@ -3341,6 +4653,8 @@ export interface ValueTraceData {
 	prefer?: string;
 	/** The expected row the failing check lacks. */
 	wantRow: string;
+	/** Another kind of input printed this row right, so the lines both share are not the place. */
+	otherInputRight?: boolean;
 }
 
 /** The text of a source file as the request holds it now (Working files tracking, then the project facts' whole copy). */
@@ -3359,7 +4673,9 @@ function valueTraceData(state: HarnessState, cause: NonNullable<ReturnType<typeo
 	const file = held.find((f) => normPath(f.path) === normPath(own[0]!.file) || normPath(f.path).endsWith(`/${normPath(own[0]!.file)}`) || normPath(own[0]!.file).endsWith(`/${normPath(f.path)}`));
 	if (!file) return undefined;
 	// Which branch to follow when a field is set in several: the failing input's type.
-	const prefer = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /ExcelReader|\.xlsx|Excel/i : cause.wrongExt ? new RegExp(`\\.${cause.wrongExt}\\b`, "i") : /ExcelReader|\.xlsx/i.test(failing.command) ? /ExcelReader|\.xlsx|Excel/i : undefined;
+	const kinds = [...new Set(inputsOf(failing.command).map((i) => /\.(\w+)$/.exec(i)?.[1]?.toLowerCase()))];
+	const oneKind = kinds.length === 1 ? kinds[0] : undefined;
+	const prefer = cause.wrongExt === "xlsx" || cause.wrongExt === "xls" ? /ExcelReader|\.xlsx|Excel/i : cause.wrongExt ? new RegExp(`\\.${cause.wrongExt}\\b`, "i") : /ExcelReader|\.xlsx/i.test(failing.command) ? /ExcelReader|\.xlsx|Excel/i : oneKind ? new RegExp(`\\.${oneKind}\\b`, "i") : undefined;
 	const t = traceValue(file.lines, own[0]!.line, cause.got, d.got, prefer);
 	if (!t || (!t.steps.length && !t.source)) return undefined;
 	// Input rows, by the check's input files, from the project facts' whole copies.
@@ -3393,12 +4709,19 @@ function valueTraceData(state: HarnessState, cause: NonNullable<ReturnType<typeo
 		const r = cell ? rawOf(l, cell) : undefined;
 		return r && cell ? [{ raw: r.value, printed: cell.trim() }] : [];
 	});
-	return { file, t, d, ...(raw ? { raw } : {}), right, printLine: own[0]!.line, row: cause.got, ...(prefer ? { prefer: prefer.source } : {}), wantRow: cause.want };
+	return { file, t, d, ...(raw ? { raw } : {}), ...(cause.rightIn ? { otherInputRight: true } : {}), right, printLine: own[0]!.line, row: cause.got, ...(prefer ? { prefer: prefer.source } : {}), wantRow: cause.want };
 }
 
 /** A test run whose failure is an assertion (surefire's `expected: <…> but was: <…>`, JUnit's AssertionError). */
 export function isAssertionFailure(output: string): boolean {
-	return /\bexpected: <.*> but was: <|AssertionError|ComparisonFailure|AssertionFailedError/.test(output) && !/\.java:\[\d+,\d+\]/.test(output);
+	return /\bexpected: <.*> but was: <|AssertionError|ComparisonFailure|AssertionFailedError|^E +assert\b/m.test(output) && !buildErrors(output).length;
+}
+
+function checkAudit(state: HarnessState, key: string, reason: string): string | undefined {
+	const [taskId, index] = key.split("#");
+	const check = state.ledger.tasks[taskId!]?.checks?.[Number(index)];
+	if (check?.kind !== "run" || !check.sources) return undefined;
+	return auditFailure(check, check.expect.filter((value) => reason.includes(`"${value}"`)));
 }
 
 /** The loop the stuck run showed (nemotron adv-v10-plan-r32 T17–T26: every edit changed the file, the failing check
@@ -3406,12 +4729,16 @@ export function isAssertionFailure(output: string): boolean {
  *  written between them (2 or more edits), Next says so and shows the printed line next to the expected one. Counted
  *  from check results, not from file changes: the file changes every turn in such a loop. */
 export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown>, focus?: Focus): string | undefined {
-	const mine = focus && new Set(checksNow(state, focus).map((r) => r.command));
-	const hist = (state.requirements?.checkHistory ?? []).filter((h) => !mine || mine.has(h.command));
-	const last = [...hist].reverse().find((h) => !h.ok);
+	const hist = (state.requirements?.checkHistory ?? []).filter((h) => {
+		if (!h.key) return !focus || checksNow(state, focus).some((r) => r.command === h.command);
+		const id = h.key.split("#")[0]!;
+		return (!focus || focus.now.has(id)) && state.ledger.tasks[id]?.status !== "stale";
+	});
+	const last = [...hist].reverse().find((h) => !h.ok && (!h.key || state.requirements?.checks?.[h.key]?.seq === h.seq));
 	if (!last) return undefined;
 	const first = (d: string) => d.split("\n")[0]!.trim();
-	const runs = hist.filter((h) => h.command === last.command);
+	const runs = hist.filter((h) => h.key === last.key && h.command === last.command);
+	if (runs.at(-1)?.ok) return undefined;
 	// The streak: the failing results of this check since its last pass, all with the same first line.
 	let k = runs.length - 1;
 	while (k > 0 && !runs[k - 1]!.ok && first(runs[k - 1]!.detail) === first(last.detail)) k--;
@@ -3420,21 +4747,61 @@ export function sameFailureMove(state: HarnessState, inputs: Map<string, unknown
 	const from = streak[0]!.seq;
 	const writes = verificationTimeline(state, inputs).writes.filter((w) => isSourceEditPath(w.path) && w.seq > from && w.seq < last.seq);
 	if (writes.length < 2) return undefined;
-	const lacks = [...(/(?:^|; )output lacks (.*)$/.exec(first(last.detail))?.[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+	const lacks = [...lackedIn(first(last.detail)).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
 	const printed = last.detail.split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
-	const value = rowGapFacts(lacks, printed);
-	return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${first(last.detail).slice(0, 200)}.${value}${numberCause(state, last, printed, inputs)} The file changed each time, but the output did not: the change is not reaching the line that makes this output. Change the line that prints it, or say what you think the value comes from.`;
+	const audit = last.key && checkAudit(state, last.key, first(last.detail));
+	const known = knownCause(state, inputs, (k) => k === last.key);
+	if (last.key && known?.keys.includes(last.key)) return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${clip(first(last.detail), 200)}.${printed.length ? ` It printed: ${printed.slice(0, 3).map((l) => `"${l.slice(0, 120)}"`).join(", ")}${printed.length > 3 ? ", …" : ""}.` : ""} ${known.text}`;
+	const message = messageCause(state, last, inputs)?.text;
+	const value = message || rowGapFacts(lacks, printed);
+	const [taskId, index] = (last.key ?? "").split("#");
+	const task = state.ledger.tasks[taskId!];
+	const def = task?.checks?.[Number(index)];
+	const about = (def?.kind === "run" ? def.for : undefined) ?? (task?.covers?.length === 1 ? task.covers[0] : undefined);
+	const req = state.requirements?.items.find((r) => r.id === about);
+	const branch = noBranchFor(state, inputs, last, printed);
+	return `Next: the same check failed the same way after your last ${writes.length} edits (${shortCommand(last.command)}): ${first(last.detail).slice(0, 200)}.${value}${message ? "" : numberCause(state, last, printed, inputs)}${orderOfArguments(state, inputs, last)}${req ? likelyCause(state, inputs, req.text, lacks.length > 0, unwritten(last.key ? state.requirements?.checks?.[last.key] : undefined)) : ""} ${audit ?? (branch.trim() || "Compare the actual output with the requirement and trace the first differing value before editing.")}`;
+}
+
+const missingOf = (detail: string): string[] => [...lackedIn(detail.split("\n")[0] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]!);
+
+/** A loop over a text's matches that can run only once, when rows are missing or printed by something else (nemotron
+ *  adv-focus-r27 T30-T44: of four rows the existing reader printed, the program kept the last, and Next said only "printed 2 times"). */
+function lostMatches(state: HarnessState, inputs: Map<string, unknown>, detail: string): string {
+	const reason = detail.split("\n")[0] ?? "";
+	if (missingOf(detail).length < 2 && !/printed \d+ times/.test(reason)) return "";
+	const f = freshJavaFindings(state, inputs).find((x) => x.kind === "one-match" && !isTestSourcePath(x.path));
+	return f ? ` Likely cause: ${renderFinding(f)}` : "";
+}
+
+/** The run was followed and nothing in the program prints the missing line: no list it loses is the reason. */
+const unwritten = (r: { traced?: string } | undefined): boolean => /no line of the program prints /.test(r?.traced ?? "");
+
+/** What the compiler's reading of the code says about a failing requirement: a list the program loses, or a variable it
+ *  keeps for this requirement and never reads. */
+function likelyCause(state: HarnessState, inputs: Map<string, unknown>, requirement: string, lacksOutput: boolean, toWrite: boolean): string {
+	const found = freshJavaFindings(state, inputs).filter((f) => !isTestSourcePath(f.path));
+	const lost = lacksOutput && !toWrite ? found.filter((f) => f.kind === "result-unread" || f.kind === "result-dropped" || f.kind === "hides-field") : [];
+	const all = [...new Set([...lost, ...findingsForRequirement(found, requirement).filter((f) => !toWrite || f.kind === "updated-unread")])];
+	// One number lost in several methods is one mistake.
+	const twin = (f: CodeFinding, g: CodeFinding) => f.kind === "param-lost" && g.kind === f.kind && g.name === f.name && g.path === f.path;
+	return all.filter((f, i) => !all.slice(0, i).some((g) => twin(f, g))).slice(0, 2).map((f) => {
+		const more = all.filter((g) => g !== f && twin(f, g)).map((g) => `\`${g.type}\` (line ${g.line})`);
+		return ` Likely cause: ${renderFinding(f)}${more.length ? ` The same in ${more.join(", ")}.` : ""}`;
+	}).join("");
 }
 
 /** One computed fact per row the check wants and the output lacks (up to 3): the line the program printed where it
  *  belongs, or that no printed line matches it. Cause coverage (eval/causeCoverage.ts) found these notes naming only
  *  the advice: 76 of 112 failing checks in the recorded runs. */
 export function rowGapFacts(lacks: readonly string[], printed: readonly string[]): string {
-	const facts = lacks.slice(0, 3).map((want) => {
+	const facts = [...new Set(lacks)].filter((want) => !printed.includes(want)).slice(0, 3).map((want) => {
 		const near = closestLine(want, printed);
-		return near && near !== want ? `It prints \`${near}\` where \`${want}\` belongs.` : `No printed line matches \`${want}\`.`;
-	});
-	return facts.length ? ` ${facts.join(" ")}` : "";
+		if (near && near !== want) return `It prints \`${near}\` where \`${want}\` belongs.`;
+		// A word of a message that is there: what the check misses is something else on that line (r25 T44).
+		return printed.some((l) => l.includes(want)) ? "" : `No printed line matches \`${want}\`.`;
+	}).filter(Boolean);
+	return `${facts.length ? ` ${facts.join(" ")}` : ""}${sizeScale(lacks, printed)}`;
 }
 
 /** The latest requirement that was met and is unmet now, with a source edit between: what that edit removed, quoted
@@ -3465,11 +4832,14 @@ export function regressionMove(state: HarnessState, inputs: Map<string, unknown>
 		}
 	}
 	const own = removed.filter((l) => words.some((x) => l.toLowerCase().includes(x.toLowerCase())));
-	const quote = (own.length ? own : removed).slice(0, 4);
+	// Lines without the requirement's own words prove nothing about it, and asking for them back undid later work (nemotron
+	// adv-focus-r32 T23-T44: four lines of an old main were quoted five turns, and T32 wrote them back and lost the options).
+	if (!own.length) return undefined;
+	const quote = own.slice(0, 4);
 	const last = hit.edits.at(-1)!;
 	const which = hit.edits.length === 1 ? `your edit of ${normPath(last.path).split("/").pop()} at seq ${last.seq}` : `your ${hit.edits.length} edits since seq ${hit.met} (the last at seq ${last.seq})`;
-	const what = quote.length ? ` It removed ${quote.map((l) => `\`${l.length > 140 ? `${l.slice(0, 137)}…` : l}\``).join(", ")}${own.length ? "" : " among other lines"}.` : "";
-	return `Next: ${which} took away ${hit.r.id}: it was met before (seq ${hit.met}) and is not met after it: ${clipReasons(hit.now.reason.replace(/`([^`]+)`/, (_, c: string) => `\`${shortCommand(c)}\``))}.${what} Put back what ${hit.r.id} needs from it, and keep the rest of the edit.`;
+	const what = quote.length ? ` It removed ${quote.map((l) => `\`${l.length > 140 ? `${l.slice(0, 137)}…` : l}\``).join(", ")}.` : "";
+	return `Next: ${which} took away ${hit.r.id}: it was met before (seq ${hit.met}) and is not met after it: ${clipReasons(hit.now.reason.replace(/`([^`]+)`/, (_, c: string) => `\`${shortCommand(c)}\``))}.${what} The code has changed since, so do not bring the old lines back: write what ${hit.r.id} needs into the code as it is now.`;
 }
 
 /** After the request's own example failed and nothing has been edited since: its first real error line, and what it
@@ -3486,7 +4856,8 @@ function exampleFailedMove(state: HarnessState, lastWriteSeq: number, inputs?: M
 		return `Next: the request's own example (\`${shortCommand(ex.command)}\`) ran, but ${failed.detail.split("\n")[0]!.slice(0, 300)}.${failedCheckDetail(state, ids, inputs)} Fix the code so it prints those lines, then build again.`;
 	}
 	const first = ex.output.split("\n").map((l) => l.trim()).find((l) => l && !RUNTIME_NOISE.test(l));
-	const hint = first ? runtimeErrorHint(first) : undefined;
+	const meaning = outputHint(ex.output);
+	const hint = meaning && meaning + mendOf(state, inputs, ex.output);
 	const at = programErrorAt(ex.output);
 	// Where that message is printed, with the lines that lead there (r15 T11-T14: "Fix the code that does this" and three
 	// reads of the wrong 30 lines).
@@ -3519,6 +4890,21 @@ function excerptMove(state: HarnessState, inputs: Map<string, unknown>, seq: num
 /** A hint that corrects a bracket count: javac's own message for that line is a parse message pointing elsewhere. */
 const misleads = (h: { error: string; fix: string }): boolean => /expected$|^illegal start of/.test(h.error) && /has one `\)` too (?:many|few)/.test(h.fix);
 
+/** The hint that belongs to an error. By the compiler's message and the symbol it names, then by either; and by the message
+ *  alone when one error on the line has it (nemotron adv-focus-r28 T7-T14: the hint for `bytes` was about `r`, the line had a
+ *  second error, and Next said "No hint for this one" and to declare `bytes`). */
+function hintOf<H extends { path: string; line: number; error: string; fix: string }>(e: SourceError, errors: readonly SourceError[], fixes: readonly H[]): H | undefined {
+	const base = e.path.split("/").pop();
+	const sym = e.detail.symbol ? /(\w+)(?:\(.*\))?\s*$/.exec(e.detail.symbol)?.[1] : undefined;
+	const names = (x: H) => !!sym && x.fix.includes(`\`${sym}\``);
+	const onLine = fixes.filter((x) => x.line === e.line && x.path.split("/").pop() === base);
+	const there = errors.filter((x) => x.line === e.line && x.path === e.path);
+	return onLine.find((x) => x.error === e.message && (!sym || names(x)))
+		?? onLine.find((x) => (sym ? names(x) : x.error === e.message))
+		?? (new Set(there.filter((x) => x.message === e.message).map(errorKey)).size === 1 ? onLine.find((x) => x.error === e.message) : undefined)
+		?? (onLine.length === 1 && there.length === 1 ? onLine[0] : undefined);
+}
+
 /** The next move after a build that failed and has not been edited since: the harness's fix when compile.hints has one
  *  (what the line means and the edit, not only where javac stopped — nemotron adv-v10-plan-r11: "';' expected" at line
  *  70, three reads, no edit), else the missing imports, else the first error and its place. */
@@ -3547,12 +4933,10 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 			// The symbol's bare name: `method isValidFileSize(java.lang.String)` is `isValidFileSize` (nemotron adv-v10-plan-r22:
 			// matching with the parameter list found no hint, and the line read "No hint for this one").
 			const sym = e.detail.symbol ? /(\w+)(?:\(.*\))?\s*$/.exec(e.detail.symbol)?.[1] : undefined;
-			const onLine = fixes.filter((x) => x.line === e.line && x.path.split("/").pop() === e.path.split("/").pop());
+			const h = hintOf(e, distinct, fixes);
 			// Two errors on one line each get their own hint: by javac's message first, then by the symbol named.
 			// One error and one hint on a line belong together whatever the hint names (r22 line 86: the typed-lambda hint is
 			// about `r`, not the `fileSizeBytes` javac named, and the line read "No hint for this one").
-			const alone = onLine.length === 1 && distinct.filter((x) => x.line === e.line && x.path === e.path).length === 1 ? onLine[0] : undefined;
-			const h = onLine.find((x) => x.error === e.message && (!sym || x.fix.includes(`\`${sym}\``))) ?? onLine.find((x) => (sym ? x.fix.includes(`\`${sym}\``) : x.error === e.message)) ?? alone;
 			const where = `${e.path.split("/").pop()} line ${e.line}`;
 			// An error another fix already covers (one fix adding several missing fields) points at it.
 			const sameFile = (x: { path: string }) => x.path.split("/").pop() === e.path.split("/").pop();
@@ -3568,7 +4952,7 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 				const n = bySymbol >= 0 ? bySymbol : distinct.findIndex(onFixLine);
 				return `${i + 1}. ${where}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""} — fixed by the same change as ${n >= 0 ? n + 1 : "above"}.`;
 			}
-			if (!h) return `${i + 1}. ${where}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""}${e.detail.cause ? ` — ${e.detail.cause}` : ""}. No hint for this one: that is javac's message as-is${excerpt ? `; line ${e.line} is in the numbered lines below` : ""}.`;
+			if (!h) return `${i + 1}. ${where}: ${e.message}${e.detail.symbol ? ` (symbol: ${e.detail.symbol})` : ""}${e.detail.cause ? ` — ${e.detail.cause}` : ""}. ${explainFailure(`${e.message}\n${e.detail.cause ?? ""}`) ?? "No hint for this one: that is javac's message as-is"}${excerpt ? `; line ${e.line} is in the numbered lines below` : ""}.`;
 			const src = h.source && !h.fix.includes(h.source) ? ` Line ${h.line} is \`${h.source}\`.` : "";
 			const fix = withOptionVariable(state, e.detail.symbol, withOwnDeclaration(state, inputs, e.detail.symbol, h.fix));
 			return misleads(h) ? `${i + 1}. ${where}: ${fix}` : `${i + 1}. ${where} (${h.error}).${src} ${fix}`;
@@ -3576,14 +4960,22 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 		const more = distinct.length > 6 ? `\n…and ${distinct.length - 6} more in the build output.` : "";
 		// A file that has failed several builds in a row is rebuilt whole, not patched again: range edits on a file whose
 		// brackets are already off keep breaking them (nemotron adv-pkg-r40: 13 refused range edits, then a duplicated block).
+		// "In a row" is the same error: a build that failed on other lines each time is getting somewhere, and a whole
+		// rewrite throws that away (nemotron adv-focus-r31: three builds, each with other errors, then the whole file again).
 		let streak = 0;
 		const rounds = roundBuilds(runs);
-		for (let i = rounds.length - 1; i >= 0 && !rounds[i]!.ok && !rounds[i]!.masked; i--) streak++;
+		let kept: Set<string> | undefined;
+		for (let i = rounds.length - 1; i >= 0 && !rounds[i]!.ok && !rounds[i]!.masked; i--) {
+			const keys = new Set(buildErrors(rounds[i]!.output).map(errorKey));
+			kept = kept ? new Set([...kept].filter((k) => keys.has(k))) : keys;
+			if (!kept.size) break;
+			streak++;
+		}
 		// Once, then again every third round: a model that keeps sending small edits is not moved by the same order, and was
 		// given it ten requests in a row while its errors changed (nemotron adv-pkg-r41). The error list serves in between.
 		const wholeFile = streak >= 3 && streak % 3 === 0 ? distinct[0]!.path.split("/").pop() : undefined;
 		const head = wholeFile
-			? `Next: ${cmd} has failed ${streak} builds in a row, with small edits to ${wholeFile} in between. Send the whole file once with write_file, with every fix below applied, then build again:`
+			? `Next: ${cmd} has failed ${streak} builds in a row on the same error, with small edits to ${wholeFile} in between. Send the whole file once with write_file, with every fix below applied, then build again:`
 			: `Next: ${cmd} failed with ${distinct.length} errors. Fix them all in one edit call (edit_file takes several edits; replace_lines takes a line range; each the smallest change), then build again:`;
 		return `${head}\n${shown.join("\n")}${more}${stuck}${excerpt}`;
 	}
@@ -3600,14 +4992,15 @@ export function failedBuildMove(state: HarnessState, inputs: Map<string, unknown
 	}
 	const first = (failureDigest(lastRun.output, 1).lines[0] ?? renderFailureDigest(lastRun.output).split("\n")[0])?.replace(/\s+/g, " ").trim().slice(0, 200);
 	const at = first ? /([\w./-]+\.\w+):\[(\d+),\d+\]/.exec(first) : null;
+	const means = explainFailure(lastRun.output);
 	const imports = missingImports(lastRun.output);
 	return imports.length
 		? `Next: ${cmd} failed: missing import${imports.length === 1 ? "" : "s"} — add ${imports.map((i) => `\`${i}\``).join(", ")} with the other imports (one edit), then build again.${excerpt}`
 		: isAssertionFailure(lastRun.output)
 			// A test assertion, not a compile error (nemotron adv-v10-plan-r33 T22–T32: "No hint … javac's message as-is" for
 			// `expected: <true> but was: <false>`, which is the test's expectation against the program's output).
-			? `Next: ${cmd} failed${first ? ` — ${first}` : ""}. This is a failed assertion, not a compile error: the test expects one value and the code gave another. Read the test and the lines it calls, decide which one is wrong, and change that one, then run the test again.${stuck}${excerpt}`
-			: `Next: ${cmd} failed${at ? ` at ${at[1]!.split("/").pop()} line ${at[2]}` : ""}${first ? ` — ${first}` : ""}. No hint for this error: that is javac's message as-is. Fix it with the smallest edit (replace_lines for one line), then build again.${stuck}${excerpt}`;
+			? `Next: ${cmd} failed${first ? ` — ${first}` : ""}. This is a failed assertion, not a compile error: the test expects one value and the code gave another. ${means ? `${means} ` : ""}Read the test and the lines it calls, decide which one is wrong, and change that one, then run the test again.${stuck}${excerpt}`
+			: `Next: ${cmd} failed${at ? ` at ${at[1]!.split("/").pop()} line ${at[2]}` : ""}${first ? ` — ${first}` : ""}. ${means ?? (at ? "No hint for this error: that is javac's message as-is." : "The message is the build tool's own.")} Fix it with the smallest edit that covers it, then build again.${stuck}${excerpt}`;
 }
 
 /** Every error is a class no file and no dependency declares yet, and an open step of the plan creates it: the build
@@ -3636,7 +5029,7 @@ export function plannedClassMove(
 	}
 	if (names.size !== 1) return undefined;
 	const name = [...names][0]!;
-	const mentions = new RegExp(`\\b${name}(?:\\.java)?\\b`);
+	const mentions = new RegExp(`\\b${name}(?:\\.\\w+)?\\b`);
 	// The step that creates the class: its write signal names the file, else its text creates the class, else it names
 	// it at all. A step about the calling file only mentions it (r24 t1 s1: "delegate to new ReportGenerator class").
 	const calling = errors[0]!.path.split("/").pop();
@@ -3646,7 +5039,7 @@ export function plannedClassMove(
 		for (const st of t.steps) {
 			if (st.status === "done") continue;
 			const p = (st.signal as { path?: string } | undefined)?.path;
-			const own = p?.split("/").pop() === `${name}.java`;
+			const own = !!p && sourceName(p) === name;
 			const creates = new RegExp(`\\b(?:create|add|write|new|implement)\\w*\\b[^.;]*?\\b${name}\\b`, "i").test(st.text) && p?.split("/").pop() !== calling;
 			const rank = own ? 3 : creates ? 2 : mentions.test(st.text) ? 1 : 0;
 			if (rank > (step?.rank ?? 0)) step = { task: t.id, id: st.id, text: st.text, path: own ? p : undefined, rank };
@@ -3655,7 +5048,7 @@ export function plannedClassMove(
 	if (!step) return undefined;
 	const from = errors[0]!.path;
 	const rel = from.includes("src/") ? from.slice(from.indexOf("src/")) : from;
-	const path = step.path ?? `${rel.slice(0, rel.lastIndexOf("/") + 1)}${name}.java`;
+	const path = step.path ?? `${rel.slice(0, rel.lastIndexOf("/") + 1)}${name}${rel.slice(rel.lastIndexOf("."))}`;
 	const held = collectWorkingFiles(state, inputs, HELD_FILES).find((f) => f.path.split("/").pop() === rel.split("/").pop());
 	const pkg = held?.lines.map((l) => /^\s*package\s+([\w.]+)\s*;/.exec(l)?.[1]).find(Boolean);
 	// What the calling file needs from the class: its lines that name it, or a variable declared with it.
@@ -3713,11 +5106,16 @@ function stuckErrorMove(
 				out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits. The fix above gives the line as it must read: replace line ${e.line} with \`${becomes}\`.`);
 				continue;
 			}
+			// Its hint says what to change: a second opinion here only contradicted it (r28 line 309).
+			if (hintOf(e, errors, state.compileHints?.[last.seq] ?? [])) {
+				out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits: make the change given for it above.`);
+				continue;
+			}
 			const what = missing ? `${missing[1]} \`${missing[2]}\`` : "the name it uses";
-			out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits. The line is not what is wrong, so do not send it again: ${what} does not exist where line ${e.line} can see it. Add ${missing?.[1] === "package" || missing?.[1] === "class" ? "the import or the class" : "the declaration"} as the fix for this error above says.`);
+			out.push(`${name} line ${e.line} (${e.message}${missing ? `: ${missing[2]}` : ""}) has stayed through ${edits} edits. Sending the line again as it is cannot help: ${what} does not exist where line ${e.line} can see it. Either add ${missing?.[1] === "package" || missing?.[1] === "class" ? "the import or the class" : "the declaration"}, or change the line to use one that exists.`);
 			continue;
 		}
-		out.push(`${name} line ${e.line} (${e.message}) has stayed through ${edits} edits, so those edits did not reach it.${src ? ` Line ${e.line} reads \`${src}\` now, and javac rejects it as it is.` : ""} Change approach: replace only line ${e.line} with replace_lines (start_line ${e.line}, end_line ${e.line}), with new text that fixes the error above, not this line again.`);
+		out.push(`${name} line ${e.line} (${e.message}) has stayed through ${edits} edits, so those edits did not reach it.${src ? ` Line ${e.line} reads \`${src}\` now; what is wrong may be in the block around it.` : ""}`);
 	}
 	return out.length ? `\n${out.join("\n")}` : "";
 }

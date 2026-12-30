@@ -11,6 +11,7 @@ export const shellExec =
 		new Promise((resolve) => {
 			const script = shell ? `set -o pipefail; ${command}` : command;
 			exec(script, { cwd, timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, shell }, (error, stdout, stderr) => {
-				resolve({ ok: !error, output: `${stdout}${stderr}`.trim() });
+				const exitCode = !error ? 0 : !error.killed && !error.signal && typeof error.code === "number" && error.code > 0 ? error.code : undefined;
+				resolve({ ok: !error, exitCode, output: `${stdout}${stderr}`.trim(), stderr: stderr.trim() });
 			});
 		});

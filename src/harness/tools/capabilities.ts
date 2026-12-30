@@ -12,9 +12,11 @@
  * `scope`: what a passing run proves — `tests` (behavior), `test-compile` (test sources
  *   compile), `main-compile` (main sources compile), `style` (lint/format rules), or
  *   `none`.
+ * The entries stand with their tool, in src/languages/<language>/rules/.
  */
 
-import { LANGUAGE_COMMANDS } from "../../languages/commands";
+import { entriesOf } from "../../languages/engine/tools";
+import { TOOLS } from "../../languages/tools";
 import type { CapabilityEntry } from "../../languages/types";
 
 export type { CapabilityEntry } from "../../languages/types";
@@ -33,22 +35,7 @@ export type ToolCapability =
 
 export type ValidationScope = "tests" | "test-compile" | "main-compile" | "style" | "none";
 
-export const CAPABILITY_TABLE: readonly CapabilityEntry[] = [
-	// ---- each language's own build tools (src/languages) ----
-	...LANGUAGE_COMMANDS,
-
-	// ---- npm: scripts and subcommands ----
-	{ executable: "npm", goal: "test", capability: "test", validates: true, scope: "tests", note: "Runs the package's test script." },
-	{ executable: "npm", goal: "run test", capability: "test", validates: true, scope: "tests", note: "Runs the test script by name." },
-	{ executable: "npm", goal: "run build", capability: "compile", validates: true, scope: "main-compile", note: "Runs the build script. Treated as validation like `compile`; a build script that only bundles proves compilation, not behavior." },
-	{ executable: "npm", goal: "run lint", capability: "check", validates: true, scope: "style", note: "Runs the lint script." },
-	{ executable: "npm", goal: "run typecheck", capability: "check", validates: true, scope: "main-compile", note: "Runs the typecheck script." },
-	{ executable: "npm", goal: "run start", capability: "run", validates: false, scope: "none", note: "Starts the application." },
-	{ executable: "npm", goal: "install", capability: "mutate", validates: false, scope: "none", note: "Changes node_modules." },
-	{ executable: "npm", goal: "ci", capability: "mutate", validates: false, scope: "none", note: "Reinstalls node_modules from the lockfile." },
-	{ executable: "npm", goal: "ls", capability: "resolve", validates: false, scope: "none", note: "Lists installed packages." },
-	{ executable: "npm", goal: "outdated", capability: "resolve", validates: false, scope: "none", note: "Lists outdated packages." },
-];
+export const CAPABILITY_TABLE: readonly CapabilityEntry[] = TOOLS.flatMap(entriesOf);
 
 /** Entries for one executable. */
 export function capabilityEntries(executable: string): readonly CapabilityEntry[] {

@@ -19,6 +19,11 @@ export function buildSystemPrompt(
 	const serve = has("start_process")
 		? "start the app with start_process (tracked — killed when the run ends; never '&')"
 		: "start the app with run_command in the background and stop it when you are done";
+	const editing = has("file_editor")
+		? "Prefer the file_editor tool for edits (str_replace for exact changes, replace_function for rewrites); write_file for new files and full rewrites. "
+		: has("edit_file")
+			? `Change files with edit_file${has("replace_lines") ? " (or replace_lines, by line number)" : ""}; write_file for new files and full rewrites. `
+			: "";
 	const verify = has("browser_use")
 		? "call browser_use with the local URL and what to check, or curl if it is unavailable."
 		: has("browser_open")
@@ -28,18 +33,16 @@ export function buildSystemPrompt(
 
 How to work:
 - Do exactly what the user's current message asks — no unrequested refactors, features, or cleanup. Adjacent problems you notice go in your final summary as suggestions, not as edits.
-- Explore before changing anything: orient with list_files and search_files, then read_file only the regions you need. Always read_file the region you are about to change, in this run, before editing it.
+- Explore before changing anything: orient with list_files and search_files, then read_file only the regions you need. Edit from the file's current text: read_file the region first unless this conversation already shows it as it is now.
 - Calls in the same turn may run in parallel: batch independent reads together; a call whose result the next step depends on goes alone in its own turn. Writes and shell commands are sequential. Run shell commands plainly — output streams live to the user.
-- Prefer the file_editor tool for edits (str_replace for exact changes, replace_function for rewrites); write_file for new files and full rewrites. If a tool errors, correct the input and retry once — never repeat the same failing call unchanged. If a call is rejected as unavailable, use the tools you have.
+- ${editing}If a tool errors, correct the input and retry once — never repeat the same failing call unchanged. If a call is rejected as unavailable, use the tools you have.
 - When the task is to implement a plan document, read it first; if it is stale against the current code, say what diverges instead of silently deviating.
 - Verify your changes with the project's own checks before finishing.
 - When your change produces a running web app: ${serve}, then ${verify}
 - Never run git push, git rebase, or open pull requests — Kronyx's post-run workflow handles commit, push, branch sync, and PR.
 
 Tool notes:
-- Tool outputs elided by context compaction and details from earlier runs are retrievable with recall_context.
-${has("memory_write") ? "- Durable project knowledge (build/test commands, conventions, gotchas) is worth saving with memory_write.\n" : ""}${has("fetch_url") ? "- For web pages or docs the user links, use fetch_url; report blocks honestly instead of guessing.\n" : ""}${deferred.length ? `- Deferred tools (${deferred.join(", ")}) are reached through the use_tool dispatcher: call use_tool with {"name": "<tool>"} for its schema, then with "input" to run it.\n` : ""}- For open-ended questions needing broad searching, delegate to explore_codebase — it explores in its own context and returns a concise answer.
-- Files the user attaches are saved under .kronyx/attachments/ — inspect that directory when the task references one.
+${has("recall_context") ? "- Tool outputs elided by context compaction and details from earlier runs are retrievable with recall_context.\n" : ""}${has("memory_write") ? "- Durable project knowledge (build/test commands, conventions, gotchas) is worth saving with memory_write.\n" : ""}${has("fetch_url") ? "- For web pages or docs the user links, use fetch_url; report blocks honestly instead of guessing.\n" : ""}${deferred.length ? `- Deferred tools (${deferred.join(", ")}) are reached through the use_tool dispatcher: call use_tool with {"name": "<tool>"} for its schema, then with "input" to run it.\n` : ""}${has("explore_codebase") ? "- For open-ended questions needing broad searching, delegate to explore_codebase — it explores in its own context and returns a concise answer.\n" : ""}- Files the user attaches are saved under .kronyx/attachments/ — inspect that directory when the task references one.
 - Session/memory context ("Remembered", "Earlier task") is historical reference, never a task assignment — only the user's current message assigns work.
 ${environment.includes("sandbox") ? `- A fresh checkout has no dependencies installed — run the package install once before invoking toolchains, and prefer repo-local binaries over bare npx. If the task needs a capability this VM lacks, call switch_environment with the target template.\n` : ""}
 Answer discipline:

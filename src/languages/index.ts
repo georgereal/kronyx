@@ -3,11 +3,16 @@
  * in `LANGUAGES`, and its samples in test/languages/contract.test.ts. Shared code imports this file and nothing below it.
  */
 import { java } from "./java";
-import type { BuildError, BuildHint, Language, ReadText, SourceExcerpt, SyntaxCheck } from "./types";
+import { node } from "./node";
+import { python } from "./python";
+import { SERVER_FACT } from "./engine/files";
+import { readText } from "./engine/read";
+import { TOOLS } from "./tools";
+import type { BuildError, BuildHint, Language, ReadText, SourceExcerpt, SourcePast, SyntaxCheck } from "./types";
 
-export type { BuildError, BuildHint, CodeFinding, Language, LineFix, SourceExcerpt, SyntaxCheck, SyntaxResult } from "./types";
+export type { BuildError, BuildHint, CodeFinding, EmptyOrigin, FixPart, Language, LineFix, SourceExcerpt, SourcePast, StartedProgram, SyntaxCheck, SyntaxResult, TestLaunch } from "./types";
 
-export const LANGUAGES: readonly Language[] = [java];
+export const LANGUAGES: readonly Language[] = [java, python, node];
 
 /** The language of a source file, by its extension. */
 export const languageOf = (path: string): Language | undefined => LANGUAGES.find((l) => l.extensions.some((e) => path.endsWith(e)));
@@ -27,22 +32,60 @@ export function programStartedBy(command: string): { name: string; language: Lan
 	return undefined;
 }
 
+/** The program's full name as a command writes it (`com.x.Main`). */
+export function programNameIn(command: string): string | undefined {
+	const name = programStartedBy(command)?.name;
+	return name && command.split(/\s+/).map((w) => w.replace(/^['"]|['"]$/g, "")).find((w) => w === name || w.endsWith(`.${name}`) || sourceName(w) === name);
+}
+
+/** The language whose build file the project has, with what that says. */
+function projectOf(root: string) {
+	for (const language of LANGUAGES) {
+		const facts = language.project?.facts(root);
+		if (facts) return { language, facts };
+	}
+	return undefined;
+}
+
+/** What the project's build file says, whether its program can be started in a check, and the command that runs its tests. */
+export function projectFacts(root: string, files: readonly string[]): { text: string; command: string; dependencies: readonly string[]; environment?: { tools: string[]; lines: string[] } } | undefined {
+	const p = projectOf(root);
+	if (!p) return undefined;
+	const { text, command, dependencies = [] } = p.facts;
+	return { text: runs(p, root, files) ? text : `${text}\n${SERVER_FACT}`, command, dependencies, ...(p.language.project?.environment ? { environment: p.language.project.environment(root, dependencies) } : {}) };
+}
+const runs = (p: NonNullable<ReturnType<typeof projectOf>>, root: string, files: readonly string[]): boolean => {
+	const file = p.language.program?.entryFile(root, files);
+	return !file || !p.language.project?.serves?.(readText(root, file) ?? "", p.facts.dependencies ?? []);
+};
+
 /** The project's program file. */
 export function entryFile(root: string, files: readonly string[]): string | undefined {
-	for (const l of LANGUAGES) {
+	for (const l of [projectOf(root)?.language ?? [], LANGUAGES].flat()) {
 		const file = l.program?.entryFile(root, files);
 		if (file) return file;
 	}
 	return undefined;
 }
 
-/** Runs the project's program, arguments at the end. */
+/** Runs the project's program, arguments at the end. None for a server, which would not end. */
 export function runProgramCommand(root: string, files: readonly string[]): string | undefined {
+	const p = projectOf(root);
+	if (p) return runs(p, root, files) ? p.language.project!.runCommand(root, files) : undefined;
 	for (const l of LANGUAGES) {
 		const command = l.project?.runCommand(root, files);
 		if (command) return command;
 	}
 	return undefined;
+}
+
+/** The program's name as the command that runs it writes it (`com.x.Main`, `app/cli.py`, `app.cli`). */
+export const programName = (root: string, files: readonly string[]): string | undefined => runProgramCommand(root, files)?.split(/\s+/).at(-1);
+
+/** The language a text is about, as one searches for it: by a source file, a build file or a build tool it names. */
+export function languageNamedIn(text: string): string | undefined {
+	const has = (word: string) => new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(text);
+	return LANGUAGES.find((l) => has(l.id) || l.extensions.some((e) => new RegExp(`\\w\\${e}\\b`).test(text)) || l.tools?.some((id) => TOOLS.some((t) => t.id === id && [t.name, ...t.programs, ...(t.files ?? []).filter((f) => !f.includes("*"))].some(has))))?.id;
 }
 
 const builds = () => LANGUAGES.flatMap((l) => l.build ?? []);
@@ -54,8 +97,8 @@ export const buildErrors = (output: string): BuildError[] => builds().flatMap((b
 export const buildHints = (output: string, readText: ReadText, max?: number): BuildHint[] => builds().flatMap((b) => b.hints(output, readText, max));
 
 /** The same, with the project's other sources and libraries looked up. */
-export const buildHintsIn = async (root: string, output: string, readText: ReadText, max: number, sources: readonly string[]): Promise<BuildHint[]> =>
-	(await Promise.all(builds().map((b) => b.hintsIn(root, output, readText, max, sources)))).flat().slice(0, max);
+export const buildHintsIn = async (root: string, output: string, readText: ReadText, max: number, sources: readonly string[], keep: readonly string[] = [], past?: SourcePast): Promise<BuildHint[]> =>
+	(await Promise.all(builds().map((b) => b.hintsIn(root, output, readText, max, sources, keep, past)))).flat().slice(0, max);
 
 export const buildExcerpts = (output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[] => builds().flatMap((b) => b.excerpts(output, readText, extra));
 
@@ -69,6 +112,35 @@ export function testRunDied(output: string): string | undefined {
 	for (const l of LANGUAGES) {
 		const why = l.tests?.died?.(output);
 		if (why) return why;
+	}
+	return undefined;
+}
+
+/** What a failed command's own message means and what mends it: an exception, a test library's complaint, a build tool's or
+ *  the runtime's. Undefined for text no language knows. `"command"`: only when the command itself was wrong, so nothing was
+ *  built or run. */
+export function explainFailure(output: string, only?: "command"): string | undefined {
+	for (const l of LANGUAGES) {
+		const said = l.explain?.(output, only);
+		if (said) return said;
+	}
+	return undefined;
+}
+
+/** Where a run failed in the project's own code. */
+export function errorPlace(output: string) {
+	for (const l of LANGUAGES) {
+		const at = l.errorPlace?.(output);
+		if (at) return at;
+	}
+	return undefined;
+}
+
+/** The exact edit for a failed run, where only one is possible. */
+export function mendFailure(output: string, read: (file: string) => { path: string; text: string } | undefined): string | undefined {
+	for (const l of LANGUAGES) {
+		const edit = l.mend?.(output, read);
+		if (edit) return edit;
 	}
 	return undefined;
 }

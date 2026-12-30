@@ -1,0 +1,5 @@
+{
+ "kind": "refactor",
+ "language": "java",
+ "task": "The three exporters in this project (CsvExport, TextExport and HtmlExport) each work out the same amounts on their own: subtotal, discount, shipping, tax and total. Move that into one place.\n1. Add a record `OrderTotals(long subtotal, long discount, long shipping, long tax, long total)` and a class `Pricing` with `static OrderTotals totals(Order order)`, both in com.example.orders. Amounts stay in cents.\n2. All three exporters use Pricing. The amounts, rates and limits appear in no exporter any more.\n3. The output of every exporter stays exactly as it is today, for every order.\n4. Rename `Order.getCust()` to `Order.customer()` everywhere. The old name goes.\n5. Keep the existing tests' expectations, and add JUnit tests for Pricing, with an order below and above each limit.\nDone means: `mvn test` passes and the outputs are unchanged."
+}

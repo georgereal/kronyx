@@ -337,6 +337,14 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(await before.decide(beforeCtx("write_file", { path: "src/Real.java", content: "class Real {}" }, 1))).toEqual({ kind: "allow" });
 	});
 
+	it("does not say the code is unbuilt when the harness has built it (nemotron adv-focus-r37)", async () => {
+		const { before, after } = rules();
+		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
+		expect(await before.decide({ ...beforeCtx("read_file", { path: "src/A.java" }, 2), builtByHarness: true })).toEqual({ kind: "allow" });
+		expect(await before.decide({ ...beforeCtx("run_command", { command: "ls" }, 2), builtByHarness: true })).toEqual({ kind: "allow" });
+		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 2))).toMatchObject({ kind: "note" });
+	});
+
 	it("does not create a compile obligation for documentation writes or failed writes", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "docs/readme.md", content: "docs" }, true, 1));
@@ -385,6 +393,7 @@ describe("implementation.verify-before-reconstruction", () => {
 		// Helper polishing is a note, not a refusal: the change lands and the next target is named.
 		expect(polish).toMatchObject({ kind: "note" });
 		expect(polish.kind === "note" && polish.text).toContain("ExcelReader.java");
+		expect(polish.kind === "note" && polish.text).not.toMatch(/not progress|has not been built/);
 		const integration = await before.decide({ ...beforeCtx("edit_file", integrationInput, 4), ledger });
 		expect(integration).toEqual({ kind: "allow" });
 
@@ -441,12 +450,12 @@ describe("implementation.error-trend (PLAN-024 6.2)", () => {
 		expect(second.kind === "note" && second.text).toContain("recurred");
 	});
 
-	it("notes a growing failure (the repair made it worse)", async () => {
+	it("notes a growing failure without blaming the edit for errors a syntax error had hidden", async () => {
 		const r = rule();
 		await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(2)));
 		const worse = await r.decide(afterCtx("run_command", { command: "mvn test" }, false, fail(5)));
 		expect(worse.kind).toBe("note");
-		expect(worse.kind === "note" && worse.text).toContain("made things worse");
+		expect(worse.kind === "note" && worse.text).toContain("does not say the last edit was wrong");
 	});
 
 	it("resets the trend once verification passes", async () => {

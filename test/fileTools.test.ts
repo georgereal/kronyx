@@ -162,9 +162,18 @@ describe("edit_file", () => {
 			],
 		});
 		expect(out).toContain("applied 1 of 2 edits");
-		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*The current content of a\.ts is below/);
+		expect(out).toMatch(/Edit 2 NOT applied:[\s\S]*return 0;/);
 		expect(out).toContain("Re-issue only the edits that were not applied");
 		expect(read("a.ts")).toContain("return 0;");
+	});
+
+	it("reports each miss with a single final file copy", async () => {
+		writeFileSync(path.join(root, "batch.txt"), "marker\n" + ("sample row".repeat(10) + "\n").repeat(110));
+		const misses = Array.from({ length: 5 }, (_, i) => ({ old_text: "absent" + i, new_text: "new" }));
+		const out = await run("edit_file", { path: "batch.txt", edits: [...misses, { old_text: "marker", new_text: "settled" }] });
+		expect(out.match(/NOT applied/g)).toHaveLength(5);
+		expect(out).toContain("settled");
+		expect(out.length).toBeLessThan(50000);
 	});
 
 	it("still throws when no edit applies", async () => {
@@ -475,6 +484,8 @@ describe("no-op writes", () => {
 	it("write_file refuses content identical to the file on disk and leaves it alone", async () => {
 		const before = read("a.ts");
 		await expect(run("write_file", { path: "a.ts", content: before })).rejects.toThrow(/already has exactly this content/);
+		// The shape of a shortened older call, sent back as a new one (nemotron adv-focus-r22, r23).
+		await expect(run("write_file", { path: "a.ts", elided: "6945 chars of an older version" })).rejects.toThrow(/the call has no `content`/);
 		expect(read("a.ts")).toBe(before);
 	});
 

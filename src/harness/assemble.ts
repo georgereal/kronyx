@@ -53,7 +53,7 @@ export interface AssemblySeams {
 	recallScorer?: RecallScorer;
 	runSearch?: RunSearch;
 	/** Shell execution backing the acceptance verifier. */
-	shellExec: (command: string) => Promise<{ ok: boolean; output: string }>;
+	shellExec: (command: string) => Promise<{ ok: boolean; output: string; exitCode?: number; stderr?: string }>;
 	/** Catalog lookup for models whose settings lack a window — the IDE resolves from
 	 *  the provider profile cache; other hosts may not need it. */
 	contextWindowForModel?: (modelId: string) => number | undefined;
@@ -200,6 +200,7 @@ export async function assembleHarnessRun(args: {
 	// Acceptance commands need approval before they run — same gate as writes.
 	const verifier = new CommandVerifier(async (command) =>
 		(await seams.confirm("run_command", { command })) ? seams.shellExec(command) : { ok: false, output: "Acceptance command was not approved." },
+		root,
 	);
 
 	// The compile check is the harness's own fact, not a model-chosen command: it runs the project's compile-only

@@ -11,9 +11,10 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { TOOLS } from "../languages/tools";
 
 const MARKER = Buffer.from("Unresolved compilation problem");
-const OUTPUT_DIRS = ["target/classes", "target/test-classes", "build/classes", "build/test-classes"];
+const OUTPUT_DIRS = TOOLS.flatMap((t) => t.classes ?? []);
 const MAX_FILES = 20_000;
 const MAX_CLASS_BYTES = 2_000_000;
 
@@ -52,7 +53,7 @@ export function purgeIdeStubClasses(root: string): string[] {
 // target/maven-status is the compiler plugin's incremental state: with it, a class newer than its source is taken as
 // up to date (nemotron adv-v10-plan-r8: a language-server stub written after the clear made a broken file pass). Without
 // it the plugin recompiles every source — measured: the same stub no longer hides the error.
-const CLASS_OUTPUT_DIRS = ["target/classes", "target/test-classes", "target/maven-status", "build/classes", "build/test-classes"];
+const CLASS_OUTPUT_DIRS = TOOLS.flatMap((t) => [...(t.classes ?? []), ...(t.state ?? [])]);
 
 /**
  * Removes the JVM class output directories so the next compile rebuilds every class from source. Maven and

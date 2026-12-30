@@ -6,10 +6,10 @@ import { HarnessLoop } from "../../src/harness/core/loop";
 const FILE = "src/main/java/com/threadestimator/Config.java (lines 1-3 of 3).\n 1| package com.threadestimator;\n 2| \n 3| public final class Config {}";
 
 describe("log_slice returns the readable tool output, not the event record around it", () => {
-	it("a recovered file read comes back as the file text the model originally saw", async () => {
+	it.each([false, true])("preserves readable text and bounds long ranges including the omission marker (large=%s)", async (large) => {
 		const tools: ToolPort = {
 			specs: () => [{ name: "read_file", description: "", inputSchema: { type: "object" } }],
-			execute: async () => ({ ok: true, output: FILE }),
+			execute: async () => ({ ok: true, output: large ? FILE + Array.from({ length: 1100 }, (_, i) => i + " " + "x".repeat(60)).join("\n") + "TAIL" : FILE }),
 		};
 		let turn = 0;
 		const model: ModelPort = {
@@ -26,6 +26,11 @@ describe("log_slice returns the readable tool output, not the event record aroun
 		const slice = (await log.read()).find((e) => e.type === "tool.finished" && e.callId === "s1");
 		const out = slice?.type === "tool.finished" ? slice.output : "";
 		expect(out).toContain(FILE);
+		expect(out.length).toBeLessThanOrEqual(50_000);
+		if (large) {
+			expect(out).toContain("narrow the range");
+			expect(out).toContain("TAIL");
+		}
 		expect(out).not.toContain('\\"output\\"');
 	});
 });

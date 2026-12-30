@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import * as path from "node:path";
+import { inSkippedDir } from "./buildDirs";
 
 export const IGNORED_DIRS = new Set([
 	".git",
@@ -122,7 +123,7 @@ export function localIgnoreIndex(root: string): () => Promise<IgnoreIndex> {
  */
 export function isSensitivePath(rel: string, index?: IgnoreIndex): boolean {
 	if (SECRET_FILE.test(rel)) return true;
-	if (!index || rel.startsWith(".kronyx/") || rel.split("/").some((p) => IGNORED_DIRS.has(p))) return false;
+	if (!index || rel.startsWith(".kronyx/") || inSkippedDir(IGNORED_DIRS, `${rel}/x`)) return false;
 	return isIgnored(index, rel);
 }
 

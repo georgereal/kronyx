@@ -35,7 +35,7 @@ describe("working files", () => {
 		expect(read && read.kind === "tool" ? read.output : "").toContain("1| const a = 1;");
 	});
 
-	it("an edit without a whole echo puts the updated copy in Working files, after the task", () => {
+	it("an edit without a whole echo puts the updated copy in Working files, after the history", () => {
 		const state = stateWith([
 			user("fix a.ts", 1),
 			ask("c1", "read_file", { path: "a.ts" }, 2),
@@ -46,8 +46,8 @@ describe("working files", () => {
 		const ctx = buildContext(state, tools, "sys", undefined, undefined, BUDGET);
 		const section = workingSection(ctx);
 		expect(section!.kind === "system" && section!.text).toContain("1| new();");
-		// Not ahead of the task: right after it, before the first turn.
-		expect(ctx.messages.indexOf(section!)).toBe(ctx.messages.findIndex((m) => m.kind === "user") + 1);
+		// It changes with every edit: ahead of the history it would end the cached start of the request there.
+		expect(ctx.messages.indexOf(section!)).toBeGreaterThan(ctx.messages.findLastIndex((m) => m.kind === "tool"));
 		const read = ctx.messages.find((m) => m.kind === "tool" && (m as { callId?: string }).callId === "c1");
 		expect(read && read.kind === "tool" ? read.output : "").not.toContain("1| old();");
 	});
@@ -171,14 +171,14 @@ describe("working files and the prompt cache", () => {
 		expect(after).toEqual(before);
 	});
 
-	it("sits before history by default, and after it with placement tail", () => {
+	it("sits after history by default, and before it with placement front", () => {
 		const edited = [
 			...base,
 			ask("c3", "edit_file", { path: "one.ts", edits: [{ old_text: "line 0", new_text: "line zero" }] }, 6),
 			result("c3", "edit_file", "Edited one.ts: applied 1 of 1 edits.", 7),
 		];
-		const front = buildContext(stateWith(edited), tools, "sys", undefined, undefined, { ...BUDGET }).messages;
-		const tail = buildContext(stateWith(edited), tools, "sys", undefined, undefined, { ...BUDGET, placement: "tail" }).messages;
+		const front = buildContext(stateWith(edited), tools, "sys", undefined, undefined, { ...BUDGET, placement: "front" }).messages;
+		const tail = buildContext(stateWith(edited), tools, "sys", undefined, undefined, { ...BUDGET }).messages;
 		const at = (ms: Message[]) => ms.findIndex((m) => m.kind === "system" && m.text.startsWith("Working files"));
 		expect(at(front)).toBe(1);
 		expect(front[at(front)]!.kind === "system" && (front[at(front)] as { text: string }).text).toContain("line zero");

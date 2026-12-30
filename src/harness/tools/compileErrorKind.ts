@@ -19,6 +19,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { packageUsedAsClass } from "../../context/ingest/failureDigest";
+import { skipsDir } from "../../tools/buildDirs";
 
 export type CompileErrorKind = "unknown-api" | "standard-api" | "own-code" | "language";
 
@@ -82,7 +83,7 @@ export function workspaceDeclarations(root: string | undefined, opts: { fresh?: 
 		}
 		for (const name of entries) {
 			if (files >= 2000) return;
-			if (SKIP_DIRS.has(name) || name.startsWith(".")) continue;
+			if (skipsDir(SKIP_DIRS, name, dir, root) || name.startsWith(".")) continue;
 			const full = path.join(dir, name);
 			let st;
 			try {

@@ -123,7 +123,8 @@ describe("r31: an edit that took away a met requirement is named", () => {
 		const out = regressionMove(st, toolInputsByCallId(st))!;
 		expect(out).toContain("Next: your edit of T.java at seq 6 took away r6: it was met before (seq 3) and is not met after it");
 		expect(out).toContain('It removed `System.out.printf("Processed %d repos, total size %s%n", n, t);`.');
-		expect(out).toContain("Put back what r6 needs from it");
+		expect(out).toContain("write what r6 needs into the code as it is now");
+		expect(out).not.toContain("Put back");
 	});
 
 	it("says nothing when no edit came between", () => {

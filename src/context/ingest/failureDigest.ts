@@ -130,7 +130,13 @@ export function failureDigest(output: string, maxLines = 12): FailureDigest {
 		if (!/^\[ERROR\]\s+(?:Failures|Errors):\s*$/.test(all[i]!.trim())) continue;
 		for (let j = i + 1; j < all.length; j++) {
 			const l = all[j]!;
-			if (/^\[ERROR\]\s{2,}\S/.test(l)) push(l.replace(/^\[ERROR\]\s+/, ""));
+			if (/^\[ERROR\]\s{2,}\S/.test(l)) {
+				// A message with the program's output in it goes on below; its end says what was expected.
+				let k = j + 1;
+				while (k < all.length && !/^\[(?:ERROR|INFO|WARNING)\]/.test(all[k]!)) k++;
+				const end = k > j + 1 && !/expected: </.test(l) ? /(?:==>\s*)?(expected: <.*> but was: <.*>)\s*$/.exec(all.slice(j + 1, k).join("\n").trimEnd().split("\n").at(-1)!)?.[1] : undefined;
+				push(`${l.replace(/^\[ERROR\]\s+/, "").slice(0, end ? 500 : undefined)}${end ? ` ==> ${end}` : ""}`);
+			}
 			else if (/^\[ERROR\]\s+(?:Failures|Errors):/.test(l.trim()) || /^\[INFO\]/.test(l) || /Tests run:/.test(l)) break;
 		}
 	}

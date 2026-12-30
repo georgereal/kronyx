@@ -1,0 +1,271 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Spring Boot, Spring MVC and Spring Data: what a context that does not start, a request that is refused and a repository that is wrong mean.",
+	"server": [
+		{
+			"library": "spring-boot-starter-(?:web|webflux)\\b",
+			"starts": "\\bSpringApplication\\b"
+		}
+	],
+	"compileAndBuild": [
+		{
+			"when": "package javax\\.(servlet|persistence|validation|transaction|annotation)([\\w.]*) does not exist",
+			"say": "Since Spring Boot 3 this is `jakarta.{1}{2}`, no longer `javax.{1}{2}`. Correct the import."
+		},
+		{
+			"when": "package jakarta\\.validation[\\w.]* does not exist",
+			"say": "Checks like `@NotBlank` are a library of their own, and the project does not have it. Add `org.springframework.boot:spring-boot-starter-validation` to {#file}, or check the value in the code."
+		},
+		{
+			"when": "package jakarta\\.persistence[\\w.]* does not exist",
+			"say": "The project has no library for entities. Add `org.springframework.boot:spring-boot-starter-data-jpa` to {#file}, or do without it.",
+			"example": "package jakarta.persistence does not exist"
+		}
+	],
+	"build": [
+		{
+			"when": "No qualifying bean of type '[\\w.]*\\.(MockMvc|WebTestClient|TestRestTemplate)' available",
+			"say": [
+				{
+					"if": {
+						"1": "MockMvc"
+					},
+					"say": "The test asks for `MockMvc` and does not set it up. Add `@AutoConfigureMockMvc` beside `@SpringBootTest`, or use `@WebMvcTest(<Controller>.class)`."
+				},
+				{
+					"say": "The test asks for {1|code} and no server runs. Use `@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)`."
+				}
+			]
+		},
+		{
+			"when": "^(?=[^]*WebMvcTest)[^]*?(?:required a bean of type|No qualifying bean of type) '([\\w.$]+)'",
+			"say": "`@WebMvcTest` starts controllers only, so {1|short|code} is not there. Give the test a stand-in with `@MockBean {1|short} …;`, or use `@SpringBootTest` with `@AutoConfigureMockMvc`."
+		},
+		{
+			"when": "(?:constructor in|in) ([\\w.$]+) required a bean of type 'java\\.lang\\.(String|Integer|Long|Boolean)' that could not be found",
+			"say": "The constructor of {1|short|code} takes a {2|code}, and Spring does not know which value. Put `@Value(\"${name.of.setting}\")` before the parameter and the setting into `application.properties`, or build the object in a `@Bean` method."
+		},
+		{
+			"when": "(?:Parameter \\d+ of (?:constructor|method \\w+)|Field \\w+) in ([\\w.$]+) required a bean of type '((?:[a-z_]\\w*\\.)*[\\w.$]+)' that could not be found",
+			"say": "{1|short|code} needs a {2|short|code}, and Spring knows none. Put `@Component`, `@Service` or `@Repository` on that class (on the class that implements it, when it is an interface), or make one in a `@Bean` method of a `@Configuration` class. It has to be in the package of the `@SpringBootApplication` class or below it."
+		},
+		{
+			"when": "No qualifying bean of type '([\\w.$]+)' available: expected at least 1",
+			"say": "Spring knows no {1|short|code}. Put `@Component`, `@Service` or `@Repository` on that class (on the class that implements it, when it is an interface), or make one in a `@Bean` method. It has to be in the package of the `@SpringBootApplication` class or below it.",
+			"example": "No qualifying bean of type 'com.example.shop.Prices' available: expected at least 1 bean which qualifies as autowire candidate."
+		},
+		{
+			"when": "No qualifying bean of type '([\\w.$]+)' available: expected single matching bean but found \\d+: ([\\w.$, -]+)",
+			"say": "Several beans are a {1|short|code}: {2}. Say which: name the parameter's bean with `@Qualifier(\"…\")`, or put `@Primary` on the one that is usual. When all are wanted, take a `List<{1|short}>`."
+		},
+		{
+			"when": "form a cycle:([^]*?)└",
+			"use": "circle"
+		},
+		{
+			"when": "Requested bean is currently in creation: Is there an unresolvable circular reference",
+			"say": "Two beans need each other to be made. Move what both use into a third class that needs neither, or pass the one as an argument of the method that uses it.",
+			"example": "Error creating bean with name 'cart': Requested bean is currently in creation: Is there an unresolvable circular reference?"
+		},
+		{
+			"when": "No default constructor found[^]*?NoSuchMethodException: ([\\w.$]+)\\.<init>\\(\\)",
+			"say": "{1|short|code} has more than one constructor and none without parameters, so Spring does not know which to call. Put `@Autowired` on the one it is to use, or keep only one."
+		},
+		{
+			"when": "Could not resolve placeholder '([^']+)'",
+			"say": "No setting is called {1|code}. Add it to `src/main/resources/application.properties` (and for tests to `src/test/resources`), or give a default in the code: `${{1}:default}`."
+		},
+		{
+			"when": "Failed to bind properties under '([^']+)' to ([\\w.$]+):[^]*?Value: (\"?[^\\n]*)[^]*?Origin: ([^\\n]*)",
+			"say": "The setting {1|code} has the value {3} ({4}), which is no {2|short|code}. Correct the value."
+		},
+		{
+			"when": "Unsatisfied dependency expressed through (field|constructor parameter|method '\\w+' parameter) '?(\\w+)'?: Failed to convert value of type '[\\w.]+' to required type '([\\w.$]+)'[^]*?For input string: \"([^\"]*)\"",
+			"say": "The value of a `@Value` setting does not fit its {1} {2|code}: \"{4}\" is no {3|short|code}. Correct the value in `application.properties`, or the type."
+		},
+		{
+			"when": "while (?:parsing|scanning) a[^]*?\\n([^\\n]+)\\n in [^\\n]*?, line (\\d+), column \\d+:\\n([^\\n]*)\\n[^\\n]*\\n\\n?\\s*at ",
+			"say": "`application.yml` cannot be read at line {2} (`{3|trim}`): settings of one level have to be indented by exactly the same number of blanks (no tabs), and a blank follows each `:`."
+		},
+		{
+			"when": "Ambiguous mapping\\. Cannot map '[\\w.$]+' method \\n([\\w.$]+)#(\\w+)\\([^\\n]*\\n?to \\{(.*?)\\}: There is already '\\w+' bean method\\n([\\w.$]+)#(\\w+)",
+			"say": "Two methods answer {3|code}: `{1|short}.{2}` and `{4|short}.{5}`. Give one another path or method, or take it out."
+		},
+		{
+			"when": "bean name '(\\w+)' for bean class \\[([\\w.$]+)\\] conflicts with existing, non-compatible bean definition of same name and class \\[([\\w.$]+)\\]",
+			"say": "{2|short|code} and {3|short|code} both make a bean called {1|code}. Give one another name in its annotation: `@Component(\"…\")`."
+		},
+		{
+			"when": "The bean '(\\w+)', defined in class path resource \\[([\\w/.$]+)\\.class\\], could not be registered\\. A bean with that name has already been defined in class path resource \\[([\\w/.$]+)\\.class\\]",
+			"say": "{2|dots|short|code} and {3|dots|short|code} both have a `@Bean` method called {1|code}. Rename one of them."
+		},
+		{
+			"when": "Unable to find a @SpringBootConfiguration",
+			"say": "The test's package is not the package of the `@SpringBootApplication` class, nor below it, so the application is not found. Move the test into that package, or name the class: `@SpringBootTest(classes = ….class)`."
+		},
+		{
+			"when": "Port (\\d+) was already in use",
+			"say": "Another program already listens on port {1}, often this one started before and still running. End what you started, or start on a free port: `--server.port=0`. Tests use `webEnvironment = RANDOM_PORT`."
+		},
+		{
+			"when": "ApplicationContext failure threshold \\(\\d+\\) exceeded",
+			"say": "The application was started once for these tests and failed; this line only says it is not tried again. Correct the cause that the first failing test shows.",
+			"example": "ApplicationContext failure threshold (1) exceeded: skipping repeated attempt to load context for [WebMergedContextConfiguration"
+		},
+		{
+			"when": "Not a managed type: class ([\\w.$]+)",
+			"say": "{1|short|code} has a repository and is no entity. Put `@Entity` (of `jakarta.persistence`) on it; it has to be in the package of the `@SpringBootApplication` class or below it."
+		},
+		{
+			"when": "Entity '([\\w.$]+)' has no identifier",
+			"say": "The entity {1|short|code} has no key. Put `@Id` (of `jakarta.persistence`) on the field that is it, with `@GeneratedValue` when the database is to number the rows."
+		},
+		{
+			"when": "No property '(\\w+)' found for type '(\\w+)'(?:[^]*?Did you mean '([^']+)')?",
+			"say": [
+				{
+					"if": {
+						"3": "."
+					},
+					"say": "A repository method's name asks for {1|code}, and {2|code} has no such field: it is {3|code}. The words after `By` in the method's name have to be the entity's fields."
+				},
+				{
+					"say": "A repository method's name asks for {1|code}, and {2|code} has no such field. The words after `By` in the method's name have to be the entity's fields; for anything else write the query with `@Query`."
+				}
+			]
+		},
+		{
+			"when": "Could not resolve root entity '([^']+)'",
+			"say": "The query in `@Query` reads from {1|code}, and no entity is called that. A query names the entity class, not its table or repository."
+		},
+		{
+			"when": "No default constructor for entity '?:?\\s*([\\w.$]+)'?",
+			"say": "Hibernate makes the entity {1|short|code} without arguments and then fills it. Add a constructor with no parameters; it may be `protected`."
+		},
+		{
+			"when": "Schema-validation: missing (table|column) \\[([^\\]]+)\\]",
+			"say": "The database has no {1} {2|code}, and `spring.jpa.hibernate.ddl-auto=validate` only checks. Create it in the migration or `schema.sql`; in tests `create-drop` lets Hibernate make the tables."
+		},
+		{
+			"when": "Table \"([^\"]+)\" not found",
+			"say": "The database has no table {1|code}. Create it in the migration or `schema.sql`, or let Hibernate make the tables in tests: `spring.jpa.hibernate.ddl-auto=create-drop`."
+		},
+		{
+			"when": "Syntax error in SQL statement \"[^\"]*\\[\\*\\]\\s*\"?(\\w+)[^\"]*\"[^]*?expected \"identifier",
+			"say": "{1|code} is a word of SQL and cannot be a table or column name as it is. Give the entity another one: `@Table(name = \"…\")` or `@Column(name = \"…\")`."
+		},
+		{
+			"when": "failed to lazily initialize a collection of role: (?:[\\w$]+\\.)*(\\w+)\\.(\\w+):",
+			"say": "The list `{1}.{2}` is only read from the database when it is used, and by then the transaction was over. Read it inside a `@Transactional` method of the service, or fetch it with the entity: `@Query(\"select x from {1} x join fetch x.{2}\")`."
+		},
+		{
+			"when": "not-null property references a null or transient value : (?:[\\w$]+\\.)*(\\w+)\\.(\\w+)",
+			"say": "`{1}.{2}` may not be null and was not set before saving. Set it where the object is made, or refuse the input there."
+		},
+		{
+			"when": "Unique index or primary key violation: \"[^\"]*? ON (?:\\w+\\.)?(\\w+)\\((\\w+)[^\"]*\"",
+			"say": "A row with this {2|code} is already in {1|code}, and it has to be unique. Look for it first and answer that case; in tests, begin with an empty table."
+		},
+		{
+			"when": "must be a 'select' query \\[([^\\]]*)\\]|Expecting a SELECT Query[^\\n]*\\[((?:delete|update)[^\\]]*)\\]",
+			"say": "The query `{1/2}` changes data. Such a repository method needs `@Modifying` beside `@Query`, and its caller `@Transactional`."
+		},
+		{
+			"when": "No EntityManager with actual transaction available",
+			"say": "Deleting or changing through this repository method needs a transaction. Put `@Transactional` (of `org.springframework.transaction.annotation`) on the service method that calls it."
+		},
+		{
+			"when": "element type '([\\w.$]+)' which is not a known basic type",
+			"say": "An entity holds a list of {1|short|code} without saying how they belong together. Put `@OneToMany`, `@ManyToMany` or, for a value that is no entity, `@ElementCollection` on that field."
+		},
+		{
+			"when": "unsaved transient instance[^:]*: (?:[\\w$]+\\.)*(\\w+)\\.(\\w+) -> ([\\w.$]+)",
+			"say": "`{1}.{2}` points to {3|short|an} that is not saved yet. Save that one first, or let it be saved along: `cascade = CascadeType.PERSIST` on `{2}`."
+		},
+		{
+			"when": "Failed to configure a DataSource: 'url' attribute is not specified",
+			"say": "The project uses a database library and says no database. Set `spring.datasource.url` in `application.properties`, or add one in memory for tests (`com.h2database:h2`); if none is wanted, take the database starter out."
+		},
+		{
+			"when": "Failed to instantiate \\[([\\w.$]+)\\]: (?:Constructor threw exception|Factory method '\\w+' threw exception)[^]*\\nCaused by: ([\\w.$]+): ([^\\n]*)",
+			"say": "The application did not start: making {1|short|code} ended in {2|short|code}: {3}. Correct that; the many lines around it only repeat it."
+		},
+		{
+			"when": "Failed to load ApplicationContext[^]*\\nCaused by: ([\\w.$]+): ([^\\n]*)",
+			"say": "The application did not start, so no test ran. Of the long output only the last `Caused by` counts: {1|short|code}: {2}",
+			"example": "Failed to load ApplicationContext for [x]\nCaused by: java.io.IOException: disk full"
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpMessageNotReadableException: JSON parse error: Cannot deserialize value of type `([^`]+)` from (\\w+) (\"[^\"]*\")",
+			"say": "400: the body gives {3} where {1|short|an} belongs. Correct the body the test sends, or the field's type."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpMessageNotReadableException: JSON parse error: Unrecognized field \"([^\"]+)\"",
+			"say": "400: the body has a field {1|code} that the class does not know. Correct the name on one side.",
+			"example": "Resolved [org.springframework.http.converter.HttpMessageNotReadableException: JSON parse error: Unrecognized field \"titel\" (class com.example.New)"
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpMessageNotReadableException: Required request body is missing",
+			"say": "400: the request has no body. Send one with `.contentType(MediaType.APPLICATION_JSON).content(…)`.",
+			"example": "Resolved [org.springframework.http.converter.HttpMessageNotReadableException: Required request body is missing: public x]"
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpMessageNotReadableException: JSON parse error: ([^\\n]*?)\\]?(?:\\n|$)",
+			"say": "400: the body is no valid JSON: {1}. Names and texts stand in double quotes."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*MissingServletRequestParameterException: Required request parameter '(\\w+)'",
+			"say": "400: the request does not have the parameter {1|code}. Send it, or let the method do without: `@RequestParam(name = \"{1}\", required = false)`."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*MethodArgumentTypeMismatchException: [^\\n]*?to required type '([\\w.$]+)'[^\\n]*?(?:For input string: |for value \\[)\"?([^\"\\]\\n]*)",
+			"say": "400: a parameter or path part has the value `{2}`, and {1|short|an} belongs there. Send a value that is one; if bad values are to get their own answer, handle `MethodArgumentTypeMismatchException`."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*MethodArgumentNotValidException: [^\\n]*?on field '([\\w.]+)': rejected value \\[([^\\]]*)\\][^\\n]*default message \\[([^\\]]+)\\]\\]",
+			"say": "400: the field {1|code} has the value `{2}`, and its rule says: {3}. Send a value that keeps the rule, or correct the rule."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpRequestMethodNotSupportedException: Request method '(\\w+)'",
+			"say": "405: a method answers this path, and none for `{1}`. Add one with `@{1|title}Mapping`, or correct the request."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*HttpMediaTypeNotSupportedException: Content-Type '?([^' ]*)",
+			"say": "415: the method takes JSON, and the request does not say it sends some. Add `.contentType(MediaType.APPLICATION_JSON)` to the request."
+		},
+		{
+			"when": "Resolved \\[[\\w.]*MissingPathVariableException: Required URI template variable '(\\w+)'",
+			"say": "500: the method asks for the path part {1|code}, and the path in its mapping has none of that name. Both have to be the same: `@GetMapping(\"/…/{{1}}\")`."
+		},
+		{
+			"when": "Status expected:<200> but was:<406>[^]*",
+			"say": "406: the answer could not be written as what the request accepts. The class returned needs public getters or has to be a record; if the request sets `accept(…)`, it has to be a kind the method makes (JSON)."
+		},
+		{
+			"when": "Status expected:<\\d+> but was:<404>",
+			"say": "404: no method answers this path, or the code said so itself. Compare the path with `@RequestMapping` on the class and `@GetMapping` and the like on the method, and check that the class is a `@RestController`."
+		},
+		{
+			"when": "Status expected:<\\d+> but was:<401>",
+			"say": "401: Spring Security asks for a login. In a test add `.with(user(\"name\"))` or `@WithMockUser`, or allow the path in the `SecurityFilterChain`.",
+			"example": "Status expected:<200> but was:<401>"
+		},
+		{
+			"when": "Status expected:<\\d+> but was:<403>",
+			"say": "403: Spring Security refuses it. For POST, PUT, PATCH and DELETE the usual cause is the missing CSRF token: `.with(csrf())` in the test. Otherwise the user lacks the role the path asks for.",
+			"example": "Status expected:<201> but was:<403>"
+		},
+		{
+			"when": "Status expected:<(\\d+)> but was:<200>",
+			"say": "The method answered normally, with 200. To answer {1} it needs `@ResponseStatus(HttpStatus.…)`, a `ResponseEntity` with that status, or an exception that a `@ExceptionHandler` turns into it."
+		},
+		{
+			"when": "Request processing failed: ([\\w.$]+): ?([^\\n]*)",
+			"say": "The controller threw {1|short|code} ({2}) and nothing turns it into an answer. If this is an expected case, add a method with `@ExceptionHandler({1|short}.class)` and `@ResponseStatus(…)` in a `@RestControllerAdvice` class; if not, correct the code that throws it."
+		},
+		{
+			"when": "No value at JSON path \"([^\"]+)\"",
+			"say": "The answer has nothing at {1|code}. The body is printed above (`Body = …`): the name is another, the answer is a list (`$[0]…`), or the class returned has no getter for it."
+		}
+	]
+}

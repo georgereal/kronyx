@@ -3,8 +3,8 @@
  * dependencies, read from the build tool and the class files themselves — the
  * harness owns facts, so the model never has to guess an API shape from memory.
  *
- * Maven only, for now: `mvn dependency:build-classpath` (offline, into the OS
- * temp dir so the workspace is untouched) gives the resolved classpath; each
+ * `mvn dependency:build-classpath` (offline, into the OS
+ * temp dir so the workspace is untouched) gives the resolved classpath (Gradle is asked through a script of its own, gradle.ts); each
  * jar's class list (`unzip -Z1`) gives the names; `javap -public` gives the
  * signatures. Everything is time-boxed and cached per workspace; any failure
  * resolves to "no facts", never an error.
@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
+import { gradleClasspath, isGradle } from "./gradle";
 
 export interface ClasspathIndex {
 	/** Every public-candidate class in the classpath, dotted fqcn (nested classes too: Outer.Inner) → jar path. */
@@ -75,8 +76,8 @@ export function importedFqcns(text: string): string[] {
 	return [...out];
 }
 
-async function resolveMavenClasspath(root: string): Promise<string | undefined> {
-	if (!existsSync(path.join(root, "pom.xml"))) return undefined;
+async function resolveClasspath(root: string): Promise<string | undefined> {
+	if (!existsSync(path.join(root, "pom.xml"))) return isGradle(root) ? gradleClasspath(root, MAVEN_TIMEOUT_MS) : undefined;
 	// Unique per call: concurrent resolutions of the same project (two runs, or parallel test workers) must
 	// never share — and delete — each other's output file.
 	const out = path.join(tmpdir(), `kronyx-cp-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.txt`);
@@ -94,7 +95,7 @@ async function resolveMavenClasspath(root: string): Promise<string | undefined> 
 	}
 }
 
-/** Index the project's classpath (cached per root, one in-flight build shared by concurrent callers). Undefined when the project is not Maven or resolution fails. */
+/** Index the project's classpath (cached per root, one in-flight build shared by concurrent callers). Undefined when the project has neither build tool or resolution fails. */
 export function classpathIndex(root: string): Promise<ClasspathIndex | undefined> {
 	let pending = indexCache.get(root);
 	if (!pending) {
@@ -105,7 +106,7 @@ export function classpathIndex(root: string): Promise<ClasspathIndex | undefined
 }
 
 async function buildIndex(root: string): Promise<ClasspathIndex | undefined> {
-	const classpath = await resolveMavenClasspath(root);
+	const classpath = await resolveClasspath(root);
 	if (!classpath) return undefined;
 	const classes = new Map<string, string>();
 	const binaryNames = new Map<string, string>();

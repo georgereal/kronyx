@@ -33,10 +33,12 @@ describe("command verifier (M8)", () => {
 		expect(await v.check(task({ kind: "command", command: "x" }))).toMatchObject({ ok: false, detail: expect.stringContaining("ENOENT") });
 	});
 
-	it("caps very long verifier output", async () => {
-		const v = new CommandVerifier(async () => ({ ok: false, output: "x".repeat(10_000) }));
-		const result = await v.check(task({ kind: "command", command: "x" }));
-		expect(result.detail.length).toBeLessThan(4100);
+	it("keeps the whole output, and cuts only a runaway one", async () => {
+		let n = 10_000;
+		const v = new CommandVerifier(async () => ({ ok: false, output: "x".repeat(n) }));
+		expect((await v.check(task({ kind: "command", command: "x" }))).detail).toContain("x".repeat(10_000));
+		n = 200_000;
+		expect((await v.check(task({ kind: "command", command: "x" }))).detail.length).toBeLessThan(61_000);
 	});
 });
 

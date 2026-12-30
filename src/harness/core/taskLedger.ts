@@ -775,6 +775,7 @@ const CHECK_SCHEMA = {
 		args: { type: "string", description: "For a run, instead of command: only the program's own arguments. The harness adds the command that starts the program." },
 		expect: { type: "array", items: { type: "string" } },
 		exit: { type: "string", enum: ["zero", "nonzero"] },
+		exitCode: { type: "integer", minimum: 0, maximum: 255, description: "Only when an exact exit status is specified." },
 		file: { type: "string" },
 		name: { type: "string" },
 	},

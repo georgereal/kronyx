@@ -1,0 +1,139 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "The test runners of JavaScript and TypeScript: node --test, Vitest and Jest.",
+	"tools": [
+		{
+			"id": "vitest",
+			"name": "Vitest",
+			"programs": [
+				"vitest"
+			],
+			"always": [
+				{
+					"why": "vitest always executes tests"
+				}
+			],
+			"testOne": "npx vitest run {file} -t \"{test}\"",
+			"reads": {
+				"tests": {
+					"seen": "(?m)^ +RUN +v\\d",
+					"start": "(?m)^ FAIL {2}(?<path>[^\\s>[]+)(?: > (?<name>.+)| \\[ .+ \\])$",
+					"stop": "(?m)^⎯{8,}\\[",
+					"place": "(?m)^ ❯ (?:\\S+ )?(?<path>[^\\s:]+):(?<line>\\d+):\\d+$",
+					"message": "^\\n(?<message>[^]*?)(?=\\n\\n- Expected|\\n ❯ |$)",
+					"values": "\\+ Received\\n\\n- (?<expected>.+)\\n\\+ (?<was>.+)\\n\\n",
+					"counts": {
+						"passed": "(?m)^ +Tests .*?(\\d+) passed",
+						"failed": "(?m)^ +Tests .*?(\\d+) failed",
+						"skipped": "(?m)^ +Tests .*?(\\d+) skipped"
+					}
+				}
+			},
+			"filter": "\\s(?:-t|--testNamePattern|--grep)[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+		},
+		{
+			"id": "jest",
+			"name": "Jest",
+			"programs": [
+				"jest"
+			],
+			"always": [
+				{
+					"why": "jest always executes tests"
+				}
+			],
+			"testOne": "npx jest {file} -t \"{test}\"",
+			"reads": {
+				"tests": {
+					"seen": "(?m)^Test Suites: ",
+					"start": "(?m)^ {2}● (?<name>.+)$",
+					"stop": "(?m)^(?:Test Suites:|FAIL |PASS |Summary of all)",
+					"file": "(?m)^FAIL (?:\\.\\/)?(?<path>\\S+)",
+					"place": "(?m)[( ](?<path>[^\\s():]+):(?<line>\\d+):\\d+\\)?$",
+					"message": "^\\s*(?<message>[^]*?)(?=\\n\\n\\s+Expected[ :]|\\n\\s*>? *\\d+ \\||\\n\\s+at |$)",
+					"values": "Expected(?: \\w+)?: (?<expected>.+)\\n\\s*Received(?: \\w+)?: +(?<was>.+)",
+					"counts": {
+						"passed": "(?m)^Tests: .*?(\\d+) passed",
+						"failed": "(?m)^Tests: .*?(\\d+) failed",
+						"skipped": "(?m)^Tests: .*?(\\d+) skipped"
+					}
+				}
+			},
+			"filter": "\\s(?:-t|--testNamePattern|--grep)[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+		},
+		{
+			"id": "node-spec",
+			"name": "node --test",
+			"programs": [],
+			"reads": {
+				"tests": {
+					"seen": "(?m)^ℹ tests \\d+$",
+					"start": "(?m)^test at (?<path>[^\\s:]+):(?<line>\\d+):\\d+\\n✖ (?<name>.+?) \\([\\d.]+ms\\)$",
+					"stop": "\\n\\n",
+					"message": "^\\s*(?<message>[^]*?)(?=\\n\\s+at |\\n {2,}\\{|$)",
+					"values": "actual: (?<was>[^\\n]*?),\\n\\s*expected: (?<expected>[^\\n]*?),",
+					"counts": {
+						"ran": "(?m)^ℹ tests (\\d+)$",
+						"failed": "(?m)^ℹ fail (\\d+)$",
+						"skipped": "(?m)^ℹ skipped (\\d+)$"
+					}
+				}
+			},
+			"filter": "--test-name-pattern[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+		}
+	],
+	"failure": [
+		{
+			"when": "No test files found, exiting with code 1",
+			"say": "Vitest found no test file. It reads names like `x.test.ts` and `x.spec.ts`; the `include` line above says which."
+		},
+		{
+			"when": "No tests found, exiting with code 1",
+			"say": "Jest found no test file. It reads files in `__tests__` and names like `x.test.js`; `testMatch` above says which."
+		},
+		{
+			"when": "Must use import to load ES Module|Jest failed to parse a file|Cannot use import statement outside a module",
+			"say": "Jest reads files as CommonJS, and this one uses `import`. Write the test as the project's other tests are written, or start Jest with `NODE_OPTIONS=--experimental-vm-modules`."
+		},
+		{
+			"when": "Failed to resolve import \"([^\"]+)\" from \"([^\"]+)\"",
+			"say": "{2|code} imports {1|code}, which does not exist. The path is seen from the test file.",
+			"example": "Error: Failed to resolve import \"./rowz\" from \"rows.test.ts\". Does the file exist?"
+		},
+		{
+			"when": "(?<!ERR_MODULE_NOT_FOUND\\]: )Cannot find module '([^']+)' (?:from|imported from) '?([^'\\n]+)'?",
+			"say": "{2|code} imports {1|code}, which does not exist. A path begins with `./` or `../` and is seen from the file it stands in; a package has to be installed."
+		},
+		{
+			"when": "serializes to the same string|If it should pass with deep equality",
+			"say": "The two hold the same but are different objects. `toBe` asks for the very same object; compare what they hold with `toEqual`."
+		},
+		{
+			"when": "(?:Test timed out in|Exceeded timeout of) (\\d+) ?ms",
+			"say": "The test was not done after {1} ms: a promise it waits for never ends. Look for a missing `resolve`, a timer or a server that was not closed."
+		},
+		{
+			"when": "expected \\[Function[^\\]]*\\] to throw|Received function did not throw",
+			"say": "The code was to throw and ended without an error. Either it has to throw for this input, or the input is a good one."
+		},
+		{
+			"when": "received value must be a (?:mock|function)|is not a spy or a call to a spy",
+			"say": "What `expect` got here is not of the kind this check needs. `toThrow` takes a function (`() => call()`), `toHaveBeenCalled` a mock.",
+			"example": "[Function f] is not a spy or a call to a spy!"
+		},
+		{
+			"when": "to be called with arguments[^]*?Number of calls: 0|toHaveBeenCalledWith[^]*?Number of calls: 0",
+			"say": "The mock was never called. The code uses another function than the one replaced, or did not reach the call."
+		},
+		{
+			"when": "-?\\d+\\.\\d{10,} to be |toBe\\(expected\\)[^]*?(?:Expected|Received): -?\\d+\\.\\d{10,}",
+			"say": "The two are numbers with decimals that differ only in the last digits. Compare with `toBeCloseTo`.",
+			"example": "expected 0.30000000000000004 to be 0.3 // Object.is equality"
+		},
+		{
+			"when": "(?:\\[PARSE_ERROR\\]|Transform failed|Parse failure|invalid JS syntax|RolldownError|\\bUnexpected token\\b)",
+			"say": "The test file or one it imports cannot be read: the place is in the lines above. Correct that line first.",
+			"example": "Error: Parse failure: Expression expected"
+		}
+	]
+}

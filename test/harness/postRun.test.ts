@@ -150,3 +150,11 @@ describe("refusal after green ignores masked exits", () => {
 		expect(checks.find((c) => c.id === "tools.no-refusal-after-green")?.pass).toBe(true);
 	});
 });
+
+it("the harness's own later test run counts as the last one", () => {
+	const red = [ev({ type: "tool.requested", callId: "c1", name: "run_command", input: { command: "mvn -q test" } }), ev({ type: "tool.finished", callId: "c1", name: "run_command", ok: false, output: "exit 1" })];
+	const last = (extra: SessionEvent[]) => run([...red, ...extra]).find((c) => c.id === "tests.last-run-green")!.pass;
+	expect(last([])).toBe(false);
+	expect(last([ev({ type: "verifier.result", taskId: "t1", ok: true, detail: "the harness ran `mvn test`: all tests pass" })])).toBe(true);
+	expect(last([ev({ type: "verifier.result", taskId: "t1", ok: true, detail: "passed: java x.Main a.csv\nrow" })])).toBe(false);
+});

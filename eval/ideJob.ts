@@ -29,6 +29,8 @@
  *   KRONYX_EVAL_TIMEOUT_MS  done-file poll budget (default 60 min)
  */
 
+import { dropEditorCaches } from "./editorCache";
+import { closeEvalWindow, exportStalled, OUTSIDE_GRACE_MS, stallWatch } from "./stallExport";
 import { postRunCell, postRunConsole } from "./postRun";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -380,6 +382,7 @@ async function main(): Promise<void> {
 	// fixture workspaces, so instance-wide trustless mode is correct here. NOTE:
 	// the flag applies at instance start — windows delegating to an already-running
 	// eval instance inherit whatever that instance was launched with.
+	let userData = "";
 	const udiIdx = extraArgs.findIndex((a) => a === "--user-data-dir" || a.startsWith("--user-data-dir="));
 	if (udiIdx >= 0) {
 		const rawUdi = extraArgs[udiIdx].includes("=") ? extraArgs[udiIdx].split("=").slice(1).join("=") : extraArgs[udiIdx + 1];
@@ -396,6 +399,9 @@ async function main(): Promise<void> {
 				try { process.kill(pid); } catch { /* already gone */ }
 			}
 			if (victims.length) await sleep(2000);
+			userData = udi;
+			// What earlier runs left behind, a window that stayed open among them.
+			await dropEditorCaches(udi);
 		}
 	}
 	console.log(`[eval-job] launching: ${cli} --new-window --disable-workspace-trust ${extraArgs.join(" ")} ${root}`);
@@ -412,8 +418,17 @@ async function main(): Promise<void> {
 	// Fail fast instead; the matrix's sequential design makes a retry cheap.
 	const claimDeadline = Date.now() + 6 * 60_000;
 	const jobFile = path.join(root, ".kronyx", "eval-job.json");
+	const idle = stallWatch(root, (args.stallMs ?? 600_000) + OUTSIDE_GRACE_MS);
 	process.stdout.write("[eval-job] waiting for eval-done.json");
 	while (Date.now() < deadline) {
+		const idleMs = existsSync(donePath) ? undefined : idle(Date.now());
+		if (idleMs !== undefined) {
+			console.log("");
+			console.error(`[eval-job] no session-log activity for ${Math.round(idleMs / 60_000)}min and the window did not report it: exporting its log and closing it`);
+			// Only the evals' own editor profile: with no profile given this could be the user's editor.
+			if (userData) await closeEvalWindow(userData);
+			exportStalled({ root, resultsDir, idleMs, scenarioId: sc.id, secrets: [env.KRONYX_EVAL_API_KEY, env.KRONYX_RULES_TOKEN].filter((v): v is string => !!v) });
+		}
 		if (Date.now() >= claimDeadline && existsSync(jobFile)) {
 			console.log("");
 			console.error("[eval-job] job file never claimed within 6min — the editor window wedged before activation (check for a stale devhost instance). Failing fast.");
@@ -447,6 +462,8 @@ async function main(): Promise<void> {
 				for (const finding of secretFindings.slice(0, 20)) console.error(`[eval-job] FAIL: artifact secret redaction — ${finding}`);
 				if (secretFindings.length > 20) console.error(`[eval-job] FAIL: artifact secret redaction — ${secretFindings.length - 20} more finding(s)`);
 			}
+			// The window closes itself after the job; its language server takes a few seconds more to let go.
+			if (userData) await dropEditorCaches(userData, { only: root, waitMs: 45_000 });
 			process.exit(done.ok && !harnessFail ? 0 : 1);
 		}
 		process.stdout.write(".");

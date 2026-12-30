@@ -1,0 +1,94 @@
+{
+	"about": "Vitest.",
+	"setup": {
+		"run": "$JS/vitest run",
+		"files": {
+			"rows.js": "export const size = (t) => 1;\nexport const names = () => ['b', 'a'];\nexport const boom = () => null.x;\nexport const later = async () => { throw new Error('late'); };\n",
+			"package.json": "{\"name\":\"s\",\"private\":true,\"type\":\"module\",\"scripts\":{\"test\":\"node --test\"}}"
+		}
+	},
+	"samples": {
+		"equal": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('size of 1KB', () => {\n  expect(size('1KB')).toBe(1024);\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 4ms\n   × size of 1KB 2ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > size of 1KB\nAssertionError: expected 1 to be 1024 // Object.is equality\n\n- Expected\n+ Received\n\n- 1024\n+ 1\n\n ❯ rows.test.js:6:23\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('size of 1KB', () => {\n      6|   expect(size('1KB')).toBe(1024);\n       |                       ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:52\n   Duration  130ms (transform 65%, import 19%, tests 10%, worker 6%)"
+		},
+		"deep": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('names sorted', () => {\n  expect(names()).toEqual(['a', 'b']);\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 4ms\n   × names sorted 3ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > names sorted\nAssertionError: expected [ 'b', 'a' ] to deeply equal [ 'a', 'b' ]\n\n- Expected\n+ Received\n\n  [\n-   \"a\",\n    \"b\",\n+   \"a\",\n  ]\n\n ❯ rows.test.js:6:19\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('names sorted', () => {\n      6|   expect(names()).toEqual(['a', 'b']);\n       |                   ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:52\n   Duration  131ms (transform 60%, import 23%, tests 12%, worker 5%)"
+		},
+		"identity": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('same', () => {\n  expect(names()).toBe(['b', 'a']);\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 4ms\n   × same 3ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > same\nAssertionError: expected [ 'b', 'a' ] to be [ 'b', 'a' ] // Object.is equality\n\nIf it should pass with deep equality, replace \"toBe\" with \"toStrictEqual\"\n\nExpected: [ 'b', 'a' ]\nReceived: serializes to the same string\n\n\nCompared values have no visual difference.\n\n ❯ rows.test.js:6:19\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('same', () => {\n      6|   expect(names()).toBe(['b', 'a']);\n       |                   ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:52\n   Duration  127ms (transform 56%, import 27%, tests 12%, worker 6%)"
+		},
+		"error": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('booms', () => {\n  boom();\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 3ms\n   × booms 1ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > booms\nTypeError: Cannot read properties of null (reading 'x')\n ❯ boom rows.js:3:32\n      1| export const size = (t) => 1;\n      2| export const names = () => ['b', 'a'];\n      3| export const boom = () => null.x;\n       |                                ^\n      4| export const later = async () => { throw new Error('late'); };\n      5|\n ❯ rows.test.js:6:3\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:52\n   Duration  127ms (transform 62%, import 26%, tests 8%, worker 5%)"
+		},
+		"throws": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('refuses', () => {\n  expect(() => size('x')).toThrow('bad');\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 5ms\n   × refuses 3ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > refuses\nAssertionError: expected [Function] to throw an error\n\n- Expected:\nnull\n\n+ Received:\nundefined\n\n ❯ rows.test.js:6:27\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('refuses', () => {\n      6|   expect(() => size('x')).toThrow('bad');\n       |                           ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  112ms (transform 52%, import 22%, tests 20%, worker 7%)"
+		},
+		"nested": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\ndescribe('size', () => {\n  it('reads KB', () => {\n    expect(size('1KB')).toBe(1024);\n  });\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 5ms\n   ❯ size (1)\n     × reads KB 3ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > size > reads KB\nAssertionError: expected 1 to be 1024 // Object.is equality\n\n- Expected\n+ Received\n\n- 1024\n+ 1\n\n ❯ rows.test.js:7:25\n      5| describe('size', () => {\n      6|   it('reads KB', () => {\n      7|     expect(size('1KB')).toBe(1024);\n       |                         ^\n      8|   });\n      9| });\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  108ms (transform 56%, import 20%, tests 17%, worker 6%)"
+		},
+		"called": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('calls', () => {\n  const f = vi.fn();\n  expect(f).toHaveBeenCalledWith(1);\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 4ms\n   × calls 2ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > calls\nAssertionError: expected \"vi.fn()\" to be called with arguments: [ 1 ]\n\nNumber of calls: 0\n\n ❯ rows.test.js:7:13\n      5| it('calls', () => {\n      6|   const f = vi.fn();\n      7|   expect(f).toHaveBeenCalledWith(1);\n       |             ^\n      8| });\n      9|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  116ms (transform 55%, import 24%, tests 14%, worker 7%)"
+		},
+		"timeout": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('waits', async () => {\n  await new Promise(() => {});\n}, 200);\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 206ms\n   × waits 204ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > waits\nTestTimeoutError: Test timed out in 200ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n ❯ rows.test.js:5:1\n      3|\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('waits', async () => {\n       | ^\n      6|   await new Promise(() => {});\n      7| }, 200);\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  335ms (tests 90%, transform 7%, import 3%, worker 1%)"
+		},
+		"contain": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('has', () => {\n  expect(names()).toContain('c');\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 4ms\n   × has 2ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > has\nAssertionError: expected [ 'b', 'a' ] to include 'c'\n ❯ rows.test.js:6:19\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('has', () => {\n      6|   expect(names()).toContain('c');\n       |                   ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  109ms (transform 60%, import 20%, tests 13%, worker 7%)"
+		},
+		"rejects": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('late', async () => {\n  await later();\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 3ms\n   × late 1ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > late\nError: late\n ❯ later rows.js:4:42\n      2| export const names = () => ['b', 'a'];\n      3| export const boom = () => null.x;\n      4| export const later = async () => { throw new Error('late'); };\n       |                                          ^\n      5|\n ❯ rows.test.js:6:9\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  107ms (transform 55%, import 30%, tests 9%, worker 6%)"
+		},
+		"undef": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('u', () => {\n  expect(undefined).toBeDefined();\n});\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (2 tests | 1 failed) 3ms\n   × u 2ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js > u\nAssertionError: expected undefined to be defined\n ❯ rows.test.js:6:21\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n      5| it('u', () => {\n      6|   expect(undefined).toBeDefined();\n       |                     ^\n      7| });\n      8|\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed | 1 passed (2)\n   Start at  14:51:53\n   Duration  109ms (transform 67%, import 18%, tests 10%, worker 6%)"
+		},
+		"import": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rowz.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (0 test)\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js [ rows.test.js ]\nError: Cannot find module './rowz.js' imported from /work/rows.test.js\n ❯ rows.test.js:2:1\n      1| import { describe, it, expect, vi } from 'vitest';\n      2| import { size, names, boom, later } from './rowz.js';\n       | ^\n      3|\n      4| it('ok', () => { expect(size('a')).toBe(1); });\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  no tests\n   Start at  14:51:53\n   Duration  89ms (worker 96%, environment 4%)"
+		},
+		"none": {
+			"files": {},
+			"output": "\n RUN  v5.1.2 /work\n\nNo test files found, exiting with code 1\n\ninclude: **/*.{test,spec}.?(c|m)[jt]s?(x)\nexclude:  **/node_modules/**, **/.git/**"
+		},
+		"syntax": {
+			"files": {
+				"rows.test.js": "import { describe, it, expect, vi } from 'vitest';\nimport { size, names, boom, later } from './rows.js';\n\nit('ok', () => { expect(size('a')).toBe(1); });\nit('x', () => {\n"
+			},
+			"output": "\n RUN  v5.1.2 /work\n\n ❯ rows.test.js (0 test)\n\n⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  rows.test.js [ rows.test.js ]\nError: Failed to parse source for import analysis because the content contains invalid JS syntax. If you are using JSX, make sure to name the file with the .jsx or .tsx extension.\n  Plugin: vite:import-analysis\n  File: /work/rows.test.js:1:0\n  1  |  import { describe, it, expect, vi } from 'vitest';\n     |  ^\n  2  |  import { size, names, boom, later } from './rows.js';\n  3  |  \n ❯ TransformPluginContext._formatLog ../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/vite/dist/node/chunks/node.js:20128:39\n ❯ TransformPluginContext.error ../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/vite/dist/node/chunks/node.js:20125:14\n ❯ TransformPluginContext.transform ../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/vite/dist/node/chunks/node.js:28584:10\n ❯ EnvironmentPluginContainer.transform ../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/vite/dist/node/chunks/node.js:19894:14\n ❯ loadAndTransform ../../../../../../tmp/claude-501/s/198520364547/scratchpad/smp/js/node_modules/vite/dist/node/chunks/node.js:25033:26\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  no tests\n   Start at  14:51:53\n   Duration  79ms (worker 97%, environment 3%)"
+		}
+	}
+}

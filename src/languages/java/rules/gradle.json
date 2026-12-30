@@ -1,0 +1,339 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Gradle with Java: its commands, what its output holds, and what its messages about the command, the build file and the build mean.",
+	"tool": {
+		"id": "gradle",
+		"name": "Gradle",
+		"files": [
+			"build.gradle",
+			"build.gradle.kts"
+		],
+		"runners": [
+			{
+				"file": "gradlew",
+				"run": "./gradlew"
+			},
+			{
+				"run": "gradle"
+			}
+		],
+		"programs": [
+			"gradle",
+			"gradlew"
+		],
+		"compile": "{run} compileJava compileTestJava -q",
+		"compiles": [
+			".java"
+		],
+		"test": "{run} test",
+		"testOne": "{run} test --tests '*{class}.{test}'",
+		"commands": [
+			{
+				"goal": "test",
+				"capability": "test",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs the test task."
+			},
+			{
+				"goal": "check",
+				"capability": "check",
+				"validates": true,
+				"scope": "tests",
+				"note": "Runs all verification tasks, including tests."
+			},
+			{
+				"goal": "build",
+				"capability": "package",
+				"validates": true,
+				"scope": "tests",
+				"note": "Assembles and checks, including tests."
+			},
+			{
+				"goal": "compileJava",
+				"capability": "compile",
+				"validates": true,
+				"scope": "main-compile",
+				"note": "Compiles main sources only."
+			},
+			{
+				"goal": "compileTestJava",
+				"capability": "compile",
+				"validates": true,
+				"scope": "test-compile",
+				"note": "Compiles test sources."
+			},
+			{
+				"goal": "assemble",
+				"capability": "package",
+				"validates": false,
+				"scope": "none",
+				"note": "Produces artifacts without running tests."
+			},
+			{
+				"goal": "clean",
+				"capability": "mutate",
+				"validates": false,
+				"scope": "none",
+				"note": "Deletes build outputs."
+			},
+			{
+				"goal": "dependencies",
+				"capability": "resolve",
+				"validates": false,
+				"scope": "none",
+				"note": "Prints the dependency graph."
+			},
+			{
+				"goal": "tasks",
+				"capability": "read",
+				"validates": false,
+				"scope": "none",
+				"note": "Lists tasks."
+			},
+			{
+				"goal": "run",
+				"capability": "run",
+				"validates": false,
+				"scope": "none",
+				"note": "Runs the application."
+			}
+		],
+		"compilesTests": [
+			"compileTestJava",
+			"testClasses",
+			"build",
+			"check",
+			"assemble",
+			"test"
+		],
+		"mainOnly": [
+			"compileJava"
+		],
+		"skipsTests": [
+			"-x test",
+			"--tests=none"
+		],
+		"output": "build",
+		"classes": [
+			"build/classes",
+			"build/test-classes"
+		],
+		"noise": [
+			"^> Task :\\S+ (?:UP-TO-DATE|NO-SOURCE|FROM-CACHE)$",
+			"^(?:\\* Try:|> Run with --|> Get more help at|\\* Get more help at|Deprecated Gradle features were used|You can use '--warning-mode all'|For more on this, please refer to https://docs\\.gradle)"
+		],
+		"reads": {
+			"tests": {
+				"seen": "(?m)^\\d+ tests? completed|^> Task :\\S*test\\S* FAILED$|There were failing tests",
+				"start": "(?m)^(?<cls>\\w+) > (?:[^\\n>]+ > )*?(?<name>[^\\n>\\[(]+?)(?:\\([^)]*\\))?(?: > \\[[^\\n]*)? FAILED$",
+				"stop": "\\n\\n",
+				"message": "^\\s*(?<message>[^\\n]*?)(?: at \\w+\\.java:\\d+)?(?:\\n|$)",
+				"place": "(?m)(?:\\(| at )(?<path>\\w+\\.java):(?<line>\\d+)\\)?",
+				"counts": {
+					"ran": "(?m)^(\\d+) tests? completed",
+					"failed": "(?m)^\\d+ tests? completed, (\\d+) failed"
+				},
+				"reports": "build/test-results/test/*.xml"
+			}
+		},
+		"words": {
+			"file": "`build.gradle`",
+			"classes": "`build/classes/java/main`",
+			"clean": "`./gradlew clean test`",
+			"jar": "`./gradlew assemble`",
+			"jars": "`build/libs`",
+			"release": "`sourceCompatibility` in `build.gradle`",
+			"junit5": "Put `testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'` under `dependencies` and `test { useJUnitPlatform() }` in the file"
+		},
+		"mark": "(?m)^> Task :|^\\* What went wrong:|\\bgradlew?\\b|build/classes/",
+		"filter": "--tests[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+	},
+	"command": [
+		{
+			"when": "gradlew: Permission denied",
+			"say": "`gradlew` may not be started as a program here. Run it with `sh ./gradlew …`, or once `chmod +x gradlew`."
+		},
+		{
+			"when": "Unable to access jarfile \\S*gradle-wrapper\\.jar",
+			"say": "The project's Gradle wrapper lacks `gradle/wrapper/gradle-wrapper.jar`. It cannot be written by hand: use an installed `gradle`, or fetch the file from the project's repository."
+		},
+		{
+			"when": "JAVA_HOME is set to an invalid directory: (\\S+)",
+			"say": "`JAVA_HOME` names {1|code}, and there is no JDK. Start with `JAVA_HOME=<folder of a JDK> ./gradlew …`; on a Mac `/usr/libexec/java_home -V` lists them."
+		},
+		{
+			"when": "Unsupported class file major version (\\d+)",
+			"say": "This Gradle cannot run on Java {1|release}: it is older than that Java. Start it on an older JDK (`JAVA_HOME=<folder of the JDK> ./gradlew …`), or raise the version in `gradle/wrapper/gradle-wrapper.properties`. The code is not the cause.",
+			"example": "BUG! exception in phase 'semantic analysis' in source unit '_BuildScript_' Unsupported class file major version 69"
+		},
+		{
+			"when": "Task '([^']+)' not found in (?:root )?project '[^']*'\\. Some candidates are: (.+?)\\.\\n",
+			"say": "The project has no task {1|code}. Did you mean {2}? `./gradlew tasks` lists all."
+		},
+		{
+			"when": "Task '([^']+)' not found in",
+			"say": "The project has no task {1|code}. `./gradlew tasks` lists those it has.",
+			"example": "Task 'lint' not found in root project 'rows'."
+		},
+		{
+			"when": "No tests found for given includes: \\[(.*?)\\]",
+			"say": "No test fits `--tests {1}`. Name the class or `Class.method`, with `*` for the rest (`--tests '*RowsTest.size'`). When the test is there, it has to be in src/test and carry `@Test`, and `test { useJUnitPlatform() }` has to be in `build.gradle` for JUnit 5."
+		},
+		{
+			"when": "Unknown command-line option '([^']+)'",
+			"say": "{1|code} was taken as an option of Gradle. What is meant for the program goes into one text behind `--args`: `./gradlew run --args='{1}=…'`."
+		},
+		{
+			"when": "Project directory '([^']+)' is not part of the build",
+			"say": "Gradle was started in {1|code}, which is no project of this build. Run it in the project's top folder, where `settings.gradle` is."
+		},
+		{
+			"when": "Directory '([^']+)' does not contain a Gradle build",
+			"say": "Gradle was started where there is no build file. Run it in the project's top folder.",
+			"example": "Directory '/work' does not contain a Gradle build."
+		},
+		{
+			"when": "build file '(?:[^']*\\/)?([^'/]+)': (\\d+): (.+?)(?: @ line (\\d+), column \\d+\\.)?\\n",
+			"say": "`{1}` cannot be read at line {2}: {3}. Look there and on the line before for a bracket, a quote or a comma that is missing or too many."
+		},
+		{
+			"when": "build\\.gradle\\.kts:(\\d+):\\d+: Too many characters in a character literal",
+			"say": "Line {1} of `build.gradle.kts` puts a text in single quotes. In a `.kts` file a text stands in double quotes: `implementation(\"group:name:version\")`."
+		},
+		{
+			"when": "build\\.gradle\\.kts:(\\d+):\\d+: (.+)",
+			"say": "Line {1} of `build.gradle.kts` is no valid Kotlin: {2}. In a `.kts` file calls need brackets and texts double quotes, and a task is set up as `tasks.test { … }`."
+		},
+		{
+			"when": "line: (\\d+)[^]*?Could not find method (compile|testCompile|runtime|testRuntime)\\(\\) for arguments \\[([^\\]]+)\\]",
+			"say": [
+				{
+					"if": {
+						"2": "^compile$"
+					},
+					"say": "Gradle took `compile` away in version 7. Line {1} of `build.gradle` has to say `implementation '{3}'`."
+				},
+				{
+					"if": {
+						"2": "^testCompile$"
+					},
+					"say": "Gradle took `testCompile` away in version 7. Line {1} of `build.gradle` has to say `testImplementation '{3}'`."
+				},
+				{
+					"say": "Gradle took {2|code} away in version 7. Line {1} of `build.gradle` has to say `runtimeOnly '{3}'` (`testRuntimeOnly` for tests)."
+				}
+			]
+		},
+		{
+			"when": "line: (\\d+)[^]*?Could not find method (\\w+)\\(\\) for arguments",
+			"near": {
+				"of": 2,
+				"words": [
+					"implementation",
+					"testImplementation",
+					"runtimeOnly",
+					"testRuntimeOnly",
+					"compileOnly",
+					"annotationProcessor",
+					"api",
+					"dependencies",
+					"repositories",
+					"mavenCentral",
+					"useJUnitPlatform",
+					"plugins"
+				]
+			},
+			"say": [
+				{
+					"if": {
+						"near": "."
+					},
+					"say": "Line {1} of `build.gradle` says {2|code}: it is {near|code}."
+				},
+				{
+					"say": "`build.gradle` calls {2|code} on line {1}, and nothing of that name is there. Correct the name, or add the plugin that brings it under `plugins`."
+				}
+			]
+		},
+		{
+			"when": "line: (\\d+)[^]*?Could not get unknown property '([^']+)'",
+			"say": "Line {1} of `build.gradle` uses {2|code}, which is not defined. A text needs quotes; a value of your own is defined above with `def {2} = …`."
+		},
+		{
+			"when": "line: (\\d+)[^]*?Could not set unknown property '([^']+)' for ([^\\n]*?) of type",
+			"say": "Line {1} of `build.gradle` sets {2|code}, and {3} has no such setting. Correct the name."
+		},
+		{
+			"when": "Plugin \\[id: '([^']+)'\\] was not found[^]*?plugin dependency must include a version number",
+			"say": "The plugin {1|code} needs its version: `id '{1}' version '…'`. Take one the project already uses elsewhere, or do without it."
+		},
+		{
+			"when": "Plugin \\[id: '([^']+)', version: '([^']+)'[^\\]]*\\] was not found",
+			"say": "The plugin {1|code} in version {2|code} was not found. Its id or version is wrong, or it was never fetched on this machine and Gradle ran offline. Correct it, or do without it."
+		},
+		{
+			"when": "Project with path '([^']+)' could not be found",
+			"say": "`build.gradle` names the project {1|code}, and `settings.gradle` does not include it. Add `include '{1}'` there when the folder exists, or take the dependency out."
+		},
+		{
+			"when": "Cannot resolve external dependency (\\S+) because no repositories are defined",
+			"say": "`build.gradle` says no place to fetch `{1}` from. Add `repositories { mavenCentral() }`."
+		},
+		{
+			"when": "No cached version of ([\\w.-]+:[\\w.-]+): available|Could not find ([\\w.-]+:[\\w.-]+):\\.\\s",
+			"say": "The dependency `{1/2}` has no version, and nothing else gives one. Write it as `group:name:version` in `build.gradle`."
+		},
+		{
+			"when": "No cached version of (\\S+) available for offline mode",
+			"say": "`{1}` is not on this machine, and Gradle ran offline, so it could not fetch it. Use a version that is already there, do without it, or run once without `--offline`."
+		},
+		{
+			"when": "Could not find ([\\w.-]+:[\\w.-]+:[\\w.-]+)\\.\\s",
+			"say": "No repository has `{1}`: the group, the name or the version is wrong. Correct it in `build.gradle`, or do without it.",
+			"example": "Could not find com.google.code.gson:gson:99.0.\nSearched in the following locations:"
+		},
+		{
+			"when": "Cannot find a Java installation on your machine[^]*?languageVersion=(\\d+)",
+			"say": "`build.gradle` asks for exactly Java {1} (`toolchain`), and this machine has none. Ask for a version that is installed, or take `toolchain` out and set `sourceCompatibility`."
+		},
+		{
+			"when": "What went wrong:[^]*?invalid (?:source|target) release: (\\d+)",
+			"say": "`build.gradle` asks for Java {1}, and the JDK that Gradle runs on is older. Set `sourceCompatibility` to a version that JDK has."
+		},
+		{
+			"when": "Inconsistent JVM-target compatibility detected for tasks '(\\w+)' \\((\\S+)\\) and '(\\w+)' \\((\\S+)\\)",
+			"say": "Java and Kotlin are compiled for different versions ({2} and {4}). Set both the same, best with `kotlin { jvmToolchain(…) }` or one `java { … }` version.",
+			"example": "Inconsistent JVM-target compatibility detected for tasks 'compileJava' (17) and 'compileKotlin' (21)."
+		},
+		{
+			"when": "No main class specified and classpath is not an executable jar",
+			"say": "`build.gradle` does not say which class to start. Add `application { mainClass = 'package.Class' }`."
+		},
+		{
+			"when": "Task ':?run'[^]*?Could not find or load main class (\\S+)|Task :run FAILED\\nError: Could not find or load main class (\\S+)",
+			"say": "`mainClass` in `build.gradle` names {1/2|code}, and there is no such class. Write its package and name as in the source."
+		},
+		{
+			"when": "Timeout waiting to lock",
+			"say": "Another Gradle run holds this project. Wait until it is done, or end the background runs with `./gradlew --stop`.",
+			"example": "Timeout waiting to lock build logic queue. It is currently in use by another Gradle instance."
+		}
+	],
+	"build": [
+		{
+			"when": "Failed to load JUnit Platform",
+			"say": "Gradle 9 does not bring JUnit's starter itself. Add `testRuntimeOnly 'org.junit.platform:junit-platform-launcher'` under `dependencies` in `build.gradle`.",
+			"example": "Failed to load JUnit Platform.  Please ensure that the JUnit Platform is available on the test runtime classpath."
+		},
+		{
+			"when": "did not discover any tests to execute",
+			"say": "The test sources are there and no test ran. For JUnit 5 `build.gradle` needs `test { useJUnitPlatform() }`; each test needs `@Test` of the library the build uses.",
+			"example": "There are test sources present and no filters are applied, but the test task did not discover any tests to execute."
+		},
+		{
+			"when": "Task :run FAILED[^]*?finished with non-zero exit value (\\d+)",
+			"say": "The build is fine: the program itself ended with exit code {1}. What it printed stands above `FAILURE`."
+		}
+	]
+}

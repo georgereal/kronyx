@@ -9,6 +9,7 @@
  * calls that method on the real printed rows; `parseProbe` reads its answers. Both are facts: what the code is, and
  * what the method returns. Nothing here rewrites the model's code.
  */
+export { lostDecimals } from "./wholeNumberDivision";
 
 import type { RowProbe } from "../../harness/core/contracts/events";
 

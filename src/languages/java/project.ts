@@ -1,9 +1,17 @@
 /** What a Java project's build file, tests and unchanged classes say (vscode-free). */
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import * as path from "node:path";
 import { javaDeclarations } from "../../context/ingest/signatureFacts";
 import { methodsOf } from "./javaSource";
+import { isServer, type RuleFile } from "../engine/files";
+import { runnerOf, testCommand, type Tool } from "../engine/tools";
+import { gradleFacts, gradleRun, isGradle } from "./gradle";
 import { mainClass, read, stem } from "./program";
+import { RULE_FILES } from "./rules";
+
+const MAVEN = RULE_FILES.maven.tool as unknown as Tool;
 
 const linesOf = (text: string): string[] => {
 	const lines = text.split(/\r?\n/);
@@ -12,7 +20,7 @@ const linesOf = (text: string): string[] => {
 };
 
 /** The Maven project's language level, dependencies with versions, test framework, plugins and main class. */
-export function pomFacts(root: string): { text: string; command: string } | undefined {
+export function pomFacts(root: string): { text: string; command: string; dependencies: string[] } | undefined {
 	const pom = read(root, "pom.xml");
 	if (!pom) return undefined;
 	const props = new Map<string, string>();
@@ -25,27 +33,49 @@ export function pomFacts(root: string): { text: string; command: string } | unde
 		return `${tag("groupId")}:${tag("artifactId")}:${resolve(tag("version") ?? "(managed)")}${scope ? ` (${scope})` : ""}`;
 	});
 	const plugins = [...pom.matchAll(/<plugin>[\s\S]*?<artifactId>([^<]+)<\/artifactId>/g)].map((m) => m[1]!);
-	const level = props.get("maven.compiler.release") ?? props.get("maven.compiler.source") ?? /<release>([^<]+)<\/release>/.exec(pom)?.[1];
-	const junit = deps.find((d) => /junit-jupiter/.test(d)) ? "JUnit 5 (org.junit.jupiter)" : deps.find((d) => /^junit:junit/.test(d)) ? "JUnit 4" : undefined;
+	const level = props.get("maven.compiler.release") ?? props.get("maven.compiler.source") ?? props.get("java.version") ?? /<release>([^<]+)<\/release>/.exec(pom)?.[1];
+	const junit = deps.find((d) => /junit-jupiter|spring-boot-starter-test/.test(d)) ? "JUnit 5 (org.junit.jupiter)" : deps.find((d) => /^junit:junit/.test(d)) ? "JUnit 4" : undefined;
 	const main = props.get("exec.mainClass");
-	const wrapper = existsSync(path.join(root, "mvnw"));
+	const wrapper = runnerOf(MAVEN, root).startsWith("./");
+	const parent = /<parent>([\s\S]*?)<\/parent>/.exec(pom)?.[1];
+	const above = parent && ["groupId", "artifactId", "version"].map((t) => new RegExp(`<${t}>([^<]*)</${t}>`).exec(parent)?.[1]?.trim()).filter(Boolean).join(":");
 	const lines = [
 		`Maven project${wrapper ? " (./mvnw wrapper present)" : ""}.${level ? ` Java release ${level}.` : ""}`,
+		...(above ? [`Parent: ${above} (it sets the versions marked managed)`] : []),
 		...(deps.length ? [`Dependencies: ${deps.join(", ")}`] : []),
 		...(junit ? [`Tests: ${junit}, run by \`mvn test\` (surefire).`] : []),
 		`Plugins declared: ${plugins.length ? plugins.join(", ") : "none (Maven defaults only; exec:java is not configured as a plugin, though exec.mainClass may be set)"}.`,
 		...(main ? [`exec.mainClass: ${main}`] : []),
 	];
-	return { text: lines.join("\n"), command: `${wrapper ? "./mvnw" : "mvn"} -q test` };
+	return { text: lines.join("\n"), command: testCommand([MAVEN], root)!, dependencies: deps };
+}
+
+/** What either build file says. */
+export const projectFacts = (root: string) => pomFacts(root) ?? gradleFacts(root);
+
+export const serves = (source: string, dependencies: readonly string[]): boolean => isServer(Object.values(RULE_FILES) as unknown as RuleFile[], source, dependencies);
+
+/** The build tool's version, and whether the libraries are on this machine. */
+export function environment(root: string, dependencies: readonly string[]): { tools: string[]; lines: string[] } {
+	const gradle = !existsSync(path.join(root, "pom.xml")) && isGradle(root);
+	const version = gradle ? undefined : spawnSync("mvn", ["-v"], { cwd: root, timeout: 5000, encoding: "utf8" }).stdout?.split("\n")[0]?.replace(/\s*\(.*\)\s*$/, "").trim();
+	const store = gradle ? path.join(homedir(), ".gradle", "caches", "modules-2", "files-2.1") : path.join(homedir(), ".m2", "repository");
+	const known = dependencies.map((d) => d.replace(/\s\(.*$/, "").split(":")).filter(([g, a, v]) => g && a && v && !/^\$\{|^\(/.test(v));
+	const here = known.filter(([g, a, v]) => existsSync(path.join(store, ...(gradle ? [g!] : g!.split(".")), a!, v!)));
+	const where = gradle ? "Gradle's local store" : "the local ~/.m2";
+	return {
+		tools: version ? [version] : [],
+		lines: known.length ? [here.length === known.length ? `Dependencies: all ${known.length} are in ${where}, so the build works offline.` : `Dependencies: ${here.length} of ${known.length} are in ${where}; the rest need a download.`] : [],
+	};
 }
 
 /** How to run a Maven project's program with its dependencies on the classpath (exec:java is not declared in most
  *  poms, and `java -cp target/classes` alone misses the dependencies). Arguments go at the end. */
 export function runProgramCommand(root: string, files: readonly string[]): string | undefined {
-	if (!existsSync(path.join(root, "pom.xml"))) return undefined;
 	const main = mainClass(root, files);
 	if (!main) return undefined;
-	const mvn = existsSync(path.join(root, "mvnw")) ? "./mvnw" : "mvn";
+	if (!existsSync(path.join(root, "pom.xml"))) return gradleRun(root, main);
+	const mvn = runnerOf(MAVEN, root);
 	const sep = process.platform === "win32" ? ";" : ":";
 	return `${mvn} -q compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt && java -cp "target/classes${sep}$(cat target/cp.txt)" ${main}`;
 }

@@ -1,0 +1,230 @@
+{
+	"about": "Gradle builds that fail (eval/faults/recordSamples.mjs runs them; JDK names a Java that this Gradle runs on).",
+	"setup": {
+		"copy": "eval/projects/java-gradle/start",
+		"without": [
+			"src"
+		],
+		"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain test",
+		"files": {
+			"settings.gradle": "rootProject.name = 'rows'\n",
+			"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n",
+			"src/main/java/com/example/Rows.java": "package com.example;\n\npublic class Rows {\n    static int size(String t) {\n        return Integer.parseInt(t);\n    }\n\n    public static void main(String[] args) {\n        if (args.length > 0) System.exit(Integer.parseInt(args[0]));\n        System.out.println(size(\"1\"));\n    }\n}\n",
+			"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void it() {\n        assertEquals(1, Rows.size(\"1\"));\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+		}
+	},
+	"samples": {
+		"compile": {
+			"files": {
+				"src/main/java/com/example/Rows.java": "package com.example;\n\npublic class Rows {\n    static int size(String t) {\n        return Integer.parseIn(t);\n    }\n\n    public static void main(String[] args) {\n        if (args.length > 0) System.exit(Integer.parseInt(args[0]));\n        System.out.println(size(\"1\"));\n    }\n}\n"
+			},
+			"output": "\n> Task :compileJava FAILED\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n1 actionable task: 1 executed\n/work/src/main/java/com/example/Rows.java:5: error: cannot find symbol\n        return Integer.parseIn(t);\n                      ^\n  symbol:   method parseIn(String)\n  location: class Integer\n1 error\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Compilation failed; see the compiler output below.\n  /work/src/main/java/com/example/Rows.java:5: error: cannot find symbol\n          return Integer.parseIn(t);\n                        ^\n    symbol:   method parseIn(String)\n    location: class Integer\n  1 error\n\n* Try:\n> Check your code and dependencies to fix the compilation error(s)\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s"
+		},
+		"compile-test": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void it() {\n        assertEquals(1, Rows.length(\"1\"));\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "Starting a Gradle Daemon, 2 busy Daemons could not be reused, use --status for details\n> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n\n> Task :compileTestJava FAILED\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n2 actionable tasks: 2 executed\n/work/src/test/java/com/example/RowsTest.java:9: error: cannot find symbol\n        assertEquals(1, Rows.length(\"1\"));\n                            ^\n  symbol:   method length(String)\n  location: class Rows\n1 error\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileTestJava'.\n> Compilation failed; see the compiler output below.\n  /work/src/test/java/com/example/RowsTest.java:9: error: cannot find symbol\n          assertEquals(1, Rows.length(\"1\"));\n                              ^\n    symbol:   method length(String)\n    location: class Rows\n  1 error\n\n* Try:\n> Check your code and dependencies to fix the compilation error(s)\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s"
+		},
+		"equal": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void it() {\n        assertEquals(1024, Rows.size(\"1\"));\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "Starting a Gradle Daemon, 2 busy Daemons could not be reused, use --status for details\n> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > it() FAILED\n    org.opentest4j.AssertionFailedError at RowsTest.java:9\n\n2 tests completed, 1 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n3 actionable tasks: 3 executed\n\nBUILD FAILED in 1s"
+		},
+		"message": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void it() {\n        assertTrue(Rows.size(\"1\") > 1, \"size of 1\");\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "Starting a Gradle Daemon, 2 busy Daemons could not be reused, use --status for details\n> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > it() FAILED\n    org.opentest4j.AssertionFailedError at RowsTest.java:9\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n3 actionable tasks: 3 executed\n\n2 tests completed, 1 failed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s"
+		},
+		"error": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void it() {\n        Rows.size(\"x1\");\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > it() FAILED\n    java.lang.NumberFormatException at RowsTest.java:9\n\n2 tests completed, 1 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\nBUILD FAILED in 1s\n3 actionable tasks: 3 executed"
+		},
+		"two": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Test\n    void a() {\n        assertEquals(2, Rows.size(\"1\"));\n    }\n\n    @Test\n    void b() {\n        Rows.size(null);\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > a() FAILED\n    org.opentest4j.AssertionFailedError at RowsTest.java:9\n\nRowsTest > b() FAILED\n    java.lang.NumberFormatException at RowsTest.java:14\n\n3 tests completed, 2 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n3 actionable tasks: 3 executed\n\nBUILD FAILED in 1s"
+		},
+		"named": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @Nested\n    class Sizes {\n        @Test\n        @DisplayName(\"size of 1KB\")\n        void it() {\n            assertEquals(\"a\\nb\", \"a\\nc\");\n        }\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > Sizes > size of 1KB FAILED\n    org.opentest4j.AssertionFailedError at RowsTest.java:12\n\n2 tests completed, 1 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n\nBUILD FAILED in 1s\n3 actionable tasks: 3 executed"
+		},
+		"param": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\nimport org.junit.jupiter.params.*;\nimport org.junit.jupiter.params.provider.*;\n\nclass RowsTest {\n    @ParameterizedTest\n    @ValueSource(strings = {\"1\", \"2\"})\n    void size(String t) {\n        assertEquals(1, Rows.size(t));\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > size(String) > [2] 2 FAILED\n    org.opentest4j.AssertionFailedError at RowsTest.java:12\n\n3 tests completed, 1 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n\nBUILD FAILED in 1s\n3 actionable tasks: 3 executed"
+		},
+		"before": {
+			"files": {
+				"src/test/java/com/example/RowsTest.java": "package com.example;\n\nimport static org.junit.jupiter.api.Assertions.*;\nimport org.junit.jupiter.api.*;\n\nclass RowsTest {\n    @BeforeEach\n    void up() {\n        Rows.size(\"x\");\n    }\n\n    @Test\n    void fine() {\n        assertTrue(true);\n    }\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n\n> Task :test FAILED\n\nRowsTest > fine() FAILED\n    java.lang.NumberFormatException at RowsTest.java:9\n\n1 test completed, 1 failed\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n3 actionable tasks: 3 executed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> There were failing tests. See the report at: file:///work/build/reports/tests/test/index.html\n\n* Try:\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s"
+		},
+		"no-task": {
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain tset",
+			"output": "\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nTask 'tset' not found in root project 'rows'. Some candidates are: 'test'.\n\n* Try:\n> Run gradlew tasks to get a list of available tasks.\n> For more on name expansion, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:name_abbreviation in the Gradle documentation.\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-match": {
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain test --tests '*Nope*'",
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :compileTestJava\n> Task :processTestResources NO-SOURCE\n> Task :testClasses\n> Task :test FAILED\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nDeprecated Gradle features were used in this build, making it incompatible with Gradle 9.0.\n\nYou can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.\n\nFor more on this, please refer to https://docs.gradle.org/8.14.3/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.\n3 actionable tasks: 3 executed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':test'.\n> No tests found for given includes: [*Nope*](--tests filter)\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-version": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "> Task :compileJava FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Could not resolve all files for configuration ':compileClasspath'.\n   > Could not resolve com.google.code.gson:gson.\n     Required by:\n         root project :\n      > No cached version of com.google.code.gson:gson: available for offline mode.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n1 actionable task: 1 executed"
+		},
+		"not-cached": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.example:nothere:1.0'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "> Task :compileJava FAILED\n1 actionable task: 1 executed\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Could not resolve all files for configuration ':compileClasspath'.\n   > Could not resolve com.example:nothere:1.0.\n     Required by:\n         root project :\n      > No cached version of com.example:nothere:1.0 available for offline mode.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-repository": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "> Task :compileJava FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Could not resolve all files for configuration ':compileClasspath'.\n   > Cannot resolve external dependency com.google.code.gson:gson:2.10.1 because no repositories are defined.\n     Required by:\n         root project :\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n1 actionable task: 1 executed"
+		},
+		"brace": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform(\n}\n"
+			},
+			"output": "\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 22\n\n* What went wrong:\nCould not compile build file '/work/build.gradle'.\n> startup failed:\n  build file '/work/build.gradle': 22: Unexpected input: '{' @ line 22, column 6.\n     test {\n          ^\n  \n  1 error\n\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"old-word": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    compile 'com.google.code.gson:gson:2.10.1'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 10\n\n* What went wrong:\nA problem occurred evaluating root project 'rows'.\n> Could not find method compile() for arguments [com.google.code.gson:gson:2.10.1] on object of type org.gradle.api.internal.artifacts.dsl.dependencies.DefaultDependencyHandler.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"wrong-word": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementatoin 'com.google.code.gson:gson:2.10.1'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 10\n\n* What went wrong:\nA problem occurred evaluating root project 'rows'.\n> Could not find method implementatoin() for arguments [com.google.code.gson:gson:2.10.1] on object of type org.gradle.api.internal.artifacts.dsl.dependencies.DefaultDependencyHandler.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-property": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = mainName\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 19\n\n* What went wrong:\nA problem occurred evaluating root project 'rows'.\n> Could not get unknown property 'mainName' for extension 'application' of type org.gradle.api.plugins.internal.DefaultJavaApplication.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-set": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainKlass = 'x'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 19\n\n* What went wrong:\nA problem occurred evaluating root project 'rows'.\n> Could not set unknown property 'mainKlass' for extension 'application' of type org.gradle.api.plugins.internal.DefaultJavaApplication.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"plugin": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n    id 'com.example.nothere' version '1.0'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 3\n\n* What went wrong:\nPlugin [id: 'com.example.nothere', version: '1.0'] was not found in any of the following sources:\n\n- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)\n- Included Builds (No included builds contain this plugin)\n- Plugin Repositories (could not resolve plugin artifact 'com.example.nothere:com.example.nothere.gradle.plugin:1.0')\n  Searched in the following repositories:\n    Gradle Central Plugin Repository\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"plugin-no-version": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n    id 'org.springframework.boot'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 3\n\n* What went wrong:\nPlugin [id: 'org.springframework.boot'] was not found in any of the following sources:\n\n- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)\n- Included Builds (No included builds contain this plugin)\n- Plugin Repositories (plugin dependency must include a version number for this source)\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"no-junit": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n\n> Task :compileTestJava FAILED\n/work/src/test/java/com/example/RowsTest.java:3: error: package org.junit.jupiter.api does not exist\nimport static org.junit.jupiter.api.Assertions.*;\n                                   ^\n/work/src/test/java/com/example/RowsTest.java:4: error: package org.junit.jupiter.api does not exist\nimport org.junit.jupiter.api.*;\n                        ^\n/work/src/test/java/com/example/RowsTest.java:7: error: cannot find symbol\n    @Test\n     ^\n  symbol:   class Test\n  location: class RowsTest\n/work/src/test/java/com/example/RowsTest.java:12: error: cannot find symbol\n    @Test\n     ^\n  symbol:   class Test\n  location: class RowsTest\n/work/src/test/java/com/example/RowsTest.java:9: error: cannot find symbol\n        assertEquals(1, Rows.size(\"1\"));\n        ^\n  symbol:   method assertEquals(int,int)\n  location: class RowsTest\n/work/src/test/java/com/example/RowsTest.java:14: error: cannot find symbol\n        assertTrue(true);\n        ^\n  symbol:   method assertTrue(boolean)\n  location: class RowsTest\n6 errors\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileTestJava'.\n> Compilation failed; see the compiler output below.\n  /work/src/test/java/com/example/RowsTest.java:7: error: cannot find symbol\n      @Test\n       ^\n    symbol:   class Test\n    location: class RowsTest\n  /work/src/test/java/com/example/RowsTest.java:12: error: cannot find symbol\n      @Test\n       ^\n    symbol:   class Test\n    location: class RowsTest\n  /work/src/test/java/com/example/RowsTest.java:9: error: cannot find symbol\n          assertEquals(1, Rows.size(\"1\"));\n          ^\n    symbol:   method assertEquals(int,int)\n    location: class RowsTest\n  /work/src/test/java/com/example/RowsTest.java:14: error: cannot find symbol\n          assertTrue(true);\n          ^\n    symbol:   method assertTrue(boolean)\n    location: class RowsTest\n  /work/src/test/java/com/example/RowsTest.java:3: error: package org.junit.jupiter.api does not exist\n  import static org.junit.jupiter.api.Assertions.*;\n                                     ^\n  /work/src/test/java/com/example/RowsTest.java:4: error: package org.junit.jupiter.api does not exist\n  import org.junit.jupiter.api.*;\n                          ^\n  6 errors\n\n* Try:\n> Check your code and dependencies to fix the compilation error(s)\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s\n2 actionable tasks: 2 executed"
+		},
+		"no-build": {
+			"files": {
+				"sub/x.txt": ""
+			},
+			"run": "cd sub && JAVA_HOME=$JDK ../gradlew --offline --console=plain test",
+			"output": "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nProject directory '/work/sub' is not part of the build defined by settings file '/work/settings.gradle'. If this is an unrelated build, it must have its own settings file.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"not-executable": {
+			"run": "chmod -x gradlew; ./gradlew test",
+			"output": "/bin/bash: ./gradlew: Permission denied"
+		},
+		"no-wrapper-jar": {
+			"run": "rm gradle/wrapper/gradle-wrapper.jar; JAVA_HOME=$JDK ./gradlew --offline --console=plain test",
+			"output": "Error: Unable to access jarfile /work/gradle/wrapper/gradle-wrapper.jar"
+		},
+		"java-home": {
+			"run": "JAVA_HOME=/no/such/jdk ./gradlew test",
+			"output": "\nERROR: JAVA_HOME is set to an invalid directory: /no/such/jdk\n\nPlease set the JAVA_HOME variable in your environment to match the\nlocation of your Java installation."
+		},
+		"toolchain": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    toolchain { languageVersion = JavaLanguageVersion.of(19) }\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nCould not determine the dependencies of task ':test'.\n> Could not resolve all dependencies for configuration ':testRuntimeClasspath'.\n   > Failed to calculate the value of task ':compileTestJava' property 'javaCompiler'.\n      > Cannot find a Java installation on your machine (Mac OS X 26.6.2 aarch64) matching: {languageVersion=19, vendor=any vendor, implementation=vendor-specific, nativeImageCapable=false}. Toolchain download repositories have not been configured.\n\n* Try:\n> Learn more about toolchain auto-detection and auto-provisioning at https://docs.gradle.org/8.14.3/userguide/toolchains.html#sec:auto_detection.\n> Learn more about toolchain repositories at https://docs.gradle.org/8.14.3/userguide/toolchains.html#sub:download_repositories.\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"release": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = 99\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "> Task :compileJava FAILED\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Java compilation initialization error\n    error: invalid source release: 29\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n1 actionable task: 1 executed"
+		},
+		"no-main": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    \n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain run",
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :run FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':run'.\n> No main class specified and classpath is not an executable jar.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n2 actionable tasks: 2 executed"
+		},
+		"wrong-main": {
+			"files": {
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation 'com.google.code.gson:gson:2.10.1'\n    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.3'\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rowz'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain run",
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n\n> Task :run FAILED\nError: Could not find or load main class com.example.Rowz\nCaused by: java.lang.ClassNotFoundException: com.example.Rowz\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':run'.\n> Process 'command '/Library/Java/JavaVirtualMachines/jdk-23.jdk/Contents/Home/bin/java'' finished with non-zero exit value 1\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n2 actionable tasks: 2 executed"
+		},
+		"exit": {
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain run --args=2",
+			"output": "> Task :compileJava\n> Task :processResources NO-SOURCE\n> Task :classes\n> Task :run FAILED\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':run'.\n> Process 'command '/Library/Java/JavaVirtualMachines/jdk-23.jdk/Contents/Home/bin/java'' finished with non-zero exit value 2\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s\n2 actionable tasks: 2 executed"
+		},
+		"option": {
+			"run": "JAVA_HOME=$JDK ./gradlew --offline --console=plain run --rules=x.json",
+			"output": "\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nProblem configuring task :run from command line.\n> Unknown command-line option '--rules'.\n\n* Try:\n> Run gradlew help --task :run to get task usage details.\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"kts-quotes": {
+			"without": [
+				"build.gradle"
+			],
+			"files": {
+				"build.gradle.kts": "plugins {\n    java\n}\n\ndependencies {\n    implementation('com.google.code.gson:gson:2.10.1')\n}\n"
+			},
+			"output": "\n> Configure project :\ne: file:///work/build.gradle.kts:6:20: Too many characters in a character literal ''com.google.code.gson:gson:2.10.1''\n\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle.kts' line: 6\n\n* What went wrong:\nScript compilation error:\n\n  Line 6:     implementation('com.google.code.gson:gson:2.10.1')\n                             ^ Too many characters in a character literal ''com.google.code.gson:gson:2.10.1''\n\n1 error\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"kts-unknown": {
+			"without": [
+				"build.gradle"
+			],
+			"files": {
+				"build.gradle.kts": "plugins {\n    java\n}\n\ntask.test {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\n> Configure project :\ne: file:///work/build.gradle.kts:5:1: Function invocation 'task(...)' expected\ne: file:///work/build.gradle.kts:5:1: None of the following functions can be called with the arguments supplied: \npublic abstract fun task(name: String!): Task! defined in org.gradle.api.Project\npublic abstract fun task(name: String!, configureClosure: Closure<(raw) Any!>!): Task! defined in org.gradle.api.Project\npublic abstract fun task(name: String!, configureAction: Action<in Task!>!): Task! defined in org.gradle.api.Project\npublic abstract fun task(args: (Mutable)Map<String!, *>!, name: String!): Task! defined in org.gradle.api.Project\npublic abstract fun task(args: (Mutable)Map<String!, *>!, name: String!, configureClosure: Closure<(raw) Any!>!): Task! defined in org.gradle.api.Project\ne: file:///work/build.gradle.kts:6:5: Unresolved reference: useJUnitPlatform\n\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle.kts' line: 5\n\n* What went wrong:\nScript compilation errors:\n\n  Line 5: task.test {\n          ^ Function invocation 'task(...)' expected\n\n  Line 5: task.test {\n          ^ None of the following functions can be called with the arguments supplied: \n              public abstract fun task(name: String!): Task! defined in org.gradle.api.Project\n              public abstract fun task(name: String!, configureClosure: Closure<(raw) Any!>!): Task! defined in org.gradle.api.Project\n              public abstract fun task(name: String!, configureAction: Action<in Task!>!): Task! defined in org.gradle.api.Project\n              public abstract fun task(args: (Mutable)Map<String!, *>!, name: String!): Task! defined in org.gradle.api.Project\n              public abstract fun task(args: (Mutable)Map<String!, *>!, name: String!, configureClosure: Closure<(raw) Any!>!): Task! defined in org.gradle.api.Project\n\n  Line 6:     useJUnitPlatform()\n              ^ Unresolved reference: useJUnitPlatform\n\n3 errors\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"include": {
+			"files": {
+				"settings.gradle": "rootProject.name = 'rows'\n",
+				"build.gradle": "plugins {\n    id 'application'\n}\n\nrepositories {\n    mavenCentral()\n}\n\ndependencies {\n    implementation project(':core')\n}\n\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\n\napplication {\n    mainClass = 'com.example.Rows'\n}\n\ntest {\n    useJUnitPlatform()\n}\n"
+			},
+			"output": "\nFAILURE: Build failed with an exception.\n\n* Where:\nBuild file '/work/build.gradle' line: 10\n\n* What went wrong:\nA problem occurred evaluating root project 'rows'.\n> Project with path ':core' could not be found in root project 'rows'.\n\n* Try:\n> Run with --stacktrace option to get the stack trace.\n> Run with --info or --debug option to get more log output.\n> Run with --scan to get full insights.\n> Get more help at https://help.gradle.org.\n\nBUILD FAILED in 1s"
+		},
+		"boot-lib": {
+			"files": {
+				"src/main/java/com/example/Rows.java": "package com.example;\n\npublic class Rows {\n    static int size(String t) {\n        return new com.google.gson.Gsom().hashCode();\n    }\n\n    public static void main(String[] args) {\n        if (args.length > 0) System.exit(Integer.parseInt(args[0]));\n        System.out.println(size(\"1\"));\n    }\n}\n"
+			},
+			"output": "Starting a Gradle Daemon, 4 busy and 1 incompatible and 1 stopped Daemons could not be reused, use --status for details\n\n> Task :compileJava FAILED\n/work/src/main/java/com/example/Rows.java:5: error: cannot find symbol\n        return new com.google.gson.Gsom().hashCode();\n                                  ^\n  symbol:   class Gsom\n  location: package com.google.gson\n1 error\n\n[Incubating] Problems report is available at: file:///work/build/reports/problems/problems-report.html\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nExecution failed for task ':compileJava'.\n> Compilation failed; see the compiler output below.\n  /work/src/main/java/com/example/Rows.java:5: error: cannot find symbol\n          return new com.google.gson.Gsom().hashCode();\n                                    ^\n    symbol:   class Gsom\n    location: package com.google.gson\n  1 error\n\n* Try:\n> Check your code and dependencies to fix the compilation error(s)\n> Run with --scan to get full insights.\n\nBUILD FAILED in 1s\n1 actionable task: 1 executed"
+		}
+	}
+}

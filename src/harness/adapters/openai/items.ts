@@ -36,7 +36,7 @@ export function toResponsesItems(messages: readonly Message[], target: { provide
 					if (!(opts.preserveActiveChain && mi > chainStart) && (!encrypted || mi !== lastAssistantSeq)) return false;
 				}
 				return true;
-			}).map((i) => sanitizeCallArguments(withHarnessArguments(i, m.toolCalls)));
+			}).map((i) => sanitizeCallArguments(withHarnessArguments(i, m.toolCalls, !!opts.preserveActiveChain && mi > chainStart)));
 			// The projection owns what the model reads of its own past text (narration is reduced to
 			// an intent line). A verbatim message item would bypass that — measured (qwen 2m-r2):
 			// 30k- and 26k-char monologues replayed on every request through this path. Inside a
@@ -82,14 +82,27 @@ export function withProjectedText(items: Record<string, unknown>[], text: string
  * 400. The event log keeps the original string for measurement; the wire only
  * ever carries valid JSON: the canonical salvage when one exists, {} otherwise.
  */
-/** A call whose arguments the projection elided (an old or superseded write: `{elided: …}`) goes out with the
- *  projection's arguments, not the stored ones. Verbatim items otherwise kept every write's whole text on the wire
- *  however old it was (nemotron adv-v10-plan-r25: the T5 write, 42.7k chars, was still sent at T14). */
-function withHarnessArguments(item: Record<string, unknown>, calls: readonly { callId: string; input: unknown }[]): Record<string, unknown> {
+/** A call goes out with the projection's arguments when they differ from the stored ones: a cleaned write is the text that
+ *  landed, a path is workspace-relative. An old call the projection left out is not here at all. Verbatim items otherwise kept every write's whole
+ *  text on the wire however old it was (nemotron adv-v10-plan-r25: the T5 write, 42.7k chars, was still sent at T14).
+ *  In a chain that must stay verbatim they go out as stored. */
+function withHarnessArguments(item: Record<string, unknown>, calls: readonly { callId: string; name?: string; input: unknown }[], verbatim = false): Record<string, unknown> {
 	if (item.type !== "function_call") return item;
 	const call = calls.find((c) => c.callId === item.call_id);
-	const input = call?.input as { elided?: unknown } | undefined;
-	return input && typeof input === "object" && typeof input.elided === "string" ? { ...item, arguments: JSON.stringify(input) } : item;
+	const input = call?.input;
+	if (!input || typeof input !== "object") return item;
+	if (verbatim || typeof item.arguments !== "string") return item;
+	let stored: unknown;
+	try {
+		stored = JSON.parse(item.arguments);
+	} catch {
+		return item;
+	}
+	// Nulls are fields the model left out under a strict schema: dropping them is no change.
+	const bare = (v: unknown): string => JSON.stringify(v, (_k, x) => (x === null ? undefined : x));
+	// A call run under another tool's name (`inToolForm`) goes out as what was run: its result is that tool's.
+	const renamed = call?.name && item.name !== call.name ? { name: call.name } : {};
+	return bare(stored) === bare(input) ? { ...item, ...renamed } : { ...item, ...renamed, arguments: JSON.stringify(input) };
 }
 
 function sanitizeCallArguments(item: Record<string, unknown>): Record<string, unknown> {

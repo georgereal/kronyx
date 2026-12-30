@@ -38,7 +38,8 @@ describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 	it("the run's own files: the counter that is never printed and the command that is never passed on", async () => {
 		const found = await runJavaCheck(workspace({ [MAIN]: MAIN_SRC, [TEST]: TEST_SRC }), [MAIN, TEST]);
 		// No dependency is on the classpath here (no POI, no JUnit), and nothing else in either file is reported.
-		expect(brief(found)).toEqual(["filled-unread cmd 48", "filled-unread cmd 88", "updated-unread duplicateCount 65"]);
+		// Its two chains without a last `else` pick a sort and a column: true, and shown only for a run that wanted an error.
+		expect(brief(found).filter((x) => !x.startsWith("no-else"))).toEqual(["filled-unread cmd 48", "filled-unread cmd 88", "updated-unread duplicateCount 65"]);
 		expect(found!.find((f) => f.line === 88)).toMatchObject({ path: TEST, lines: [89, 90, 91, 92, 93] });
 	}, 60_000);
 
@@ -46,7 +47,7 @@ describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 		const main = MAIN_SRC.replace("        // Output malformed row errors", '        System.err.println(duplicateCount + " duplicates dropped");\n        // Output malformed row errors');
 		const test = TEST_SRC.replaceAll("Process proc = pb.start();", "pb.command(cmd);\n        Process proc = pb.start();").replace("pb.command(cmd);\n        Process proc = pb.start();\n        proc.getOutputStream", "Process proc = pb.start();\n        proc.getOutputStream");
 		expect(main).not.toBe(MAIN_SRC);
-		expect(await runJavaCheck(workspace({ [MAIN]: main, [TEST]: test }), [MAIN, TEST])).toEqual([]);
+		expect(brief(await runJavaCheck(workspace({ [MAIN]: main, [TEST]: test }), [MAIN, TEST]))).toEqual(["no-else h 220", "no-else sortBy 98"]);
 	}, 60_000);
 
 	it("a missing method gives the type's real ones, for a variable, a chained call, a static call and a project type", async () => {
@@ -74,6 +75,69 @@ describe("runJavaCheck reads the files with the JDK's compiler API", () => {
 		expect(of("readLines").members!.join()).toContain("readAllLines(Path)");
 		expect(of("reponam")).toMatchObject({ type: "B", members: ["reponame()"] });
 		expect(renderFinding(of("exitCode"))).toMatch(/^Line 11: `Process` has no method `exitCode`\. It has: `exitValue\(\)`/);
+	}, 60_000);
+
+	it("a list the project's own method returned and nothing uses (nemotron adv-focus-r24)", async () => {
+		const src = [
+			"import java.util.*;",
+			"class A {",
+			"  static List<String> read(String f) { return new ArrayList<>(List.of(f)); }",
+			"  static List<String> lost(String f) { List<String> out = new ArrayList<>(); List<String> rows;",
+			"    if (f.isEmpty()) { rows = List.of(); } else {",
+			"      rows = read(f);",
+			"    }",
+			"    return out; }",
+			"  static List<String> kept(String f) { List<String> rows; rows = read(f); return rows; }",
+			"  static void filled(String f) { List<String> rows = read(f); rows.add(f); }",
+			"  static void library(List<String> l) { List<String> part = l.subList(0, 1); }",
+			"  static int size() { return 1; }",
+			"  static void number() { int n = size(); }",
+			"  static void alias(List<String> mine) { List<String> l = new ArrayList<>(); l = mine; l.add(\"x\"); }",
+			"}",
+		].join("\n");
+		const found = (await runJavaCheck(workspace({ "src/main/java/A.java": src }), ["src/main/java/A.java"]))!;
+		expect(brief(found)).toEqual(["result-unread rows 6"]);
+		expect(renderFinding(found[0]!)).toBe("In A.java, `rows` gets what `read` returns at line 6, and nothing reads it afterwards: what `read` returned is lost there.");
+	}, 60_000);
+
+	it("a value read from an option that nothing uses, with the setter that should take it (nemotron adv-focus-r25)", async () => {
+		const src = [
+			"class A {",
+			"  static class Rows { int topN = -1; void setTopN(int n) { topN = n; } int top() { return topN; } }",
+			"  static int lost(String[] args) { int topN = -1;",
+			"    for (String a : args) if (a.startsWith(\"--top=\")) topN = Integer.parseInt(a.substring(6));",
+			"    return new Rows().top(); }",
+			"  static int kept(String[] args) { int limit = -1; limit = args.length; return limit; }",
+			"  static int inLambda(String[] args) { int[] box = {0}; box[0] = args.length; return box[0]; }",
+			"}",
+		].join("\n");
+		const found = (await runJavaCheck(workspace({ "src/main/java/A.java": src }), ["src/main/java/A.java"]))!;
+		expect(brief(found)).toEqual(["assigned-unread topN 4"]);
+		expect(renderFinding(found[0]!)).toBe("In A.java, `topN` is set at line 4 and nothing reads it: that value has no effect. `setTopN(int)` at line 2 is there to take it, and nothing in the file calls it.");
+		const called = src.replace("return new Rows().top();", "Rows r = new Rows(); r.setTopN(3); return r.top();");
+		expect(renderFinding((await runJavaCheck(workspace({ "src/main/java/A.java": called }), ["src/main/java/A.java"]))![0]!)).not.toContain("setTopN");
+		expect(findingsForRequirement(found, "--top=N keeps only the first N rows.")).toHaveLength(1);
+		expect(findingsForRequirement(found, "Rows are sorted from the top down.")).toHaveLength(0);
+	}, 60_000);
+
+	it("a number a method changes in its own copy (nemotron adv-focus-r26)", async () => {
+		const src = [
+			"import java.util.*;",
+			"class A {",
+			"  static void read(List<String> rows, int dropped) { if (rows.isEmpty()) dropped++; }",
+			"  static void plus(int total) { total = total + 1; }",
+			"  static int back(int n) { n++; return n; }",
+			"  static void shared(int[] count) { count[0]++; }",
+			"  static void printed(int n) { n += 2; System.out.println(n); }",
+			"  static void loop(int n) { while (n-- > 0) System.out.println(); }",
+			"  static void list(List<String> rows) { rows.add(\"x\"); }",
+			"}",
+		].join("\n");
+		const found = (await runJavaCheck(workspace({ "src/main/java/A.java": src }), ["src/main/java/A.java"]))!;
+		expect(brief(found)).toEqual(["param-lost dropped 3", "param-lost total 4"]);
+		expect(renderFinding(found[0]!)).toBe("In A.java, `read` changes its parameter `dropped` at line 3, and nothing reads it there: a method gets a copy of the value, so the caller's variable keeps its old value. Return the new value and use it in the caller, or keep it in a field or an object both share.");
+		expect(findingsForRequirement(found, "the number of dropped duplicates is reported")).toHaveLength(1);
+		expect(parseSessionEvent({ type: "java.findings", files: [], findings: found, seq: 1, at: 0, runId: "r" })).toMatchObject({ findings: [{ kind: "param-lost", type: "read" }, {}] });
 	}, 60_000);
 
 	it("a value that is used in any way is not reported", async () => {
@@ -116,7 +180,7 @@ describe("Next: a failing program check, then the tests", () => {
 	];
 	const RED = "tool error: exit 1\n[ERROR] Tests run: 9, Failures: 0, Errors: 9\n[ERROR] com.threadestimator.ThreadEstimatorTest.testTopN -- Time elapsed: 0.1 s <<< ERROR!\njava.lang.IllegalThreadStateException: process hasn't exited\n\tat com.threadestimator.ThreadEstimatorTest.capture(ThreadEstimatorTest.java:96)";
 	const CHECK = "java com.threadestimator.ThreadEstimator repos.csv repos_dupes.csv";
-	const next = (o: { programOk: boolean; tests?: "red"; editAfter?: boolean; testStatus?: "unmet" }) => {
+	const next = (o: { programOk: boolean; tests?: "red"; editAfter?: boolean; testStatus?: "unmet"; reason?: string; findings?: CodeFinding[] }) => {
 		let seq = 0;
 		const evs: SessionEvent[] = [];
 		const ev = (e: object) => evs.push({ ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent);
@@ -127,8 +191,8 @@ describe("Next: a failing program check, then the tests", () => {
 		};
 		const green = () => {
 			ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
-			ev({ type: "java.findings", files: [MAIN, TEST], findings: FINDINGS });
-			ev({ type: "check.result", taskId: "t1", check: 0, command: CHECK, ok: o.programOk, detail: o.programOk ? "" : 'output lacks "1 duplicate"\nProcessed 7 repos' });
+			ev({ type: "java.findings", files: [MAIN, TEST], findings: o.findings ?? FINDINGS });
+			ev({ type: "check.result", taskId: "t1", check: 0, command: CHECK, ok: o.programOk, detail: o.programOk ? "" : `${o.reason ?? 'output lacks "1 duplicate"'}\nProcessed 7 repos` });
 			ev({ type: "requirement.status", id: "r2", status: o.programOk ? "met" : "unmet", reason: `\`${CHECK}\`: output lacks "1 duplicate"` });
 		};
 		ev({ type: "user.input", text: "go" });
@@ -159,6 +223,22 @@ describe("Next: a failing program check, then the tests", () => {
 		expect(line).toMatch(/^Next: r2 is not met/);
 		expect(line).toMatch(/Likely cause: In ThreadEstimator\.java, `duplicateCount` \(line 65\) is updated at line 72 and never read/);
 		expect(line).not.toMatch(/write the tests now|`cmd`/);
+	});
+
+	it("a list lost in the program is a cause whatever it is called, and also when the run failed (adv-focus-r24)", () => {
+		const findings: CodeFinding[] = [{ path: MAIN, line: 177, kind: "result-unread", name: "rows", type: "readCsv", lines: [177] }];
+		const cause = /Likely cause: In ThreadEstimator\.java, `rows` gets what `readCsv` returns at line 177/;
+		expect(next({ programOk: false, findings })).toMatch(cause);
+		expect(next({ programOk: false, findings, reason: 'it failed (non-zero exit); output lacks "1 duplicate"' })).toMatch(cause);
+		expect(next({ programOk: false, findings, reason: "it exited 0, expected 1" })).not.toMatch(cause);
+	});
+
+	it("a count lost the same way in two methods is one cause (adv-focus-r26)", () => {
+		const lost = (type: string, line: number): CodeFinding => ({ path: MAIN, line, kind: "param-lost", name: "duplicateCount", type, lines: [line] });
+		const line = next({ programOk: false, findings: [lost("readCsv", 20), lost("readXlsx", 40)] });
+		expect(line).toContain("Likely cause: In ThreadEstimator.java, `readCsv` changes its parameter `duplicateCount` at line 20");
+		expect(line).toContain("The same in `readXlsx` (line 40).");
+		expect(line.match(/changes its parameter/g)).toHaveLength(1);
 	});
 
 	it("a red test run does not hide it, even with the tests' own requirement unmet and its task active", () => {
@@ -210,5 +290,66 @@ describe("the loop logs the findings after its build and hints with them", () =>
 		expect(parseSessionEvent(JSON.parse(JSON.stringify(found)))).toMatchObject({ type: "java.findings", findings: (found as { findings: unknown }).findings });
 		const hints = events.find((e) => e.type === "compile.hints") as { hints: Array<{ line: number; fix: string }> } | undefined;
 		expect(hints?.hints.find((h) => h.line === 3)?.fix).toMatch(/exitValue\(\)/);
+	}, 60_000);
+});
+
+describe("a loop over a text's matches that can run only once (nemotron adv-focus-r27 T30-T44)", () => {
+	const src = (compile: string, body: string) => `import java.io.*;\nimport java.util.regex.*;\nclass A {\n  static final Pattern ROW = ${compile};\n  static int f(String given) throws Exception {\n    int n = 0;\n    ByteArrayOutputStream out = new ByteArrayOutputStream();\n${body}\n    return n;\n  }\n}\n`;
+	const loop = "    String text = out.toString().trim();\n    Matcher m = ROW.matcher(text);\n    while (m.find()) { n++; }";
+	const once = 'Pattern.compile("^(.*),(.*)$")';
+	const check = async (code: string) => (await runJavaCheck(workspace({ "src/main/java/A.java": code }), ["src/main/java/A.java"]))!.filter((f) => f.kind === "one-match");
+	it("names the pattern as it must be compiled, and the event keeps it", async () => {
+		const [f] = await check(src(once, loop));
+		expect(f).toMatchObject({ name: "ROW", line: 4, lines: [10], type: 'Pattern.compile("^(.*),(.*)$", Pattern.MULTILINE)' });
+		expect(renderFinding(f!)).toContain('Compile it as `Pattern.compile("^(.*),(.*)$", Pattern.MULTILINE)`');
+		const event = { seq: 1, at: 1, runId: "r", type: "java.findings", files: ["src/main/java/A.java"], findings: [f] };
+		expect(parseSessionEvent(event as never)).toMatchObject({ findings: [f] });
+	}, 60_000);
+	it("silent when the pattern takes lines, the text is one line, or the text is not known to be whole", async () => {
+		const quiet = await Promise.all([
+			check(src('Pattern.compile("^(.*),(.*)$", Pattern.MULTILINE)', loop)),
+			check(src('Pattern.compile("(?m)^(.*),(.*)$")', loop)),
+			check(src('Pattern.compile("(.*),(.*)\\\\$")', loop)),
+			check(src('Pattern.compile("(.*),x|(.*)$")', loop)),
+			check(src(once, "    for (String line : out.toString().split(\"x\")) { Matcher m = ROW.matcher(line); while (m.find()) n++; }")),
+			check(src(once, "    Matcher m = ROW.matcher(given);\n    while (m.find()) n++;")),
+			check(src(once, loop.replace("while", "if"))),
+		]);
+		expect(quiet).toEqual([[], [], [], [], [], [], []]);
+	}, 60_000);
+});
+
+/** nemotron adv-focus-r28 T7-T35: 29 turns on an enum constant without a body, read as a missing semicolon. */
+describe("a type that lacks a method, and a method that overrides nothing", () => {
+	const A = "src/A.java";
+	const check = async (src: string) => (await runJavaCheck(workspace({ [A]: src }), [A]))!.filter((f) => f.kind === "no-impl" || f.kind === "no-override");
+	const ENUM = (first: string) => ["import java.util.*;", "class A {", "  static class Row { long bytes; }", "  enum Order {", `    ${first}`, "    SIZE { @Override public Comparator<Row> by() { return Comparator.comparingLong(r -> r.bytes); } };", "    public abstract Comparator<Row> by();", "  }", "}"].join("\n");
+
+	it("names the constant without a body and the code to give it", async () => {
+		const found = await check(ENUM("DEFAULT,"));
+		expect(found).toEqual([{ path: A, line: 5, kind: "no-impl", name: "DEFAULT", type: "constant", members: [expect.stringMatching(/^public Comparator<.*Row> by\(\)$/)] }]);
+		const text = renderFinding(found[0]!);
+		expect(text).toMatch(/`DEFAULT` is the constant without a body: each constant has to write .* itself/);
+		expect(text).toMatch(/`DEFAULT \{ @Override public Comparator<.*Row> by\(\) \{ … \} \},`/);
+		expect(text).toContain("`(left, right) -> 0`");
+		// Not a line the harness may apply by itself.
+		expect(text).not.toMatch(/becomes/);
+	}, 60_000);
+	it("nothing once it has one", async () => {
+		expect(await check(ENUM("DEFAULT { @Override public Comparator<Row> by() { return (l, r) -> 0; } },"))).toEqual([]);
+	}, 60_000);
+	it("a class and an anonymous body, for any interface", async () => {
+		const found = await check(["import java.util.*;", "class A implements Iterator<String> {", "  public boolean hasNext() { return false; }", "  Runnable r = new Runnable() { };", "}"].join("\n"));
+		expect(found.map((f) => [f.line, f.name, f.members])).toEqual([[2, "A", ["public String next()"]], [4, "r", ["public void run()"]]]);
+		expect(renderFinding(found[0]!)).toContain("`A` does not have `public String next()`, which it has to: add it inside its braces");
+	}, 60_000);
+	it("@Override on nothing gives the closest real method; correct code gives nothing", async () => {
+		const found = await check(["import java.util.*;", "class A implements Comparator<String> {", "  @Override public int compare(String a, String b) { return 0; }", "  @Override public Comparator<String> reverse() { return null; }", "  @Override public String toString() { return null; }", "  @Override public void print() { }", "}"].join("\n"));
+		expect(found.map((f) => [f.kind, f.line])).toEqual([["no-override", 4], ["no-override", 6]]);
+		expect(found[0]!.members![0]).toBe("public Comparator<String> reversed()");
+		expect(await check(["import java.util.*;", "abstract class A implements Comparator<String>, Runnable {", "  Comparator<String> c = new Comparator<String>() { @Override public int compare(String a, String b) { return 0; } };", "  record P(int x) implements Runnable { @Override public void run() { } @Override public int x() { return 1; } }", "  interface I { void f(); default void g() { } }", "}"].join("\n"))).toEqual([]);
+	}, 60_000);
+	it("a supertype that does not resolve says nothing", async () => {
+		expect(await check("class A extends Missing {\n  @Override public void f() { }\n}")).toEqual([]);
 	}, 60_000);
 });

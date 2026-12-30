@@ -141,7 +141,7 @@ describe("r28: escape repair and rollback", () => {
 
 // ---- r28 review: wrong checks pile up, and history stops saying what was tried ----
 import { unprintedExpects } from "../../src/harness/tools/expectedOutput";
-import { callChange, compactHistory, earlierBuildMarker, intentLine } from "../../src/context/adapters/harnessProjection";
+import { callChange, earlierBuildMarker, intentLine } from "../../src/context/adapters/harnessProjection";
 
 describe("r28: a computed check holds only what the request states", () => {
 	const request = "1. With no arguments it uses Config.DEFAULT_INPUT as today.\nDone means: the bad row is reported and skipped.";
@@ -166,16 +166,6 @@ describe("r28: shortened history keeps what was tried", () => {
 		expect(callChange("edit_file", { path: "A.java", edits })).toBe("`List<String[]> filePaths = new ArrayList<>();` → `List<String> filePaths = new ArrayList<>();`");
 		expect(callChange("write_file", { path: "A.java", content: "a\nb\nc" })).toBe("wrote the whole file (3 lines)");
 		expect(callChange("edit_file", { edits: [{ old_text: "a", new_text: "a\n// note\nint b;\nint c;" }] })).toBe("added `int b;` (+2 more lines)");
-	});
-
-	it("older calling turns keep path and change next to the pointer", () => {
-		const big = "x".repeat(2500);
-		const msgs = Array.from({ length: 21 }, (_, i) => ({ kind: "assistant" as const, seq: i, text: "The fix is clear: swap the type. More.", toolCalls: [{ callId: `c${i}`, name: "edit_file", input: { path: "src/A.java", edits: [{ old_text: `int a; // ${big}`, new_text: `long a; // ${big}` }] } }] }));
-		const first = compactHistory(msgs as never)[0] as unknown as { text: string; toolCalls: Array<{ input: Record<string, string> }> };
-		expect(first.text).toBe("The fix is clear: swap the type.");
-		expect(first.toolCalls[0]!.input.path).toBe("src/A.java");
-		expect(first.toolCalls[0]!.input.changed).toMatch(/^`int a; \/\/ x+…` → `long a; \/\/ x+…`$/);
-		expect(first.toolCalls[0]!.input.elided).toContain("log_slice from 0 to 0");
 	});
 
 	it("a superseded build note keeps its errors, without the line numbers of that time", () => {

@@ -31,6 +31,8 @@ export interface ProgramRules {
 	noArgsDefault: boolean;
 	/** "the number of dropped duplicates is reported": the run's output states that count. */
 	reportDropped: boolean;
+	/** The request sends messages to stderr, so what it asks the program to print belongs on stdout. */
+	namesStderr: boolean;
 }
 
 /** The rules a request states, read from its requirement texts. */
@@ -50,6 +52,7 @@ export function programRules(texts: readonly string[]): ProgramRules {
 		...(summary ? { summary } : {}),
 		noArgsDefault: /with no arguments? it uses/i.test(all),
 		reportDropped: /number of dropped duplicates is reported/i.test(all),
+		namesStderr: /\bstderr\b|standard error/i.test(all),
 	};
 }
 
@@ -230,6 +233,16 @@ export function refusalWords(requirement: string, ext: string): string[] {
 
 /** A requirement about rows with a blank cell ("Rows with missing required values are skipped"), not about a value that
  *  is there and cannot be read. */
+/** Texts in the shape of a column's own values that no reader can take for one: a value with something in front of it, one
+ *  with a second decimal point, and one with no letter in it. A program can report the one bad value its input holds and let
+ *  each of these through (nemotron adv-focus-r44: `abc12KB` was read as 12 KB, `12/3` was dropped without a word, and every
+ *  check passed). `reads`: whether a text is a value of the column. */
+export function unreadableValues(good: readonly string[], reads: (text: string) => boolean): string[] {
+	const value = good.map((g) => g.trim()).find((g) => /^\d+(?:\.\d+)?\s*[a-z%]+$/i.test(g) && reads(g)) ?? good.map((g) => g.trim()).find((g) => /^\d/.test(g) && reads(g));
+	if (!value) return [];
+	return [`x${value}`, value.replace(/^\d+(?:\.\d+)?/, "1.2.3"), "12/3"].filter((v) => !reads(v) && !/["'\\,\s]/.test(v));
+}
+
 export const skipsBlankRows = (requirement: string): boolean =>
 	/\b(?:missing|blank|empty)\b[^.]*\b(?:skipped|ignored|dropped)\b|\b(?:skip|ignore|drop)s?\b[^.]*\b(?:missing|blank|empty)\b/i.test(requirement) && !/cannot be parsed|malformed/i.test(requirement);
 
@@ -245,7 +258,18 @@ export function unprintedExpects(expect: readonly string[], output: string, requ
 	const sentences = request.split(/(?<=[.;:!?])\s+|\n/).map((x) => x.toLowerCase());
 	const asOutput = (e: string) => sentences.some((x) => x.includes(e) && (/\b(?:message|report|error|warn|stderr|stdout|print|output|show|say)/.test(x) || new RegExp(`["'\`][^"'\`]*${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(x)));
 	const stated = (e: string) => asOutput(e.trim().toLowerCase()) || command.split(/\s+/).includes(e.trim());
-	return expect.filter((e) => !output.includes(e) && (isData(e) || !stated(e)));
+	return expect.filter((e) => !output.includes(e) && (isData(e) || !stated(e) || requestProse(e, request)));
+}
+
+/** An expected text that is the request's own sentence and not output it quotes: four or more words copied from it
+ *  outside quotes. No program prints it (nemotron adv-focus-r25: the --format=csv check waited for "prints a header line
+ *  githuburl,reponame,filesize and plain-byte sizes instead of the default human-readable rows", so r5 could not close). */
+export function requestProse(expect: string, request: string): boolean {
+	const flat = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+	const e = flat(expect).replace(/[.;:]$/, "");
+	if (e.split(" ").length < 4 || !flat(request).includes(e)) return false;
+	const quoted = [...request.matchAll(/"([^"\n]+)"|`([^`\n]+)`|(?<!\w)'([^'\n]+)'(?!\w)/g)].map((m) => flat(m[1] ?? m[2] ?? m[3]!));
+	return !quoted.some((q) => q.includes(e));
 }
 
 /** A check that the program fails, held to what the request says rather than to wording the plan made up: an expect

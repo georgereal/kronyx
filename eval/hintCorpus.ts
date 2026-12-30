@@ -3,7 +3,7 @@
  * so compile hints are measured against real errors offline instead of one live run at a time.
  *
  *   npm run hint-corpus -- harvest [--results=results/ide-matrix] [--jobs=4]   rebuild cases from recorded runs
- *   npm run hint-corpus -- score [--all] [--compile] [--update-baseline]      score today's hints against the corpus
+ *   npm run hint-corpus -- score [--all] [--compile] [--only=<regex>] [--jobs=4] [--update-baseline]      score today's hints against the corpus
  *   npm run hint-corpus -- review [--status=candidate]                         list fixes for approval
  *   npm run hint-corpus -- classpath                                           snapshot the project's dependency classes
  *   npm run hint-corpus -- approve <fixId,...> | reject <fixId,...> [--note=…]
@@ -325,24 +325,27 @@ async function snapshotClasspath(): Promise<void> {
 	}
 }
 
-async function compileCheck(cases: CorpusCase[], scores: ErrorScore[]): Promise<void> {
+async function compileCheck(cases: CorpusCase[], scores: ErrorScore[], jobs: number): Promise<void> {
 	const repo = loadProjectRepo();
 	if (!repo) throw new Error("--compile needs KRONYX_EVAL_PROJECT_REPO");
 	let fixed = 0;
 	let tried = 0;
-	for (const c of cases) {
-		const mine = scores.filter((s) => s.caseId === c.id && s.corrected);
-		if (!mine.length) continue;
+	const check = async (c: CorpusCase): Promise<void> => {
+		const mine = scores.filter((s) => s.caseId === c.id && s.edits?.length);
+		if (!mine.length) return;
 		const root = workspaceCopy(repo);
 		try {
 			const texts = new Map(Object.entries(c.files).map(([p, h]) => [p, blob(h)]));
 			for (const s of mine) {
-				const [base, ln] = s.error.split(":");
-				const p = [...texts.keys()].find((x) => x.split("/").pop() === base)!;
-				const ls = texts.get(p)!.split("\n");
-				const ind = /^\s*/.exec(ls[Number(ln) - 1] ?? "")![0];
-				ls[Number(ln) - 1] = ind + s.corrected!;
-				texts.set(p, ls.join("\n"));
+				const base = s.error.split(":")[0]!;
+				// Each line where the hint puts it: a declaration's line written over the failing one hides the error.
+				for (const edit of s.edits!) {
+					const p = [...texts.keys()].find((x) => x.split("/").pop() === (edit.file ?? base));
+					if (!p) continue;
+					const ls = texts.get(p)!.split("\n");
+					ls[edit.line - 1] = /^\s*/.exec(ls[edit.line - 1] ?? "")![0] + edit.text;
+					texts.set(p, ls.join("\n"));
+				}
 			}
 			for (const [p, t] of texts) {
 				mkdirSync(path.dirname(path.join(root, p)), { recursive: true });
@@ -359,7 +362,9 @@ async function compileCheck(cases: CorpusCase[], scores: ErrorScore[]): Promise<
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
-	}
+	};
+	const queue = [...cases];
+	await Promise.all(Array.from({ length: jobs }, async () => { for (let c = queue.shift(); c; c = queue.shift()) await check(c); }));
 	console.log(`compile check: ${fixed}/${tried} corrected lines removed their error`);
 }
 
@@ -429,9 +434,10 @@ async function main(): Promise<void> {
 	if (cmd === "harvest") return harvest(path.resolve(arg("results") ?? "results/ide-matrix"), Number(arg("jobs") ?? 4));
 	if (cmd === "score") {
 		const cases = loadCases();
-		const scores = scoreCorpus(cases, loadFixes(), { candidates: flag("candidates") });
+		const only = arg("only");
+		const scores = scoreCorpus(cases, loadFixes(), { candidates: flag("candidates") }).filter((x) => !only || new RegExp(only).test(`${x.message} ${x.hint ?? ""}`));
 		printScore(scores, flag("all"));
-		if (flag("compile")) await compileCheck(cases, scores);
+		if (flag("compile")) await compileCheck(cases, scores, Number(arg("jobs") ?? 4));
 		if (flag("update-baseline")) {
 			writeFileSync(BASELINE, `${JSON.stringify(summarize(scoreCorpus(cases, loadFixes())), null, 1)}\n`);
 			console.log(`baseline written: ${path.relative(process.cwd(), BASELINE)}`);

@@ -63,7 +63,8 @@ export function addImport(text: string, statement: string): string {
 	if (!name || new RegExp(`^\\s*import\\s+(?:[\\w.]+\\.)?${name}\\s*;`, "m").test(text)) return text;
 	const lines = text.split("\n");
 	const line = statement.endsWith(";") ? statement : `${statement};`;
-	const last = lines.findLastIndex((l) => /^\s*import\s+(?!static\b)[\w.*]+\s*;/.test(l));
+	let last = lines.length - 1;
+	while (last >= 0 && !/^\s*import\s+(?!static\b)[\w.*]+\s*;/.test(lines[last]!)) last--;
 	if (last >= 0) lines.splice(last + 1, 0, line);
 	else {
 		const pkg = lines.findIndex((l) => /^\s*package\s+[\w.]+\s*;/.test(l));

@@ -1,5 +1,7 @@
 # PLAN-026: Facts-first start and requirement-keyed plans for harness-driven models
 
+**Follow-up work is tracked in [PLAN-028](PLAN-028-recovery-and-independent-verification.md).** [PLAN-027](PLAN-027-coding-workflows-and-verification.md) retains the intervening implementation and evaluation history.
+
 The harness gathers the facts before the model's first turn. The model's first job is a plan in which every requirement has a completion check it can run. The harness accepts the plan only when every requirement is covered, and closes each requirement only when its own check passes.
 
 ## Scope: harness-driven, non-frontier models
@@ -172,3 +174,55 @@ Measured per AGENTS.md: completed-correct tasks per token, not the gates.
 - **Plans that pass validation but check the wrong thing.** A model can write a weak `run` check. Validation can reject only missing structure; the eval's behavior checks remain the independent measure.
 - **Over-refusal.** A stop refused for a requirement the checks cannot judge (for example a wrong expected string) traps the run. Two refusals then the question to the user, never more.
 - **Frontier leakage.** The controls must stay `off` at l2/l3; a golden test in `test/harness/controlMatrix.test.ts` covers it.
+
+## Verification integrity update, 2026-12-28
+
+The recorded requests in adv-focus-r14 turn 60 and adv-focus-r15 turn 65 sent prose as program arguments. R15 also asked for 3.00 GB from four rows totaling 2,149,581,824 bytes. A successful run printed 2.00 GB. The harness later tried to park an already pending task.
+
+### Where the evidence lives
+
+- The language adapter supplies the project launcher. The plan repair path strips a narrow set of trailing annotations after known workspace filenames before deriving expected output. Quoted arguments, shell expressions, explicit examples and checks for nonzero exit stay unchanged.
+- A run check can persist one source per expected literal in the task event. The model input parser ignores source claims. A derived literal occurs in independently calculated output. A request literal appears in the requirement text, which alone does not establish that the user wants it printed. Other literals remain proposals. Historical checks may have no source data.
+- Every task and check index has its own history, including when several assertions share a command execution. A new task cannot reuse a verdict older than its creation. Existing source edit invalidation still applies.
+- A missing proposal triggers a request to validate its basis before changing implementation. The check remains open. An unsupported proposal can still delay completion when no independent evidence is available.
+- A complete JSON object or array is compared structurally when both sides parse. Mixed logs and text fragments use the text matcher. Exit status remains a separate condition.
+- On repeated test failures, compare the current and previous failure summaries after an edit. A missing fixture points to setup and paths. A process that exits before reporting calls for isolation and exit evidence. A passing program example proves only the inputs exercised.
+
+### Evaluation
+
+Replay the historical plans with the original project fixtures and inspect the repaired task events. The score for check coverage alone cannot establish that an expected value is right. On the latest three logs, all 238 graded replay cases passed and one edit lacked enough source text to grade. The repaired R15 plan uses the 2.00 GB total. This is offline evidence about the harness. Cost per completed task still requires independent end-to-end gates on fresh runs.
+
+For additional domains, use independent fixtures and contracts with negative controls. A passing baseline must fail after changing a relevant result, such as a JSON field type, array order or exit status. Keep unverified business decisions visible and measure the cost of any additional steering.
+
+### Recovering edit evidence
+
+The local file tools now record the input text they actually read for `edit_file` and `replace_lines`, including attempts that fail validation after the read. The harness attaches `editBase` to `tool.finished` outside the tool output. A SHA-256 reference reuses matching content already recorded in a write request, workspace observation or prior snapshot. New text is stored once within the loop. The model projection ignores this field. Sensitive paths and detected secrets, symlink aliases, invalid text and files over 800,000 characters receive an omission reason instead. Calls stopped before the tool reads the file and other tool implementations can lack this field.
+
+Replay verifies the snapshot hash and path. A missing reference, explicit omission or mismatch stays ungraded. Older logs can use a hash-checked workspace observation or a complete working copy. Startup facts can establish the original input when every numbered line matches the local fixture and no mutation of that file has been recorded. In this last case line endings come from the fixture. Replay reports the source counts separately from whether the edits passed.
+
+On the 17 local focus runs the previous scorer graded 286 of 316 eligible edits. The recovered 30 included 28 passes and two additional refusal findings in adv-focus-r9 at events 75 and 83. All 286 earlier verdicts stayed the same.
+
+## Advanced CSV follow-up, 28 December 2026
+
+The two Nemotron 3.5 Lightning runs used supervised L0 with a one-million-input-token ceiling. The ceiling is evaluated between calls. Both paused, so neither establishes a lower cost per successful completion. Gate counts below are the recorded IDE results. Offline replay evaluates harness decisions separately.
+
+| Matrix | Model | Input tokens | Turns | Gates | Outcome |
+| --- | --- | ---: | ---: | ---: | --- |
+| csv-focus-r15 | Nemotron | 381,253 | 18 | 24/24 | Completed |
+| adv-focus-r16 | Nemotron | 1,018,666 | 39 | 27/36 | Budget pause |
+| adv-focus-r17 | Nemotron | 1,022,873 | 37 | 29/36 | Budget pause |
+| csv-focus-r17 | Solar Mini | 618,962 | 26 | 23/24 | Completed |
+| csv-adv-r18 | Solar Mini | 1,026,574 | 46 | 29/36 | Budget pause |
+| csv-adv-r19 | Solar Mini | 1,973,479 | 55 | 35/36 | Completed with a two-million ceiling |
+
+### What the requests showed
+
+- Nemotron R16 turns 11–12 named different files for one step. Turns 19–20 treated the simulated duplicate count as an unsupported literal. Turns 37–39 described 2147483647 and 2147483648 as equivalent sizes. In R17 the check accepted a label and count in either order. Turn 34 identified the signed integer limit and the next edit fixed the raw-byte output.
+- Solar CSV R17 turn 26 was a final summary ending with orphan closing tokens. The gate classified this as an unsteered tool call. The detector now ignores a closing token alone and still flags an opening token.
+- Solar advanced R18 turns 12 and 18 carried a parenthetical option note into the command. Turn 40 asked for a missing test without explaining how to isolate process exit. R19 turn 32 asked for an in-process main call alongside child-process guidance. The generated tests used both. Event 811 returned 61,159 characters from a batch edit, including intermediate copies of the same file.
+- Nemotron R17 turn 17 requested the same replacement over corrected lines. Resubmission lost a local declaration. Turns 27–29 rejected three unbalanced replacements while the next instruction continued to describe option parsing. Requests 28–30 consumed 126,884 input tokens including the successful edit. Turn 30 carried about 95k characters of serialized assistant history out of 148k message characters. Character shares are approximate and do not measure billed token shares.
+- Turn 35 judged the summary using all seven rows. The independent limited case printed three rows but counted seven. Turn 36 named the exit site and the generated test used ProcessBuilder. Turn 37 attempted to repair a missing Pair type. The final test compilation still failed at line 51. An all-malformed file also exited zero instead of two. The growth gate measured 4.52 times the initial input against a limit of four.
+
+### Changes made after the R17 build
+
+The current source clarifies test isolation, rejects ambiguous counts, separates test status from extra instructions, removes repeated missing-value facts, recommends a smaller text edit when no balanced line range fits, and checks a printed-row summary under a simulated limit as well as on the full input. A later live run is needed to price those changes. The next cost experiment should measure compacting superseded assistant edit payloads against unchanged rereads and edit success. Keep recent failed replacements recoverable and preserve provider call pairing.

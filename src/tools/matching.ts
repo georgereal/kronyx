@@ -126,8 +126,75 @@ export function findMatches(content: string, needle: string): TextMatch[] {
 	return blankMatches;
 }
 
-/** Re-indents a replacement so it keeps the indentation of the text it replaces. */
+/** Re-indents a replacement so it keeps the indentation of the text it replaces. The lines old_text shares with the file say
+ *  how each level is written there (tabs, two or four blanks); a level it does not show is counted from the nearest one. */
 export function adaptIndentation(matchedText: string, oldText: string, newText: string): string {
+	const lead = (l: string) => /^[ \t]*/.exec(l)![0];
+	const held = matchedText.split("\n").filter((l) => l.trim());
+	const sent = oldText.split("\n").filter((l) => l.trim());
+	const paired = held.length === sent.length && held.every((l, i) => l.trim().replace(/\s+/g, " ") === sent[i]!.trim().replace(/\s+/g, " "));
+	if (!paired) return shiftIndentation(matchedText, oldText, newText);
+	const tidy = sent.some((l) => /[ \t]$/.test(l)) && !held.some((l) => /[ \t]$/.test(l)) ? (l: string) => l.trimEnd() : (l: string) => l;
+	const lines = trimBlankEdges(newText.split("\n")).map(tidy);
+	if (held.every((l, i) => lead(l) === lead(sent[i]!))) return lines.join("\n");
+	const levels = new Map<string, string>();
+	let clash = false;
+	sent.forEach((l, i) => { const a = lead(l), b = lead(held[i]!); if (levels.has(a) && levels.get(a) !== b) clash = true; else levels.set(a, b); });
+	const byLength = [...levels].sort((a, b) => a[0].length - b[0].length);
+	if (!clash) {
+		// One step in, as sent and as the file writes it.
+		const step = byLength.slice(1).map(([a, b], i) => ({ sent: a.length - byLength[i]![0].length, file: b.slice(byLength[i]![1].length) })).filter((x) => x.sent > 0 && x.file).sort((a, b) => a.sent - b.sent)[0];
+		if (!step && levels.size === 1) {
+			const [a, b] = byLength[0]!;
+			const same = (a.includes("\t") || !a) === (b.includes("\t") || !b);
+			// Its own steps are blanks, two or four each: they stay as they are. One blank a step is a level.
+			const steps = lines.filter((l) => l.trim()).map((l) => lead(l).length - a.length).filter((n) => n > 0);
+			if (same || (!a && !b.includes("\t") && Math.min(...steps, 9) > 1)) return shiftIndentation(matchedText, oldText, lines.join("\n"));
+		}
+		const unit = step ?? (byLength[0]![1].includes("\t") ? { sent: 4, file: "\t" } : { sent: 1, file: "    " });
+		return lines.map((l) => {
+			const x = lead(l);
+			if (!l.trim()) return l;
+			if (levels.has(x)) return levels.get(x)! + l.slice(x.length);
+			const near = [...byLength].reverse().find(([a]) => x.startsWith(a));
+			if (near) { const more = (x.length - near[0].length) / unit.sent; return near[1] + (Number.isInteger(more) ? unit.file.repeat(more) : x.slice(near[0].length)) + l.slice(x.length); }
+			const least = byLength[0]!;
+			const less = Math.round((least[0].length - x.length) / unit.sent) * unit.file.length;
+			return least[1].slice(0, Math.max(0, least[1].length - Math.max(0, less))) + l.slice(x.length);
+		}).join("\n");
+	}
+	// Sent without its indentation: a line the file has keeps the file's; any other goes by the blocks around it.
+	const unit = held.some((l) => l.startsWith("\t")) ? "\t" : "    ";
+	const used = new Set<number>();
+	const own = lines.map((l) => { const i = held.findIndex((h, k) => !used.has(k) && k > Math.max(-1, ...used) && h.trim() === l.trim()); if (l.trim() && i >= 0) used.add(i); return i >= 0 && l.trim() ? lead(held[i]!) : undefined; });
+	let now = lead(held[0]!);
+	return lines.map((l, i) => {
+		const t = l.trim();
+		if (!t) return "";
+		if (/^[}\])]/.test(t)) now = now.slice(0, Math.max(0, now.length - unit.length));
+		if (own[i] !== undefined) now = own[i]!;
+		const out = now + t;
+		if (/[{[(]$/.test(t)) now += unit;
+		return out;
+	}).join("\n");
+}
+
+/** Lines sent without the indentation of the block they go into get it: all of them, or only the first when the others have it.
+ *  Only where blanks carry no meaning. */
+export function indentedLike(file: string, replaced: readonly string[], replacement: string[]): string[] {
+	if (!BRACKET_CHECKED.test(file) || replacement.some((l) => l.includes('"""') || l.includes("`"))) return replacement;
+	const lead = (l: string) => /^[ \t]*/.exec(l)![0];
+	const first = replaced.find((l) => l.trim());
+	const own = first ? lead(first) : "";
+	const at = replacement.findIndex((l) => l.trim());
+	if (!own || at < 0 || lead(replacement[at]!) || replaced.some((l) => l.trim() && !l.startsWith(own))) return replacement;
+	const rest = replacement.slice(at + 1).filter((l) => l.trim());
+	if (rest.length && rest.every((l) => l.startsWith(own))) return replacement.map((l, i) => (i === at ? own + l : l));
+	return rest.length && lead(rest.at(-1)!) ? replacement : replacement.map((l) => (l.trim() ? own + l : l));
+}
+
+/** The whole replacement moved in or out by what its first line is off. */
+function shiftIndentation(matchedText: string, oldText: string, newText: string): string {
 	const matchedIndent = firstIndent(matchedText);
 	const oldIndent = firstIndent(trimBlankEdges(oldText.split("\n")).join("\n"));
 	const lines = trimBlankEdges(newText.split("\n"));
@@ -262,7 +329,62 @@ export interface ContextRepair { oldText: string; newText: string; note: string 
  * that leaves the place ambiguous, returns undefined and the edit fails with its message.
  */
 export function repairContext(content: string, oldText: string, newText: string): ContextRepair | undefined {
-	return sameWrongEnd(content, oldText, newText) ?? alignContext(content, oldText, newText);
+	const slips = keptSlips(content, oldText, newText);
+	return sameWrongEnd(content, oldText, newText) ?? alignContext(content, oldText, newText) ?? commentInFront(content, oldText, newText) ?? (slips && (findMatches(content, slips.oldText).length === 1 ? slips : withNote(alignContext(content, slips.oldText, slips.newText), slips.note)));
+}
+
+/** old_text starts with a comment the file does not have, and the code after it is there exactly once: that code is the place.
+ *  A comment the file does have there is another one, and which of the two is to stay is not known. nemotron adv-focus-r41
+ *  T27-T37: a 15-line method was sent right three times under a comment the file never had, and each was refused. */
+function commentInFront(content: string, oldText: string, newText: string): ContextRepair | undefined {
+	const comment = (l: string) => /^\s*(?:\/\/|\/\*|\*|#(?!include|define|if|end|region|!))/.test(l);
+	const old = trimBlankEdges(oldText.split("\n"));
+	let n = 0;
+	while (n < old.length && (comment(old[n]!) || !old[n]!.trim())) n++;
+	const code = old.slice(n);
+	if (!n || code.filter((l) => /\w/.test(l)).length < 2 || !newText.trim()) return undefined;
+	const file = content.split("\n");
+	const held = new Set(file.map((l) => l.trim()));
+	if (old.slice(0, n).some((l) => l.trim().length > 3 && held.has(l.trim()))) return undefined;
+	const rest = code.join("\n");
+	const found = findMatches(content, rest);
+	if (found.length !== 1) return undefined;
+	const at = content.slice(0, found[0]!.start).split("\n").length;
+	if (comment(file[at - 2] ?? "")) return undefined;
+	// The place's own indentation, where new_text starts without one.
+	const now = newText.split("\n");
+	const first = now.findIndex((l) => l.trim());
+	if (/^\S/.test(now[first]!)) now[first] = /^\s*/.exec(code[0]!)![0] + now[first]!;
+	return { oldText: rest, newText: now.join("\n"), note: `old_text began with a comment the file does not have (\`${old.find((l) => l.trim())!.trim().slice(0, 120)}\`); the code under it is at line ${at}, so that was replaced.` };
+}
+
+const withNote = (r: ContextRepair | undefined, note: string): ContextRepair | undefined => r && { ...r, note: `${note} ${r.note}` };
+
+/** At most two lines the edit keeps, copied with other punctuation than the file has (`x.toString;` for `x.toString();`): the
+ *  words are the same, one line of the file fits, and new_text repeats the slip, so it is no change the edit asks for.
+ *  nemotron adv-focus-r37 T59-T66: six edits of 30 lines were refused for that one line. */
+function keptSlips(content: string, oldText: string, newText: string): ContextRepair | undefined {
+	const file = content.split("\n").map((l) => l.trim());
+	const old = oldText.split("\n");
+	const next = newText.split("\n");
+	const words = (l: string) => (l.match(/\w+/g) ?? []).join(" ");
+	const open = (l: string) => (l.replace(/\\./g, "").match(/"/g) ?? []).length % 2 === 1;
+	const fixes: { from: string; to: string; mends: boolean }[] = [];
+	for (const l of old) {
+		const t = l.trim();
+		if (!t || file.includes(t) || !words(t)) continue;
+		const fits = [...new Set(file.filter((f) => words(f) === words(t)))];
+		// Repeated in new_text, or put right there: either way the line is to read as the file has it.
+		const kept = next.filter((n) => n.trim() === t).length === old.filter((o) => o.trim() === t).length || next.some((n) => n.trim() === fits[0]);
+		if (fits.length !== 1 || lineLikeness(t, fits[0]!) < 0.85 || !kept) return undefined;
+		// The file's line leaves a string open and the model's closes it: that is a correction, not a slip
+		// (nemotron csv-nemotron-r31 seq 141).
+		fixes.push({ from: t, to: fits[0]!, mends: open(fits[0]!) && !open(t) });
+	}
+	if (!fixes.length || fixes.length > 2 || old.filter((l) => l.trim()).length < 3) return undefined;
+	const put = (ls: string[], use: typeof fixes) => ls.map((l) => { const f = use.find((x) => x.from === l.trim()); return f ? l.replace(f.from, () => f.to) : l; }).join("\n");
+	const say = (f: (typeof fixes)[number]) => `The file has \`${f.to.slice(0, 160)}\` where old_text had \`${f.from.slice(0, 160)}\`; ${f.mends ? "the file's line leaves a string open, so the line from new_text went in" : "the file's own line was kept"}.`;
+	return { oldText: put(old, fixes), newText: put(next, fixes.filter((f) => !f.mends)), note: fixes.map(say).join(" ") };
 }
 
 /** old_text and new_text end in the same few characters, and the file's line ends in others: that tail is not the change,
@@ -368,6 +490,63 @@ function alignContext(content: string, oldText: string, newText: string): Contex
 	const end = from + fz + 1;
 	const escaping = halved ? " Those lines had one backslash where the file has two, so the backslashes in the lines this edit changes were doubled the same way: in a call's JSON, each backslash of the code is written `\\\\`." : "";
 	return { oldText: repairedOld, newText: n2.join("\n"), note: `old_text differed from lines ${at}-${end} of the file only in ${changed} line${changed === 1 ? "" : "s"} this edit keeps unchanged; the file's own lines were used there.${escaping}` };
+}
+
+/** How alike two lines are, 0 to 1: the text they begin and end with in common. */
+export function lineLikeness(a: string, b: string): number {
+	if (a === b) return 1;
+	const n = Math.min(a.length, b.length);
+	let head = 0;
+	while (head < n && a[head] === b[head]) head++;
+	let tail = 0;
+	while (tail < n - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+	return (head + tail) / Math.max(a.length, b.length, 1);
+}
+
+/** Where an old_text that is not in the file word for word was meant to go, when one place is clear: the same number of whole
+ *  lines, at most two of them off by a few characters, and nothing like it elsewhere. Of the 87 such refusals in 300
+ *  recorded runs, applying the edit there broke the file in 41, so the caller has the parser read the result first. */
+export function nearMatch(content: string, oldText: string, newText: string): { start: number; end: number; newText: string; note: string } | undefined {
+	if (!newText.trim()) return undefined;
+	const file = content.split("\n");
+	const old = oldText.replace(/^\n+|\n+$/g, "").split("\n");
+	const want = old.map((l) => l.trim());
+	const size = want.join("").length;
+	if (!size || old.length > file.length || size < 24) return undefined;
+	const at = (s: number) => {
+		let same = 0;
+		const off: number[] = [];
+		for (let i = 0; i < want.length; i++) {
+			const like = lineLikeness(want[i]!, file[s + i]!.trim());
+			if (like < 1) off.push(i);
+			if (off.length > 2 && like < 0.6) return { s, share: same / size, off };
+			same += like * want[i]!.length;
+		}
+		return { s, share: same / size, off };
+	};
+	const found = Array.from({ length: file.length - old.length + 1 }, (_, s) => at(s)).sort((a, b) => b.share - a.share);
+	const best = found[0]!;
+	if (best.share < 0.85 || !best.off.length || best.off.length > 2) return undefined;
+	if (found.slice(1).some((f) => Math.abs(f.s - best.s) >= old.length && f.share > 0.75)) return undefined;
+	const theirs = file.slice(best.s, best.s + old.length);
+	// Another line, not the same one mistyped: `run(String[] args)` for `main(String[] args)`, `Map` for `HashMap`.
+	if (best.off.some((i) => lineLikeness(want[i]!, theirs[i]!.trim()) < 0.85)) return undefined;
+	const words = (l: string) => (l.match(/\w+/g) ?? []).join(" ");
+	if (want.filter(Boolean).length < 4 && best.off.some((i) => words(want[i]!) !== words(theirs[i]!))) return undefined;
+	// Cut short, not mistyped: the rest of that line would go with it.
+	if (theirs.at(-1)!.trim() !== want.at(-1) && theirs.at(-1)!.trim().startsWith(want.at(-1)!)) return undefined;
+	const lines = newText.replace(/^\n+|\n+$/g, "").split("\n");
+	// A misremembered line the edit keeps is not a change it asks for: the file's own line stays.
+	for (const i of best.off) {
+		const kept = lines.flatMap((l, j) => (l.trim() === want[i] ? [j] : []));
+		if (kept.length === 1) lines[kept[0]!] = theirs[i]!;
+	}
+	if (/^\S/.test(lines[0]!)) lines[0] = /^\s*/.exec(theirs[0]!)![0] + lines[0]!;
+	const text = lines.join("\n");
+	if (text === theirs.join("\n")) return undefined;
+	const start = file.slice(0, best.s).reduce((n, l) => n + l.length + 1, 0);
+	const first = best.off[0]!;
+	return { start, end: start + theirs.join("\n").length, newText: text, note: `old_text was not word for word in the file (line ${best.s + first + 1} is \`${theirs[first]!.trim().slice(0, 160)}\`); lines ${best.s + 1}-${best.s + old.length} were the one clear place for it, so they were replaced.` };
 }
 
 /** An edit object that carries no replacement at all (not even ""): its JSON string ended early, so it is not a deletion. */
@@ -492,6 +671,10 @@ export function bracketBalance(text: string): { paren: number; square: number; b
 	return { paren, square, brace, openStrings };
 }
 
+/** The file as a refusal's suggested fix would leave it, so the caller can have the language's parser read it before the fix
+ *  is offered. With `skip` the refusal is worded without one. */
+export interface FixTrial { text?: string; skip?: boolean; /** The fix has one possible place, so the tool makes it itself: what to tell the model. */ done?: string }
+
 /**
  * Refusal text when a call's edits leave a source file's brackets or string literals unbalanced that were balanced
  * before: the shape of an old_text or new_text cut off where a `"` should have come (strict decoding ends the JSON
@@ -499,7 +682,7 @@ export function bracketBalance(text: string): { paren: number; square: number; b
  * the harness applied it. Judged on the whole file, so an edit that opens a block and another that closes it, in the
  * same call, pass. undefined when nothing is wrong or the file is not a checked kind.
  */
-export function bracketDamage(file: string, before: string, after: string, edits: ReadonlyArray<{ label: string; newText: string; oldText?: string }>): string | undefined {
+export function bracketDamage(file: string, before: string, after: string, edits: ReadonlyArray<{ label: string; newText: string; oldText?: string }>, trial?: FixTrial): string | undefined {
 	if (!BRACKET_CHECKED.test(file)) return undefined;
 	const b = bracketBalance(before);
 	if (b.paren !== 0 || b.square !== 0 || b.brace !== 0 || b.openStrings !== 0) return undefined;
@@ -518,7 +701,7 @@ export function bracketDamage(file: string, before: string, after: string, edits
 	// adv-v10-plan-r22: T6's edit 1 added a stray `}`, T7's edit 2 left its new method without its last `}`; "1 `{` never
 	// closed" named neither, and the model never re-sent the method). Named with the block it leaves open and, when one
 	// `}` added or removed balances the file, the new_text as it should be.
-	const own = a.paren === 0 && a.square === 0 && a.openStrings === 0 && a.brace !== 0 ? braceFix(before, after, edits, a.brace) : undefined;
+	const own = a.paren === 0 && a.square === 0 && a.openStrings === 0 && a.brace !== 0 ? braceFix(before, after, edits, a.brace, trial) : undefined;
 	if (own) return `These edits would leave ${file} with ${wrong.join(", ")} (it was balanced before), so nothing was changed. ${own}`;
 	const cut = edits.find((e) => /[(,=+]$/.test(e.newText.trimEnd()) && bracketBalance(e.newText).paren > 0) ?? edits.find((e) => bracketBalance(e.newText).openStrings > 0);
 	const lastLine = (t: string) => { const l = t.trimEnd().split("\n").pop()!.trim(); return JSON.stringify(l.length <= 160 ? l : `…${l.slice(-120)}`); };
@@ -534,7 +717,7 @@ export function bracketDamage(file: string, before: string, after: string, edits
 
 /** One edit's `{` count against its own old_text's, and the fix when one `}` added (or a lone `}` line removed) gives
  *  a balanced file: which block it leaves open (a method by name) and the new_text as it should be. */
-function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: string; newText: string; oldText?: string }>, excess: number): string | undefined {
+function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: string; newText: string; oldText?: string }>, excess: number, trial?: FixTrial): string | undefined {
 	if (Math.abs(excess) !== 1) return undefined;
 	const net = (t: string) => bracketBalance(t).brace;
 	let guilty = edits.filter((e) => e.oldText !== undefined && net(e.newText) - net(e.oldText) === excess);
@@ -549,14 +732,26 @@ function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: s
 	if (guilty.length > 1 && excess > 0) guilty = guilty.filter(newMethod);
 	if (guilty.length !== 1) return undefined;
 	const e = guilty[0]!;
-	const balanced = (nt: string) => {
+	const balanced = (nt: string, done?: string) => {
+		if (trial?.skip) return false;
 		const at = after.indexOf(e.newText);
 		if (at < 0 || after.indexOf(e.newText, at + 1) >= 0) return false;
-		const b = bracketBalance(after.slice(0, at) + nt + after.slice(at + e.newText.length));
-		return b.brace === 0 && b.paren === 0 && b.square === 0 && b.openStrings === 0;
+		const text = after.slice(0, at) + nt + after.slice(at + e.newText.length);
+		const b = bracketBalance(text);
+		const adds = b.brace === 0 && b.paren === 0 && b.square === 0 && b.openStrings === 0;
+		if (adds && trial) { trial.text = text; if (done) trial.done = done; }
+		return adds;
 	};
 	const show = (nt: string) => (nt.length <= 1500 ? `\n${nt}` : "");
 	if (excess > 0) {
+		// The line the edit began at, once more at its end: a type is declared once, so the second one is the copy
+		// (nemotron adv-focus-r43 T17: a class put back rightly, and refused for `public class … {` written after it again).
+		const all = e.newText.trimEnd().split("\n");
+		const tail = all.at(-1)!.trim();
+		if (/\b(?:class|record|interface|enum)\s+\w+[^;]*\{$/.test(tail) && all.slice(0, -1).filter((l) => l.trim() === tail).length === 1) {
+			const once = all.slice(0, -1).join("\n");
+			if (balanced(once, `${e.label}'s new_text ended with \`${tail}\` a second time: the harness left that line out.`)) return `${e.label}'s new_text holds \`${tail}\` twice: leave out the one at its end.`;
+		}
 		const open = unclosedBraceLines(e.newText, e.oldText!);
 		const head = open !== undefined ? e.newText.split("\n")[open]!.trim() : undefined;
 		const method = head ? /(\w+)\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{/.exec(head)?.[1] : undefined;
@@ -564,14 +759,32 @@ function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: s
 		const at = after.indexOf(e.newText);
 		const lead = at >= 0 ? /[ \t]*$/.exec(after.slice(after.lastIndexOf("\n", at - 1) + 1, at))![0].length : 0;
 		const fixed = open !== undefined ? closeBlockAt(e.newText, open, lead) : undefined;
-		const shown = fixed && balanced(fixed) ? ` With that \`}\` added, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : ` Add one \`}\` where ${method ? `\`${method}\`` : "that block"} ends.`;
+		// A method holds no other method, so an unclosed one with a body ends before the next declaration. Any other
+		// block could end after any of its lines, and so could one inside a method old_text already had (l1-se-qwen-or-r7: a
+		// `try` put around old lines; a `}` right after it parses and is wrong). A method that is only its header is not written yet.
+		const certain = !!method && !/^(?:if|for|while|switch|catch|synchronized)$/.test(method) && newMethod(e) && !!fixed && e.newText.split("\n").slice(open! + 1).some((l) => l.trim());
+		const shown = fixed && balanced(fixed, certain ? `${e.label}'s new_text left its new \`${method}\` method without the closing \`}\`: the harness added it.` : undefined) ? ` With that \`}\` added, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : ` Add one \`}\` where ${method ? `\`${method}\`` : "that block"} ends.`;
 		return `${e.label}'s new_text opens one \`{\` more than its old_text: ${block} is never closed.${shown}`;
 	}
 	const lines = e.newText.split("\n");
 	const lone = lines.map((l, i) => (l.trim() === "}" ? i : -1)).filter((i) => i >= 0);
 	const fixed = lone.length ? [...lines.slice(0, lone.at(-1)!), ...lines.slice(lone.at(-1)! + 1)].join("\n") : undefined;
-	const shown = fixed && balanced(fixed) ? ` Without its line \`}\`, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : " Remove the `}` that closes a block the file already closes.";
+	// The extra one is certain when new_text adds up until its very last line, a lone `}` that closes a block old_text did not.
+	const last = lines.map((l) => !!l.trim()).lastIndexOf(true);
+	const floor = lowestDepth(e.oldText!);
+	const certain = lone.at(-1) === last && lowestDepth(lines.slice(0, last).join("\n")) >= floor && lowestDepth(e.newText) < floor;
+	const shown = fixed && balanced(fixed, certain ? `${e.label}'s new_text ended with one \`}\` too many, which would have closed the block around it: the harness left it out.` : undefined) ? ` Without its line \`}\`, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : " Remove the `}` that closes a block the file already closes.";
 	return `${e.label}'s new_text closes one \`}\` more than its old_text: the file already closes that block.${shown}`;
+}
+
+/** How far below its start a text's braces go: -2 when it closes two blocks it did not open. */
+function lowestDepth(text: string): number {
+	let depth = 0, low = 0;
+	for (const c of blankForCount(text)) {
+		if (c === "{") depth++;
+		else if (c === "}") low = Math.min(low, --depth);
+	}
+	return low;
 }
 
 /** Index (in new_text's lines) of the outermost `{` new_text leaves open beyond what old_text left open. */
@@ -620,12 +833,14 @@ export function labelledNewTexts(edits: readonly unknown[], label: (i: number) =
  * catch's `}` and `} else if (…) {`; the one new line kept only the second, so the build broke on `'else' without 'if'`).
  * Names what the replaced lines hold that new_text does not, so the fix is the range or the text, not a guess.
  */
-export function lineRangeDamage(file: string, before: string, after: string, oldLines: string, newText: string, start: number, end: number): string | undefined {
+export function lineRangeDamage(file: string, before: string, after: string, oldLines: string, newText: string, start: number, end: number, trial?: FixTrial): string | undefined {
 	if (!BRACKET_CHECKED.test(file)) return undefined;
 	const b = bracketBalance(before);
 	if (b.paren !== 0 || b.square !== 0 || b.brace !== 0 || b.openStrings !== 0) return undefined;
 	const a = bracketBalance(after);
 	if (a.paren === 0 && a.square === 0 && a.brace === 0 && a.openStrings === 0) return undefined;
+	const held = alreadyThere(before.split("\n"), newText.split("\n"), start, end);
+	if (held) return alreadyThereMessage(file, held);
 	// Compare what the replaced lines and the new_text leave open (opens minus closes), per bracket kind: brackets
 	// that pair up inside new_text are no problem (nemotron adv-v10-plan-r24 T11–T14: a whole new method was reported
 	// as "0 `(` where your new_text has 10", while the fault was two `}` lines the range swallowed).
@@ -648,7 +863,8 @@ export function lineRangeDamage(file: string, before: string, after: string, old
 	// (nemotron adv-v10-plan-r31 T32–T34: 95-103 was answered with 97-103, which balanced by keeping `if (duplicateCount
 	// > 0) {` and dropping its body; 95-109 was the range). No anchored range: no suggestion, only the lines.
 	const lines = before.split("\n");
-	const fit = rangeFor(lines, newText, start, end);
+	const fit = trial?.skip ? undefined : rangeFor(lines, newText, start, end);
+	if (fit && trial) trial.text = [...lines.slice(0, fit.s - 1), ...newText.split("\n"), ...lines.slice(fit.e)].join("\n");
 	let narrower = "";
 	if (fit) {
 		const { s, e } = fit;
@@ -658,7 +874,25 @@ export function lineRangeDamage(file: string, before: string, after: string, old
 		const added = e > end ? ` (line${e - end === 1 ? "" : "s"} ${end + 1}${e - end > 1 ? `-${e}` : ""}, which your new_text already holds)` : s < start ? ` (line${start - s === 1 ? "" : "s"} ${s}${start - s > 1 ? `-${start - 1}` : ""}, which your new_text already holds)` : "";
 		narrower = ` Send the same new_text with start_line ${s} and end_line ${e} instead${kept ? `: that keeps ${kept}${closed.length ? ` (${closed.length === 1 ? "it closes" : "they close"} ${closed.join(" and ")})` : ""}` : `: that also replaces${added}`}, and the file balances with every block where it was.`;
 	}
-	return `${what}. The file would no longer balance (it was balanced before), so nothing was written.${narrower || " No range of the file fits this new_text with every block kept whole, so none is suggested: every line in start_line..end_line is replaced, so pick the range whose first and last lines your new_text starts and ends with, or change new_text to open and close the same blocks as those lines."}`;
+	return `${what}. The file would no longer balance (it was balanced before), so nothing was written.${narrower || strayStart(lines, newText, start, end) || " No range of the file fits this new_text with every block kept whole, so none is suggested: every line in start_line..end_line is replaced, so pick the range whose first and last lines your new_text starts and ends with, or change new_text to open and close the same blocks as those lines."}`;
+}
+
+/** The first lines of a new_text that close blocks opened above them, when the rest stands on its own: they belong to code
+ *  before the range. nemotron adv-focus-r38 sent the same 44 lines five times, the first ten the end of another loop, and
+ *  was told only that three `}` were too many. */
+function strayStart(lines: readonly string[], newText: string, start: number, end: number): string {
+	const nl = newText.split("\n");
+	let depth = 0, cut = 0;
+	nl.forEach((l, i) => { for (const c of blankForCount(l)) { if (c === "{") depth++; else if (c === "}" && --depth < 0) { depth = 0; cut = i + 1; } } });
+	// `} else {` closes one block and opens another; what is cut has to end outside both.
+	while (cut < nl.length && !nl[cut]!.trim()) cut++;
+	const rest = nl.slice(cut).join("\n");
+	const b = bracketBalance(rest);
+	if (!cut || !rest.trim() || b.brace || b.paren || b.square || b.openStrings) return "";
+	const left = nl.slice(0, cut).filter((l) => l.trim());
+	const fit = rangeFor(lines, rest, start, end, true);
+	const from = nl[cut]!.trim().slice(0, 80);
+	return ` The first ${left.length === 1 ? "line" : `${left.length} lines`} of your new_text, \`${left[0]!.trim().slice(0, 60)}\`${left.length > 1 ? ` to \`${left.at(-1)!.trim().slice(0, 60)}\`` : ""}, close${left.length === 1 ? "s" : ""} blocks that ${start === end ? `line ${start} does` : `lines ${start}-${end} do`} not open: leave ${left.length === 1 ? "it" : "them"} out. The rest, from \`${from}\` on, opens and closes its own blocks${fit ? ` and fits lines ${fit.s}-${fit.e}: send it with start_line ${fit.s} and end_line ${fit.e}` : ": send only that"}.`;
 }
 
 /** A bracket string reduced to what it leaves unmatched: the closes of blocks opened before it and the opens it leaves
@@ -683,7 +917,7 @@ function unmatched(lines: readonly string[], firstIndent?: number): { closes: nu
  *  range new_text's own first and last non-blank lines anchor, wider than the range sent or not (r31: 95-109, holding
  *  the method's own `}`). Else the widest fitting range inside the one sent (r19, r24: the `}` lines the range
  *  swallowed). Else undefined: no suggestion. */
-export function rangeFor(lines: readonly string[], newText: string, start: number, end: number): { s: number; e: number } | undefined {
+export function rangeFor(lines: readonly string[], newText: string, start: number, end: number, anchoredOnly = false): { s: number; e: number } | undefined {
 	const nl = newText.split("\n");
 	const first = nl.find((l) => l.trim())?.trim();
 	const last = [...nl].reverse().find((l) => l.trim())?.trim();
@@ -707,8 +941,14 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 		if (bare(nl) === bare(lines.slice(s - 1, e))) return false;
 		// Nor one that keeps, just above it, the declaration new_text writes again (adv-focus-r4 T21: "start_line 261").
 		if (lines.slice(start - 1, Math.max(start, s) - 1).some((l) => { const n = declares(l); return !!n && newNames.has(n); })) return false;
+		// Nor one that keeps the line new_text's first line is the changed form of.
+		if (s > start && lines.slice(start - 1, s - 1).some((l) => keepsMost(l.trim(), first)) && !keepsMost(lines[s - 1]!.trim(), first)) return false;
 		const inside = new Set(lines.slice(s - 1, e).map((l) => l.trim()));
 		const outside = new Set([...lines.slice(0, s - 1), ...lines.slice(e)].map((l) => l.trim()));
+		// The line right beside the range is the one new_text ends or begins with: replace_lines refuses that as a second copy
+		// (nemotron adv-focus-r31 T16-T17: the range the harness gave was refused when the model sent it).
+		const edge = (a: string | undefined, b: string) => !!a && a.trim().length >= 12 && a.trim() === b && !inside.has(b);
+		if (edge(lines[s - 2], first) || edge(lines[e], last)) return false;
 		return nl.filter((l) => { const t = l.trim(); return t.length >= 8 && /\w/.test(t) && !inside.has(t) && outside.has(t); }).length < 2;
 	};
 	const anchored: Array<{ s: number; e: number }> = [];
@@ -720,13 +960,37 @@ export function rangeFor(lines: readonly string[], newText: string, start: numbe
 	}
 	// Two anchored ranges mean new_text's own lines do not say which: neither is offered.
 	if (anchored.length === 1) return anchored[0];
-	if (anchored.length > 1) return undefined;
+	if (anchoredOnly || anchored.length > 1) return undefined;
 	for (let width = end - start; width >= 1; width--) {
 		for (let s = end - width + 1; s >= start; s--) {
 			if (fits(s, s + width - 1)) return { s, e: s + width - 1 };
 		}
 	}
 	return undefined;
+}
+
+/** Where the file already has new_text, word for word, in or right beside the range: there is nothing to change. */
+export function alreadyThere(lines: readonly string[], replacement: readonly string[], start: number, end: number): { from: number; to: number } | undefined {
+	const want = replacement.map((l) => l.trim()).filter(Boolean);
+	if (!want.length || want.join("").length < 12) return undefined;
+	for (let s = Math.max(1, start - 2); s <= Math.min(lines.length, end + 2); s++) {
+		if (lines[s - 1]!.trim() !== want[0]) continue;
+		let at = s - 1;
+		let k = 0;
+		while (at < lines.length && k < want.length) {
+			const t = lines[at]!.trim();
+			if (t && t !== want[k]) break;
+			if (t) k++;
+			at++;
+		}
+		if (k === want.length) return { from: s, to: at };
+	}
+	return undefined;
+}
+
+/** The refusal for it. */
+export function alreadyThereMessage(file: string, at: { from: number; to: number }): string {
+	return `Nothing was written: ${at.from === at.to ? `line ${at.from}` : `lines ${at.from}-${at.to}`} of ${file} already read${at.from === at.to ? "s" : ""} exactly like your new_text, so there is nothing to change there.`;
 }
 
 const DECLARES = /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+[\w<>[\], .?]+\s+(\w+)\s*\(/;
@@ -752,7 +1016,7 @@ export function meantRange(file: string, lines: readonly string[], replacement: 
 	// The brackets can add up and the text still be in the wrong place: a method declared inside a method.
 	const inBody = !!name && blocksAt(lines, start).at(-1)?.type === false;
 	const broken = inBody || off(result(start, end, replacement));
-	const members = broken ? newMembers(lines, replacement, start, end) : undefined;
+	const members = (broken ? newMembers(lines, replacement, start, end) : undefined) ?? (broken || blocksAt(lines, start).at(-1)?.type === false ? ownMethod(lines, replacement, start, end) : undefined);
 	if (members) return members;
 	if (broken && name && !off(replacement) && own >= 0 && declaredName(lines[start - 1 + own]!) === name) {
 		let depth = 0;
@@ -872,6 +1136,36 @@ function newMembers(lines: readonly string[], replacement: readonly string[], st
 	};
 }
 
+/** A new_text that is one whole method the file declares elsewhere, sent for lines in the middle of another one: only that
+ *  method can be meant, since the file cannot hold it twice and has no place for it there (nemotron adv-focus-r41 T36: the
+ *  corrected helper of lines 319-333 sent for 103-112, inside a test). Undefined when the file has two of that name, or the
+ *  parameters are others. */
+function ownMethod(lines: readonly string[], replacement: readonly string[], start: number, end: number): { start: number; end: number; replacement: string[]; why: string } | undefined {
+	const names = wholeMembers(replacement.join("\n"));
+	const at = firstCode(replacement);
+	const named = names?.length === 1 ? new RegExp(`^\\s*(?!return\\b|new\\b|else\\b|throw\\b)[\\w<>[\\], .?]*[\\w>\\]]\\s+${names[0]}\\s*\\([^;]*$`) : undefined;
+	if (!names || !named || at < 0 || !named.test(blankForCount(replacement[at]!))) return undefined;
+	const first = firstCode(lines.slice(start - 1, end));
+	if (first >= 0 && declaredName(lines[start - 1 + first]!)) return undefined;
+	const places = lines.flatMap((l, i) => (named.test(blankForCount(l)) ? [i + 1] : []));
+	const params = (l: string) => /\(([^)]*)\)/.exec(blankForCount(l))?.[1]?.replace(/\s+/g, " ").trim();
+	const from = places[0];
+	if (places.length !== 1 || !from || (from >= start && from <= end) || params(lines[from - 1]!) !== params(replacement[at]!)) return undefined;
+	let depth = 0;
+	let close = 0;
+	for (let i = from - 1; i < lines.length && !close; i++) for (const c of blankForCount(lines[i]!)) {
+		if (c === "{") depth++;
+		else if (c === "}" && --depth === 0) { close = i + 1; break; }
+	}
+	// The range sent lies inside that method: a part of it, which the other rules read.
+	if (!close || (start <= close && end >= from)) return undefined;
+	const pad = /^\s*/.exec(lines[from - 1]!)![0];
+	// The comment above it goes with it when new_text brings its own.
+	let top = from;
+	if (at > 0 && replacement.slice(0, at).some((l) => /^\s*(?:\/\/|\/?\*)/.test(l))) while (top > 1 && /^\s*(?:\/\*\*|\*)/.test(lines[top - 2]!)) top--;
+	return { start: top, end: close, replacement: replacement.map((l, i) => (i === 0 && /^\S/.test(l) ? pad + l : l)), why: `your new_text is the whole of \`${names[0]}\`, which is at lines ${top}-${close}, so those were replaced; lines ${start}-${end} are inside another method and stay as they were` };
+}
+
 /** The range new_text's own first and last lines stand on, near the one sent. The start is the line new_text begins
  *  with, or declares again with other parameters; the end is the line it ends with, or the end sent. Lines taken in
  *  besides must be in new_text, and code left out must not be, so nothing is lost or written twice (nemotron
@@ -883,8 +1177,13 @@ function snapRange(lines: readonly string[], replacement: readonly string[], sta
 	if (!first || !last || text.length < 2) return undefined;
 	const code = (l: string) => /\w/.test(l);
 	const name = declaredName(replacement.find((l) => l.trim())!);
-	const starts = lines.flatMap((l, i) => i + 1 >= start - 3 && i + 1 <= end && (code(first) && l.trim() === first || !!name && declaredName(l) === name) ? [i + 1] : []);
+	let starts = lines.flatMap((l, i) => i + 1 >= start - 3 && i + 1 <= end && (code(first) && l.trim() === first || !!name && declaredName(l) === name) ? [i + 1] : []);
 	const held = new Set(text);
+	// The line the edit changes is the first one: the one line near by that new_text's first line keeps almost whole.
+	if (!starts.length && code(first)) {
+		const near = lines.flatMap((l, i) => (i + 1 >= start - 3 && i + 1 <= end && keepsMost(l.trim(), first) ? [i + 1] : []));
+		if (near.length === 1) { starts = near; held.add(lines[near[0]! - 1]!.trim()); }
+	}
 	const found: Array<{ start: number; end: number; moved: number }> = [];
 	for (const s of starts) for (let e = Math.max(s, start); e <= Math.min(lines.length, end + 3); e++) {
 		const ends = lines[e - 1]!.trim() === last && (code(last) || e >= end);
@@ -897,6 +1196,12 @@ function snapRange(lines: readonly string[], replacement: readonly string[], sta
 	}
 	found.sort((a, b) => a.moved - b.moved);
 	return found.length && found[1]?.moved !== found[0]!.moved ? { start: found[0]!.start, end: found[0]!.end } : undefined;
+}
+
+/** `now` is `was` with something put in, taken out or changed at one place, and at least four fifths of the shorter one kept. */
+function keepsMost(was: string, now: string): boolean {
+	const n = Math.min(was.length, now.length);
+	return n >= 12 && was !== now && lineLikeness(was, now) * Math.max(was.length, now.length) >= n * 0.8;
 }
 
 /** How many lines at the start of new_text are the lines just above the range, or at its end the lines just below it: two

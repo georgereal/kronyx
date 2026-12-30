@@ -18,12 +18,24 @@ interface Samples {
 	fix?: { line: string; fixed: string };
 }
 const MAIN = "package t;\npublic class Main {\n    public static void main(String[] args) {\n        System.out.println(args.length);\n    }\n}\n";
+const PY = "import sys\n\ndef main():\n    print(len(sys.argv))\n\nif __name__ == \"__main__\":\n    main()\n";
+const TS = "const args: string[] = process.argv.slice(2);\nconsole.log(args.length);\n";
 const SAMPLES: Record<string, Samples> = {
 	java: {
 		program: { path: "src/main/java/t/Main.java", source: MAIN, command: 'mvn -q compile && java -cp "target/classes:$(cat target/cp.txt)" t.Main a.csv', name: "Main" },
 		broken: { source: MAIN.replace("args.length);", "args.length)"), line: 4 },
 		tests: { path: "src/test/java/t/MainTest.java", source: "class MainTest {\n    @Test\n    void printsCount() { }\n    void helper() { }\n}\n", names: ["printsCount"] },
 		fix: { line: 's.replaceAll("\\[x\\]", "");', fixed: 's.replaceAll("\\\\[x\\\\]", "");' },
+	},
+	python: {
+		program: { path: "main.py", source: PY, command: "python3 main.py a.csv", name: "main" },
+		broken: { source: PY.replace("main():", "main()"), line: 3 },
+		tests: { path: "tests/test_main.py", source: "class MainTest(unittest.TestCase):\n    def test_counts(self):\n        pass\n    def helper(self):\n        pass\n", names: ["test_counts"] },
+	},
+	node: {
+		program: { path: "src/cli.ts", source: TS, command: "npm run build --silent && node dist/cli.js a.csv", name: "cli" },
+		broken: { source: TS.replace("length);", "length;"), line: 2 },
+		tests: { path: "src/cli.test.ts", source: 'test("counts the rows", () => {});\nfunction helper() {}\n', names: ["counts the rows"] },
 	},
 };
 

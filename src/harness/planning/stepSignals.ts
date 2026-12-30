@@ -84,13 +84,21 @@ function fileMentions(text: string): string[] {
  *  in the same proposed plan. This is what makes "in ExcelReader.read()" useful
  *  without turning library types such as XSSFWorkbook into invented repo files. */
 function classTargetFile(text: string, planContext: string): string | undefined {
+	const found: Array<{ file: string; changed: boolean; onlyNamed: boolean }> = [];
 	for (const candidate of text.matchAll(/\b([A-Z][A-Za-z0-9_]{2,})(?:\.[A-Za-z_$][\w$]*\s*\(|\b)/g)) {
 		const name = candidate[1]!;
+		const lead = text.slice(0, candidate.index);
 		const file = new RegExp(`(?<![\\w./-])([\\w./-]*${escapeRegExp(name)}\\.(?:${SOURCE_EXT_PATTERN}))(?![\\w-])`, "i").exec(planContext)?.[1];
-		if (file) return file;
+		if (file) found.push({ file, changed: CHANGES_IT.test(lead), onlyNamed: ONLY_NAMED.test(lead) });
 	}
-	return undefined;
+	// The file the step changes, before one it only mentions: "`COL` already exists in Config … Modify Report.main" is about
+	// Report (nemotron adv-focus-r44 T3: Next asked for Config, whole).
+	const named = found.filter((f) => !f.onlyNamed);
+	return (named.find((f) => f.changed) ?? named[0])?.file;
 }
+
+const CHANGES_IT = /\b(?:implement|edit|modify|update|change|rewrite|fix|extend|refactor)\s+(?:the\s+)?(?:class\s+|method\s+)?[`"']?$/i;
+const ONLY_NAMED = /\b(?:(?:exists?|existing|already|defined|declared|found|as)\s+(?:in|on|by)|use|uses|using|reuse|reuses|reusing|calls?|calling|from|via|with|like|see|new|existing)\s+(?:the\s+)?(?:existing\s+)?(?:class\s+)?[`"']?$/i;
 
 /** A step saying only "add/update tests" can still resolve when the evidence
  *  context contains exactly one plausible test file. Multiple candidates mean

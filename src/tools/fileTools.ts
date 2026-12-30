@@ -1,3 +1,4 @@
+import { editCapture, editHash, recordEditBase } from "./editCapture";
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import * as fsSync from "node:fs";
@@ -9,9 +10,12 @@ import { shellWriteTargets } from "../harness/core/canonical";
 import { syntaxFactsFor } from "../harness/tools/syntaxFacts";
 import { sameNameFiles } from "../harness/tools/pathFacts";
 import { isRunSummaryFact } from "../agent/taskGuard";
-import { braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, keepClosingBrace, meantRange, repeatedEdge, wholeLineEdit, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, mostSimilarRegion, repairContext, replacementFor } from "./matching";
-import { languageOf, type Language, type SyntaxCheck } from "../languages";
-import { settleEdit } from "./settleEdit";
+import { alreadyThere, alreadyThereMessage, indentedLike, rangeFor, braceOnlyEdit, bracketDamage, checkCutAtQuote, identicalEditMessage, keepClosingBrace, meantRange, repeatedEdge, wholeLineEdit, findMatches, labelledNewTexts, lineNumberAt, lineRangeDamage, missingReplacement, nearMatch, mostSimilarRegion, repairContext, replacementFor } from "./matching";
+import { explainFailure, languageOf, type Language, type SyntaxCheck } from "../languages";
+import { testSummary } from "../languages/testSummary";
+import { skipsDir } from "./buildDirs";
+import { editsFromText, elidedMessage } from "./callForm";
+import { settleEdit, damageOf, readsFine, sameProgram } from "./settleEdit";
 import { confirmJvmPass, purgeIdeStubClasses } from "./staleBuild";
 import { SILENT_HINT_MARK, withStderrRestored, discardsStderr } from "./discardedOutput";
 import { CHAIN_STOPPED_MARK, chainStoppedBeforeVerification, FILTER_HID_OUTCOME_NOTE, isVerificationCommand, NOT_RUN_MARK, PROGRAM_FAILED_MARK, programFailedAfterBuild } from "../harness/tools/verification";
@@ -151,6 +155,9 @@ export function noteShownLines(root: string, rel: string, from: number, to: numb
 	noteView(viewsFor(root), rel.replace(/\\/g, "/").replace(/^\.\//, ""), text, from, to);
 }
 
+/** A write call that came without the file's text. */
+export const NO_CONTENT = "Nothing was written: the call has no `content`. Send the file's whole text in `content`, or change part of it with edit_file.";
+
 export function createFileTools(options: FileToolOptions): AgentTool<any, string>[] {
 	const guard = new WorkspaceGuard(options.root);
 	const ignoreIndex = localIgnoreIndex(guard.root);
@@ -235,11 +242,14 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		const parse = language && options.syntax?.(language);
 		return !parse || (await parse([text]))?.[0]?.count === 0;
 	};
+	const parserFor = (rel: string) => { const l = languageOf(rel); return l && options.syntax?.(l); };
 	const settle = async (rel: string, before: string, after: string): Promise<{ text: string; notes: string[] }> => {
 		const language = languageOf(rel);
 		const parse = language && options.syntax?.(language);
-		if (!parse) return { text: after, notes: [] };
+		const same = sameProgram(rel, before, after);
+		if (!parse) return { text: after, notes: same ? [same] : [] };
 		const s = await settleEdit(rel, before, after, parse);
+		if (same && !s.refusal) s.notes.push(same);
 		const times = heldBack.get(rel) ?? 0;
 		if (!s.refusal || times >= 2) {
 			heldBack.delete(rel);
@@ -329,12 +339,19 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 		async execute(input) {
 			const abs = guard.resolve(input.path);
 			assertWritable(abs);
+			// Older write calls stand in the history with their text left out, and models send that shape back (nemotron
+			// adv-focus-r22, r23: five calls with `elided` and no content, each answered with a TypeError).
+			if (typeof input.content !== "string") {
+				throw new Error(NO_CONTENT);
+			}
 			// A write that reproduces the file as it is changes nothing: refuse it and say so, so the model
 			// does not believe a rewrite happened (the same payload-level check task_replace applies).
 			const current = await fs.readFile(abs, "utf8").catch(() => undefined);
 			if (current !== undefined && normalizeEol(current) === normalizeEol(input.content)) {
 				throw new Error(`Nothing was written: ${guard.relative(abs)} already has exactly this content (${countLines(input.content)} lines). Change the content, or move on.`);
 			}
+			const elided = current === undefined ? undefined : elidedMessage("content", input.content, current);
+			if (elided) throw new Error(`Nothing was written: ${elided}`);
 			const existed = await writeText(abs, input.content);
 			// The model authored every line, so it knows every line number of the file as written.
 			const written = fileLines(normalizeEol(input.content));
@@ -364,6 +381,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			assertWritable(abs);
 			const rel = guard.relative(abs);
 			const original = await readText(abs);
+			await recordEditBase(guard.relative(abs), original, ignoreIndex, async () => guard.relative(await fs.realpath(abs)));
 			const eol = original.includes("\r\n") ? "\r\n" : "\n";
 			const text = normalizeEol(original);
 			const lines = fileLines(text);
@@ -373,6 +391,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				throw new Error(`replace_lines needs whole line numbers with 1 <= start_line <= end_line (got ${input.start_line}-${input.end_line}).`);
 			if (end > lines.length) throw new Error(`${rel} has ${lines.length} lines; end_line ${end} is past the end. Use append_file to add lines at the end.`);
 			if (typeof input.new_text !== "string") throw new Error("replace_lines needs new_text: the replacement lines (\"\" deletes them).");
+			const expected = editCapture.getStore()?.expectedHash;
+			if (expected && editHash(original) !== expected) throw new Error(`Nothing was written: ${rel} changed since the refused edit. Read the current file before editing again.`);
 			const view = views.get(rel);
 			const reason = !view
 				? `you have not been shown ${rel} yet`
@@ -392,21 +412,48 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const raw = input.new_text === "" ? [] : normalizeEol(input.new_text).replace(/\n$/, "").split("\n");
 			const prefixed = raw.length > 0 && raw.every((l) => /^\s*\d+\| ?/.test(l) || l.trim() === "");
 			let replacement = prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw;
-			const braces = braceOnlyEdit(rel, lines, replacement, start, end);
+			const elided = elidedMessage("new_text", replacement.join("\n"), lines.slice(start - 1, end).join("\n"));
+			if (elided) throw new Error(`Nothing was written: ${elided}`);
+			replacement = indentedLike(rel, lines.slice(start - 1, end), replacement);
+			let braces = braceOnlyEdit(rel, lines, replacement, start, end);
 			const asked = end;
 			if (braces) { end = braces.end; replacement = braces.replacement; }
-			const meant = braces ? undefined : meantRange(rel, lines, replacement, start, end);
+			let meant = braces ? undefined : meantRange(rel, lines, replacement, start, end);
+			const eof = (ls: readonly string[]) => ls.join("\n") + (text.endsWith("\n") || ls.length === 0 ? "\n" : "");
+			const withLines = (from: number, to: number, put: readonly string[]) => eof([...lines.slice(0, from - 1), ...put, ...lines.slice(to)]);
+			const corrected = braces ?? meant;
+			if (corrected) {
+				// Corrected by counting brackets: the parser has the last word on which of the two the file can take.
+				const read = await readsFine(text, [withLines(start, asked, raw), braces ? withLines(start, end, replacement) : withLines(meant!.start, meant!.end, meant!.replacement)], parserFor(rel));
+				if (read && read[0]!.fine && !read[1]!.fine) {
+					end = asked;
+					replacement = indentedLike(rel, lines.slice(start - 1, end), prefixed ? raw.map((l) => l.replace(/^\s*\d+\| ?/, "")) : raw);
+					braces = undefined;
+					meant = undefined;
+				}
+			}
 			if (meant) ({ start, end, replacement } = meant);
-			const next = [...lines.slice(0, start - 1), ...replacement, ...lines.slice(end)];
-			let out = next.join("\n") + (text.endsWith("\n") || next.length === 0 ? "\n" : "");
+			let copied = "";
+			const copy = repeatedEdgeLine(lines, replacement, start, end);
+			if (copy && replacement.filter((l) => l.trim()).length > 1) {
+				const i = copy.where === "first" ? replacement.findIndex((l) => l.trim()) : replacement.map((l) => !!l.trim()).lastIndexOf(true);
+				const without = [...replacement.slice(0, i), ...replacement.slice(i + 1)];
+				if ((await readsFine(text, [withLines(start, end, without)], parserFor(rel)))?.[0]!.fine) {
+					replacement = without;
+					copied = ` Your new_text ${copy.where === "first" ? "began" : "ended"} with line ${copy.at} (\`${copy.line.trim().slice(0, 120)}\`), just outside the range, so it was not written a second time.`;
+				}
+			}
+			let out = withLines(start, end, replacement);
 			if (out === text) throw new Error(`Nothing was written: replacing lines ${start}-${end} of ${rel} with this text leaves the file exactly as it is. Change the lines, or move on.`);
 			// New text that begins or ends with a line already just outside the range puts that line in the file twice; the
 			// brackets still balance, so the bracket check passes it (nemotron adv-pkg-r40 T24/T27). Refused with the line.
 			const dupe = repeatedEdgeLine(lines, replacement, start, end);
 			if (dupe) {
+				const held = replacement.filter((l) => l.trim()).length === 1 ? alreadyThere(lines, replacement, start, end) : undefined;
 				const from = Math.max(1, start - 3);
 				const to = Math.min(lines.length, end + 3);
 				noteView(views, rel, text, from, to);
+				if (held) throw new Error(`${alreadyThereMessage(rel, held)} Lines ${from}-${to} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
 				throw new Error(`Nothing was written: new_text ${dupe.where === "first" ? "begins" : "ends"} with \`${dupe.line.trim()}\`, which is already line ${dupe.at} of ${rel}, just ${dupe.where === "first" ? "above" : "below"} lines ${start}-${end}. The file would hold it twice. Remove that line from new_text, or start the range at line ${dupe.at}${dupe.where === "first" ? "" : " / end it at that line"} if you mean to replace it. Lines ${from}-${to} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
 			}
 			const edge = repeatedEdge(lines, replacement, start, end);
@@ -417,12 +464,18 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				const above = edge.where === "above";
 				throw new Error(`Nothing was written: new_text ${above ? "begins" : "ends"} with lines ${edge.from}-${edge.to} of ${rel}, just ${above ? "above" : "below"} lines ${start}-${end}, so the file would hold them twice. To replace them too, ${above ? `start the range at line ${edge.from}` : `end the range at line ${edge.to}`}; to keep them, leave them out of new_text. Every line in the range goes unless new_text has it.\n${numberedRegion(rel, lines, from, to)}`);
 			}
-			const damage = lineRangeDamage(rel, text, out, lines.slice(start - 1, end).join("\n"), replacement.join("\n"), start, end);
-			if (damage) {
+			const damage = await damageOf(rel, text, out, parserFor(rel), (trial) => lineRangeDamage(rel, text, out, lines.slice(start - 1, end).join("\n"), replacement.join("\n"), start, end, trial));
+			if (damage?.refusal) {
+				// Only a unique match on both boundary lines permits reuse. A
+				// best-effort bracket suggestion alone is insufficient.
+				if (!braces && !meant && !prefixed && damage.refusal.includes("Send the same new_text")) {
+					const fit = rangeFor(lines, replacement.join("\n"), start, end, true);
+					if (fit && shownCovers(view!.shown, fit.s, fit.e)) editCapture.getStore()?.suggest?.(fit.s, fit.e);
+				}
 				const from = Math.max(1, start - 3);
 				const to = Math.min(lines.length, end + 3);
 				noteView(views, rel, text, from, to);
-				throw new Error(`${damage} Lines ${from}-${to} of ${rel} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
+				throw new Error(`${damage.refusal} Lines ${from}-${to} of ${rel} as they are now:\n${numberedRegion(rel, lines, from, to)}`);
 			}
 			const settled = await settle(rel, text, out);
 			out = settled.text;
@@ -430,7 +483,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const lastNew = start + Math.max(replacement.length, 1) - 1;
 			const dropped = droppedStatements(lines.slice(start - 1, end), replacement);
 			return withCurrentContent(
-				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${braces ? ` Your new_text was only \`}\` lines, one count off: the harness took lines ${start}-${end} out${end > asked ? ` (line ${end} closes the block line ${start} opens)` : ""} and kept the \`}\` the blocks around them need.` : ""}${meant ? ` The harness corrected the range: ${meant.why}.` : ""}${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
+				`Replaced lines ${start}-${end} of ${rel} with ${replacement.length} line(s).${braces ? ` Your new_text was only \`}\` lines, one count off: the harness took lines ${start}-${end} out${end > asked ? ` (line ${end} closes the block line ${start} opens)` : ""} and kept the \`}\` the blocks around them need.` : ""}${meant ? ` The harness corrected the range: ${meant.why}.` : ""}${copied}${dropped}${settled.notes.map((n) => `\n${n}`).join("")}`,
 				rel,
 				out,
 				start,
@@ -518,6 +571,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const abs = guard.resolve(input.path);
 			assertWritable(abs);
 			const original = await readText(abs);
+			await recordEditBase(guard.relative(abs), original, ignoreIndex, async () => guard.relative(await fs.realpath(abs)));
 			const eol = original.includes("\r\n") ? "\r\n" : "\n";
 			let text = normalizeEol(original);
 			const report: string[] = [];
@@ -542,6 +596,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 				}
 			}
 
+			if (!input.edits.length) throw new Error("Nothing was changed: `edits` is empty. Send at least one entry with old_text (copied from the file) and new_text.");
 			const skipped: string[] = [];
 			const editedLines: number[] = [];
 			for (const [index, edit] of input.edits.entries()) {
@@ -559,6 +614,8 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 						throw new Error(
 							`${label}: old_text is empty or missing (received keys: ${Object.keys(edit).join(", ") || "none"}) — pass the exact text to replace as old_text and its replacement as new_text. To add text without replacing, use insert_lines or append_file.`,
 						);
+					const elided = elidedMessage("new_text", newText, oldText);
+					if (elided) throw new Error(`${label}: ${elided}`);
 					if (oldText === newText) throw new Error(identicalEdit(label, guard.relative(abs), text, oldText));
 					let matches = findMatches(text, oldText);
 					let repairNote = "";
@@ -570,6 +627,14 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 							matches = findMatches(text, oldText);
 							repairNote = ` ${repaired.note}`;
 						}
+					}
+					const near = matches.length === 0 ? nearMatch(text, oldText, newText) : undefined;
+					// Lines an earlier edit of this call has just written are not what this one was written for.
+					if (near && normalizeEol(original).includes(text.slice(near.start, near.end)) && (await readsFine(text, [text.slice(0, near.start) + near.newText + text.slice(near.end)], parserFor(guard.relative(abs))))?.[0]!.fine) {
+						matches = [{ start: near.start, end: near.end, strategy: "exact" }];
+						oldText = text.slice(near.start, near.end);
+						newText = near.newText;
+						repairNote = ` ${near.note}`;
 					}
 					if (matches.length === 0) throw new Error(noMatchMessage(label, guard.relative(abs), text, oldText, newText));
 					if (matches.length > 1 && !edit.replace_all) {
@@ -609,25 +674,30 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			}
 			// All-or-nothing preserved for the total miss — including the single-edit
 			// case, whose failure surface is byte-identical to before.
-			if (report.length === 0) throw new Error(skipped.join("\n"));
-			let damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(input.edits));
+			if (report.length === 0) throw new Error(editFailures(skipped, false));
+			const edited = text;
+			let damage = await damageOf(guard.relative(abs), normalizeEol(original), edited, parserFor(guard.relative(abs)), (trial) => bracketDamage(guard.relative(abs), normalizeEol(original), edited, labelledNewTexts(input.edits), trial));
 			const only = input.edits.length === 1 ? input.edits[0] : undefined;
-			const kept = damage && only ? keepClosingBrace(guard.relative(abs), normalizeEol(original), text, normalizeEol(only.old_text ?? ""), normalizeEol(only.new_text ?? "")) : undefined;
+			const kept = damage?.refusal && only ? keepClosingBrace(guard.relative(abs), normalizeEol(original), text, normalizeEol(only.old_text ?? ""), normalizeEol(only.new_text ?? "")) : undefined;
 			// Only where the parser agrees: a brace in the wrong place balances too.
 			if (kept !== undefined && (await parses(guard.relative(abs), kept))) {
 				text = kept;
 				damage = undefined;
 				report[0] += " Your old_text ended with a `}` line that your new_text left out, and the block it closes is still open without it: the harness kept that line.";
 			}
-			if (damage) throw new Error(damage);
+			if (damage?.refusal) throw new Error(damage.refusal);
+			if (damage?.text !== undefined) {
+				text = damage.text;
+				report.push(damage.note);
+			}
 
 			const settled = await settle(guard.relative(abs), normalizeEol(original), text);
 			text = settled.text;
 			await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			const syntax = [...settled.notes, ...syntaxFactsFor(guard.relative(abs), text)];
-			const tail = (skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
+			const tail = (skipped.length ? `\n${editFailures(skipped, true)}\nRe-issue only the edits that were not applied, copying old_text from the current text below.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
 			return withCurrentContent(
-				`Edited ${guard.relative(abs)}: applied ${report.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
+				`Edited ${guard.relative(abs)}: applied ${editedLines.length} of ${input.edits.length} edits.\n${report.join("\n")}${tail}`,
 				guard.relative(abs),
 				text,
 				Math.min(...editedLines),
@@ -724,7 +794,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const entries: string[] = [];
 			let truncated = false;
 			if (!(await fs.stat(abs).catch(() => undefined))) return `${guard.relative(abs)} does not exist — nothing to list.`;
-			for await (const entry of walk(abs, input.recursive ?? false)) {
+			for await (const entry of walk(abs, input.recursive ?? false, guard.root)) {
 				if (entries.length >= limit) {
 					truncated = true;
 					break;
@@ -779,7 +849,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const rootStat = await fs.stat(abs).catch(() => undefined);
 			const source: AsyncIterable<{ path: string; dir: boolean }> | { path: string; dir: boolean }[] = rootStat?.isFile()
 				? [{ path: abs, dir: false }]
-				: walk(abs, true);
+				: walk(abs, true, guard.root);
 			const index = await ignoreIndex();
 			for await (const entry of source) {
 				if (entry.dir) continue;
@@ -920,6 +990,7 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 			const shell = process.platform === "win32" ? undefined : "/bin/bash";
 			const script = shell ? `set -o pipefail; ${input.command}` : input.command;
 			const signal = (ctx as { signal?: AbortSignal } | undefined)?.signal;
+			const started = Date.now();
 			return new Promise((resolve, reject) => {
 				// Direct spawn (no wrapper shell) + detached: the child leads its own
 				// process group, so stop kills the whole tree (npm → node-gyp →
@@ -973,26 +1044,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					let text = clampCmdOut(out.trim());
 					text = appendRedirectOutputs(text, plan.redirects, options.root);
 					if (purged.length) text = `[harness: removed ${purged.length} IDE-compiled class file(s) with baked-in compile errors before building (${purged.slice(0, 3).join(", ")}${purged.length > 3 ? ", …" : ""}) — the build below reflects current sources]\n${text}`;
-					// Maven/Gradle test failures hide the actionable content in report
-					// files — stdout ends with "refer to target/surefire-reports" and a
-					// weak model cannot fix tests it cannot see (measured: solar's
-					// endgame stall, run 03-55). Append the failure details directly.
-					if (code !== 0 && /\bmvnw?\b/.test(input.command) && /\b(test|verify|install|package)\b/.test(input.command) && text.includes("surefire-reports")) {
-						try {
-							const dir = path.join(options.root, "target", "surefire-reports");
-							const details: string[] = [];
-							for (const f of fsSync.readdirSync(dir).filter((f2) => f2.endsWith(".txt")).slice(0, 8)) {
-								const body = fsSync.readFileSync(path.join(dir, f), "utf8");
-								if (!/FAILURE|ERROR/.test(body)) continue;
-								const lines = body.split("\n");
-								const head = lines.find((l) => /Tests run:/.test(l)) ?? "";
-								const failedTests = lines.filter((l) => /<<< (FAILURE|ERROR)!/.test(l)).map((l) => l.trim()).slice(0, 6);
-								const assertion = lines.find((l) => /AssertionError|ComparisonFailure|expected/.test(l)) ?? "";
-								details.push(`${f}: ${head.trim()}${failedTests.length ? ` — ${failedTests.join("; ")}` : ""}${assertion ? ` — ${assertion.trim().slice(0, 300)}` : ""}`);
-							}
-							if (details.length) text = `${text}\n\nFailed test details (from surefire-reports):\n${details.join("\n")}`.slice(0, 8000);
-						} catch { /* no reports dir — output unchanged */ }
-					}
+					// The failing tests in one form whatever the runner, from its report files where the output leaves the
+					// messages out (Gradle, `mvn -q`): a model cannot fix tests it cannot see.
+					if (isVerificationCommand(input.command)) text = testSummary(text, { root: options.root, since: started });
 					if (stopped) {
 						// Interruption is not a failure the model should react to — the run
 						// is ending. Say what happened honestly and briefly.
@@ -1035,6 +1089,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					if (stoppedAt) text = `${text}\n(${CHAIN_STOPPED_MARK} (${stoppedAt} failed), so this result says nothing about the build. Fix that command, or run the build on its own.)`;
 					const program = code !== 0 && !stoppedAt ? programFailedAfterBuild(input.command, text) : undefined;
 					if (program) text = `${text}\n(${PROGRAM_FAILED_MARK} (${program}, exit ${code ?? 1}). The output above is that program's own, not a compile error: the code compiles. Compare it with what the request says the program should print or exit with.)`;
+					// The command itself was wrong (a phase, an option, a class name): nothing was built or run, and that says why.
+					const usage = code !== 0 && !stoppedAt && !program ? explainFailure(text, "command") : undefined;
+					if (usage) text = `${text}\n(${usage})`;
 					if (code !== 0) reject(new Error(`exit ${code ?? 1}\n${text}`));
 					else resolve(`exit 0\n${text}`);
 				});
@@ -1142,7 +1199,9 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 							if (!oldText.trim()) throw new Error(`Edit ${index + 1}: old_text is empty — pass the exact text to replace.`);
 							const noReplacement = missingReplacement(`Edit ${index + 1}`, e as Record<string, unknown>, oldText);
 							if (noReplacement) throw new Error(noReplacement);
-							if (oldText === newText) throw new Error(identicalEdit(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
+							const elided = elidedMessage("new_text", newText, oldText);
+					if (elided) throw new Error(`Edit ${index + 1}: ${elided}`);
+					if (oldText === newText) throw new Error(identicalEdit(`Edit ${index + 1}`, guard.relative(abs), text, oldText));
 							let matches = findMatches(text, oldText);
 							let repairNote = "";
 							if (matches.length === 0) {
@@ -1167,15 +1226,22 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 							skipped.push(`Edit ${index + 1} NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 						}
 					}
-					if (report.length === 0) throw new Error(skipped.join("\n"));
-					const damage = bracketDamage(guard.relative(abs), normalizeEol(original), text, labelledNewTexts(edits));
-					if (damage) throw new Error(damage);
+					if (report.length === 0) throw new Error(editFailures(skipped, false));
+					const edited = text;
+					const damage = await damageOf(guard.relative(abs), normalizeEol(original), edited, parserFor(guard.relative(abs)), (trial) => bracketDamage(guard.relative(abs), normalizeEol(original), edited, labelledNewTexts(edits), trial));
+					if (damage?.refusal) throw new Error(damage.refusal);
+					if (damage?.text !== undefined) {
+						text = damage.text;
+						report.push(damage.note);
+					}
+					const settled = await settle(guard.relative(abs), normalizeEol(original), text);
+					text = settled.text;
 					assertWritable(abs);
 					await writeText(abs, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
-					const syntax = syntaxFactsFor(guard.relative(abs), text);
-					const tail = (skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
+					const syntax = [...settled.notes, ...syntaxFactsFor(guard.relative(abs), text)];
+					const tail = (skipped.length ? `\n${editFailures(skipped, true)}\nRe-issue only the edits that were not applied, copying old_text from the current text below.` : "") + (syntax.length ? `\n${syntax.join("\n")}` : "");
 					return withCurrentContent(
-						`Edited ${guard.relative(abs)}: applied ${report.length} of ${edits.length} edits.\n${report.join("\n")}${tail}`,
+						`Edited ${guard.relative(abs)}: applied ${editedLines.length} of ${edits.length} edits.\n${report.join("\n")}${tail}`,
 						guard.relative(abs),
 						text,
 						Math.min(...editedLines),
@@ -1285,15 +1351,23 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 								skipped.push(`edits[${i}] NOT applied: ${err instanceof Error ? err.message : String(err)}`);
 							}
 						}
-						if (report.length === 0) throw new Error(`the file is unchanged (no edits written). ${skipped.join("\n")}`);
-						const damage = bracketDamage(guard.relative(abs), before, text, labelledNewTexts(editsRaw, (i) => `edits[${i}]`));
-						if (damage) throw new Error(damage);
+						if (report.length === 0) throw new Error(`the file is unchanged (no edits written). ${editFailures(skipped, false)}`);
+						const edited = text;
+						let fixedNote = "";
+						const damage = await damageOf(guard.relative(abs), before, edited, parserFor(guard.relative(abs)), (trial) => bracketDamage(guard.relative(abs), before, edited, labelledNewTexts(editsRaw, (i) => `edits[${i}]`), trial));
+						if (damage?.refusal) throw new Error(damage.refusal);
+						if (damage?.text !== undefined) {
+							text = damage.text;
+							fixedNote = ` ${damage.note}`;
+						}
+						const settled = await settle(guard.relative(abs), before, text);
+						text = settled.text;
 						assertWritable(abs);
 						await snapshot();
 						await writeText(abs, text);
-						const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
+						const tail = skipped.length ? `\n${editFailures(skipped, true)}\nRe-issue only the edits that were not applied, copying old_text from the current text below.` : "";
 						return withCurrentContent(
-							`Edited ${guard.relative(abs)} — applied ${report.length} of ${editsRaw.length} replacement(s) in sequence.${tail}`,
+							`Edited ${guard.relative(abs)} — applied ${report.length} of ${editsRaw.length} replacement(s) in sequence.${fixedNote}${tail}`,
 							guard.relative(abs),
 							text,
 							Math.min(...editedLines),
@@ -1330,9 +1404,13 @@ export function createFileTools(options: FileToolOptions): AgentTool<any, string
 					const match = matches[0];
 					const cutNote = checkCutAtQuote(text, matches.slice(0, 1), oldText, newText, "str_replace");
 					const replacement = replacementFor(match, text.slice(match.start, match.end), oldText, newText);
-					const next = text.slice(0, match.start) + replacement + text.slice(match.end);
-					const damage = bracketDamage(guard.relative(abs), text, next, [{ label: "str_replace", newText, oldText }]);
-					if (damage) throw new Error(damage);
+					let next = text.slice(0, match.start) + replacement + text.slice(match.end);
+					const damage = await damageOf(guard.relative(abs), text, next, parserFor(guard.relative(abs)), (trial) => bracketDamage(guard.relative(abs), text, next, [{ label: "str_replace", newText, oldText }], trial));
+					if (damage?.refusal) throw new Error(damage.refusal);
+					if (damage?.text !== undefined) {
+						next = damage.text;
+						repairNote += ` ${damage.note}`;
+					}
 					assertWritable(abs);
 					await snapshot();
 					await writeText(abs, next);
@@ -1685,6 +1763,19 @@ export function ambiguousMessage(label: string, oldText: string, count: number):
 	return `${label}: old_text ${JSON.stringify(oldText.trim())} matches ${count} places, so it cannot name one. To change or delete one line, use replace_lines with its line number (start_line = end_line = N; new_text "" deletes it), or include the line above it in old_text.`;
 }
 
+// Failed siblings may quote different intermediate revisions. Successful batches
+// already echo the settled file. Unchanged batches need just one full copy.
+function editFailures(messages: string[], hasFinalEcho: boolean): string {
+	let included = hasFinalEcho;
+	return messages.map(message => {
+		const start = message.indexOf(" The current content of ");
+		if (start < 0 || !message.endsWith("\n>>>")) return message;
+		if (included) return message.slice(0, start);
+		included = true;
+		return message;
+	}).join("\n");
+}
+
 export function noMatchMessage(label: string, file: string, text: string, oldText: string, newText?: string): string {
 	// An edit whose replacement is already in the file was made before (r14 T9 re-sent T7's applied edit):
 	// say so, instead of offering a near match the model then copies into the same edit again.
@@ -1738,8 +1829,9 @@ export function parseEditsArgument(value: unknown): EditsParse {
 	if (!/^[[{]/.test(text)) {
 		return { ok: false, reason: `edits is plain text, not JSON (it starts with ${JSON.stringify(text.slice(0, 40))}). ${SHAPE} For a whole-file change use write_file.` };
 	}
-	const parsed = salvageJson(text) ?? salvageJson(repairInteriorQuotes(text));
-	if (parsed === undefined) return { ok: false, reason: `edits looks like JSON but cannot be parsed; check quotes and escapes inside the strings. ${SHAPE}` };
+	// Read by its field names, never closed for the model: a text cut off in new_text would delete what it left out.
+	const parsed = ((): unknown => { try { return JSON.parse(text); } catch { return editsFromText(text); } })();
+	if (parsed === undefined) return { ok: false, reason: `edits is text that cannot be read: a text in it does not end, or its quotes are not escaped. Nothing was changed. ${SHAPE}` };
 	if (Array.isArray(parsed)) return checkEditEntries(parsed, SHAPE);
 	if (parsed && typeof parsed === "object") {
 		const inner = (parsed as { edits?: unknown }).edits;
@@ -1756,15 +1848,15 @@ function checkEditEntries(list: unknown[], shape: string): EditsParse {
 	return { ok: true, edits: list };
 }
 
-async function* walk(dir: string, recursive: boolean): AsyncGenerator<{ path: string; dir: boolean }> {
+async function* walk(dir: string, recursive: boolean, root: string): AsyncGenerator<{ path: string; dir: boolean }> {
 	const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => undefined);
 	if (!entries) return; // missing folder: callers report it as a normal answer, not a failure
 	entries.sort((a, b) => a.name.localeCompare(b.name));
 	for (const entry of entries) {
-		if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) continue;
+		if (entry.isDirectory() && skipsDir(IGNORED_DIRS, entry.name, dir, root)) continue;
 		const full = path.join(dir, entry.name);
 		yield { path: full, dir: entry.isDirectory() };
-		if (recursive && entry.isDirectory()) yield* walk(full, true);
+		if (recursive && entry.isDirectory()) yield* walk(full, true, root);
 	}
 }
 

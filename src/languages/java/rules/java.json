@@ -1,0 +1,805 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "The `java` command and the exceptions of the JDK.",
+	"frame": {
+		"at": "(?m)^\\s*at\\s+(?:[\\w.-]+//?)?(?<name>[\\w$.]+\\.[\\w$<>]+)\\((?<path>[\\w$]+\\.java):(?<line>\\d+)\\)",
+		"skip": "^(?:java|javax|jdk|sun|org\\.apache|org\\.junit|org\\.springframework|com\\.sun)\\."
+	},
+	"command": [
+		{
+			"when": "Could not find or load main class (\\S+)",
+			"say": [
+				{
+					"if": {
+						"1": "\\."
+					},
+					"say": "No class {1|code} is on the class path. Check that it was compiled ({#classes}), that `-cp` names that folder, and that the package and name are written as in the source."
+				},
+				{
+					"say": "`java` found no class {1|code}. A class in a package is started by its full name, `package.{1}`, and `-cp` has to name the folder it was compiled into."
+				}
+			]
+		},
+		{
+			"when": "Main method not found in class ([\\w.$]+)",
+			"say": "{1|code} has no `public static void main(String[] args)`. Start the class that has it, or add it there."
+		},
+		{
+			"when": "no non-private zero argument constructor found in class ([\\w.$]+)",
+			"say": "The `main` of {1|code} is not `static`, so Java tries to make an object first and cannot. Declare it `public static void main(String[] args)`."
+		},
+		{
+			"when": "Unable to access jarfile (\\S+)",
+			"say": "There is no file {1|code} from where the command runs. Build it first ({#jar}), and check its name in {#jars}; without a jar, start the class with `java -cp <classes> …`, the classes being in {#classes}."
+		},
+		{
+			"when": "no main manifest attribute, in (\\S+)",
+			"say": "{1|code} does not say which class to start. Run `java -cp {1} package.Class`, or have the build put `Main-Class` in its manifest."
+		},
+		{
+			"when": "Unable to parse command line options: Unrecognized option: (\\S+)",
+			"say": "{1|code} is no option of this command. Correct it; the program's own options go after the class name."
+		},
+		{
+			"when": "Unrecognized option: (\\S+)",
+			"say": [
+				{
+					"if": {
+						"msg": "Could not create the Java Virtual Machine"
+					},
+					"say": "{1|code} is no option of this command. Correct it; the program's own options go after the class name."
+				}
+			]
+		}
+	],
+	"failure": [
+		{
+			"when": "(?m)because the return value of \"(.*\\bMap\\.get\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} found nothing under that key. Look it up with `getOrDefault(key, …)`, or test for null before using it; if the key should be there, compare how it is written when it is put in and when it is looked up."
+		},
+		{
+			"when": "(?m)because the return value of \"(.*System\\.get(?:env|Property)\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} gives null when that name is not set. Give it a default."
+		},
+		{
+			"when": "(?m)because the return value of \"(.*\\.readLine\\(\\).*)\" is null\\s*$",
+			"say": "{1|short|code} gives null at the end of the input. End the loop there: `while ((line = reader.readLine()) != null)`.",
+			"example": "Cannot invoke \"String.trim()\" because the return value of \"java.io.BufferedReader.readLine()\" is null"
+		},
+		{
+			"when": "(?m)because the return value of \"(.*getResource(?:AsStream)?\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} found no such file on the class path. It has to be in src/main/resources (src/test/resources for a test), and the name begins with `/` when it is not beside the class.",
+			"example": "Cannot invoke \"java.io.InputStream.read()\" because the return value of \"java.lang.Class.getResourceAsStream(String)\" is null"
+		},
+		{
+			"when": "(?m)because the return value of \"(.*(?:Row\\.getCell|Sheet\\.getRow)\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} gives null for a cell or row that was never filled in. Test for null before using it.",
+			"example": "Cannot invoke \"org.apache.poi.ss.usermodel.Cell.getCellType()\" because the return value of \"org.apache.poi.ss.usermodel.Row.getCell(int)\" is null"
+		},
+		{
+			"when": "(?m)because the return value of \"(.*\\.list(?:Files)?\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} gives null when the path is no folder. Check the path.",
+			"example": "Cannot read the array length because the return value of \"java.io.File.listFiles()\" is null"
+		},
+		{
+			"when": "(?m)because the return value of \"(.*\\.(?:poll|peek)\\w*\\(.*)\" is null\\s*$",
+			"say": "{1|short|code} gives null when nothing is left. Test for that, or use `isEmpty()` first.",
+			"example": "Cannot invoke \"String.length()\" because the return value of \"java.util.Queue.poll()\" is null"
+		},
+		{
+			"when": "(?m)because the return value of \"(.*.*)\" is null\\s*$",
+			"say": "{1|short|code} returned null. Test the result before using it, or correct what makes that method return nothing here.",
+			"example": "Cannot invoke \"String.length()\" because the return value of \"com.x.Rows.name()\" is null"
+		},
+		{
+			"when": "(?m)because \"<(?:local|parameter)\\d+>\" is null\\s*$",
+			"say": "A local variable or parameter on that line is null: it was set to null, or got it from a method that found nothing."
+		},
+		{
+			"when": "(?m)because \"((.*)\\[.*\\])\" is null\\s*$",
+			"say": "{1|code} was never filled: a new array of objects holds only null. Fill {2|code} before reading it, or skip empty places."
+		},
+		{
+			"when": "(?m)because \"this\\.(\\w+)\" is null\\s*$",
+			"say": "The field {1|code} has no value yet. Set it in the constructor or where it is declared (in a test, in the `@BeforeEach` method or by `@Mock` with its extension); a local variable of the same name does not set the field."
+		},
+		{
+			"when": "(?m)because \"(.*)\" is null\\s*$",
+			"say": "{1|code} is null when it is used here. Find where it gets its value: it was never set on this path, or a method that found nothing gave it."
+		},
+		{
+			"when": "(?m)because .+ is null\\s*$",
+			"say": "A value is null where an object is needed.",
+			"example": "because this value is null"
+		},
+		{
+			"name": "NullPointer",
+			"when": "^([\\w .]{1,60})(?:\\n|$)",
+			"say": "`requireNonNull` refused a null and says {1|code}. The call in the project's first line of the trace has to give it a value."
+		},
+		{
+			"name": "NullPointer",
+			"when": "^$",
+			"say": "A null was given to something that takes none: `List.of`, `Map.of`, `Set.of`, a `TreeMap` key and `Objects.requireNonNull` all refuse it. The first line of the project in the trace shows which call; leave the null out or replace it."
+		},
+		{
+			"name": "StringIndexOutOfBounds",
+			"when": "(?:Range \\[|begin )(-?\\d+), (?:end )?(-?\\d+)\\)?.*?length (\\d+)",
+			"use": "substring"
+		},
+		{
+			"name": "StringIndexOutOfBounds",
+			"when": "[Ii]ndex -?\\d+(?: out of bounds for length |, length:? ?)0\\b",
+			"say": "`charAt` was asked of an empty text. Test `isEmpty()` first.",
+			"example": "Index 0 out of bounds for length 0"
+		},
+		{
+			"name": "IndexOutOfBounds",
+			"when": "No group (\\d+)",
+			"say": "The pattern has no group {1}. Groups are counted by their opening `(`, beginning at 1; `(?:` does not count."
+		},
+		{
+			"when": "[Ii]ndex (-?\\d+)(?: out of bounds for length |, length:? ?)0\\b",
+			"say": "Position {1} was asked of something empty. Test for that first, or find why nothing was put in.",
+			"example": "Index 0 out of bounds for length 0"
+		},
+		{
+			"when": "[Ii]ndex 1(?: out of bounds for length |, length:? ?)1\\b",
+			"say": "Positions run from 0 to 0, and 1 is one past the last. There is a single part: if it comes from a `split`, the separator was not found in this text.",
+			"example": "Index 1 out of bounds for length 1"
+		},
+		{
+			"when": "[Ii]ndex (\\d+)(?: out of bounds for length |, length:? ?)\\1\\b",
+			"say": "Positions run from 0 to {1|less1}, and {1} is one past the last. If a loop counts up to it, it has to stop at `<` the length and not at `<=`; if this is one part of a line, the line has fewer parts than the code expects: test the length first.",
+			"example": "Index 5 out of bounds for length 3"
+		},
+		{
+			"when": "[Ii]ndex (-\\d+)(?: out of bounds for length |, length:? ?)\\d",
+			"say": "Position {1} does not exist. A search such as `indexOf` gives -1 when it finds nothing: test for that before using its result.",
+			"example": "Index -1 out of bounds for length 3"
+		},
+		{
+			"when": "[Ii]ndex (\\d+)(?: out of bounds for length |, length:? ?)(\\d+)",
+			"say": "Positions run from 0 to {2|less1}, and {1} was asked for. If the parts come from a `split` or a line of input, this one has only {2}: test the length before reading it.",
+			"example": "Index 5 out of bounds for length 3"
+		},
+		{
+			"name": "Arithmetic",
+			"when": "by zero",
+			"say": "A whole number was divided by 0. Test the divisor first: it is most often the size of an empty list or a count of nothing."
+		},
+		{
+			"name": "Arithmetic",
+			"when": "(integer|long) overflow",
+			"say": [
+				{
+					"if": {
+						"1": "^long$"
+					},
+					"say": "The number does not fit in a `long`: use `BigInteger`."
+				},
+				{
+					"say": "The number does not fit in an `int`: keep it in a `long`, or use `BigInteger`."
+				}
+			]
+		},
+		{
+			"name": "Arithmetic",
+			"when": "Non-terminating decimal expansion",
+			"say": "The division has no end (such as 1/3), and `BigDecimal` does not round on its own. Say how: `a.divide(b, 2, RoundingMode.HALF_UP)`."
+		},
+		{
+			"name": "ArrayStore",
+			"when": "([\\w.]+)",
+			"say": "{1|short|An} was put into an array made for another type. Declare the array with the type it is to hold."
+		},
+		{
+			"name": "ClassCast",
+			"when": "class (\\S+) cannot be cast to class java\\.lang\\.Comparable",
+			"say": "Objects of {1|short|code} have no order of their own. Give the sorted set, map or sort a `Comparator`, or have the class implement `Comparable`."
+		},
+		{
+			"name": "ClassCast",
+			"when": "class (\\S+) cannot be cast to class (\\S+)",
+			"say": [
+				{
+					"if": {
+						"1": "String$",
+						"2": "Integer$"
+					},
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. A text becomes a number by `Integer.parseInt`, not by a cast."
+				},
+				{
+					"if": {
+						"1": "String$",
+						"2": "Long$"
+					},
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. A text becomes a number by `Long.parseLong`, not by a cast."
+				},
+				{
+					"if": {
+						"1": "String$",
+						"2": "Double$"
+					},
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. A text becomes a number by `Double.parseDouble`, not by a cast."
+				},
+				{
+					"if": {
+						"1": "(?:Integer|Long|Double)$",
+						"2": "Integer$"
+					},
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. Go through `((Number) value).intValue()`."
+				},
+				{
+					"if": {
+						"1": "(?:Integer|Long|Double)$",
+						"2": "(?:Integer|Long|Double)$"
+					},
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. Go through `((Number) value).{2|short|lower}Value()`."
+				},
+				{
+					"say": "The value is {1|short|an}, and the code treats it as {2|short|an}. Test with `instanceof` first, or keep the values in a collection declared for their real type."
+				}
+			]
+		},
+		{
+			"name": "NoClassDefFound",
+			"when": "Could not initialize class (\\S+)",
+			"say": "{1|short|code} failed to load the first time it was used, in one of its static fields or its static block. That first failure stands higher in the output: correct that one.",
+			"example": "Could not initialize class com.x.Rows"
+		},
+		{
+			"when": "(?:NoClassDefFoundError|ClassNotFoundException): ((?:org|com|net|io)[/.][\\w/.$]+)",
+			"say": "The class {1|dots|code} was there when the code was compiled and is not when it runs: the class path lacks its library. Run it with the dependencies on `-cp`, not only {#classes}; if it is the project's own class, check its package and that it was compiled.",
+			"example": "java.lang.NoClassDefFoundError: org/apache/poi/ss/usermodel/Workbook"
+		},
+		{
+			"name": "NoClassDefFound",
+			"when": "([\\w/.$]+)",
+			"say": "The class {1|dots|code} was there when the code was compiled and is not when it runs: the class path lacks its library. Run it with the dependencies on `-cp`, not only {#classes}; if it is the project's own class, check its package and that it was compiled."
+		},
+		{
+			"name": "ClassNotFound",
+			"when": "([\\w.$]+)",
+			"say": "No class {1|code} is on the class path. Check the package and the name; if a library has it, put that library on `-cp`."
+		},
+		{
+			"name": "CloneNotSupported",
+			"when": "(\\S+)",
+			"say": "{1|short|code} calls `clone()` and does not implement `Cloneable`. Better: write a constructor that copies the fields."
+		},
+		{
+			"name": "IllegalArgument",
+			"when": "(?m)No enum constant ([\\w.$]+)\\.([^.\\s]*)$",
+			"say": "{1|short|code} has no value named exactly {2|code}. `valueOf` takes the name as it is written in the enum: bring the text to that form first (`toUpperCase(Locale.ROOT)`, `trim()`), or handle an unknown one."
+		},
+		{
+			"name": "IllegalArgument",
+			"when": "Comparison method violates its general contract",
+			"say": "The comparator contradicts itself: for two values it says both come first, or it never gives 0 for equal ones. Do not write `a < b ? -1 : 1` or subtract; build it from `Integer.compare`, `Comparator.comparing(…)` and `thenComparing(…)`."
+		},
+		{
+			"name": "IllegalArgument",
+			"when": "Illegal (?:initial )?[Cc]apacity: (-?\\d+)",
+			"say": "A collection was made for {1} entries. The number is worked out wrong; leave it out, it is only a hint."
+		},
+		{
+			"name": "IllegalMonitorState",
+			"say": "`wait`, `notify` and `unlock` may only be called by the thread that holds the lock. Put the call inside `synchronized (sameObject) { … }`, or `unlock()` only after `lock()`."
+		},
+		{
+			"name": "IllegalState",
+			"when": "stream has already been operated upon or closed",
+			"say": "A stream can be gone through once. Make a new one from the collection for the second use, or keep the result in a list."
+		},
+		{
+			"name": "IllegalState",
+			"when": "Duplicate key (.*?) \\(attempted merging values (.*?) and (.*?)\\)",
+			"say": "`Collectors.toMap` met the key {1|code} twice, with {2|code} and {3|code}. Say which one stays with a third argument: `(first, second) -> first`; or use `groupingBy` to keep both."
+		},
+		{
+			"name": "IllegalState",
+			"when": "No match (?:found|available)",
+			"say": "`group()` was asked before anything matched. Call `matches()` or `find()` first and read the groups only when it gave true."
+		},
+		{
+			"name": "IllegalState",
+			"when": "Scanner closed",
+			"say": "This Scanner was closed before. Closing a Scanner on `System.in` closes `System.in` for the whole program: keep a single one."
+		},
+		{
+			"name": "IllegalState",
+			"say": [
+				{
+					"if": {
+						"msg": "[^]"
+					},
+					"say": ""
+				},
+				{
+					"say": "An iterator's `remove()` was called without a `next()` before it, or twice for one."
+				}
+			]
+		},
+		{
+			"name": "NegativeArraySize",
+			"when": "(-\\d+)",
+			"say": "An array of {1} places was asked for. The size is worked out wrong, often as a length minus something from an empty list."
+		},
+		{
+			"name": "NoSuchField",
+			"say": "There is no field {msg|line|code} that reflection can see. `getField` finds public fields only; `getDeclaredField` finds the class's own."
+		},
+		{
+			"name": "NoSuchMethod",
+			"when": "'([^']+)'",
+			"say": "The compiled class has no method {1|short|code}, though the code was compiled against one: two versions are mixed. Build again from clean ({#clean}); if it is a library's method, {#file} brings in two versions of it."
+		},
+		{
+			"name": "NoSuchMethod",
+			"when": "([\\w.$]+)\\.(\\w+|<init>)\\((.*?)\\)",
+			"say": [
+				{
+					"if": {
+						"2": "^<init>$",
+						"3": "[^]"
+					},
+					"say": "{1|short|code} has no public constructor with the parameters {3|short|code} that reflection can find. Correct the name or the types."
+				},
+				{
+					"if": {
+						"2": "^<init>$"
+					},
+					"say": "{1|short|code} has no public constructor with no parameters that reflection can find. Correct the name or the types."
+				},
+				{
+					"if": {
+						"3": "[^]"
+					},
+					"say": "{1|short|code} has no public method `{2}` with the parameters {3|short|code} that reflection can find. Correct the name or the types."
+				},
+				{
+					"say": "{1|short|code} has no public method `{2}` with no parameters that reflection can find. Correct the name or the types."
+				}
+			]
+		},
+		{
+			"name": "OutOfMemory",
+			"when": "Requested array size exceeds VM limit",
+			"say": "One array larger than Java allows was asked for. The size is worked out wrong."
+		},
+		{
+			"name": "OutOfMemory",
+			"say": "The memory is used up. Look for a list that grows in a loop that never ends; otherwise read the input line by line and not as a whole.",
+			"example": "Java heap space"
+		},
+		{
+			"name": "StackOverflow",
+			"say": "A method calls itself without end. The lines that repeat in the trace are the ones: the case that stops it is missing or never reached. `toString`, `equals` or `hashCode` of two objects that hold each other do the same."
+		},
+		{
+			"name": "UnsatisfiedLink",
+			"say": "A native library is not on this machine. Use a Java library for the work."
+		},
+		{
+			"name": "UnsupportedClassVersion",
+			"when": "class file version (\\d+)[\\s\\S]*?up to (\\d+)",
+			"say": "The class was compiled for Java {1|release} and is run by Java {2|release}. Build and run with the same JDK, or set {#release} to {2|release}."
+		},
+		{
+			"name": "UnsupportedOperation",
+			"say": [
+				{
+					"if": {
+						"msg": "[^]"
+					},
+					"say": ""
+				},
+				{
+					"say": "This list or map cannot be changed: `List.of`, `Map.of`, `stream().toList()`, `Collections.unmodifiable…` give fixed ones, and `Arrays.asList` one whose length is fixed. Copy it where it is made: `new ArrayList<>(…)`."
+				}
+			]
+		},
+		{
+			"name": "InaccessibleObject",
+			"when": "make \\w+ (.+?) accessible",
+			"say": "Reflection may not open the JDK's own private parts. Use a public method in its place."
+		},
+		{
+			"name": "ExceptionInInitializer",
+			"say": "A static field or static block of the class failed. The cause named below it is what to correct.",
+			"example": "null"
+		},
+		{
+			"name": "Interrupted",
+			"say": "The thread was told to stop while it waited: something ended its executor or timed out. That is the cause to look for, not this line."
+		},
+		{
+			"name": "NumberFormat",
+			"when": "For input string: \"([^\"]*)\"",
+			"say": [
+				{
+					"if": {
+						"1": "^$"
+					},
+					"say": "An empty text was read as a number. Skip or report the empty value before parsing it."
+				},
+				{
+					"if": {
+						"1": "^\\s+[-+]?\\d+(?:\\.\\d+)?\\s*$|^[-+]?\\d+(?:\\.\\d+)?\\s+$"
+					},
+					"say": "{1|code} has blanks around the number, which `parseInt` does not take. `trim()` it first."
+				},
+				{
+					"if": {
+						"1": "^[-+]?\\d{10,}$"
+					},
+					"say": "{1|code} does not fit in an `int`. Read it with `Long.parseLong` into a `long`."
+				},
+				{
+					"if": {
+						"1": "^[-+]?\\d+\\.\\d+$"
+					},
+					"say": "{1|code} is a decimal number, which `parseInt` and `parseLong` do not take. Read it with `Double.parseDouble`."
+				},
+				{
+					"if": {
+						"1": "^[-+]?\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?$"
+					},
+					"say": "{1|code} has commas between its digits. Take them out before parsing."
+				},
+				{
+					"if": {
+						"1": "^[-+]?\\d+,\\d+$"
+					},
+					"say": "{1|code} is written with a decimal comma. Replace it by `.` before parsing."
+				}
+			]
+		},
+		{
+			"name": "NumberFormat",
+			"when": "For input string: \"([^\"]+)\"",
+			"say": [
+				{
+					"if": {
+						"1": "\\d"
+					},
+					"say": "{1|code} is not only a number: a unit, a sign or a name stands with it. If such a value is allowed, take the number out of it before parsing; if not, handle it as a bad value."
+				},
+				{
+					"say": "{1|code} is no number. Either the wrong part of the line was taken (a heading, another column), or the value is bad and has to be skipped or reported."
+				}
+			]
+		},
+		{
+			"name": "NumberFormat",
+			"when": "Cannot parse null string|^null$",
+			"say": "A null was read as a number: the value was never there. Test for it before parsing."
+		},
+		{
+			"name": "EOF",
+			"say": "The input ended before the read was complete. Fewer bytes are there than the code asks for: check the format, and stop at the end of the file."
+		},
+		{
+			"name": "FileNotFound",
+			"when": "(.+) \\(No such file or directory\\)",
+			"say": "There is no file {1|trim|code} where the program looks: a relative path begins at the folder the program is started in. Check the name and that folder; if a missing file is to be reported, test `Files.exists(path)` or catch this exception."
+		},
+		{
+			"name": "NoSuchFile",
+			"when": "(?m)^(.+)$",
+			"say": "There is no file {1|trim|code} where the program looks: a relative path begins at the folder the program is started in. Check the name and that folder; if a missing file is to be reported, test `Files.exists(path)` or catch this exception."
+		},
+		{
+			"name": "IO",
+			"when": "Cannot run program \"([^\"]+)\"(?: \\(in directory \"([^\"]+)\"\\))?",
+			"say": [
+				{
+					"if": {
+						"2": "[^]"
+					},
+					"say": "There is no program {1|code} to run from {2|code}, or that folder is missing. Name it by its path or one that is on this machine; `ProcessBuilder` takes the program and each argument as a separate text, not one line."
+				},
+				{
+					"say": "There is no program {1|code} to run. Name it by its path or one that is on this machine; `ProcessBuilder` takes the program and each argument as a separate text, not one line."
+				}
+			]
+		},
+		{
+			"name": "FileNotFound",
+			"when": "(.+) \\(Is a directory\\)",
+			"say": "{1|code} is a folder, and the code opens it as a file. Go through its files with `Files.list`, or give the path of a file."
+		},
+		{
+			"name": "FileNotFound",
+			"when": "(.+) \\(Permission denied\\)",
+			"say": "The program may not read or write {1|code}. Use a path inside the project.",
+			"example": "/etc/x.csv (Permission denied)"
+		},
+		{
+			"name": "IO",
+			"when": "^Is a directory",
+			"say": "The path is a folder, and the code reads it as a file. Go through its files with `Files.list`, or give the path of a file."
+		},
+		{
+			"name": "IO",
+			"when": "[Ss]tream closed",
+			"say": "The reader or stream was closed before this read. A `try (…)` closes it at its end, and closing one wrapped around another closes both: read inside the block."
+		},
+		{
+			"name": "IO",
+			"when": "Broken pipe",
+			"say": "The other program ended before it had read everything. Look at why it ended.",
+			"example": "Broken pipe"
+		},
+		{
+			"name": "NotSerializable",
+			"when": "([\\w.$]+)",
+			"say": "{1|short|code} does not implement `Serializable`, and an object that is written holds one. Implement it, or mark the field `transient`."
+		},
+		{
+			"name": "UnsupportedEncoding",
+			"when": "(\\S+)",
+			"say": "Java knows no character set {1|code}. Use `StandardCharsets.UTF_8`."
+		},
+		{
+			"name": "UnsupportedCharset",
+			"when": "(\\S+)",
+			"say": "Java knows no character set {1|code}. Use `StandardCharsets.UTF_8`."
+		},
+		{
+			"name": "MalformedInput",
+			"say": "The file is not UTF-8. Read it in the character set it was written in, such as `Files.readAllLines(path, StandardCharsets.ISO_8859_1)`; if it is no text file (an .xlsx, an image), it needs its own reader."
+		},
+		{
+			"name": "UnmappableCharacter",
+			"say": "The text has a character the chosen character set does not. Use `StandardCharsets.UTF_8`."
+		},
+		{
+			"name": "Bind",
+			"say": "Another program, or an earlier run of this one, already uses that port. Stop it, or use port 0, which takes a free one."
+		},
+		{
+			"name": "Connect",
+			"say": "Nothing answers at that address and port. Start the server first, or correct the address; a test should not need the network."
+		},
+		{
+			"name": "MalformedURL",
+			"when": "no protocol: (.*)",
+			"say": "{1|code} is a path and not a URL. Open it with `Path.of`, or put `https://` or `file:` in front."
+		},
+		{
+			"name": "MalformedURL",
+			"say": "The address is not a URL. It has to begin with `http://`, `https://` or `file:`.",
+			"example": "unknown protocol: rows"
+		},
+		{
+			"name": "URISyntax",
+			"when": "Illegal character .*?at index (\\d+)",
+			"say": "The address has a character at position {1} (counted from 0) that cannot stand there, most often a blank. Encode it (`URLEncoder`), or make a file's address with `path.toUri()`."
+		},
+		{
+			"name": "URISyntax",
+			"say": "The text is not a valid address. Encode its parts, or make a file's address with `path.toUri()`.",
+			"example": "Expected authority at index 7: http://"
+		},
+		{
+			"name": "SocketTimeout",
+			"say": "The other side did not answer in time. Check that it runs; a test should not need the network."
+		},
+		{
+			"name": "UnknownHost",
+			"when": "(\\S+)",
+			"say": "The name {1|code} was not found. It is written wrong, or there is no network here."
+		},
+		{
+			"name": "BufferOverflow",
+			"say": "More was put into the buffer than it holds. Make it larger, or write its content out and `clear()` it."
+		},
+		{
+			"name": "BufferUnderflow",
+			"say": "More was read from the buffer than is in it. Call `flip()` after filling it, and test `remaining()`."
+		},
+		{
+			"name": "AccessDenied",
+			"when": "(\\S+)",
+			"say": "The program may not use {1|code}. Use a path inside the project."
+		},
+		{
+			"name": "DirectoryNotEmpty",
+			"when": "(\\S+)",
+			"say": "{1|code} still holds files. Delete those first: `Files.walk` in reverse order."
+		},
+		{
+			"name": "FileAlreadyExists",
+			"when": "(\\S+)",
+			"say": "{1|code} is there already. For a folder use `Files.createDirectories`, which accepts that; for a copy or move add `StandardCopyOption.REPLACE_EXISTING`."
+		},
+		{
+			"name": "NotDirectory",
+			"when": "(\\S+)",
+			"say": "{1|code} is a file, and the code lists it as a folder."
+		},
+		{
+			"name": "FileSystem",
+			"when": "Too many open files",
+			"say": "Files are opened and never closed. Open each in `try (…)`."
+		},
+		{
+			"name": "FileSystem",
+			"say": "The file could not be used: {msg|line}",
+			"example": "/x: Not a directory"
+		},
+		{
+			"name": "InvalidPath",
+			"say": "The text holds a character a path cannot have. Print it: it is often a whole line, or a value with a line end left on it."
+		},
+		{
+			"name": "Parse",
+			"when": "Unparseable date: \"([^\"]*)\"",
+			"say": "The date {1|code} is not written in the pattern the code gives. Make the pattern fit it (`dd/MM/yyyy`, `yyyy-MM-dd`): `M` is the month and `m` the minute."
+		},
+		{
+			"name": "DateTimeParse",
+			"when": "Text '([^']*)' could not be parsed.*?at index (\\d+)",
+			"say": "The date {1|code} departs from the expected pattern at position {2} (counted from 0). Without a pattern Java wants `2024-02-01` or `2024-02-01T10:15:30`; otherwise give `DateTimeFormatter.ofPattern(…)` that fits: `M` is the month, `m` the minute, `H` the hour 0-23."
+		},
+		{
+			"name": "DateTimeParse",
+			"when": "Text '([^']*)' could not be parsed: (.*)",
+			"say": "The date {1|code} fits the pattern but makes no such value: {2}",
+			"example": "Text '2024-02-30' could not be parsed: Invalid date 'FEBRUARY 30'"
+		},
+		{
+			"name": "UnsupportedTemporalType",
+			"when": "Unsupported (?:field|unit): (\\w+)",
+			"say": "The value has no {1|code}: a `LocalDate` has no time and a `LocalTime` no date. Use `LocalDateTime`, or leave that part out of the pattern."
+		},
+		{
+			"name": "DateTime",
+			"when": "Invalid value for (\\w+) \\(valid values ([^)]*)\\): (\\S+)",
+			"say": "{3} is no {1|code}; it goes from {2}. Check the order of the values: year, month, day."
+		},
+		{
+			"name": "DateTime",
+			"when": "Unable to obtain (\\w+) from TemporalAccessor",
+			"say": "What was parsed does not hold enough for a {1|code}. Parse it into the type it has, and convert after that.",
+			"example": "Unable to obtain LocalTime from TemporalAccessor: 2026-01-01"
+		},
+		{
+			"name": "ConcurrentModification",
+			"say": "A list or map was changed while a `for` loop went through it. Use `removeIf(…)`, the iterator's own `remove()`, or collect the changes and make them after the loop."
+		},
+		{
+			"name": "DuplicateFormatFlags",
+			"say": "A sign stands twice after one `%` in the format ({msg|trim}). Write it once."
+		},
+		{
+			"name": "EmptyStack",
+			"say": "`pop` or `peek` was asked of an empty stack. Test `isEmpty()` first: there is a closing part without an opening one."
+		},
+		{
+			"name": "FormatFlagsConversionMismatch",
+			"when": "Conversion = (\\w), Flags = (.*)",
+			"say": "`%{2|trim}{1}` does not go together: `{2|trim}` cannot be used with `{1}`. For numbers with separators use `%,d` or `%,.2f`."
+		},
+		{
+			"name": "IllegalFormatConversion",
+			"when": "(\\w) != ([\\w.]+)",
+			"say": [
+				{
+					"if": {
+						"2": "(?:^|\\.)(?:Double|Float|BigDecimal)$"
+					},
+					"say": "The format has `%{1}` where the value is {2|short|an}, and Java does not convert it: `%.2f` prints it with two decimals, `%.0f` as a whole number, `%s` as it is."
+				},
+				{
+					"if": {
+						"2": "(?:^|\\.)(?:Integer|Long|Short|Byte|BigInteger)$"
+					},
+					"say": "The format has `%{1}` where the value is {2|short|an}, and Java does not convert it: `%d` prints it."
+				},
+				{
+					"say": "The format has `%{1}` where the value is {2|short|an}, and Java does not convert it: `%s` prints it."
+				}
+			]
+		},
+		{
+			"name": "IllegalFormatFlags",
+			"say": "Two signs after one `%` rule each other out: `-` puts the text on the left and `0` fills with zeros. Keep one."
+		},
+		{
+			"name": "IllegalFormatPrecision",
+			"when": "(\\d+)",
+			"say": "`.{1}` was given for a value without decimals. Use `%d` for a whole number, `%.{1}f` for a decimal one."
+		},
+		{
+			"name": "IllegalFormatWidth",
+			"say": "`%n` takes no width. Write it alone."
+		},
+		{
+			"name": "InputMismatch",
+			"say": "The next word of the input is not a number of the kind asked for. Test with `hasNextInt()`, or read it with `next()` and look at it."
+		},
+		{
+			"name": "MissingFormatArgument",
+			"when": "'([^']+)'",
+			"say": [
+				{
+					"if": {
+						"1": "^% "
+					},
+					"say": "A `%` stands in the format as plain text. Write it `%%`."
+				},
+				{
+					"say": "The format has more `%` places than there are values: nothing is left for `{1}`. Add the value, or take the place out; a real percent sign is `%%`."
+				}
+			]
+		},
+		{
+			"name": "MissingFormatWidth",
+			"when": "(\\S+)",
+			"say": "`{1}` needs a width after its sign, such as `%-10s`."
+		},
+		{
+			"name": "MissingResource",
+			"when": "base name ([\\w.]+)",
+			"say": "There is no `{1|slashes}.properties` in src/main/resources. Add it, or correct the name."
+		},
+		{
+			"name": "NoSuchElement",
+			"when": "No value present",
+			"say": "The `Optional` is empty: nothing was found. Use `orElse(…)`, or `ifPresent(…)`, in place of `get()`."
+		},
+		{
+			"name": "NoSuchElement",
+			"when": "No line found",
+			"say": "The input has no more lines. Test `hasNextLine()` before `nextLine()`."
+		},
+		{
+			"name": "NoSuchElement",
+			"say": "Something was taken from an empty collection, or past its last entry. Test `isEmpty()` or `hasNext()` first."
+		},
+		{
+			"name": "UnknownFormatConversion",
+			"when": "'(%?[^']*)'",
+			"say": [
+				{
+					"if": {
+						"1": "^%\\s|^%$"
+					},
+					"say": "A `%` stands in the format as plain text. Write it `%%`."
+				},
+				{
+					"say": "`{1}` is no place Java's format knows. Use `%s`, `%d` or `%.2f`; a real percent sign is `%%`."
+				}
+			]
+		},
+		{
+			"name": "Cancellation",
+			"say": "The task was cancelled before it had a result. Test `isCancelled()` before `get()`."
+		},
+		{
+			"name": "RejectedExecution",
+			"say": "The task was given to an executor that was already shut down. Call `shutdown()` after the last `submit`."
+		},
+		{
+			"name": "Timeout",
+			"say": "The result did not come in time. Look for a task that waits for something nobody does."
+		},
+		{
+			"name": "PatternSyntax",
+			"when": "Dangling meta character '(.)' near index",
+			"say": "`{1}` has a meaning of its own in a pattern. For the sign itself write `\\\\{1}`, or use `Pattern.quote(text)`."
+		},
+		{
+			"name": "PatternSyntax",
+			"when": "(.+?) near index (\\d+)",
+			"say": "The pattern is wrong at position {2}: {1|trim|lower}. `[`, `(`, `{` and `*` have a meaning of their own; for the sign itself write `\\\\` in front, or use `Pattern.quote(text)`."
+		},
+		{
+			"name": "Zip",
+			"say": "The file is no zip, and an .xlsx or .jar is one. The code opened a file of another kind, or one that was not written to its end."
+		}
+	]
+}

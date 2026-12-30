@@ -15,6 +15,7 @@
 
 import { readdir } from "node:fs/promises";
 import * as path from "node:path";
+import { skipsDir } from "../../tools/buildDirs";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", "target", "build", "dist", "out", ".kronyx", ".gradle", ".idea", ".venv", "__pycache__", ".next"]);
 const MAX_FILES = 5000;
@@ -53,7 +54,7 @@ export async function findSpecTestFiles(root: string): Promise<string[]> {
 			if (scanned >= MAX_FILES) return;
 			const abs = path.join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) await walk(abs);
+				if (!skipsDir(SKIP_DIRS, entry.name, dir, root) && !entry.name.startsWith(".")) await walk(abs);
 				continue;
 			}
 			scanned++;

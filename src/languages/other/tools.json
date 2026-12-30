@@ -1,0 +1,81 @@
+{
+	"$schema": "../rules.schema.json",
+	"about": "Build tools of languages without a module of their own: enough to know a check when one is run.",
+	"tools": [
+		{
+			"id": "cargo",
+			"name": "Cargo",
+			"files": [
+				"Cargo.toml"
+			],
+			"runners": [
+				{
+					"run": "cargo"
+				}
+			],
+			"programs": [
+				"cargo"
+			],
+			"test": "{run} test",
+			"always": [
+				{
+					"first": [
+						"test",
+						"check"
+					],
+					"why": "cargo test/check are inherently validating"
+				}
+			]
+		},
+		{
+			"id": "go",
+			"name": "Go",
+			"files": [
+				"go.mod"
+			],
+			"runners": [
+				{
+					"run": "go"
+				}
+			],
+			"programs": [
+				"go"
+			],
+			"test": "{run} test ./...",
+			"always": [
+				{
+					"first": [
+						"test"
+					],
+					"why": "go test is inherently validating"
+				}
+			],
+			"filter": "\\s-run[=\\s]\\s*(\"[^\"]+\"|'[^']+'|[^\\s;&|]+)"
+		},
+		{
+			"id": "cmake",
+			"name": "CMake",
+			"programs": [
+				"ctest",
+				"cmake"
+			],
+			"always": [
+				{
+					"program": "ctest",
+					"why": "ctest always executes tests"
+				}
+			]
+		},
+		{
+			"id": "others",
+			"name": "Other build tools",
+			"programs": [
+				"make",
+				"dotnet",
+				"composer",
+				"bundle",
+				"rake"
+			]
+		}
+	]
+}

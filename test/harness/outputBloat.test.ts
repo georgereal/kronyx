@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEvent, ToolSpec } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
-import { buildContext } from "../../src/harness/defaults/context";
+import { buildContext, SYSTEM_INSTRUCTIONS } from "../../src/harness/defaults/context";
+import { buildHarnessContextProjection } from "../../src/context/adapters/harnessProjection";
 import { initialState, reduce, type HarnessState } from "../../src/harness/core/projections";
 
 const tools: ToolSpec[] = [{ name: "read_file", description: "read", inputSchema: { type: "object" } }];
@@ -19,6 +20,9 @@ const longRun = async (reads: number, readChars: number) => {
 	}
 	return log;
 };
+
+/** The form history takes before a finished task, and everywhere once the request is nearly full. */
+const shortForm = (state: HarnessState) => buildHarnessContextProjection(state, tools, SYSTEM_INSTRUCTIONS, undefined, undefined, undefined, undefined, "recent");
 
 describe("output bloat: older results do not accumulate in later requests", () => {
 	it("25 large reads of unchanged files stay whole while the context has room", async () => {
@@ -61,16 +65,16 @@ describe("output bloat: older results do not accumulate in later requests", () =
 		const recovered = `ExcelReader.java (lines 1-80 of 80).\n${"y".repeat(4000)}`;
 		await log.append({ type: "user.input", text: "implement the change", runId: "r" } as never);
 		await turn("slice", "log_slice", { from: 10, to: 10 }, recovered);
-		let ctx = buildContext(stateFrom(await log.read()), tools);
+		let ctx = shortForm(stateFrom(await log.read()));
 		let slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
 		expect(slice?.kind === "tool" && slice.output).toContain("yyyy");
 		await turn("p0", "read_file", { path: "other0" }, "ok");
-		ctx = buildContext(stateFrom(await log.read()), tools);
+		ctx = shortForm(stateFrom(await log.read()));
 		slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
 		expect(slice?.kind === "tool" && slice.output).toMatch(/^\[tool result (compressed|elided)/);
 		// and it stays that way: a later turn does not change its form again
 		await turn("p1", "read_file", { path: "other1" }, "ok");
-		ctx = buildContext(stateFrom(await log.read()), tools);
+		ctx = shortForm(stateFrom(await log.read()));
 		const again = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
 		expect(again?.kind === "tool" && again.output).toMatch(/^\[tool result (compressed|elided)/);
 	});
@@ -86,7 +90,7 @@ describe("output bloat: older results do not accumulate in later requests", () =
 			await log.append({ type: "tool.requested", callId: `p${i}`, name: "read_file", input: { path: `p${i}` }, runId: "r" } as never);
 			await log.append({ type: "tool.finished", callId: `p${i}`, name: "read_file", ok: true, output: "ok", runId: "r" } as never);
 		}
-		const ctx = buildContext(stateFrom(await log.read()), tools);
+		const ctx = shortForm(stateFrom(await log.read()));
 		const slice = ctx.messages.find((m) => m.kind === "tool" && m.callId === "slice");
 		expect(slice?.kind === "tool" && slice.output.length).toBeLessThan(400);
 		expect(slice?.kind === "tool" && slice.output).toMatch(/^\[tool result (compressed|elided)/);

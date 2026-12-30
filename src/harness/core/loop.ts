@@ -18,6 +18,7 @@ import { failingAssertionSites } from "../tools/assertionSource";
 import { clearJvmClassOutputs } from "../../tools/staleBuild";
 import { noteShownLines } from "../../tools/fileTools";
 import { printSiteOf, renderSite } from "../tools/printSites";
+import { optionVariants, optionsAfterInputs, printedText } from "../tools/optionOrder";
 import { classifyCompileErrors, hasUnknownApiError, workspaceDeclarations, type WorkspaceDeclarations } from "../tools/compileErrorKind";
 import { isBehaviorFailure } from "../tools/failureKind";
 import {
@@ -60,7 +61,7 @@ import { lineStats } from "../../diff/hunks";
 import { snapshotHarnessExecutionState } from "../../context/adapters/harnessStateSnapshot";
 import { buildRunCloseout } from "../../context/compaction/taskCloseout";
 import { buildHarnessContextManifest, captureWireMessages } from "../../context/adapters/harnessManifest";
-import { allRequirementsMet, collectWorkingFiles, freshJavaFindings, valueTraceForCheck, failedEditMove, programRunsSpent, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, toolInputsByCallId, verificationTimeline, factsHeldBack, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
+import { allRequirementsMet, stuckBuild, STUCK_ATTEMPTS, STUCK_BUILD_ATTEMPTS, STUCK_BUILD_TURNS, STUCK_OUTPUT_TOKENS, planAnalysis, sharedMissing, collectWorkingFiles, knownFiles, freshJavaFindings, valueTraceForCheck, editRecovery, knownCause, failedEditRegion, fullFileBlocks, noOpEditFix, FULL_TURNS, isWriteToolCall, pathsOfInput, rangeWorkingCopy, shortCommand, testFilesIn, toolInputsByCallId, verificationTimeline, factsHeldBack, WORKING_COPY_PREFIX } from "../../context/adapters/harnessProjection";
 import { unfilteredCommand } from "../tools/commandText";
 import type { ExecutionStateStore } from "../../context/contracts/ports";
 import type { CheckpointProvider } from "./policies/checkpoint";
@@ -76,12 +77,15 @@ import { callIsReadOnly, READ_ONLY_TOOL_NAMES, SteeringRegistry } from "../defau
 import { CircuitBreakerRegistry, isEscapeCall, type CircuitBreakerMode } from "../defaults/circuitBreaker";
 import { applyRuleMode } from "../rules/applyMode";
 import { inferStepSignal, IMPLEMENTATION_ACTION, normalizeStepSignals, OPERATION_ACTION } from "../planning/stepSignals";
+import { repeatedOutput } from "./repeatedOutput";
+import { observe, currentObservation, independentVerdicts, type IndependentHost } from "../verification/independent";
 import { compilesTestSources, isVerificationCommand, verificationExitCanBeMasked, verificationFamily, verificationOutcomeHidden } from "../tools/verification";
 import { resolveStepPaths, workspaceFiles as listWorkspaceFiles } from "../tools/pathResolve";
 import { classesInCompileErrors, classpathIndex } from "../../languages/java/classpathFacts";
 import { missingClassOf, withDependencyClasspath } from "../../languages/java/runClasspath";
 import * as path from "node:path";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { ruleOffInArm } from "./arms";
 import { libraryContractFacts } from "../tools/contractFacts";
 import { missingPathFacts } from "../tools/pathFacts";
@@ -95,29 +99,37 @@ import { isTestSourcePath } from "../tools/verification";
 import { testFiles } from "../tools/formatContracts";
 import { betterRank, checkKey, describeRank, rankCheck, type CheckRank } from "../tools/progress";
 import { changesRun, checksStatus, currentFileHash, currentTextHash, extractRequirements, isSourceEditPath, namedChecks, provesPass, resolveProtected, stepConflict, type CheckRun, type ProtectedFile } from "../tools/requirements";
-import { hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
+import { conditionalExits, describeMessage, hasOwnCheck, checkRequirement, isBehaviorRequirement, judgeRequirement, lackedIn, readWorkspaceFile, runCheckOutcome, type CheckContext, type CheckStatus } from "../tools/completionChecks";
 import { completePlan, parsePlanText, planTextRequest, type PlanInput } from "../planning/planText";
-import { parseAnalysis, planProblems, planRequest, planReturned, withRunCommands } from "../planning/planRequest";
-import { collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, stepScore, testFileFor } from "../planning/planChecks";
+import { parseAnalysis, planProblems, planRequest, planReturned, SHARED_ASKED, SHARED_FROM, withRunCommands } from "../planning/planRequest";
+import { aboutRequirement, collapseGaps, dropUnfailable, planGaps, provesNothingNew, repairClassNames, repairPlan, splitPlan, stepScore, testFileFor } from "../planning/planChecks";
 import { exampleCommand, exampleRun } from "../tools/exampleRun";
 import { missingImportHint } from "../../languages/java/jdkImports";
-import { buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, testRunDied, type BuildError, type CodeFinding } from "../../languages";
-import { mainClass } from "../../languages/java/program";
+import { languageNamedIn, programName, type SourcePast, buildErrors, buildExcerpts, buildFacts, buildHintsIn, entryFile, languageOf, runProgramCommand, sourceName, testRunDied, type BuildError, type CodeFinding, programNameIn, programStartedBy } from "../../languages";
 import { leftoversIn, leftoversNote, stripWorkingOutInput, type Leftover } from "../tools/leftovers";
+import { fixedValueReason, fixedValues } from "../tools/fixedValues";
+import { inToolForm } from "../../tools/callForm";
+import { guessPath } from "../../tools/missingPath";
 import { restorePackageLine } from "../../languages/java/packageLine";
 import { failingProjectFile } from "../tools/failingFile";
 import { renderFinding } from "../../languages/findings";
 import { workspaceFiles } from "../tools/pathResolve";
-import { findRowDrop, gateHolds, javaClasspath, javaLiteral, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../../languages/java/rowDrop";
+import { findRowDrop, gateHolds, javaClasspath, javaLiteral, lostDecimals, methodProbeCommand, parseProbe, probeCommand, staticSignature } from "../../languages/java/rowDrop";
 import { sizeBytes } from "../tools/valueMismatch";
 
 import { paramCount, rememberSignatures, signatureChanges, signatureConflictText, testCallsOf } from "../../languages/java/signatureConflict";
 import { analyzeShell, isCheckCommand } from "../tools/shellPlan";
-import { detectProjectTestCommand } from "../tools/projectTest";
+import { compiledByProject, detectProjectTestCommand, runWithInput } from "../tools/projectTest";
 import { inferRunIntent, type RunIntent } from "../planning/taskIntent";
 import { defaultInput, gatherInitialFacts, runsWithoutArgs, protectedApiFacts, requestDataFiles, rowFormatSources, type InitialFacts } from "../tools/initialFacts";
 import { correctExpects, csvRows, parseSize, projectRowFormat, renderRow, xlsxRows, type DataRows, type RowFormat } from "../tools/outputFormat";
-import { expectedRun, programArgs, programRules, refusalWords, refusedExtension, skipsBlankRows, rowPrefixes, unprintedExpects, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
+import { resolveRangeRetry } from "../tools/retryRange";
+import { editCapture, editHash, type EditBase } from "../../tools/editCapture";
+import { fileInvocation, groundedCheck, literalSources } from "../verification/integrity";
+import { wrongClaims } from "../tools/dataClaims";
+import { cleanCommandOutput, limitOutput } from "../../context/ingest/commandOutput";
+import { failedTests } from "../../context/ingest/testFailures";
+import { expectedRun, programArgs, programRules, refusalWords, refusedExtension, requestProse, skipsBlankRows, rowPrefixes, unprintedExpects, unreadableValues, withoutInventedWording, statesData, type ExpectedRun, type ProgramRules } from "../tools/expectedOutput";
 import { acceptanceProblem, repairAcceptanceCommand,
 	applyLedgerEvent,
 	checkCreate,
@@ -158,7 +170,9 @@ import { acceptanceProblem, repairAcceptanceCommand,
 	type Ledger,
 } from "./taskLedger";
 import { certainEdit, importsOf } from "../tools/certainEdit";
-import { foldProgress, focusOf, GIVE_UP_FACTOR, MAX_SET_ASIDE, otherWork, ownersOf, STUCK_ROUNDS, STUCK_TURNS, type TaskProgress } from "../planning/taskFocus";
+import { restOfFix } from "../tools/halfFix";
+import type { BuildHint } from "../../languages/types";
+import { foldProgress, focusOf, GIVE_UP_FACTOR, MAX_SET_ASIDE, otherWork, ownersOf, MENDED_ROUNDS, STUCK_ROUNDS, STUCK_TURNS, type TaskProgress } from "../planning/taskFocus";
 
 /** Read-family tools: neutral for the negative-evidence streak (they neither count as misses nor break one). */
 const READ_NEUTRAL_FOR_STREAK = /^(read_file|read_files|open_file|log_slice|recall_context)$/;
@@ -196,8 +210,10 @@ export const planMirrorsBoard = (content: string): boolean =>
  *  the tool-call channel (nano class) emit the ARGUMENTS as a bare object with no
  *  tool name at all: {"path":"…","start_line":1}. Detection keys off schema shape:
  *  2+ shared keys with a tool's input schema, or the exact required-key set. */
-const bareArgsToolCall = (text: string, specs: readonly { name: string; inputSchema: unknown }[]): string | undefined => {
-	for (const m of text.matchAll(/\{(?:[^{}]|"[^"]*")*\}/g)) {
+export const bareArgsToolCall = (text: string, specs: readonly { name: string; inputSchema: unknown }[]): string | undefined => {
+	// A quote is only ever a string here: when it could also be plain text, prose with many quotes and one unclosed `{`
+	// was tried in 2^n ways and froze the run (nemotron adv-focus-r26 T35: 17k characters, 17 minutes, until stopped).
+	for (const m of text.matchAll(/\{(?:[^{}"]|"(?:[^"\\\n]|\\.)*")*\}/g)) {
 		let keys: string[];
 		try {
 			const obj = JSON.parse(m[0]) as Record<string, unknown>;
@@ -288,13 +304,24 @@ const IMPLEMENTATION_START_REFUSE_TURNS = 6;
  *  models escape into it: measured eval shape — the final 12 turns pure
  *  task_replace/task_step_update churn, no external work, artifact stalled. */
 const BOARD_ONLY_NOTE_TURNS = 3;
+/** Turns the model gets to write the test that shows a missing exit code before the user is asked. */
+const EXIT_TEST_TURNS = 3;
 const BOARD_ONLY_STOP_TURNS = 6;
 /** Marker reason on a legal done → in_progress step reopen — replay admits
  *  the transition only on this prefix (taskLedger.ts). */
 const REOPEN_REASON = "reopened: verification failed after this step closed";
 /** log_slice is the expansion contract — "full detail is always recoverable" — so it returns
  *  whole results; this only bounds a pathological range (head + tail, failures live at the tail). */
-const LOG_SLICE_CAP = 60_000;
+const LOG_SLICE_CAP = 50_000;
+
+/** What an event holds that a model can read: a result's output, and for a single event it asked for its own reply and
+ *  calls. Undefined for the harness's records, and for the request and the project facts, which every request shows. */
+function sliceText(e: SessionEvent, few: boolean): string | undefined {
+	if (e.type === "tool.finished" || e.type === "harness.check" || e.type === "example.result") return e.output || undefined;
+	if (e.type === "verifier.result" || e.type === "check.result") return e.detail || undefined;
+	if (e.type !== "model.response" || !few) return undefined;
+	return [e.text, ...e.toolCalls.map((c) => `${c.name} ${JSON.stringify(c.input)}`)].filter(Boolean).join("\n") || undefined;
+}
 
 /** Structured user questions: the model asks through the tool instead of ending
  *  a turn with prose questions. The kernel intercepts the call, logs the
@@ -376,8 +403,9 @@ export const FACTS_READ_PREFIX = "Already in Project facts: ";
 export const WRITE_COPY_PREFIX = "Already in your write_file call: ";
 /** Turns the plan is the only offered call while the facts-first plan is owed; then every tool comes back. */
 const PLAN_FORCED_TURNS = 3;
+/** Edits the first task may take over the method the later ones build on, before the run goes on without it. */
+const SHARED_ROUNDS = 3;
 /** Cap on the recorded output of the request's example run: it is replayed in Current state every turn. */
-const EXAMPLE_OUTPUT_CHARS = 1500;
 /** Forcing: reads allowed after a failed verification before tools narrow to edits. */
 // Two reads after a failure the request already locates, then only edits (r15 T11-T14: four reads of the same lines
 // while the next move named the failure).
@@ -397,6 +425,7 @@ export interface HarnessDeps {
 	model: ModelPort;
 	tools: ToolPort;
 	verifier?: VerifierPort;
+	independent?: IndependentHost;
 	/** The project's own test command for the stop-time fallback; defaults to detection from workspaceRoot. */
 	projectTestCommand?: () => string | undefined;
 	limits?: Partial<HarnessLimits>;
@@ -417,6 +446,7 @@ export interface HarnessDeps {
 	 *  ledger signals, working files) keys the same file identically whether
 	 *  the model named it relative or absolute. */
 	workspaceRoot?: string;
+	secretValues?: () => Iterable<string>;
 	/** Opt-in workspace snapshot/restore seam (PLAN-024 6.1). Hosts that can
 	 *  checkpoint the workspace (eval copies, throwaway checkouts) supply one;
 	 *  the behavior's steering policy may then add checkpoint-recovery rules.
@@ -588,6 +618,8 @@ function scanAttachments(text: string | undefined, into: Set<string>): void {
 const RESULT_KEEP_CHARS = 20_000;
 /** Results up to this size are returned whole when a repeat is answered from the held result. */
 const HELD_WHOLE_CHARS = 1500;
+/** A build or test result goes back whole up to here. */
+const HELD_LIMIT_CHARS = 12_000;
 /** Lines that name why a program failed (exception class, cause chain) — always kept in a held digest. */
 const CAUSE_LINE = /^(Caused by:|Exception in thread|Error: Could not|[\w$.]+(?:Exception|Error)\b)/;
 /** Prefix of a held answer: the call was not run, so its text is never stored as the call's own result. */
@@ -609,6 +641,10 @@ const REPEAT_MIN_CHARS = 200;
 /** Word-set similarity (Jaccard) at which two replies count as the same reply. */
 const REPEAT_SIMILARITY = 0.8;
 
+/** The share of a new input token that one reused from the provider's cache counts for in the run budget. By raw tokens,
+ *  adding stable text to a request looked twice as dear as it is (adv-focus-r34: 1,031k raw, 650k counted). */
+export const CACHED_TOKEN_RATE = 0.2;
+
 export class HarnessLoop {
 	private phase: LoopPhase = "Idle";
 	private state: HarnessState = initialState();
@@ -627,6 +663,7 @@ export class HarnessLoop {
 	private progressNoted = false;
 	/** Session input counter when this run began — the run's own spend is measured from here. */
 	private runSpendStart = 0;
+	private runCachedStart = 0;
 	/** ModelCall network retries used this loop instance (delays 5s/15s/30s). */
 	private networkRetries = 0;
 	/** Log seq when this run began — a passing acceptance check counts as proof anywhere in the run, not only after a task started. */
@@ -671,6 +708,8 @@ export class HarnessLoop {
 	private writeEvidenceChallenged = false;
 	/** The last model turn's text as a real answer: empty when that turn wrote a tool call as text (nothing ran). */
 	private lastAnswer = "";
+	/** Replies in a row stopped for repeating themselves. */
+	private repeatedInReply = 0;
 	/** Consecutive responses that consumed the whole output reserve without visible text or calls. */
 	private outputTruncations = 0;
 	/** Word sets of the last replies that carried text (repeated-reply detection). */
@@ -834,6 +873,16 @@ export class HarnessLoop {
 			...(main ? { program: sourceName(main) } : {}),
 			testFile: (name) => testFileFor(main)?.replace(/[^/]+(\.\w+)$/, `${name}$1`),
 		});
+		const { providerItems: _items, ...rest } = response;
+		const take = (plan: object): ModelResponse => ({ ...rest, text: "", toolCalls: [{ callId: `plan${turn}`, name: TASK_TOOL_NAMES.replace, input: plan }] });
+		const shared = main ? languageOf(main)?.shared : undefined;
+		if (this.planWithoutShared) {
+			// Whatever came back, the plan is taken: with the method when the reply names one.
+			const plan = this.planWithoutShared;
+			this.planWithoutShared = undefined;
+			const line = /\bSHARED\b\W*([^\n]+)/i.exec(response.text)?.[1] ?? response.text.slice(0, 400);
+			return take(shared?.signature(line) ? { ...plan, analysis: { ...(plan as { analysis?: object }).analysis, shared: line.replace(/\*\*/g, "").trim() } } : plan);
+		}
 		const reqs = (this.requirementsOfRun()?.items ?? []).filter((r) => r.id !== "done").map((r) => ({ id: r.id, text: r.text, tests: asksForTests(r.text) }));
 		// Completed again after the split: a tests task it made waits for the code too.
 		const input = read && completePlan(this.splitTextPlan(completePlan(read, reqs, stepScore), reqs), reqs, stepScore);
@@ -850,9 +899,17 @@ export class HarnessLoop {
 		}
 		// Written again, a plan is not always better: of the two, the one with less to put right.
 		const plan = this.firstTextPlan && look(this.firstTextPlan).length < look(input).length ? this.firstTextPlan : input;
-		const { providerItems: _items, ...rest } = response;
-		return { ...rest, text: "", toolCalls: [{ callId: `plan${turn}`, name: TASK_TOOL_NAMES.replace, input: plan }] };
+		// Only while the next turn still takes a plan as text.
+		if (shared && this.taskFocusOn && this.behavior.planReview !== "off" && this.planForcedTurns < PLAN_FORCED_TURNS && this.planRequirements().length >= SHARED_FROM && !shared.signature(parseAnalysis(plan)?.shared ?? "")) {
+			this.planWithoutShared = plan;
+			this.planTextProblems = SHARED_ASKED;
+			return response;
+		}
+		return take(plan);
 	}
+
+	/** A plan that is taken once the reply about its shared method is in. */
+	private planWithoutShared: object | undefined;
 
 	/** The plan in text that went back. */
 	private firstTextPlan: object | undefined;
@@ -1198,13 +1255,17 @@ export class HarnessLoop {
 		this.progressMark = { ...this.progressMark, turn: this.state.counters.turns, seq: this.state.lastSeq };
 		this.progressNoted = false;
 		this.enter("ModelCall");
-		return this.guarded(() => this.drive());
+		return this.guarded(async () => {
+			if (this.deps.independent || this.requirementsOfRun()?.observations) await this.refreshRequirements();
+			return this.drive();
+		});
 	}
 
 	private begin(): void {
 		if (this.running) throw new Error("a run is already in progress");
 		this.running = true;
 		this.runSpendStart = this.state.counters.inputTokens;
+		this.runCachedStart = this.state.counters.cachedTokens;
 		this.runStartSeq = this.state.lastSeq;
 		// Full-continuous (boardControl: "none"): the model owns the board entirely.
 		// Mark the ledger relaxed so applyLedgerEvent skips all transition checks.
@@ -1235,6 +1296,10 @@ export class HarnessLoop {
 		this.phases.push(phase);
 	}
 
+	private readonly retryHashes = new WeakMap<object, string>();
+	private readonly editBases = new Map<string, EditBase>();
+	private readonly recordedVersions = new Set<string>();
+
 	private async emit(body: EventBody): Promise<void> {
 		if (body.type === "user.input") scanAttachments((body as { text?: string }).text, this.attachedPaths);
 		// Validate before the log sees it: an event the ledger rejects must never be persisted. Measured
@@ -1243,6 +1308,14 @@ export class HarnessLoop {
 		// with "does not follow 205" — the run died on a rejection that was otherwise handled.
 		reduce(this.state, { ...body, runId: this.deps.runId, seq: this.state.lastSeq + 1, at: 0 } as SessionEvent);
 		const event = await this.deps.log.append({ ...body, runId: this.deps.runId });
+		if (event.type === "tool.requested" && event.name === "write_file") {
+			const content = (event.input as { content?: unknown } | null)?.content;
+			if (typeof content === "string") this.recordedVersions.add(editHash(content));
+		}
+		if (event.type === "workspace.changed") {
+			for (const change of event.changes) if (!change.unsaved && change.content !== undefined) this.recordedVersions.add(editHash(change.content));
+		}
+		if (event.type === "tool.finished" && event.editBase && "hash" in event.editBase) this.recordedVersions.add(event.editBase.hash);
 		if (!this.testRequest && event.type === "user.input") {
 			this.testRequest = { seq: event.seq, explicit: asksForTests(event.prompt ?? event.text) };
 			this.runPrompt = event.prompt ?? event.text;
@@ -1524,7 +1597,7 @@ export class HarnessLoop {
 			} else {
 				const reason = `The same verification failed the same way ${this.forceVerify.count} times with no change in between.${stepNote} Blocking issue: ${firstSignalOf(output).trim().slice(0, 300)}`;
 				if (mode === "enforce") this.forcePauseReason = `${reason} — stopped and waiting.`;
-				else if (this.forceVerify.count === FORCE_REPEAT_PAUSE) this.forceNotes.push({ rule: "force.repeat", text: `${reason} Change the code, change the plan with task_replace, or say what blocks you — re-running gives the same result.` });
+				else if (this.forceVerify.count === FORCE_REPEAT_PAUSE) this.forceNotes.push({ rule: "force.repeat", text: `${reason} Change the code${this.planStands() ? "" : ", change the plan with task_replace"}, or say what blocks you — re-running gives the same result.` });
 			}
 		}
 		return { ok, output };
@@ -1723,6 +1796,22 @@ export class HarnessLoop {
 
 	/** What the completion checks are judged against: this run's build/test runs (the model's and the
 	 *  harness's acceptance runs), its latest source edit, the workspace files, and harness `run` results. */
+	/** The tests this run wrote that start the program and assert an exact exit code, for the requirement each is about. */
+	private exitTestsOf(id: string, written: readonly string[]): { file: string; name: string; code: number }[] {
+		const root = this.deps.workspaceRoot;
+		const program = this.mainClassFile()?.split("/").pop()?.replace(/\.\w+$/, "");
+		const items = (this.requirementsOfRun()?.items ?? []).filter((r) => isBehaviorRequirement(r) && !asksForTests(r.text));
+		const own = items.find((r) => r.id === id);
+		if (!root || !program || !own) return [];
+		const others = items.filter((r) => r.id !== id).map((r) => r.text);
+		return written.flatMap((file) => {
+			const text = readWorkspaceFile(root, file);
+			return (text === undefined ? [] : languageOf(file)?.tests?.exits?.(text, program) ?? [])
+				.filter((t) => aboutRequirement(t.about, own.text, others))
+				.map(({ name, code }) => ({ file, name, code }));
+		});
+	}
+
 	private checkContext(): CheckContext {
 		const since = this.runStartSeqOfRun();
 		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
@@ -1734,12 +1823,26 @@ export class HarnessLoop {
 		const lastEditSeq = Math.max(-1, ...writes.filter((w) => w.seq > since && changesRun(w.path)).map((w) => w.seq));
 		const root = this.deps.workspaceRoot;
 		const results = this.requirementsOfRun()?.checks ?? {};
+		const testFiles = [...new Set(writes.filter((w) => w.seq > since && isTestPath(w.path)).map((w) => w.path))];
+		const branches = !this.deps.independent && this.requirementsOfRun()?.items.some((r) => conditionalExits(r.text).length);
+		const program = branches ? this.mainClassFile() : undefined;
 		return {
+			exitTests: program && languageOf(program)?.tests?.exits ? (id) => this.exitTestsOf(id, testFiles) : undefined,
+			trustedTest: this.deps.independent ? (id, file, name) => !!root
+				&& !writes.some(w => w.seq > since && w.path === file)
+				&& !!this.deps.independent?.trustedTests?.some(t => t.requirement === id && t.file === file && t.name === name && t.source === readWorkspaceFile(root, file)) : undefined,
+			independent: id => independentVerdicts(this.deps.independent, this.requirementsOfRun()?.observations ?? {}, id, lastEditSeq),
 			runs: all,
 			lastEditSeq,
 			readFile: (rel) => (root ? readWorkspaceFile(root, rel) : undefined),
 			testsWritten: verificationTimeline(this.state, toolInputsByCallId(this.state)).writes.some((w) => isTestPath(w.path)),
-			runResult: (taskId, index) => results[`${taskId}#${index}`],
+			runResult: (taskId, index) => {
+				const result = results[`${taskId}#${index}`];
+				const task = this.state.ledger.tasks[taskId];
+				const check = task?.checks?.[index];
+				if (!result || check?.kind !== "run" || result.command !== check.command || result.seq <= (task?.createdSeq ?? -1)) return undefined;
+				return result;
+			},
 		};
 	}
 
@@ -1749,13 +1852,74 @@ export class HarnessLoop {
 		if (!this.requirementChecksOn || !task.covers?.length) return true;
 		// This task's checks and those of every task covering the same requirements: what the close is judged on.
 		if (task.checks?.some((c) => c.kind === "run")) await this.runRequirementRunChecks(this.liveRunTasks().filter((t) => t.id === task.id || t.covers?.some((r) => task.covers!.includes(r))));
-		return this.coveredRequirementsNotMet(this.state.ledger.tasks[task.id] ?? task).length === 0;
+		return this.coveredRequirementsNotMet(this.state.ledger.tasks[task.id] ?? task).length === 0 && !(await this.sharedOwed(task));
+	}
+
+	/** The first task's checks pass: before the next one starts, the program has to use the method the plan has the later
+	 *  tasks build on. In adv-focus-r19 the first task passed with a reader that prints, and each task after it rebuilt that
+	 *  reader. Judged from the code, once per edit. Nothing is owed when the plan names no method, when the program already
+	 *  does all the request asks, or after `SHARED_ROUNDS` edits: then the plan was wrong about it, and the run goes on. */
+	private async sharedOwed(task: Task): Promise<boolean> {
+		const root = this.deps.workspaceRoot;
+		if (!root || !this.taskFocusOn || !this.focus() || this.successfulMutations === 0) return false;
+		const before = this.requirementsOfRun()?.design;
+		if (before && (before.status === "ok" || before.status === "waived" || before.taskId !== task.id)) return false;
+		if (!before && tasksOfRun(this.state.ledger, this.deps.runId).some((id) => { const t = this.state.ledger.tasks[id]!; return t.status === "done" && !!t.covers?.length; })) return false;
+		const edit = this.checkContext().lastEditSeq;
+		if (before && before.seq > edit) return true;
+		const program = this.mainClassFile();
+		const shared = program ? languageOf(program)?.shared : undefined;
+		const method = shared?.signature(planAnalysis(this.state)?.shared ?? "");
+		if (!shared || !method) return false;
+		if (!before) {
+			// A first write that does the whole program owes nothing: no later task is left to build on it.
+			await this.runRequirementRunChecks("all");
+			await this.refreshRequirements();
+		}
+		const reqs = this.requirementsOfRun()!;
+		const later = reqs.items.some((r) => r.id !== "done" && !task.covers?.includes(r.id) && reqs.status[r.id]?.status !== "met" && !asksForTests(r.text) && isBehaviorRequirement(r));
+		if (!later) return false;
+		const files = workspaceFiles(root).filter((f) => languageOf(f)?.shared === shared && !isTestSourcePath(f)).flatMap((f) => { const text = readWorkspaceText(root, f); return text === undefined ? [] : [{ path: f, text }]; });
+		const now = shared.state(files, method, program);
+		const waived = now.status !== "ok" && (before?.owedFor ?? 0) >= SHARED_ROUNDS;
+		await this.emit({ type: "design.shared", taskId: task.id, signature: method.text, ...now, status: waived ? "waived" : now.status });
+		return now.status !== "ok" && !waived;
+	}
+
+	/** The plan stands: one task at a time, each requirement with a check. The harness makes the tasks, their order and
+	 *  their checks from the request, so a new plan could only drop work. A plan the harness could not complete, or a word
+	 *  from the user since, opens it again. */
+	private planStands(): boolean {
+		const reqs = this.requirementsOfRun();
+		if (!reqs || !this.focus()) return false;
+		const plan = [...this.state.messages].reverse().find((m) => m.kind === "tool" && m.name === TASK_TOOL_NAMES.replace && m.ok);
+		if (!plan || this.state.messages.some((m) => m.kind === "user" && (m.seq ?? 0) > (plan.seq ?? 0))) return false;
+		const tasks = this.liveRunTasks();
+		return reqs.items.every((r) => r.id === "done" || (tasks.some((t) => t.covers?.includes(r.id)) && !/\bno check\b|no task covers/.test(reqs.status[r.id]?.reason ?? "")));
 	}
 
 	/** Validates and repairs a replacement plan against the run's requirements (PLAN-026 phase 3). A plan is never
 	 *  refused: the harness fixes what it can (`repairPlan`), adds a task for each requirement no task covers, and
 	 *  names what is still open with the example that closes it. The stop gate holds until every requirement is met. */
 	private async validatePlanChecks(tasks: readonly Task[]): Promise<{ tasks: Task[]; add: Task[]; accepted?: string }> {
+		const plan = await this.stagedPlan(tasks);
+		const reqs = this.requirementsOfRun();
+		const sim = plan.accepted && reqs ? this.simulation(reqs.items) : undefined;
+		if (!sim) return plan;
+		// The steps' words are used up to here to sort the work; what is wrong in them is said last.
+		const column = sim.fmt.args.find((a) => a.size)?.column;
+		const o = { rowsOf: sim.rowsOf, files: sim.inputs, ...(sim.rules.dedupe ? { key: sim.rules.dedupe } : {}), ...(column && sim.fmt.size ? { size: { column, base: sim.fmt.size.base } } : {}) };
+		const said: string[] = [];
+		const checked = (t: Task): Task => ({ ...t, steps: t.steps.map((s) => {
+			const wrong = wrongClaims(s.text, o);
+			said.push(...wrong.map((w) => `- ${t.id}: ${w}`));
+			return wrong.length ? { ...s, text: `${s.text} [Not so, by the files: ${wrong.join(" ")} Go by this.]` } : s;
+		}) });
+		const out = { ...plan, tasks: plan.tasks.map(checked), add: plan.add.map(checked) };
+		return said.length ? { ...out, accepted: `The plan says something about the input files that they do not hold:\n${[...new Set(said)].join("\n")}\n${plan.accepted}` } : out;
+	}
+
+	private async stagedPlan(tasks: readonly Task[]): Promise<{ tasks: Task[]; add: Task[]; accepted?: string }> {
 		const plan = await this.repairedPlan(tasks);
 		const reqs = this.requirementsOfRun();
 		if (!plan.accepted || !this.taskFocusOn || !reqs?.keyed) return plan;
@@ -1767,6 +1931,7 @@ export class HarnessLoop {
 			judge: (c, among) => (c.kind === "run" ? this.judgedBy(c, among.map((r) => ({ ...r, checks: reqs.items.find((x) => x.id === r.id)?.checks ?? [] }))) : undefined),
 			mint: (base) => { let id = base; for (let n = 2; taken.has(id); n++) id = `${base}_${n}`; taken.add(id); return id; },
 			...(this.mainClassFile() ? { programFile: this.mainClassFile()! } : {}),
+			fileIn: (text) => text.split(/[\s`"'(),;]+/).map((w) => w.replace(/[.:]$/, "")).find((w) => languageOf(w)?.inspect && isSourceEditPath(w)),
 		});
 		if (!staged) return plan;
 		const board = this.ownSummaryOnly(reqs.items, staged);
@@ -1873,7 +2038,8 @@ export class HarnessLoop {
 		const repairedTasks = repaired.tasks.map((t) => fresh.get(t.id) ?? t);
 		add.splice(0, add.length, ...add.map((t) => fresh.get(t.id) ?? t));
 		const all = [...repairedTasks, ...add];
-		const remaining = planGaps(reqs.items, all, fileExists, declared);
+		// The harness's own tasks are not the model's to complete.
+		const remaining = planGaps(reqs.items, all, fileExists, declared).filter((g) => !/^(?:example|noargs)'s /.test(g));
 		const done = [...split.repairs, ...repaired.repairs, ...added, ...checked];
 		const lines = [
 			done.length ? `The harness repaired the plan:\n${done.map((d) => `- ${d}`).join("\n")}` : "",
@@ -1917,7 +2083,7 @@ export class HarnessLoop {
 				if (!t.checks?.length) return t;
 				const { checks, changes } = correctExpects(t.checks, fmt, data);
 				if (!changes.length) return t;
-				const cls = path.basename(fmt.file, ".java");
+				const cls = sourceName(fmt.file);
 				repairs.push(`${t.id}'s run checks expected ${changes.map((c) => `"${c.from}"`).join(", ")}; ${cls} prints rows as \`${JSON.stringify(fmt.format).slice(1, -1)}\`${fmt.size ? ` and sizes as \`${fmt.size.larger}\`` : ""}, so the harness changed them to ${changes.map((c) => `"${c.to}"`).join(", ")} (see "How rows print today" in the facts).`);
 				return { ...t, checks: checks as CompletionCheck[] };
 			});
@@ -1937,8 +2103,22 @@ export class HarnessLoop {
 		// A check on an input that is not there, that the request does not name and no step writes, can only fail
 		// (ab2-minimal-r2 ran repos_weird.csv; the plan never made one).
 		const written = [request, ...out.flatMap((t) => t.steps.flatMap((st) => [st.text, st.signal?.path ?? ""]))].join("\n");
+		// The launcher comes from the language adapter, independently of whether this
+		// project also has a provider capable of calculating its expected output.
+		const launcher = runProgramCommand(root, files);
+		if (launcher) out = out.map((t) => {
+			if (!t.checks) return t;
+			const checks = t.checks.map((c) => {
+				if (c.kind !== "run" || c.exit === "nonzero" || !c.command.startsWith(launcher + " ")) return c;
+				const command = fileInvocation(c.command, launcher, files, request);
+				if (command === c.command) return c;
+				repairs.push(`Removed an argument annotation from ${t.id}. Run \`${shortCommand(command)}\`.`);
+				return { ...c, command };
+			});
+			return { ...t, checks };
+		});
 		const absent: string[] = [];
-		const mainName = mainClass(root, files);
+		const mainName = programName(root, files);
 		out = out.map((t) => {
 			const checks = t.checks?.filter((c) => {
 				const missing = c.kind === "run" && mainName ? (programArgs(c.command, mainName) ?? []).find((a) => /\.(?:csv|tsv|xlsx|xls|json|txt)$/i.test(a) && !existsSync(path.resolve(root, a)) && !c.command.includes(`> ${a}`) && !written.includes(path.basename(a)) && !requirements.some((r) => refusedExtension(r.text, a))) : undefined;
@@ -1947,11 +2127,27 @@ export class HarnessLoop {
 			});
 			return checks && checks.length !== t.checks!.length ? { ...t, checks } : t;
 		});
+		// An option the request only ever writes with a value, passed without one, has no output the request decides (solar
+		// adv-focus-r23: `--sort` alone, "expecting" a sentence about the input order, held r4 from T34 to the end).
+		const words = requirements.map((r) => r.text).join("\n");
+		const valueOnly = (a: string) => /^--[a-z][\w-]*$/i.test(a) && new RegExp(`(?<![\\w-])${a}=`, "i").test(words) && !new RegExp(`(?<![\\w-])${a}(?![\\w=-])`, "i").test(words);
+		const bare: string[] = [];
+		out = out.map((t) => {
+			const checks = t.checks?.filter((c) => {
+				const args = c.kind === "run" && c.exit !== "nonzero" && mainName ? (programArgs(c.command, mainName) ?? []) : [];
+				// `--top 3` is another way to write the value, not a missing one.
+				const option = args.find((a, i) => valueOnly(a) && (args[i + 1] === undefined || args[i + 1]!.startsWith("--") || existsSync(path.resolve(root, args[i + 1]!))));
+				if (option && c.kind === "run") bare.push(`\`${shortCommand(c.command)}\` (${option})`);
+				return !option;
+			});
+			return checks && checks.length !== t.checks!.length ? { ...t, checks } : t;
+		});
+		if (bare.length) repairs.push(`The harness removed ${bare.join(", ")}: the request gives that option a value every time, and does not say what it does without one.`);
 		if (absent.length) repairs.push(`The harness removed ${absent.join(", ")}: that input is not in the workspace, and neither the request nor a step of the plan names it.`);
 		// A run on a file the request says to refuse must fail, whether the plan said so or not, and its message is the
 		// program's own (ab2-minimal-r2 expected ".xyz is not supported. Please use .csv or .xlsx.").
 		const refusing = requirements.filter((r) => r.id !== "done").map((r) => r.text);
-		const prog = mainClass(root, files);
+		const prog = programName(root, files);
 		out = out.map((t) => ({ ...t, ...(t.checks ? { checks: t.checks.map((c): CompletionCheck => {
 			// The same run sent as a build check (`… repos.xyz 2>&1 | grep -i "unsupported\|error"`): it runs the program, so
 			// it is a run check. As a build check a red test run counted as its failure, and r1–r4 read not met on it.
@@ -1976,6 +2172,19 @@ export class HarnessLoop {
 			}) };
 		});
 		if (invented.length) repairs.push(`The request does not say how a failure is worded, so the harness dropped wording the plan made up: ${invented.join("; ")}. ${invented.length === 1 ? "That check now passes" : "Those checks now pass"} on a failure exit whose message names the input it rejects.`);
+		// The request's own sentence as expected output: no program prints it. A check that expected nothing else goes.
+		const prose: string[] = [];
+		out = out.map((t) => {
+			if (!t.checks?.some((c) => c.kind === "run" && c.expect.some((e) => requestProse(e, request)))) return t;
+			return { ...t, checks: t.checks.flatMap((c): CompletionCheck[] => {
+				if (c.kind !== "run") return [c];
+				const expect = c.expect.filter((e) => !requestProse(e, request));
+				if (expect.length === c.expect.length) return [c];
+				prose.push(`\`${shortCommand(c.command)}\``);
+				return expect.length ? [{ ...c, expect }] : [];
+			}) };
+		});
+		if (prose.length) repairs.push(`The harness dropped a sentence of the request from what ${prose.join(", ")} must print: it says what to do, and is not output.`);
 		const sim = this.simulation(requirements);
 		// Expected output from the real rows: a check whose command the rules determine gets the rows it must print,
 		// and its data expectations that the real output does not hold are dropped (r13 expected "512.00 KB" from
@@ -2028,7 +2237,9 @@ export class HarnessLoop {
 					steps: [{ id: "s1", text: `Run \`${run}\` with no arguments; it reads ${sim.defaultInput} and prints its rows as today`, status: "pending", callIds: [], signal: { tool: "run_command", path: run } }],
 					evidence: [],
 					covers: [covers],
-					checks: [{ kind: "run", command: run, expect: printed, exit: "zero", ...(this.exactLines(sim, [], printed) ?? {}) }],
+					// Tagged: once the requirement has a check of its own, untagged ones no longer judge it (adv-focus-r29: r1 read
+					// met for 35 turns while this check failed).
+					checks: [{ kind: "run", for: covers, command: run, expect: printed, exit: "zero", ...(this.exactLines(sim, [], printed) ?? {}) }],
 					...(template?.runId ? { runId: template.runId } : {}),
 					...(template?.planId ? { planId: template.planId } : {}),
 					origin: "plan",
@@ -2046,7 +2257,20 @@ export class HarnessLoop {
 	/** The harness's own check for each requirement that has none, then every check tagged with the one it judges: once
 	 *  each requirement has its own, no plan check is needed by several. */
 	private ownChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[]): Task[] {
-		return this.ownSummaryOnly(requirements, this.tagChecks(requirements, this.testFileChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs), repairs)));
+		const sim = this.simulation(requirements);
+		const final = this.ownSummaryOnly(requirements, this.tagChecks(requirements, this.testFileChecks(requirements, this.requirementRunChecks(requirements, tasks, repairs, sim), repairs)));
+		const request = requirements.map((r) => r.text).join("\n");
+		return final.map((task) => !task.checks ? task : { ...task, checks: task.checks.map((check) => {
+			if (check.kind !== "run") return check;
+			const args = sim && programArgs(check.command, sim.main);
+			const run = args && sim && check.exit !== "nonzero" ? expectedRun(sim.rules, sim.fmt, sim.rowsOf, args, sim.defaultInput) : undefined;
+			const derived = run ? [...run.stdout, ...run.reported] : [];
+			if (check.message?.count) derived.push(...check.message.has);
+			const sourced = { ...check, sources: literalSources(check, request, derived) };
+			const grounded = groundedCheck(sourced, check.for ?? (task.covers?.length === 1 ? task.covers[0]! : ""), this.deps.independent);
+			if (grounded !== sourced) repairs.push(`${task.id}: used the independent contract for this invocation. Unsupported extra literals are advisory. The revised check must pass on the current code.`);
+			return grounded;
+		}) });
 	}
 
 	private ownSummaryOnly(requirements: Parameters<HarnessLoop["simulation"]>[0], out: Task[]): Task[] {
@@ -2091,16 +2315,48 @@ export class HarnessLoop {
 		// Plain cells only: a quote or a comma inside one would need the program's own quoting rules.
 		if (lines.some((l) => /["'\\%]/.test(l) || l.split(",").length !== data.header.length)) return undefined;
 		const printed = renderRow(sim.fmt, good)!;
-		const input = "target/rows-with-blanks.csv";
+		const { command } = runWithInput(this.deps.workspaceRoot!, run, "rows-with-blanks.csv", lines);
 		return {
 			kind: "run",
 			// After the build, so it shares that step with the other checks (runChecks runs a shared first step once).
-			command: `${run} ${input}`.replace(/ && (?=java )/, () => ` && printf '%s\\n' ${lines.map((l) => `'${l}'`).join(" ")} > ${input} && `),
+			command,
 			expect: [printed],
 			exit: "zero",
 			lines: [printed],
 			rows: [printed, ...blanks.flatMap((b) => renderRow(sim.fmt, b) ?? [])],
 		};
+	}
+
+	/** Runs on inputs the checks write themselves, each a good row and one whose size cannot be read, in the ways the project's
+	 *  own bad row does not show. One run each, so a failure names one value. */
+	private unreadableRowChecks(sim: NonNullable<ReturnType<HarnessLoop["simulation"]>>, run: string, text: string): Array<Extract<CompletionCheck, { kind: "run" }>> {
+		if (!/cannot be parsed|can't be parsed|unparse?able|malformed|bad (?:row|value)|invalid/i.test(text) || !/\bskip|\bignore|\bdrop/i.test(text)) return [];
+		const column = sim.fmt.args.find((a) => a.size)?.column.toLowerCase();
+		const file = sim.inputs.find((f) => /\.csv$/i.test(f));
+		const data = file ? sim.rowsOf(file) : undefined;
+		const good = data?.rows.find((r) => renderRow(sim.fmt, r.values) !== undefined)?.values;
+		const other = data?.rows.find((r) => r.values !== good && renderRow(sim.fmt, r.values) !== undefined)?.values;
+		if (!column || !data || !good || !other) return [];
+		const cells = (row: Record<string, string>) => data.header.map((h) => row[h.toLowerCase()] ?? "").join(",");
+		const printed = renderRow(sim.fmt, good)!;
+		// The message is held to what the request asks of it, no more.
+		const named = /\bline(?: number)?\b/i.test(text) && /\bvalue\b/i.test(text) && /\bfile\b/i.test(text);
+		return unreadableValues(data.rows.map((r) => r.values[column] ?? ""), (v) => parseSize(v, sim.fmt.size?.base) !== undefined).flatMap((value, i) => {
+			const lines = [data.header.join(","), cells(good), cells({ ...other, [column]: value })];
+			if (lines.some((l) => /["'\\%]/.test(l) || l.split(",").length !== data.header.length)) return [];
+			const { input, command } = runWithInput(this.deps.workspaceRoot!, run, `unreadable-${i + 1}.csv`, lines);
+			const name = path.basename(input);
+			return [{
+				kind: "run" as const,
+				command,
+				expect: [...(named ? [value, name] : []), printed],
+				...(named ? { message: { has: [value, name], number: 3, ...(/\bstderr\b/i.test(text) ? { stderr: true } : {}) } } : {}),
+				exit: "zero" as const,
+				lines: [printed],
+				rows: rowPrefixes(sim.rules, sim.fmt, () => ({ ...data, rows: [good, other].map((values) => ({ ...data.rows[0]!, values })) }), [input]) ?? [],
+				...(sim.rules.namesStderr ? { stdout: [printed] } : {}),
+			}];
+		});
 	}
 
 	/** A run on an input whose header row is in capitals: its row must print as it does with the header as given. */
@@ -2112,15 +2368,15 @@ export class HarnessLoop {
 		const lines = [data.header.join(",").toUpperCase(), data.header.map((h) => good[h.toLowerCase()] ?? "").join(",")];
 		if (lines[0] === data.header.join(",") || lines.some((l) => /["'\\%]/.test(l) || l.split(",").length !== data.header.length)) return undefined;
 		const printed = renderRow(sim.fmt, good)!;
-		const input = "target/header-in-capitals.csv";
-		return { kind: "run", command: `${run} ${input}`.replace(/ && (?=java )/, () => ` && printf '%s\\n' ${lines.map((l) => `'${l}'`).join(" ")} > ${input} && `), expect: [printed], exit: "zero", lines: [printed], rows: [printed] };
+		const { command } = runWithInput(this.deps.workspaceRoot!, run, "header-in-capitals.csv", lines);
+		return { kind: "run", command, expect: [printed], exit: "zero", lines: [printed], rows: [printed] };
 	}
 
 	/** The one requirement a check shows. A run with no arguments shows the one about running without any: it has no flag
 	 *  and no quoted text to tell by. */
 	private judgedBy(check: CompletionCheck, covered: Parameters<typeof checkRequirement>[1]): string | undefined {
 		const root = this.deps.workspaceRoot;
-		const main = check.kind === "run" && covered.length > 1 && root ? mainClass(root, workspaceFiles(root)) : undefined;
+		const main = check.kind === "run" && covered.length > 1 && root ? programName(root, workspaceFiles(root)) : undefined;
 		const none = main && check.kind === "run" && runsWithoutArgs(check.command, main) ? covered.find((r) => r.id !== "done" && /\bno arguments?\b/i.test(r.text)) : undefined;
 		const args = main && check.kind === "run" ? programArgs(check.command, main) ?? [] : [];
 		return none?.id ?? covered.find((r) => args.some((a) => refusedExtension(r.text, a)))?.id ?? checkRequirement(check, covered)
@@ -2152,7 +2408,7 @@ export class HarnessLoop {
 		const root = this.deps.workspaceRoot;
 		if (!root) return undefined;
 		const files = workspaceFiles(root);
-		const main = mainClass(root, files);
+		const main = programName(root, files);
 		const request = requirements.map((r) => r.text).join("\n");
 		const data = csvRows(root, requestDataFiles(files, request));
 		const protectedPaths = [...new Set(requirements.flatMap((r) => (r.protects ?? []).map((p) => p.path)))];
@@ -2172,7 +2428,7 @@ export class HarnessLoop {
 	 *  without the summary line (the summary's own check judges it), so a row printed as `0 B`, a header before every
 	 *  row and `524288.0` for plain bytes fail the check (nemotron adv-v10-plan-r24's program did all three, and
 	 *  substring expects passed them). Undefined when the rows' format is undetermined. */
-	private exactLines(sim: NonNullable<ReturnType<HarnessLoop["simulation"]>>, args: readonly string[], stdout: readonly string[]): { lines: string[]; rows: string[] } | undefined {
+	private exactLines(sim: NonNullable<ReturnType<HarnessLoop["simulation"]>>, args: readonly string[], stdout: readonly string[]): { lines: string[]; rows: string[]; stdout?: string[] } | undefined {
 		const rows = rowPrefixes(sim.rules, sim.fmt, sim.rowsOf, args, sim.defaultInput);
 		const head = sim.rules.summary?.split("<")[0]?.trim();
 		// The whole computed output, not only the lines a check expects: a check about the summary line once held the
@@ -2184,7 +2440,7 @@ export class HarnessLoop {
 		// neither: the request says only that it reads the default input "as today" (nemotron adv-v10-plan-r31 T26: the
 		// summary read as "a row it should not" print there, and the model deleted the summary code for every run).
 		const noSummary = !!head && args.includes("--format=csv");
-		return rows && lines.length ? { lines, rows: noSummary ? [...rows, head!] : rows } : undefined;
+		return rows && lines.length ? { lines, rows: noSummary ? [...rows, head!] : rows, ...(sim.rules.namesStderr ? { stdout: [...stdout] } : {}) } : undefined;
 	}
 
 	/** A task's run checks with expectations from the real rows: when the rules determine a check's output, its data
@@ -2226,8 +2482,7 @@ export class HarnessLoop {
 	 *  sorting (`--sort=size --top=1` and `--sort=name --top=1`, one row each, so the check sees the order),
 	 *  `--format=csv` (the header and plain-byte rows), the summary line, and the malformed row. Each expects only
 	 *  what its requirement is about. (r13: r3–r6 had no check, so they could never close.) */
-	private requirementRunChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[]): Task[] {
-		const sim = this.simulation(requirements);
+	private requirementRunChecks(requirements: Parameters<HarnessLoop["simulation"]>[0], tasks: Task[], repairs: string[], sim: ReturnType<HarnessLoop["simulation"]>): Task[] {
 		const run = sim ? runProgramCommand(this.deps.workspaceRoot!, workspaceFiles(this.deps.workspaceRoot!)) : undefined;
 		if (!sim || !run) return tasks;
 		const inputs = sim.inputs;
@@ -2259,10 +2514,31 @@ export class HarnessLoop {
 			const made: Array<CompletionCheck | undefined> = [];
 			if (/--sort=size/.test(req.text) && sim.rules.sortSize && sim.rules.top && !uses("--sort=size")) made.push(check([...inputs, "--sort=size", "--top=1"], rowsOnly));
 			if (/--sort=name/.test(req.text) && sim.rules.sortName && sim.rules.top && !uses("--sort=name")) made.push(check([...inputs, "--sort=name", "--top=1"], rowsOnly));
-			if (/--top=/.test(req.text) && sim.rules.top && !uses("--top=") && !made.length) made.push(check([...inputs, "--top=1"], rowsOnly));
+			// On its own the limit keeps the rows in the order they came in: a run with a sort says nothing about that (nemotron
+			// adv-focus-r40 T72: `--top` was made to sort by size for a wrong test, and the requirement stayed met).
+			if (/--top=/.test(req.text) && sim.rules.top && !runs.some((c) => c.command.includes("--top=") && !c.command.includes("--sort="))) {
+				const rowsOf = (args: string[]) => { const r = expectedRun(sim.rules, sim.fmt, sim.rowsOf, [...inputs, ...args], sim.defaultInput); return r && rowsOnly(r).join("\n"); };
+				const sorts = [...(sim.rules.sortSize ? ["--sort=size"] : []), ...(sim.rules.sortName ? ["--sort=name"] : [])];
+				const full = rowsOf([])?.split("\n").length ?? 0;
+				// The first number of rows that shows the difference from every order the program can make.
+				const n = [2, 1, 3, 4].find((k) => k < full && sorts.every((o) => rowsOf([`--top=${k}`]) !== rowsOf([o, `--top=${k}`])));
+				made.push(check([...inputs, `--top=${n ?? 1}`], rowsOnly));
+			}
 			if (/--format=csv/.test(req.text) && sim.rules.csvHeader && !uses("--format=csv")) made.push(check([...inputs, "--format=csv"], (r) => r.stdout));
 			const summaryHead = sim.rules.summary?.split("<")[0]!.trim();
-			if (summaryHead && req.text.includes(summaryHead) && !runs.some((c) => c.expect.some((e) => e.toLowerCase().startsWith(summaryHead.toLowerCase()) && /\d/.test(e)))) made.push(check([...inputs], (r) => r.stdout.slice(-1)));
+			if (summaryHead && req.text.includes(summaryHead)) {
+				const summaries = runs.filter((c) => c.expect.some((e) => e.toLowerCase().startsWith(summaryHead.toLowerCase()) && /\d/.test(e)));
+				if (!summaries.some((c) => !c.command.includes("--top="))) made.push(check([...inputs], (r) => r.stdout.slice(-1)));
+				// An unbounded run cannot distinguish counting available rows from counting printed rows.
+				// Reuse the sort probe's arguments when possible, keeping summary evidence on its own task.
+				if (sim.rules.top && /\bprinted\b/i.test(req.text) && !summaries.some((c) => /--top=1(?:\s|$)/.test(c.command))) {
+					const full = expectedRun(sim.rules, sim.fmt, sim.rowsOf, inputs, sim.defaultInput);
+					if (full && rowsOnly(full).length > 1) {
+						const args = [...inputs, ...(sim.rules.sortSize ? ["--sort=size"] : []), "--top=1"];
+						made.push(check(args, (r) => r.stdout.slice(-1).filter((line) => line.startsWith(summaryHead))));
+					}
+				}
+			}
 			// A requirement about reading CSV by its header: the request's CSV input, with the rows it must print. The example
 			// runs it too, but for "done means"; r3 of the CSV request had no check of its own (ab2-full, ab2-minimal).
 			if (/\bcsv\b/i.test(req.text) && /\bheader (?:row|name)/i.test(req.text) && !runs.some((c) => /\.csv\b/i.test(programArgs(c.command, sim.main)?.join(" ") ?? ""))) made.push(check([...inputs], rowsOnly));
@@ -2281,16 +2557,17 @@ export class HarnessLoop {
 			// Rows with a blank cell: no input the project has holds one, so the check writes its own (a good row, then the
 			// same row with each text column blank in turn) under the build folder and runs that. 60 recorded runs had nothing
 			// to show this requirement by.
-			if (skipsBlankRows(req.text)) {
+			if (skipsBlankRows(req.text) && !asksForTests(req.text)) {
 				const blank = this.blankRowsCheck(sim, run);
 				if (blank) made.push(blank);
 			}
-			// The request says the count is reported, not how: the check asks for "<N> duplicate", which every plain
-			// wording carries ("Dropped 1 duplicate", "1 duplicate githuburl dropped"), and the note states it up front.
+			// Not for a requirement that asks for tests of the skipping: tests show that one.
+			if (!asksForTests(req.text)) for (const c of this.unreadableRowChecks(sim, run, req.text)) if (!runs.some((r) => r.command === c.command)) made.push(c);
+			// Count and label belong together, but the request leaves their order open.
 			if (sim.rules.dedupe && sim.rules.reportDropped && /appears again is dropped/i.test(req.text)) {
 				const r = expectedRun(sim.rules, sim.fmt, sim.rowsOf, inputs, sim.defaultInput);
 				const want = r && r.dropped > 0 ? `${r.dropped} duplicate` : undefined;
-				if (want && !runs.some((c) => c.expect.some((e) => e.toLowerCase().includes(want)))) made.push({ kind: "run", command: `${run} ${inputs.map(quote).join(" ")}`, expect: [want], exit: r!.printed ? "zero" : "nonzero" });
+				if (want && !runs.some((c) => c.expect.some((e) => e.toLowerCase().includes(want)))) made.push({ kind: "run", command: `${run} ${inputs.map(quote).join(" ")}`, expect: ["duplicate"], message: { has: ["duplicate"], number: r!.dropped, count: true, ...(/\bstderr\b/i.test(req.text) ? { stderr: true } : {}) }, exit: r!.printed ? "zero" : "nonzero" });
 			}
 			// An .xlsx input passed by path goes through the existing reader: the default input is one, so the check runs
 			// it explicitly (r24: no check passed an .xlsx, and its path printed 0 rows).
@@ -2311,7 +2588,7 @@ export class HarnessLoop {
 			if (!checks.length) continue;
 			const target = covering[0]!;
 			out = out.map((t) => (t === target ? { ...t, checks: [...(t.checks ?? []), ...checks] } : t));
-			repairs.push(`${req.id} had no check for ${checks.length === 1 ? "one of its features" : "some of its features"}, so the harness gave ${target.id} ${checks.map((c) => `\`${shortCommand((c as { command: string }).command)}\` expecting ${(c as { any?: boolean }).any ? "a clear error in any wording" : (c as { expect: string[] }).expect.map((e) => `"${e}"`).join(", ")}`).join("; ")} (worked out from the input rows).`);
+			repairs.push(`${req.id} had no check for ${checks.length === 1 ? "one of its features" : "some of its features"}, so the harness gave ${target.id} ${checks.map((c) => `\`${shortCommand((c as { command: string }).command)}\` expecting ${c.kind === "run" && c.message?.count ? describeMessage(c.message) : (c as { any?: boolean }).any ? "a clear error in any wording" : (c as { expect: string[] }).expect.map((e) => `"${e}"`).join(", ")}`).join("; ")} (worked out from the input rows).`);
 		}
 		const root = this.deps.workspaceRoot!;
 		const files = workspaceFiles(root);
@@ -2325,7 +2602,7 @@ export class HarnessLoop {
 	 *  removed (nemotron adv-v10-plan-r12: no arguments, expecting repos.csv's delta row; the default
 	 *  tech_debt.xlsx is not in the workspace). */
 	private noArgumentChecks(tasks: Task[], root: string, files: readonly string[], data: ReturnType<typeof csvRows>, repairs: string[]): Task[] {
-		const main = mainClass(root, files);
+		const main = programName(root, files);
 		const fallback = main ? defaultInput(root, files) : undefined;
 		if (!main || !fallback) return tasks;
 		// The default input's own rows: a csv among the data, or an .xlsx the harness reads itself.
@@ -2382,7 +2659,7 @@ export class HarnessLoop {
 		const rows = sim ? (expectedRun(sim.rules, sim.fmt, sim.rowsOf, [bad.file], sim.defaultInput)?.stdout ?? []).filter((l) => !sim.rules.summary || !l.startsWith(sim.rules.summary.split("<")[0]!)) : [];
 		// The message: one line naming the value, the file and the line number, in the program's own wording (r31: the
 		// literal "line 3" failed `repos_dupes.csv:3:not-a-size` for 14 turns).
-		const message = { has: [bad.value, path.basename(bad.file)], number: bad.line };
+		const message = { has: [bad.value, path.basename(bad.file)], number: bad.line, ...(/\bstderr\b/i.test(req.text) ? { stderr: true } : {}) };
 		const said = `one line naming the file, the bad value \`${bad.value}\` and its line number ${bad.line}, in any wording`;
 		const literalLine = (e: string) => new RegExp(`^line\\s*${bad.line}$`, "i").test(e.trim());
 		// Only a check that runs this file alone: one that runs every input also fails on the sort, the summary and the rows
@@ -2414,7 +2691,7 @@ export class HarnessLoop {
 	/** A task whose run check runs the main program waits for the task that writes it: run alone it cannot pass
 	 *  (nemotron adv-v10-plan-r8: t1 wrote CsvReader, but its checks ran ThreadEstimator, which t2 wrote). */
 	private mainProgramOrder(tasks: Task[], root: string, files: readonly string[], repairs: string[]): Task[] {
-		const main = mainClass(root, files);
+		const main = programName(root, files);
 		if (!main) return tasks;
 		const file = entryFile(root, files);
 		if (!file) return tasks;
@@ -2571,6 +2848,16 @@ export class HarnessLoop {
 		const myRuns = runs.filter((r) => r.seq > since);
 		const lastEdit = Math.max(-1, ...writes.filter((w) => w.seq > since && changesRun(w.path)).map((w) => w.seq));
 		const notes: Array<{ rule: string; text: string }> = [];
+		const host = this.deps.independent;
+		if (host && this.requirementChecksOn && lastEdit >= 0 && !this.pendingBuildFiles.size && !this.unbuiltSince(this.checkContext())) {
+			for (const c of host.checks) {
+				if (!reqs.items.some(r => r.id === c.requirement && r.id !== "done")) continue;
+				const old = reqs.observations?.[c.id];
+				if (currentObservation(old, c, lastEdit) && (old.status !== "open" || old.seq > this.runStartSeq)) continue;
+				const observation = await observe(host, c, this.abort.signal);
+				await this.emit({ type: "verification.observed", ...observation });
+			}
+		}
 		const keyed = this.requirementChecksOn ? { ctx: this.checkContext(), tasks: this.liveRunTasks(), judged: new Map<string, CheckStatus>() } : undefined;
 		// `done` waits on the others, so it is judged last.
 		const order = [...reqs.items.filter((r) => r.id !== "done"), ...reqs.items.filter((r) => r.id === "done")];
@@ -2620,7 +2907,16 @@ export class HarnessLoop {
 	 *  tasks after every build, 393s over 15 turns, for results about tasks nobody was working on. */
 	private async runRequirementRunChecks(scope: "active" | "all" | readonly Task[] = "active"): Promise<void> {
 		if (!this.deps.verifier || this.successfulMutations === 0) return;
-		const ctx = this.checkContext();
+		// This batch's edits are built together when it ends, and that build runs the checks. Before it, a check that
+		// does not compile judges the classes of the previous code (nemotron adv-focus-r18: r1 read NOT MET on code that
+		// was right, for nine turns).
+		if (this.pendingBuildFiles.size) return;
+		let ctx = this.checkContext();
+		const blocked = (command: string) => {
+			const build = this.state.harnessBuilds?.at(-1);
+			if (!build || build.ok || build.seq <= ctx.lastEditSeq || !unbuilt) return false;
+			return buildErrors(build.output).some(e => languageOf(e.path)?.build?.blocksSetup?.(e.path, build.command, command));
+		};
 		type Due = { task: Task; index: number; check: Extract<CompletionCheck, { kind: "run" }> };
 		const dueOf = (tasks: readonly Task[]): Due[] => {
 			const out: Due[] = [];
@@ -2629,39 +2925,82 @@ export class HarnessLoop {
 					if (check.kind !== "run") continue;
 					const prev = ctx.runResult(task.id, index);
 					if (prev && prev.seq > ctx.lastEditSeq) continue;
+					if (unbuilt && (!isVerificationCommand(check.command) || blocked(check.command))) continue;
 					out.push({ task, index, check });
 				}
 			}
 			return out;
 		};
+		let unbuilt = false;
 		const live = this.liveRunTasks();
+		// An edit no batch build covered (a shell write) is built now. After a failed build only the checks that compile
+		// for themselves run: the others would judge the last code that did.
+		if (this.unbuiltSince(ctx)) {
+			if (dueOf(live).some((d) => !isVerificationCommand(d.check.command))) {
+				await this.buildUnbuiltEdits(ctx.lastEditSeq);
+				ctx = this.checkContext();
+			}
+			unbuilt = this.unbuiltSince(ctx);
+		}
 		if (Array.isArray(scope)) {
 			const mine = dueOf(live.filter((t) => scope.some((x) => x.id === t.id)));
 			if (mine.length) await this.runChecks(mine);
 			return;
 		}
+		// Share raw observations only inside this pass. Each requirement still
+		// judges its own assertions and receives its own durable verdict.
+		const observations = new Map<string, { ok: boolean; output: string; exitCode?: number }>();
 		const active = scope === "active" ? activeTask(this.state.ledger, this.deps.runId) : undefined;
 		if (active && live.some((t) => t.id === active.id)) {
 			// With them, what closed tasks showed: a change that breaks one is news now, not at the finish.
 			const closed = this.taskFocusOn ? live.filter((t) => t.status === "done") : [];
 			const mine = dueOf([active, ...closed]);
-			if (mine.length && !(await this.runChecks(mine))) return;
+			if (mine.length) {
+				if (!(await this.runChecks(mine, observations))) return;
+				ctx = this.checkContext();
+			}
 			// The active task's run checks all pass on this code: the others run now, to catch what the change broke.
 		}
 		const rest = dueOf(live);
-		if (rest.length) await this.runChecks(rest);
+		if (rest.length) await this.runChecks(rest, observations);
+	}
+
+	/** Set when the host has a build hook but the build gave no verdict: checks then run as they are. */
+	private buildUnavailable = false;
+
+	/** Whether the latest source edit has no passing build after it, on a host that builds. */
+	private unbuiltSince(ctx: CheckContext): boolean {
+		if (!this.deps.postEditCheck || this.buildUnavailable || ctx.lastEditSeq < 0) return false;
+		const { runs } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		return !runs.some((r) => r.seq > ctx.lastEditSeq && r.ok && !r.masked);
+	}
+
+	/** Builds edits no build has seen yet. A build that already failed on them is not repeated. */
+	private async buildUnbuiltEdits(lastEditSeq: number): Promise<void> {
+		if ((this.state.harnessBuilds ?? []).some((b) => b.seq > lastEditSeq)) return;
+		const built = this.state.harnessBuilds?.at(-1)?.seq ?? -1;
+		const { writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		for (const w of writes) if (w.seq > built && changesRun(w.path)) this.pendingBuildFiles.add(normWorkspacePath(w.path, this.deps.workspaceRoot));
+		await this.buildBeforeBatchEnd();
+	}
+
+	/** Builds what is queued now; the batch's end still settles the task on those files. */
+	private async buildBeforeBatchEnd(): Promise<void> {
+		for (const p of this.pendingBuildFiles) this.builtEarly.add(p);
+		await this.buildPending();
 	}
 
 	/** Runs checks and logs each result; returns whether every one passed. A setup segment several checks share
 	 *  (`mvn -q compile dependency:build-classpath … && java …`) runs once per distinct setup, so a check without it
 	 *  (`mvn -q test`) no longer makes every other check rebuild; identical commands run once; the request's example,
 	 *  when the harness just ran it, answers its own command. */
-	private async runChecks(due: ReadonlyArray<{ task: Task; index: number; check: Extract<CompletionCheck, { kind: "run" }> }>): Promise<boolean> {
+	private async runChecks(due: ReadonlyArray<{ task: Task; index: number; check: Extract<CompletionCheck, { kind: "run" }> }>, results = new Map<string, { ok: boolean; output: string; exitCode?: number; stderr?: string }>()): Promise<boolean> {
 		const ctx = this.checkContext();
 		const norm = (c: string) => c.replace(/\s+2>&1\s*$/, "").trim();
 		const verify = async (command: string) => {
-			const verdict = await this.deps.verifier!.check({ ...due[0]!.task, acceptance: { kind: "command", command } });
-			return { ok: verdict.ok, output: verdict.detail.replace(/^(?:passed|failed): [^\n]*\n?/, "") };
+			// The host returns both streams; a trailing `2>&1` would only hide which line came on which.
+			const verdict = await this.deps.verifier!.check({ ...due[0]!.task, acceptance: { kind: "command", command: norm(command) } });
+			return { ok: verdict.ok, exitCode: verdict.exitCode, ...(verdict.stderr === undefined ? {} : { stderr: verdict.stderr }), output: verdict.detail.replace(/^(?:passed|failed): [^\n]*\n?/, "") };
 		};
 		// Setups are shared only by checks with 2+ segments whose first segment repeats.
 		const firsts = new Map<string, number>();
@@ -2669,20 +3008,21 @@ export class HarnessLoop {
 			const seg = d.check.command.split(/\s+&&\s+/);
 			if (seg.length > 1) firsts.set(seg[0]!, (firsts.get(seg[0]!) ?? 0) + 1);
 		}
-		const setups = new Map<string, { ok: boolean; output: string }>();
+		const setups = new Map<string, { ok: boolean; output: string; exitCode?: number; stderr?: string }>();
 		const example = this.state.requirements?.example;
-		const results = new Map<string, { ok: boolean; output: string }>();
-		if (example && example.seq > ctx.lastEditSeq) results.set(norm(example.command), { ok: example.ok, output: example.output });
+		if (example && example.seq > ctx.lastEditSeq && (example.ok || (example.exitCode !== undefined && !example.command.includes("&&")))) results.set(norm(example.command), { ok: example.ok, output: example.output, exitCode: example.exitCode, ...(example.stderr === undefined ? {} : { stderr: example.stderr }) });
 		let allOk = true;
 		let probed = false;
 		let valueProbed = false;
 		let stopTried = false;
+		let traces = 0;
+		const unheard: Array<{ check: Extract<CompletionCheck, { kind: "run" }>; output: string }> = [];
 		for (const d of due) {
 			const key = norm(d.check.command);
 			let r = results.get(key);
 			if (!r) {
 				const seg = d.check.command.split(/\s+&&\s+/);
-				const setup = seg.length > 1 && (firsts.get(seg[0]!) ?? 0) > 1 ? seg[0]! : undefined;
+				const setup = seg.length > 1 && ((firsts.get(seg[0]!) ?? 0) > 1 || (d.check.exit === "nonzero" && isVerificationCommand(seg[0]!))) ? seg[0]! : undefined;
 				if (setup && !setups.has(setup)) {
 					const s = await verify(setup);
 					if (!s.ok && /^Acceptance command was not approved\.?$/.test(s.output.trim())) return false;
@@ -2690,27 +3030,223 @@ export class HarnessLoop {
 				}
 				const s = setup ? setups.get(setup)! : undefined;
 				// The shared setup failed: every check after it fails the same way.
-				r = s && !s.ok ? s : await verify(setup ? seg.slice(1).join(" && ") : d.check.command);
+				const invocation = setup ? seg.slice(1).join(" && ") : d.check.command;
+				r = s && !s.ok ? { ok: false, output: "Setup failed before the program ran.\n" + s.output } : await verify(invocation);
+				// The shell cannot attribute a failing chain's status to its final program.
+				if (!r.ok && invocation.includes("&&")) r = { ...r, exitCode: undefined };
 				results.set(key, r);
 			}
 			if (!r.ok && /^Acceptance command was not approved\.?$/.test(r.output.trim())) continue;
-			const outcome = runCheckOutcome(d.check, r.ok, r.output);
-			const shown = r.output.trim().slice(0, 1200);
+			let outcome = runCheckOutcome(d.check, r.ok, r.output, r.exitCode, r.stderr);
+			const fixed = outcome.ok ? await this.fixedValue(d.check, r.output, verify, ctx.lastEditSeq) : undefined;
+			if (fixed) outcome = { ok: false, reason: fixed };
+			const shown = limitOutput(r.output.trim());
 			this.harnessRed.set(`check:${d.task.id}:${d.index}`, !outcome.ok);
 			// It ended with an error no check asked for: the values where it gave up say more than what it printed.
-			const stopped = !outcome.ok && !r.ok && d.check.exit !== "nonzero" && !stopTried ? await this.stoppedRun(d.task, d.check.command, r.output) : undefined;
+			let stopped = !outcome.ok && !r.ok && d.check.exit !== "nonzero" && !stopTried ? await this.stoppedRun(d.task, d.check.command, r.output) : undefined;
 			if (stopped) stopTried = true;
-			await this.emit({ type: "check.result", taskId: d.task.id, check: d.index, command: d.check.command, ok: outcome.ok, detail: outcome.ok ? shown : `${outcome.reason}\n${shown}`, ...(stopped ? { stopped } : {}) });
+			// What it did, line by line. Each program run is one more start of it, so a few per round.
+			// A crash shows itself where a value arrives; the record says where it was made.
+			// It ended because something was empty, and what emptied it is not known: the row that went missing leads there.
+			const emptied = !!stopped && !stopped.thrown && !stopped.origin && !!d.check.lines?.length && stopped.values.some((v) => /(?:^|=)empty\b/.test(v.value));
+			const traced = !outcome.ok && !fixed && (!stopped || stopped.thrown || emptied) && traces < 3 && !/^Setup failed/.test(r.output) ? await this.tracedRun(d.task, d.check, r.output) : undefined;
+			if (!outcome.ok) traces++;
+			if (emptied && traced) stopped = undefined;
+			await this.emit({ type: "check.result", ...(r.exitCode === undefined ? {} : { exitCode: r.exitCode }), taskId: d.task.id, check: d.index, command: d.check.command, ok: outcome.ok, detail: outcome.ok ? shown : `${outcome.reason}\n${shown}`, ...(r.stderr?.trim() ? { stderr: limitOutput(r.stderr.trim()) } : {}), ...(stopped ? { stopped } : {}), ...(traced ? { traced } : {}) });
 			if (!outcome.ok) {
 				allOk = false;
 				this.armEditLock(`${outcome.reason}\n${shown}`, true);
+				if (fixed) continue;
+				if (r.ok && d.check.exit !== "nonzero") unheard.push({ check: d.check, output: r.output });
 				if (!probed) probed = await this.probeRowDrop(d, r.output, ctx.lastEditSeq);
 				if (!valueProbed) valueProbed = await this.probeTraceMethod(d.check.command, `${outcome.reason}\n${shown}`, ctx.lastEditSeq);
 			}
 		}
+		await this.probeOptions(unheard, results, verify, ctx.lastEditSeq);
 		// A new result changes what the requirements' statuses are, whichever path asked for it.
 		await this.refreshRequirements();
 		return allOk;
+	}
+
+	/** What the runs with a changed input showed since the last source edit, by value and command. */
+	private fixedProbed = { at: -1, said: new Map<string, string>() };
+
+	/** A passing check whose expected text comes from an input file and also stands in the program's own code: the same run on
+	 *  a copy of that file with the value changed. The copy lives in the system's temporary folder for that one run. Returns why
+	 *  the check is not met after all, when the output does not change with the input. */
+	private async fixedValue(check: Extract<CompletionCheck, { kind: "run" }>, output: string, verify: (command: string) => Promise<{ ok: boolean; output: string }>, lastEditSeq: number): Promise<string | undefined> {
+		const root = this.deps.workspaceRoot;
+		if (!root || check.exit === "nonzero") return undefined;
+		if (this.fixedProbed.at !== lastEditSeq) this.fixedProbed = { at: lastEditSeq, said: new Map() };
+		const segments = check.command.split(/\s+&&\s+/);
+		const inputs = [...new Set(segments.at(-1)!.split(/\s+/).filter((w) => /^[\w./-]+\.(?:csv|tsv|txt|json|xml|log|ya?ml|properties|ini|md)$/i.test(w) && !w.startsWith("-") && existsSync(path.join(root, w))))];
+		if (!inputs.length) return undefined;
+		const written = [...new Set(verificationTimeline(this.state, toolInputsByCallId(this.state)).writes.map((w) => normWorkspacePath(w.path, root)))];
+		const sources = written.filter((p) => languageOf(p) && !isTestSourcePath(p)).flatMap((p) => { const text = readWorkspaceText(root, p); return text === undefined ? [] : [{ path: p, text }]; });
+		const given = `${check.command}\n${(this.state.requirements?.items ?? []).map((r) => r.text).join("\n")}`;
+		const expected = [...check.expect, ...(check.lines ?? []), ...(check.message?.has ?? [])];
+		for (const file of inputs) {
+			const text = readWorkspaceText(root, file);
+			for (const v of text === undefined ? [] : fixedValues(expected, text, given, sources)) {
+				const key = `${v.value}\n${check.command}`;
+				if (!this.fixedProbed.said.has(key)) {
+					if (this.fixedProbed.said.size >= 4) return undefined;
+					const dir = mkdtempSync(path.join(tmpdir(), "kronyx-input-"));
+					try {
+						const copy = path.join(dir, path.basename(file));
+						writeFileSync(copy, v.copy);
+						const again = await verify([...segments.slice(0, -1), segments.at(-1)!.split(/(\s+)/).map((w) => (w === file ? copy : w)).join("")].join(" && "));
+						this.fixedProbed.said.set(key, fixedValueReason(v, file, output, again.output.split(copy).join(file)) ?? "");
+					} finally {
+						rmSync(dir, { recursive: true, force: true });
+					}
+				}
+				const said = this.fixedProbed.said.get(key);
+				if (said) return said;
+			}
+		}
+		return undefined;
+	}
+
+	private optionsProbedAt = -1;
+
+	/** Runs a failing check's program without its options and, when that prints the same, with them in front of its inputs:
+	 *  the two runs say whether the options are read at all and whether their place decides it. Once per source edit, on at most
+	 *  two sets of options. */
+	private async probeOptions(failing: ReadonlyArray<{ check: Extract<CompletionCheck, { kind: "run" }>; output: string }>, results: ReadonlyMap<string, { ok: boolean; output: string }>, verify: (command: string) => Promise<{ ok: boolean; output: string; exitCode?: number }>, lastEditSeq: number): Promise<void> {
+		if (this.optionsProbedAt === lastEditSeq) return;
+		const last = (c: string) => c.split(/\s+&&\s+/).at(-1)!;
+		const tried = new Set<string>();
+		for (const { check, output } of failing) {
+			const v = optionVariants(last(check.command));
+			const names = v?.options.map((o) => o.split("=")[0]).join(" ");
+			if (!v || !output.trim() || tried.has(names!)) continue;
+			if (tried.size >= 2) return;
+			tried.add(names!);
+			this.optionsProbedAt = lastEditSeq;
+			const key = v.without.replace(/\s+2>&1\s*$/, "").trim();
+			const known = [...results].find(([c]) => last(c) === key)?.[1];
+			const without = known ?? (await verify(v.without));
+			if (!without.ok || printedText(without.output) !== printedText(output)) continue;
+			const first = v.first ? await verify(v.first) : undefined;
+			const file = this.mainClassFile();
+			const root = this.deps.workspaceRoot;
+			const text = root && file ? readWorkspaceText(root, file) : undefined;
+			const loop = text ? languageOf(file!)?.program?.optionLoop?.(text, v.options) : undefined;
+			if (loop) noteShownLines(root!, file!, loop.from, loop.to);
+			await this.emit({
+				type: "options.probe", command: check.command, options: v.options,
+				...(first ? { first: { differs: first.ok && printedText(first.output) !== printedText(output), passes: runCheckOutcome(check, first.ok, first.output, first.exitCode).ok } } : {}),
+				...(loop ? { path: file!, from: loop.from, end: loop.to, ...(loop.stop ? { stop: loop.stop } : {}) } : {}),
+			});
+			return;
+		}
+	}
+
+	/** The change the tests' own commands were last run for, with the commands. */
+	private testsRecorded = { at: -1, tests: new Set<string>() };
+	private testsProbed = { at: -1, commands: new Set<string>() };
+
+	/** The same after a red test run of the model's own. */
+	private async probeRedTests(): Promise<void> {
+		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
+		const red = runs.at(-1);
+		const task = activeTask(this.state.ledger, this.deps.runId);
+		if (task && red && !red.ok && !red.harness && runsTests(red.command) && !writes.some((w) => w.seq > red.seq && changesRun(w.path))) await this.probeTests(task, red.output, red.command);
+	}
+
+	/** Runs up to two failing tests again, each once per change, and keeps what the program they start was given and printed. */
+	private async recordTests(task: Task, output: string, command: string): Promise<void> {
+		const root = this.deps.workspaceRoot;
+		const main = this.mainClassFile();
+		const program = main ? this.programRunCommand()?.split(/\s+&&\s+/).at(-1) : undefined;
+		const name = program && programNameIn(program);
+		if (!root || !name || !this.deps.verifier) return;
+		if (this.testsRecorded.at !== this.successfulMutations) this.testsRecorded = { at: this.successfulMutations, tests: new Set() };
+		const files = testFilesIn(this.state, toolInputsByCallId(this.state), output);
+		for (const f of failedTests(output)) {
+			const file = files.find((x) => x.split("/").pop()!.replace(/\.\w+$/, "") === f.cls);
+			const key = `${f.cls}#${f.name}`;
+			if (!file || f.threw || this.testsRecorded.tests.has(key)) continue;
+			if (this.testsRecorded.tests.size >= 2) return;
+			const plan = await languageOf(file)?.tests?.record?.(command, name, f);
+			if (!plan) continue;
+			this.testsRecorded.tests.add(key);
+			const v = await this.deps.verifier.check({ ...task, acceptance: { kind: "command", command: plan.command } });
+			const runs = plan.read().slice(0, 4).map((r) => ({ ...r, stdout: limitOutput(r.stdout), stderr: limitOutput(r.stderr) }));
+			if (/^Acceptance command was not approved\.?$/.test(v.detail.trim())) return;
+			if (runs.length) await this.emit({ type: "test.record", path: file, cls: f.cls, test: f.name, command: plan.command, runs });
+			// Next may show the helper that wrote the test's input, with its line numbers.
+			const text = readWorkspaceText(root, file);
+			for (const x of text === undefined ? [] : runs.flatMap((r) => r.files)) {
+				const w = languageOf(file)?.tests?.writer?.(text!, f.name, x.name);
+				if (w) noteShownLines(root, file, w.from, w.to);
+			}
+		}
+	}
+
+	/** Runs the program the way its failing tests start it and keeps what it prints: a test shows only its assertion, not the
+	 *  error the program ended with (nemotron adv-focus-r33: 17 turns on "expected: <true> but was: <false>", over "Could not
+	 *  find or load main class repos.csv"). At most three commands per change, and only ones the test spells out in full. */
+	private async probeTests(task: Task, output: string, command: string): Promise<void> {
+		await this.recordTests(task, output, command);
+		const root = this.deps.workspaceRoot;
+		// Next shows the code of a failing test with its line numbers: replace_lines may use them.
+		for (const path of root ? testFilesIn(this.state, toolInputsByCallId(this.state), output) : []) {
+			const text = readWorkspaceText(root!, path);
+			for (const f of text === undefined ? [] : failedTests(output)) {
+				const at = path.endsWith(`/${f.cls}${path.slice(path.lastIndexOf("."))}`) ? languageOf(path)?.tests?.assertion?.(text!, f.name, f.line) : undefined;
+				if (at) noteShownLines(root!, path, at.from, at.to);
+			}
+		}
+		const run = this.programRunCommand()?.split(/\s+&&\s+/).at(-1);
+		// A check of the plan has run: the program is built and its class path is there.
+		if (!root || !run || !this.deps.verifier || !Object.keys(this.state.requirements?.checks ?? {}).length) return;
+		const program = programNameIn(run);
+		if (!program) return;
+		if (this.testsProbed.at !== this.successfulMutations) this.testsProbed = { at: this.successfulMutations, commands: new Set() };
+		const quote = (a: string) => (/^[\w./=:@%+,-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+		const inputs = toolInputsByCallId(this.state);
+		for (const path of testFilesIn(this.state, inputs, output)) {
+			const text = readWorkspaceText(root, path);
+			for (const l of text === undefined ? [] : languageOf(path)?.tests?.launches?.(text, program) ?? []) {
+				if (!l.args || !new RegExp(`\\b${l.test}\\b`).test(output)) continue;
+				const command = [l.nameless ? run.slice(0, run.lastIndexOf(program)).trim() : run, ...l.args.map(quote)].join(" ");
+				if (this.testsProbed.commands.has(command)) continue;
+				if (this.testsProbed.commands.size >= 3) return;
+				this.testsProbed.commands.add(command);
+				const v = await this.deps.verifier.check({ ...task, acceptance: { kind: "command", command } });
+				const printed = v.detail.replace(/^(?:passed|failed): [^\n]*\n?/, "").trim();
+				if (/^Acceptance command was not approved\.?$/.test(printed)) return;
+				await this.emit({ type: "test.probe", path, test: l.test, command, args: l.args, ...(v.exitCode === undefined ? {} : { exitCode: v.exitCode }), output: limitOutput(printed), ...(l.nameless ? { nameless: l.nameless } : {}), wants: l.wants });
+				// The missing name is one fault for every test that goes through this helper.
+				if (l.nameless) return;
+			}
+		}
+	}
+
+	/** Runs a failing check's program once more, recorded line by line, and says which lines led to what is wrong. */
+	private async tracedRun(task: Task, check: Extract<CompletionCheck, { kind: "run" }>, printed: string): Promise<string | undefined> {
+		const root = this.deps.workspaceRoot;
+		const main = this.mainClassFile();
+		const program = main ? languageOf(main)?.program : undefined;
+		if (!root || !program?.tracePlan) return undefined;
+		try {
+			const plan = await program.tracePlan(check.command);
+			if (!plan) return undefined;
+			await this.deps.verifier!.check({ ...task, acceptance: { kind: "command", command: plan.command } });
+			const files = workspaceFiles(root).filter((f) => languageOf(f)?.program === program && !isTestSourcePath(f)).flatMap((f) => { const t = readWorkspaceText(root, f); return t === undefined ? [] : [{ path: f, text: t }]; });
+			// An expected text is part of a line: one the output has already is not missing (adv-focus-r5 T27: the message with
+			// "not-a-size" in it was followed as if it stood where "not-a-size" belongs, and the two wrong rows were not).
+			// With `any`, one of the texts is enough: none of them is a line that has to be there.
+			const lines = [...new Set([...(check.lines ?? []), ...(check.any ? [] : check.expect).filter((e) => !printed.includes(e) && !(check.lines ?? []).some((l) => l.includes(e)))])];
+			// The inputs the command names; one that is not text, or none, leaves what the program read unknown.
+			const inputs = check.command.split(/\s+/).filter((w) => /^[\w./-]+\.\w+$/.test(w) && !w.startsWith("-") && existsSync(path.join(root, w)));
+			const texts = inputs.map((w) => (/\.(?:csv|tsv|txt|json|xml|log|ya?ml|properties|ini|md)$/i.test(w) ? readWorkspaceText(root, w) : undefined));
+			return plan.why({ lines, exact: !!check.lines?.length, ...(texts.length && texts.every((x) => x !== undefined) ? { data: texts.join("\n") } : {}), fine: check.expect.filter((e) => printed.includes(e) && !(check.lines ?? []).some((l) => l.includes(e))), ...(check.exit ? { exit: check.exit } : {}), ...(check.exitCode === undefined ? {} : { exitCode: check.exitCode }) }, files);
+		} catch {
+			return undefined;
+		}
 	}
 
 	/** Runs a failing command of the program once more, stopped where it gave up, and reads its variables there. */
@@ -2727,61 +3263,77 @@ export class HarnessLoop {
 			const at = program.readStop(verdict.detail);
 			if (!at) return undefined;
 			const from = Math.max(1, at.line - 9);
-			return { path: file!, ...at, from, lines: text.split("\n").slice(from - 1, at.line + 1) };
+			const files = workspaceFiles(root!).filter((f) => languageOf(f)?.program === program && !isTestSourcePath(f)).flatMap((f) => { const t = readWorkspaceText(root!, f); return t === undefined ? [] : [{ path: f, text: t }]; });
+			const origin = plan.thrown ? undefined : program.emptyOrigin?.(files, { path: file!, line: at.line, values: at.values });
+			return { path: file!, ...at, from, lines: text.split("\n").slice(from - 1, at.line + 1), ...(origin ? { origin } : {}), ...(plan.thrown ? { thrown: plan.thrown } : {}) };
 		} catch {
 			return undefined;
 		}
 	}
 
-	/** Checks the method a failing check's value trace names before Next blames it (nemotron adv-v10-plan-r30: Next said
-	 *  "It is made by `formatSize(row.filesizeBytes)`" for 14 turns; formatSize was right, and repos.csv printed the
-	 *  same row right through it). The harness calls the static one-parameter method on the right value (the row's
-	 *  input value from the facts when the trace reached it, else the expected printed value) through the verifier
-	 *  port, and logs `value.probe` with whether it returned the expected value. Once per command, file and method per
-	 *  source edit. Returns whether a probe ran. */
+	/** Checks the methods a failing check's value went through before Next blames one (nemotron adv-v10-plan-r30: Next
+	 *  said "It is made by `formatSize(row.filesizeBytes)`" for 14 turns, and formatSize was right; adv-focus-r31: only
+	 *  the deepest one, the parser, was run, and the formatter after it was wrong). Each static one-parameter method
+	 *  is called on the right value, from the print call back, until one answers wrong: `value.probe` says what it
+	 *  returned. A method whose right answer is not known is left out. Once per command, file and method per source edit.
+	 *  Returns whether a probe ran. */
 	private async probeTraceMethod(command: string, detail: string, lastEditSeq: number): Promise<boolean> {
 		const root = this.deps.workspaceRoot;
 		if (!root || !this.deps.verifier) return false;
 		const data = valueTraceForCheck(this.state, toolInputsByCallId(this.state), { command, detail });
-		const src = data?.t.source;
-		if (!data || !src) return false;
-		const key = `${command}|${data.file.path}|${src.method}`;
-		const last = this.state.requirements?.valueProbes?.[key];
-		if (last && last.seq > lastEditSeq) return false;
-		const sig = staticSignature(data.file.lines, src.declared);
-		if (!sig) return false;
+		if (!data?.t.source) return false;
 		const text = data.file.lines.join("\n");
 		const pkg = /^\s*package\s+([\w.]+)\s*;/m.exec(text)?.[1];
 		const cls = /\b(?:public\s+)?(?:final\s+)?class\s+([A-Z]\w*)/.exec(text)?.[1];
 		if (!cls) return false;
-		const bytes = sizeBytes(data.d.want);
-		const numericOut = /^(?:long|int|double|float|Long|Integer|Double)$/.test(sig.returns);
-		// What to call it with, and what it should give back.
-		let arg: string | number | undefined;
-		let expected: string | undefined;
-		if (sig.param === "String") {
-			arg = data.t.stopped ? data.d.want : data.raw?.value ?? data.d.want;
-			expected = numericOut ? (bytes !== undefined ? String(bytes) : undefined) : data.d.want;
-		} else if (bytes !== undefined) {
-			arg = bytes;
-			expected = numericOut ? String(bytes) : data.d.want;
+		const wanted = sizeBytes(data.d.want);
+		// The row's own size is exact (`1234567`); the printed one is rounded (`1.18 MB`).
+		const exact = data.raw ? sizeBytes(data.raw.value) : undefined;
+		const bytes = exact !== undefined && wanted !== undefined && Math.abs(exact - wanted) <= wanted * 0.01 ? exact : wanted;
+		let ran = false;
+		for (const c of data.t.calls) {
+			const last = this.state.requirements?.valueProbes?.[`${command}|${data.file.path}|${c.method}`];
+			if (last && last.seq > lastEditSeq) {
+				if (!last.right) return ran;
+				continue;
+			}
+			const sig = staticSignature(data.file.lines, c.declared);
+			if (!sig) continue;
+			const deepest = c === data.t.calls.at(-1);
+			const numericOut = /^(?:long|int|double|float|Long|Integer|Double)$/.test(sig.returns);
+			// What to call it with, and what it should give back.
+			let arg: string | number | undefined;
+			let expected: string | undefined;
+			if (sig.param === "String") {
+				// Only the deepest one is known to get the row's own text.
+				if (!deepest) continue;
+				arg = data.t.stopped ? data.d.want : data.raw?.value ?? data.d.want;
+				expected = numericOut ? (bytes !== undefined ? String(bytes) : undefined) : data.d.want;
+			} else if (bytes !== undefined && !numericOut && /[KMGT]?i?B$/i.test(data.d.want.trim()) && !/(?:kb|mb|gb|kib|mib)\s*\)/i.test(data.file.lines[c.declared - 1] ?? "")) {
+				// A number in, a number out is some conversion: its right answer is not known here.
+				arg = bytes;
+				expected = data.d.want;
+			}
+			const literal = arg === undefined ? undefined : javaLiteral(sig.param, arg);
+			if (literal === undefined || expected === undefined) continue;
+			const run = methodProbeCommand(pkg ? `${pkg}.${cls}` : cls, c.method, sig.param, [literal], javaClasspath(command));
+			if (!run) continue;
+			let returned: string | undefined;
+			try {
+				const verdict = await this.deps.verifier.check({ id: "probe", title: "probe", status: "in_progress", steps: [], dependsOn: [], evidence: [], acceptance: { kind: "command", command: run } } as unknown as Task);
+				returned = parseProbe(verdict.detail, 1)[0];
+			} catch {
+				return ran;
+			}
+			if (returned === undefined) return ran;
+			// Throwing on the right value is a wrong answer too. A method that gives the number of `1.50 MB` without its unit is right.
+			const right = returned.startsWith("threw ") ? false : numericOut ? Math.abs(Number(returned) - Number(expected)) < 0.5 : returned.trim() === expected.trim() || returned.trim() === expected.trim().replace(/\s*[KMGT]?B$/i, "");
+			const why = right ? undefined : lostDecimals(data.file.lines, c.declared, returned, expected);
+			await this.emit({ type: "value.probe", command, path: data.file.path, method: c.method, input: literal, returned, expected, right, ...(why ? { why } : {}) });
+			ran = true;
+			if (!right) return true;
 		}
-		const literal = arg === undefined ? undefined : javaLiteral(sig.param, arg);
-		if (literal === undefined || expected === undefined) return false;
-		const run = methodProbeCommand(pkg ? `${pkg}.${cls}` : cls, src.method, sig.param, [literal], javaClasspath(command));
-		if (!run) return false;
-		let returned: string | undefined;
-		try {
-			const verdict = await this.deps.verifier.check({ id: "probe", title: "probe", status: "in_progress", steps: [], dependsOn: [], evidence: [], acceptance: { kind: "command", command: run } } as unknown as Task);
-			returned = parseProbe(verdict.detail, 1)[0];
-		} catch {
-			return false;
-		}
-		if (returned === undefined) return false;
-		// Throwing on the right value is a wrong answer too.
-		const right = returned.startsWith("threw ") ? false : numericOut ? Math.abs(Number(returned) - Number(expected)) < 0.5 : returned.trim() === expected.trim();
-		await this.emit({ type: "value.probe", command, path: data.file.path, method: src.method, input: literal, returned, expected, right });
-		return true;
+		return ran;
 	}
 
 	/** Run checks that failed on the current code (no source edit since they ran), with the command and the reason. */
@@ -2896,18 +3448,28 @@ export class HarnessLoop {
 	/** Turns this run offered only task_replace while the facts-first plan was owed. */
 	private planForcedTurns = 0;
 
+	/** Build errors a thinking turn was spent on, with how often and at which try. */
+	private readonly thoughtOn = new Map<string, { times: number; attempts: number }>();
+
 	/** This turn's tool choice and reasoning effort (HarnessBehavior.thinking), and the line logged on model.request. */
 	private requestControls(planForced: boolean): { wire: { toolChoice?: ModelRequest["toolChoice"]; reasoningEffort?: ReasoningEffort; maxOutputTokens?: number }; logged: { toolChoice?: string; reasoningEffort?: string; maxOutputTokens?: number; why?: string } } {
 		const thinking = this.behavior.thinking;
 		const afterEmpty = this.outputTruncations > 0;
 		const firstWrite = !planForced && this.runIntent === "implementation" && this.successfulMutations === 0 && !this.planFirstOwedInLog() && tasksOfRun(this.state.ledger, this.deps.runId).some((id) => this.state.ledger.tasks[id]?.origin !== "divergence");
 		// After a turn that emitted nothing at the cap, the same settings would repeat it: lower the effort and require a call.
-		const effort = afterEmpty ? thinking?.afterEmpty : planForced ? thinking?.plan : firstWrite ? thinking?.firstWrite : thinking?.default;
+		// Three tries at one build error without thinking are enough: this turn may think, inside a cap it cannot talk past
+		// (nemotron adv-focus-r28 T7-T35: 29 turns on one line, reasoning off on every one). Twice per error at most.
+		const stuck = !afterEmpty && !planForced && thinking && thinking.stuck !== "none" ? stuckBuild(this.state, toolInputsByCallId(this.state)) : undefined;
+		const thought = stuck ? this.thoughtOn.get(stuck.key) : undefined;
+		const think = !!stuck && stuck.attempts >= STUCK_ATTEMPTS && (!thought || (thought.times < 2 && stuck.attempts >= thought.attempts + 2));
+		if (think) this.thoughtOn.set(stuck!.key, { times: (thought?.times ?? 0) + 1, attempts: stuck!.attempts });
+		const effort = think ? thinking!.stuck ?? "low" : afterEmpty ? thinking?.afterEmpty : planForced ? thinking?.plan : firstWrite ? thinking?.firstWrite : thinking?.default;
 		const toolChoice: ModelRequest["toolChoice"] | undefined = planForced ? { name: TASK_TOOL_NAMES.replace } : afterEmpty && thinking ? "required" : undefined;
 		// The plan turn's cap: effort is a hint the provider may ignore, the cap is not (r9 T1: low, 32k of reasoning).
 		const planCap = thinking?.planOutputTokens;
-		const cap = planForced && planCap && planCap < this.behavior.context.outputReserveTokens ? planCap : undefined;
-		const why = afterEmpty ? "after an empty turn at the output cap" : planForced ? "the plan is owed" : firstWrite && effort ? "before the first write" : effort ? "profile default" : undefined;
+		const thinkCap = thinking?.stuckOutputTokens ?? STUCK_OUTPUT_TOKENS;
+		const cap = planForced && planCap && planCap < this.behavior.context.outputReserveTokens ? planCap : think && thinkCap < this.behavior.context.outputReserveTokens ? thinkCap : undefined;
+		const why = think ? `${stuck!.attempts} tries at one build error` : afterEmpty ? "after an empty turn at the output cap" : planForced ? "the plan is owed" : firstWrite && effort ? "before the first write" : effort ? "profile default" : undefined;
 		return {
 			wire: { ...(toolChoice ? { toolChoice } : {}), ...(effort ? { reasoningEffort: effort } : {}), ...(cap ? { maxOutputTokens: cap } : {}) },
 			logged: { ...(toolChoice ? { toolChoice: typeof toolChoice === "string" ? toolChoice : toolChoice.name } : {}), ...(effort ? { reasoningEffort: effort } : {}), ...(cap ? { maxOutputTokens: cap } : {}), ...(why ? { why } : {}) },
@@ -2967,10 +3529,10 @@ export class HarnessLoop {
 			// A declined approval ran nothing: no output to report.
 			if (!verdict.ok && /^Acceptance command was not approved\.?$/.test(output.trim())) return;
 			const trimmed = output.trim();
-			const shown = trimmed.length > EXAMPLE_OUTPUT_CHARS ? `${trimmed.slice(0, EXAMPLE_OUTPUT_CHARS - 300)}\n…\n${trimmed.slice(-280)}` : trimmed;
+			const shown = limitOutput(trimmed);
 			const site = verdict.ok ? undefined : this.outputSite(trimmed, reqs.items, command);
 			this.harnessRed.set("example", !verdict.ok);
-			await this.emit({ type: "example.result", command, ok: verdict.ok, output: shown, ...(site ? { site } : {}) });
+			await this.emit({ type: "example.result", command, ok: verdict.ok, output: shown, ...(verdict.stderr === undefined ? {} : { stderr: limitOutput(verdict.stderr) }), ...(site ? { site } : {}) });
 			if (!verdict.ok) this.armEditLock(shown, true);
 		} catch (error) {
 			await this.emit({ type: "harness.error", site: "example.run", message: error instanceof Error ? error.message : String(error) });
@@ -2996,7 +3558,7 @@ export class HarnessLoop {
 			await this.emit({
 				type: "steer.note",
 				rule: "finish.requirements-unmet",
-				text: `The work is not done. These requirements are not shown met by their checks:\n${lines.join("\n")}\nFor each one: do the work it asks for; where no check covers it, add one with task_replace — the task that delivers it lists the requirement id in covers and a run or test check in checks (a build check alone does not show a behavior). The harness runs run checks itself after your latest change.`,
+				text: `The work is not done. These requirements are not shown met by their checks:\n${lines.join("\n")}\nFor each one: do the work it asks for${this.planStands() ? "" : "; where no check covers it, add one with task_replace — the task that delivers it lists the requirement id in covers and a run or test check in checks (a build check alone does not show a behavior)"}. The harness runs run checks itself after your latest change.`,
 			});
 			await this.emit({ type: "stop.refused", openTaskIds: [] });
 			return "refused";
@@ -3026,7 +3588,7 @@ export class HarnessLoop {
 				if (!f || this.reqConflictsNoted.has(key)) continue;
 				this.reqConflictsNoted.add(key);
 				const req = reqs.items.find((r) => r.protects.some((p) => p.path === f.path));
-				lines.push(`The plan step "${st.text.slice(0, 140)}" changes ${f.path}, but the request says: "${req?.text.slice(0, 200) ?? `${f.name} stays unchanged`}". Leave ${f.path} as it is: put the new behavior in new code, and correct that step with task_replace.`);
+				lines.push(`The plan step "${st.text.slice(0, 140)}" changes ${f.path}, but the request says: "${req?.text.slice(0, 200) ?? `${f.name} stays unchanged`}". Leave ${f.path} as it is: put the new behavior in new code${this.planStands() ? "" : ", and correct that step with task_replace"}.`);
 			}
 		}
 		if (lines.length) await this.noteAll([{ rule: "requirements.conflict", text: lines.join("\n") }]);
@@ -3081,6 +3643,15 @@ export class HarnessLoop {
 		return checksStatus(named, runs.filter((r) => r.seq > since && r.seq <= msg.seq), lastEdit).status === "met";
 	}
 
+	/** Takes a finished task up again, when the board has room for it. A task whose predecessor was set aside, and is open
+	 *  again, cannot go before it: it stays closed, and its requirement is judged on the current code all the same
+	 *  (nemotron adv-focus-r36: with every test green, "task t3 waits for t2 to be done" ended the run). */
+	private async reopenTask(id: string, reason?: string): Promise<boolean> {
+		if (!checkTransition(this.state.ledger, id, "in_progress").ok) return false;
+		await this.emit({ type: "task.updated", id, to: "in_progress", ...(reason ? { reason } : {}) });
+		return true;
+	}
+
 	/** A source edit after a check step closed makes its evidence stale: reopen it, naming the edit. A later
 	 *  passing check closes it again. Only steps that check implementation (a reconnaissance build before the
 	 *  plan's writes is history, not a claim about the new code). */
@@ -3101,7 +3672,7 @@ export class HarnessLoop {
 			if (!step.signal || (step.signal.tool !== "run_command" && step.signal.tool !== "start_process")) continue;
 			if (!this.stepChecks(step).length && !isVerificationCommand(step.signal.path ?? "")) continue;
 			if (!this.checksImplementation(taskId, step.id)) continue;
-			if (live.status === "done") await this.emit({ type: "task.updated", id: taskId, to: "in_progress" });
+			if (live.status === "done" && !(await this.reopenTask(taskId))) continue;
 			if (checkStepUpdate(this.state.ledger, taskId, step.id, "in_progress", [], this.state.outcomes, reason).ok) {
 				await this.emit({ type: "step.updated", taskId, stepId: step.id, to: "in_progress", callIds: [], reason });
 			}
@@ -3166,7 +3737,7 @@ export class HarnessLoop {
 		if (command && this.deps.verifier) {
 			const probe = { id: "harness-final", title: "Project tests", acceptance: { kind: "command", command }, dependsOn: [], status: "in_progress", steps: [], evidence: [] } as unknown as Task;
 			const verdict = await this.deps.verifier.check(probe);
-			await this.emit({ type: "steer.note", rule: "acceptance.harness-final", text: `Before the stop, the harness ran the project's tests \`${command}\`: ${verdict.ok ? "PASSED." : `FAILED —\n${renderFailureDigest(verdict.detail, 8) || verdict.detail.slice(0, 1200)}\nThe requirements' own checks pass, so repair what these tests name.`}` });
+			await this.emit({ type: "steer.note", rule: "acceptance.harness-final", text: `Before the stop, the harness ran the project's tests \`${command}\`: ${verdict.ok ? "PASSED." : `FAILED —\n${this.cleaned(command, verdict.detail)}\nThe requirements' own checks pass, so repair what these tests name.`}` });
 			if (!verdict.ok) return false;
 		}
 		this.finishing = true;
@@ -3284,19 +3855,23 @@ export class HarnessLoop {
 			if (!(await this.askToContinue(reason, `The agent was stopped because it kept repeating itself (${reason}).`, "Keep going?"))) return;
 		}
 		const ceiling = this.behavior.inputTokenCeiling;
-		if (ceiling !== undefined && this.runSpend() >= ceiling) {
+		if (ceiling !== undefined && this.budgetSpend() >= ceiling) {
 			// Hard budget for this model — the run is paused, not failed: a user
 			// resume starts a fresh loop instance with a fresh allowance (begin()
 			// re-baselines runSpendStart).
 			const k = Math.round(this.runSpend() / 1000);
+			const counted = Math.round(this.budgetSpend() / 1000);
+			const cached = Math.round((this.state.counters.cachedTokens - this.runCachedStart) / 1000);
+			const how = cached > 0 ? ` (${cached}k of them reused from the provider's cache and counted at a fifth: ${counted}k toward the budget)` : "";
 			await this.emit({
 				type: "steer.note",
 				rule: "budget.ceiling",
-				text: `This run has used ${k}k input tokens, the budget for this model. It is paused, not complete: resume to grant another ${Math.round(ceiling / 1000)}k.`,
+				text: `This run has used ${k}k input tokens${how}, the budget for this model. It is paused, not complete: resume to grant another ${Math.round(ceiling / 1000)}k.`,
 			});
-			if (!(await this.askToContinue(`budget: ${k}k input tokens`, `This run has used ${k}k input tokens, the budget set for this model.`, `Continue with another ${Math.round(ceiling / 1000)}k?`))) return;
+			if (!(await this.askToContinue(`budget: ${k}k input tokens`, `This run has used ${k}k input tokens${how}, the budget set for this model.`, `Continue with another ${Math.round(ceiling / 1000)}k?`))) return;
 			// Granted: the allowance restarts from here, exactly as a resume would.
 			this.runSpendStart = this.state.counters.inputTokens;
+			this.runCachedStart = this.state.counters.cachedTokens;
 		}
 		if (this.runSpend() >= this.limits.maxInputTokens) {
 			// This run's own spend reached its allowance: extend it and say so.
@@ -3320,22 +3895,18 @@ export class HarnessLoop {
 		}
 		// After an edit whose old_text was not found, the next move shows the lines numbered: that turn edits by line number,
 		// so a misremembered old_text cannot be sent again (nemotron adv-v10-plan-r18 T9-T13: five failed matches of one line).
-		const byNumber = !stripped && this.offered.some((t) => t.name === "replace_lines") && failedEditMove(this.state, toolInputsByCallId(this.state)) !== undefined;
-		// The program was run twice on this code and a check that fails is named: the next thing is an edit, so commands
-		// come back with it (nemotron adv-focus-r7: 24 of 38 turns ran the program again, r8 T15-T22 eight in a row).
-		const runsSpent = !stripped && !byNumber && !editLocked && this.isWritable() && programRunsSpent(this.state, toolInputsByCallId(this.state), this.deps.runId) !== undefined;
-		const selected = runsSpent
-			? this.offered.filter((t) => !SHELL_TOOL_NAMES.has(t.name))
-			: byNumber
-			? this.offered.filter((t) => !TEXT_MATCH_EDITS.has(t.name))
-			: editLocked
+		const recovery = this.isWritable() ? editRecovery(this.state, toolInputsByCallId(this.state)) : undefined;
+		// The tool list is the front of every request, and a changed list leaves the provider nothing to reuse, twice: when a tool
+		// goes and when it comes back (nemotron adv-focus-r32: 12 of 47 turns, 24% cached). So both edit tools and commands stay on
+		// offer: Next names the edit tool to use, and a program run sent again on the same code is answered with its result.
+		const selected = editLocked
 			// Language-intel lookups stay: they answer the API question the edit needs and never count
 			// toward the read budget (audit R3-4: after the lock, qwen's XmlOptions lookup was refused).
 			? this.offered.filter((t) => WRITE_ISH.has(t.name) || TASK_TOOL_SET.has(t.name) || t.name === LOG_SLICE || LANGUAGE_INTEL_TOOLS.has(t.name))
 			: stripped
 			// A repeated text-matching edit keeps replace_lines: editing by line number is the different approach,
 			// and the next move names it (nemotron adv-v10-plan-r18 T14: Next said replace_lines, the turn had no edit tool).
-			? this.offered.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name) || (this.harnessRed.get("build") === true && !this.stripOnce && WRITE_ISH.has(t.name) && t.name !== this.state.stripTool) || (t.name === "replace_lines" && TEXT_MATCH_EDITS.has(this.state.stripTool ?? "")))
+			? this.offered.filter((t) => (recovery?.tool === "edit_file" && t.name === "edit_file") || READ_ONLY_TOOL_NAMES.has(t.name) || (this.harnessRed.get("build") === true && !this.stripOnce && WRITE_ISH.has(t.name) && t.name !== this.state.stripTool) || (t.name === "replace_lines" && TEXT_MATCH_EDITS.has(this.state.stripTool ?? "")))
 			: implementationStartLocked
 				? this.offered.filter((t) => TASK_TOOL_SET.has(t.name) || t.name === ASK_USER || (WRITE_ISH.has(t.name) && (t.name !== "file_editor" || !nonEditorWriteOffered)))
 				: this.offered;
@@ -3363,7 +3934,7 @@ export class HarnessLoop {
 			}
 		}
 		if (searchDown) hidden.add("web_search");
-		const unhidden = hidden.size ? selected.filter((t) => !hidden.has(t.name)) : selected;
+		let unhidden = hidden.size ? selected.filter((t) => !hidden.has(t.name)) : selected;
 		// Facts-first: while the plan is owed, the plan is the only call on offer, and it is required. The facts are
 		// in the request, so a read can only repeat them (nemotron adv-v10-plan-r6: two turns of reads the harness
 		// answered from the facts, then the plan at T4). Bounded: after PLAN_FORCED_TURNS turns without an accepted
@@ -3373,7 +3944,22 @@ export class HarnessLoop {
 		if (planForced) this.planForcedTurns++;
 		// The plan as plain text: no tool is offered, and the harness makes the call from the text (planning/planText.ts).
 		const planAsText = planForced && !!this.requirementsOfRun()?.keyed && this.behavior.planForm !== "json";
-		const tools = planAsText ? [] : planForced ? [this.requirementsOfRun()?.keyed ? firstPlanTool(planTool!, !!this.programRunCommand()) : planTool!] : unhidden;
+		if (!planForced && this.planStands()) {
+			// The harness brings the tasks up and closes each on its checks, steps and all (settleTask), so the board needs
+			// nothing from the model. While the step tools were on offer it spent whole turns ticking steps: 5 of 40 in
+			// adv-focus-r33, 4 of 47 in r32, about 107,000 tokens each. A cause outside the project goes through ask_user.
+			unhidden = unhidden.filter(t => !TASK_TOOL_SET.has(t.name));
+		}
+		const tools = planAsText ? [] : planForced ? [this.requirementsOfRun()?.keyed ? firstPlanTool(planTool!, !!this.programRunCommand()) : planTool!] : [...unhidden];
+		if (!stripped && recovery?.reuse) {
+			const at = tools.findIndex(t => t.name === "replace_lines");
+			if (at >= 0) {
+				const spec = tools[at]!;
+				const schema = spec.inputSchema;
+				tools[at] = { ...spec, inputSchema: { ...schema, required: ["path", "start_line", "end_line"],
+					properties: { ...(schema.properties as object), reuse_call_id: { type: "string", description: "Use the verified prior replacement instead of new_text." } } } };
+			}
+		}
 		const controls = this.requestControls(planForced);
 		this.turnOutputCap = controls.wire.maxOutputTokens;
 		this.stripOnce = false;
@@ -3381,12 +3967,16 @@ export class HarnessLoop {
 		// to write up may instead need the user, and that is a legitimate escape.
 		this.turnTools = new Set([...tools.map((t) => t.name), ...(planAsText ? [planTool!.name] : []), ASK_USER]);
 		// Only deliberate narrowing counts — not a search backend being down (web_search hidden for that reason).
-		this.turnNarrowed = stripped || byNumber || runsSpent || editLocked || implementationStartLocked || planForced || hiddenKey !== "";
+		this.turnNarrowed = stripped || editLocked || implementationStartLocked || planForced || hiddenKey !== "";
 		// Recap triggers are consumed here and handed to the strategy, which decides whether they apply (the stateless lifecycle recaps; server-side lifecycles compact remotely).
 		const recap = { lastInputTokens: this.lastInputTokens, taskDone: this.taskRecapPending, forced: this.forceRecap };
 		this.taskRecapPending = false;
 		this.forceRecap = false;
 		const getState = () => this.state;
+		// A single response can loop for the entire output budget before the
+		// across-turn guard sees it. Cancel only this request, leaving resume usable.
+		const stream = new AbortController();
+		const repeats = repeatedOutput();
 		const ctx: StrategyCtx = {
 			get state() {
 				return getState();
@@ -3402,15 +3992,29 @@ export class HarnessLoop {
 			runId: this.deps.runId,
 			...(this.deps.sessionId ? { sessionId: this.deps.sessionId } : {}),
 			emit: (body) => this.emit(body),
-			signal: this.abort.signal,
+			signal: AbortSignal.any([this.abort.signal, stream.signal]),
 			onReasoningDelta: this.deps.onReasoningDelta,
-			onTextDelta: this.deps.onTextDelta,
+			onTextDelta: this.isWritable() ? delta => {
+				if (stream.signal.aborted) return;
+				if (repeats(delta)) return stream.abort();
+				this.deps.onTextDelta?.(delta);
+			} : this.deps.onTextDelta,
 			behavior: this.behavior,
 			model: this.deps.model,
 			recap,
 			complete: (request) => this.deps.model.complete({ ...request, ...controls.wire }),
 		};
-		const request = await this.strategy.call(ctx);
+		const request = await this.strategy.call(ctx).catch(error => {
+			if (!stream.signal.aborted || this.abort.signal.aborted) throw error;
+			return undefined;
+		});
+		if (!request || stream.signal.aborted) {
+			await this.emit({ type: "steer.note", rule: "provider.repeated-output", text: "Stopped repeated text within one reply. No tool from that reply ran. Make the next call directly." });
+			// One such reply costs a turn, not the run: ask once more, and pause when it happens again.
+			if (this.repeatedInReply++) return this.pause("repeated text within one reply");
+			return this.enter("ModelCall");
+		}
+		this.repeatedInReply = 0;
 		// A behaviour may recover calls the provider left in the text channel (solar's native
 		// syntax). Recovered calls are real calls from here on: logged, paired, executed.
 		const recovered = this.behavior.textToolCalls?.recover(request.response.text, tools);
@@ -3422,7 +4026,7 @@ export class HarnessLoop {
 		// inputs from this event, so a raw absolute path here pinned the same file twice in Working files and served
 		// the original 31-line copy as "current" (nemotron adv-v9-r1 seq 208). providerItems stay verbatim for replay.
 		const root = this.deps.workspaceRoot;
-		const response = root ? { ...identified, toolCalls: identified.toolCalls.map((c) => ({ ...c, input: normalizeCallInputPaths(c.input, root) })) } : identified;
+		const response = { ...identified, toolCalls: identified.toolCalls.map((c) => { const own = this.inItsForm(c); return root ? this.withPath({ ...own, input: normalizeCallInputPaths(own.input, root) }) : own; }) };
 		const usage: Usage | undefined = response.usage;
 		if (usage?.inputTokens) this.lastInputTokens = usage.inputTokens;
 		if (usage?.cachedTokens) this.lastCachedTokens = usage.cachedTokens;
@@ -3497,6 +4101,12 @@ export class HarnessLoop {
 		return this.state.counters.inputTokens - this.runSpendStart;
 	}
 
+	/** What the budget counts: a token the provider reused from its cache costs a fifth of a new one. */
+	private budgetSpend(): number {
+		const cached = Math.min(this.state.counters.cachedTokens - this.runCachedStart, this.runSpend());
+		return Math.round(this.runSpend() - cached * (1 - CACHED_TOKEN_RATE));
+	}
+
 	private async checkBudgetWarning(): Promise<void> {
 		const used = this.runSpend();
 		if (this.budgetWarned || used < this.limits.maxInputTokens * 0.8) return;
@@ -3536,12 +4146,29 @@ export class HarnessLoop {
 		for (const pending of this.pendingCalls) {
 			if (pending.name === TASK_TOOL_NAMES.stepUpdate) await flush();
 			const attached = this.behavior.evidence.attach(pending, this.state);
-			const call = this.deps.workspaceRoot ? { ...attached, input: normalizeCallInputPaths(attached.input, this.deps.workspaceRoot) } : attached;
+			let call = this.deps.workspaceRoot ? { ...attached, input: normalizeCallInputPaths(attached.input, this.deps.workspaceRoot) } : attached;
 			if (this.abort.signal.aborted) stopped ??= "stopped";
 			if (stopped) {
 				await flush();
 				await this.refused(call, `Not run: ${stopped}.`);
 				continue;
+			}
+			if (call.name === "replace_lines" && call.input && typeof call.input === "object" && "reuse_call_id" in call.input && call.input.reuse_call_id != null) {
+				await flush();
+				const { reuse_call_id: _id, ...plain } = call.input as Record<string, unknown>;
+				// An empty new_text beside the reference is the field left out, not a deletion.
+				const retry = resolveRangeRetry(await this.deps.log.read(), this.deps.runId, plain.new_text === "" ? { ...call.input, new_text: undefined } : call.input);
+				// The text was sent as well: an ordinary replace_lines, checked like any other (adv-focus-r29 T17 sent the
+				// range it was told to send, with the text, and was refused for the text).
+				if (!retry && typeof plain.new_text === "string" && plain.new_text) call = { ...call, input: plain };
+				else if (!retry) {
+					await this.refused(call, "Nothing was written. The retry must reference the latest verified range refusal on this path with its corrected lines and no new_text. Read the current file before a fresh edit.");
+					continue;
+				}
+				if (retry) {
+					call = { ...call, input: retry.input };
+					this.retryHashes.set(call, retry.hash);
+				}
 			}
 			// Unsalvageable malformed arguments — parseArguments degrades them to a
 			// raw string, and no tool schema accepts a bare string. Execute nothing:
@@ -3645,6 +4272,28 @@ export class HarnessLoop {
 		}
 		this.pendingCalls = [];
 		if (stopped) return this.pause(stopped);
+		// Ask only once other work has evidence. A resume rebuilds this loop,
+		// so deduplicate against the durable question, not an in-memory flag.
+		if (!this.userAsked && this.requirementChecksOn) {
+			const reqs = this.requirementsOfRun();
+			const remaining = reqs?.items.filter(r => r.id !== "done" && reqs.status[r.id]?.status !== "met") ?? [];
+			const gap = remaining[0];
+			const onlyGaps = !!gap && remaining.every(r => /^(Missing evidence for conditional exit|Missing independent evidence)/.test(reqs?.status[r.id]?.reason ?? ""));
+			// Where tests are part of the request, a test can show the branch: Next asks for it, and the user is asked only
+			// when that brought nothing.
+			const testable = onlyGaps && !!reqs?.items.some(r => asksForTests(r.text)) && remaining.every(r => /a test written in this run/.test(reqs?.status[r.id]?.reason ?? ""));
+			if (onlyGaps) this.gapTurns++;
+			if (gap && onlyGaps && (!testable || this.gapTurns > EXIT_TEST_TURNS)) {
+				const question = reqs!.status[gap.id]!.reason.startsWith("Missing independent evidence")
+					? `${gap.id}: Which existing test or independent fixture verifies “${gap.text.slice(0, 160)}”?`
+					: `${gap.id}: ${reqs!.status[gap.id]!.reason.split(".")[0]}. Which existing project input exercises that branch, and what command should verify it?`;
+				if (!(await this.deps.log.read()).some(e => e.runId === this.deps.runId && e.type === "user.question" && e.questions.some(q => q.question === question))) {
+					await this.emit({ type: "user.question", questions: [{ question }] });
+					this.userAsked = true;
+					this.askedQuestion = question;
+				}
+			}
+		}
 		if (this.userAsked) {
 			const question = this.askedQuestion ?? "";
 			this.userAsked = false;
@@ -3658,7 +4307,7 @@ export class HarnessLoop {
 				const input = due.call.input as { command: string };
 				const command = testRecheckCommand(input.command)!;
 				const result = await this.runExternal({ ...due.call, input: { ...input, command }, callId: `recheck-${due.failedSeq}-${due.writeSeq}` });
-				const detail = result.ok ? "" : (renderFailureDigest(result.output, 1) || result.output.trim()).slice(0, 1000);
+				const detail = result.ok ? "" : limitOutput(result.output.trim());
 				await this.emit({ type: "test.rechecked", command, failedSeq: due.failedSeq, writeSeq: due.writeSeq, ok: result.ok, detail });
 			}
 		}
@@ -4171,7 +4820,7 @@ export class HarnessLoop {
 		for (const p of named) paths.add(p);
 		const discovering = callId !== undefined && !!observer.dirty;
 		const dirty = discovering || !this.observedSeeded ? await observer.dirty?.().catch(() => [] as string[]) ?? [] : [];
-		const fresh = dirty.map((p) => normWorkspacePath(p, root)).filter((p) => !this.dirtyBaseline.has(p) && !paths.has(p) && !NOT_WATCHED.test(p));
+		const fresh = dirty.map((p) => normWorkspacePath(p, root)).filter((p) => !this.dirtyBaseline.has(p) && !paths.has(p) && (!NOT_WATCHED.test(p) || /(?:^|\/)src\/(?:.*\/)?(?:target|build|dist|out|bin|obj|coverage)\//.test(p)));
 		if (!this.observedSeeded) {
 			for (const p of dirty) this.dirtyBaseline.add(normWorkspacePath(p, root));
 		} else for (const p of fresh.slice(0, DISCOVER_CAP)) paths.add(p);
@@ -4328,7 +4977,7 @@ export class HarnessLoop {
 		}
 		const test = /\b([A-Z]\w*)\.\w+:(\d+)\b/.exec(line);
 		if (test && this.deps.workspaceRoot) {
-			const file = testFiles(this.deps.workspaceRoot).find((f) => f.split("/").pop() === `${test[1]}.java`);
+			const file = testFiles(this.deps.workspaceRoot).find((f) => f.split("/").pop() === `${test[1]}${path.extname(f)}`);
 			if (file) return { path: file, line: Number(test[2]) };
 		}
 		return undefined;
@@ -4377,7 +5026,7 @@ export class HarnessLoop {
 		if (answeredBefore) return undefined;
 		this.noteFactsShown(held as Array<{ path: string; block: string }>);
 		const lines = held.map((f) => `${f!.path} (${/\(lines 1-(\d+) of/.exec(f!.block)?.[1]} lines)`).join(", ");
-		return `${FACTS_READ_PREFIX}${lines} — shown whole in the Project facts message at the start of this conversation, and unchanged since the harness read it. That copy is the file's current text, with its line numbers; work from it. (Reading it again returns the same text.)`;
+		return `${FACTS_READ_PREFIX}${lines} — shown whole in the Project facts messages above, and unchanged since the harness read it. That copy is the file's current text, with its line numbers; work from it. (Reading it again returns the same text.)`;
 	}
 
 	/** A whole read of a file whose current text is the run's own write_file call, still in the request with its
@@ -4402,8 +5051,10 @@ export class HarnessLoop {
 			const write = m.toolCalls.find((c) => c.name === "write_file" && typeof (c.input as { path?: unknown })?.path === "string" && normWorkspacePath(String((c.input as { path: string }).path), root) === rel);
 			if (!write) continue;
 			const result = msgs.find((r): r is Extract<typeof r, { kind: "tool" }> => r.kind === "tool" && r.callId === write.callId);
-			const content = (write.input as { content?: unknown }).content;
-			if (!result?.ok || typeof content !== "string" || content !== disk || this.writtenSince(rel, result.seq)) return undefined;
+			// Lines the harness left out are left out of the call as the request shows it, too: the text that landed is its text.
+			const landed = this.state.fileChanges?.find((x) => x.callId === write.callId);
+			const content = landed?.changes.find((c) => normWorkspacePath(c.path, root) === rel)?.content ?? (write.input as { content?: unknown }).content;
+			if (!result?.ok || typeof content !== "string" || content !== disk || this.writtenSince(rel, Math.max(result.seq, landed?.seq ?? -1))) return undefined;
 			const turnsAfter = msgs.slice(i + 1).filter((x) => x.kind === "assistant").length;
 			if (turnsAfter >= FULL_TURNS) return undefined;
 			const answered = msgs.some((x) => x.kind === "tool" && x.seq > result.seq && x.output.startsWith(`${WRITE_COPY_PREFIX}${rel} `));
@@ -4493,7 +5144,7 @@ export class HarnessLoop {
 		if (verdict.level === "pause") {
 			this.stopReason = `loop (${verdict.reason})`;
 			this.notRunCalls.add(call.callId);
-			await this.finish(call, false, `Stopped: repeated tool calls (${verdict.reason}). ${this.heldResultNote(verdict.fingerprint)}Change approach.`);
+			await this.finish(call, false, `Stopped: repeated tool calls (${verdict.reason}). ${this.heldResultNote(verdict.fingerprint, call)}Change approach.`);
 			return "stop";
 		}
 		if (verdict.level === "block" || verdict.level === "strip") {
@@ -4503,7 +5154,7 @@ export class HarnessLoop {
 			// model reads the same result without a re-run and the window cost matches a refusal.
 			const held = this.lastResultByCall.get(verdict.fingerprint);
 			this.notRunCalls.add(call.callId);
-			if (held) await this.finish(call, held.ok, this.heldResultOutput(held));
+			if (held) await this.finish(call, held.ok, this.heldResultOutput(held, call));
 			else await this.finish(call, false, `Blocked: this call repeats earlier calls (${verdict.reason}). ${prescriptionFor(verdict.reason, call.name, verdict.exact !== false)}`);
 			return "done";
 		}
@@ -4547,7 +5198,7 @@ export class HarnessLoop {
 		if (this.negativeEnforced && isInvestigationCall(call) && this.ruleMode("evidence.negative") === "note") {
 			await this.emit({ type: "steer.note", rule: "evidence.negative", text: "Your recent searches came back empty. More of the same will likely come back empty too: ask the user what they meant, or act on what you already know." });
 		}
-		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, observedHash: (p: string) => this.observedHashes.get(normWorkspacePath(p, this.deps.workspaceRoot)), attachments: [...this.attachedPaths], callShapes: this.state.callShapes, observedWriteCalls: observedWriteCallIds(this.state), turn: this.state.counters.turns, available: this.offeredNames(), task: this.runTask() });
+		const beforeTool = await this.steering.run("beforeTool", { call, ledger: this.state.ledger, outcomes: this.state.outcomes, observedHash: (p: string) => this.observedHashes.get(normWorkspacePath(p, this.deps.workspaceRoot)), attachments: [...this.attachedPaths], callShapes: this.state.callShapes, observedWriteCalls: observedWriteCallIds(this.state), turn: this.state.counters.turns, available: this.offeredNames(), task: this.runTask(), builtByHarness: this.builtSinceEdit() });
 		await this.noteAll(beforeTool.notes);
 		if (beforeTool.verdict.kind !== "allow") {
 			const why = beforeTool.verdict.kind === "deny" ? beforeTool.verdict.reason : `needs approval: ${beforeTool.verdict.question}`;
@@ -4561,9 +5212,16 @@ export class HarnessLoop {
 			if (held && held.epoch === this.stateEpoch) {
 				// A refused re-run is still a repeat for the ladder: it counts and raises the same notes as an executed one.
 				this.forceVerification(call, held.ok, held.output);
-				await this.finish(call, held.ok, this.heldResultOutput(held));
+				await this.finish(call, held.ok, this.heldResultOutput(held, call));
 				return "done";
 			}
+		}
+		const again = this.programRunKey(call);
+		const earlier = again ? this.programRuns.get(again) : undefined;
+		if (earlier && !this.changedSince(earlier.seq)) {
+			this.notRunCalls.add(call.callId);
+			await this.finish(call, earlier.ok, this.heldResultOutput(earlier, call));
+			return "done";
 		}
 		// Every tier: a write carrying the harness's own history placeholder would replace real code with it.
 		if (WRITE_ISH.has(call.name) && writeCarriesElisionMarker(call.input)) {
@@ -4749,10 +5407,47 @@ export class HarnessLoop {
 		return typeof cmd === "string" && analyzeShell(cmd, this.deps.workspaceRoot).roles.some((r) => r.role === "verify");
 	}
 
+	/** The program's runs by what they start and with what, so the same run is known under another echo or `2>&1`. */
+	private programRuns = new Map<string, { ok: boolean; output: string; seq: number }>();
+
+	/** A command that starts the project's program, without what does not change its output: a trailing `2>&1` and a last echo of
+	 *  the exit code. Undefined for anything else: a server, a script or a test may well differ from run to run. */
+	private programRunKey(call: ToolCall): string | undefined {
+		if (!SHELL_TOOL_NAMES.has(call.name)) return undefined;
+		const command = String((call.input as { command?: unknown } | undefined)?.command ?? "").trim();
+		if (!this.requirementChecksOn || !programStartedBy(command)) return undefined;
+		const echoes = /;\s*echo\s+"?[^";|&]*\$\??[^";|&]*"?\s*$/.test(command);
+		// Without the echo the exit code is the command's own: the two answers read differently.
+		return `${echoes ? "echo:" : ""}${command.replace(/;\s*echo\s+[^;|&]*$/, "").replace(/\s+2>&1\s*$/, "").replace(/\s+/g, " ").trim()}`;
+	}
+
+	/** The harness has built the code as it is now, or builds it itself after the edits of this turn. */
+	private builtSinceEdit(): boolean {
+		if (this.deps.postEditCheck && this.pendingBuildFiles.size && !this.buildUnavailable) return true;
+		const build = this.state.harnessBuilds?.at(-1);
+		return !!build && !verificationTimeline(this.state, toolInputsByCallId(this.state)).writes.some((w) => w.seq > build.seq && changesRun(w.path));
+	}
+
+	/** Whether any file changed after `seq`: a write of the run, or a change it observed. */
+	private changedSince(seq: number): boolean {
+		return verificationTimeline(this.state, toolInputsByCallId(this.state)).writes.some((w) => w.seq > seq) || (this.state.fileChanges ?? []).some((c) => c.seq > seq);
+	}
+
 	/** Calls answered without running (held result, loop stop): finish() must not store their text as a result. */
 	private notRunCalls = new Set<string>();
 
-	private heldResultOutput(held: { ok: boolean; output: string }): string {
+	/** What the model is shown of a command's output where a note carries it. */
+	private cleaned(command: string, output: string): string {
+		return limitOutput(cleanCommandOutput(command, output.trim(), knownFiles(this.state, toolInputsByCallId(this.state))), HELD_LIMIT_CHARS);
+	}
+
+	private heldResultOutput(held: { ok: boolean; output: string }, call: ToolCall): string {
+		// "It passed" is a build's or a test's word: a program that exits 0 may have printed the wrong thing (nemotron
+		// adv-focus-r37: "it passed" over the output whose check had just failed).
+		const command = String((call.input as { command?: unknown } | undefined)?.command ?? "");
+		const how = SHELL_TOOL_NAMES.has(call.name) && !isCheckCommand(command, this.deps.workspaceRoot)
+			? held.ok ? "it ran and exited 0, which says nothing about whether its output is right" : "it ended with an error"
+			: held.ok ? "it passed" : "it failed";
 		// A short result goes back whole: it is cheap, and a digest can drop the one line that names the cause
 		// (adv-nemotron-v2 T35: "Caused by: NoClassDefFoundError: org/apache/poi/..." was cut, leaving only
 		// "Unable to initialize main class", and the model was told to change a command it could not diagnose).
@@ -4764,20 +5459,20 @@ export class HarnessLoop {
 		// unrelated lines).
 		const quoted = original.indexOf("\n<<<\n");
 		if (original.length > HELD_WHOLE_CHARS && quoted > 0) body = `${original.slice(0, quoted).trimEnd()}\n(That result went on to quote the file's current text, unchanged since.)`;
-		else if (original.length > HELD_WHOLE_CHARS) {
+		else if (original.length > HELD_LIMIT_CHARS) {
 			const digest = failureDigest(original, 6).lines.map((l) => l.trim()).filter(Boolean);
 			const causes = original.split("\n").map((l) => l.trim()).filter((l) => CAUSE_LINE.test(l)).slice(0, 4);
 			const lines = [...new Set([...digest, ...causes])];
-			body = lines.length > 0 ? lines.join("\n") : original.slice(0, HELD_WHOLE_CHARS);
+			body = lines.length > 0 ? lines.join("\n") : limitOutput(original, HELD_LIMIT_CHARS);
 		}
-		return `${HELD_PREFIX} (${held.ok ? "it passed" : "it failed"}). Change the code or the command before running it again.\n${body}`;
+		return `${HELD_PREFIX} (${how}). Change the code or the command before running it again.\n${body}`;
 	}
 
 	/** The result of the last executed call with this fingerprint, as the note the model reads instead of a bare block. */
-	private heldResultNote(fingerprint: string | undefined): string {
+	private heldResultNote(fingerprint: string | undefined, call: ToolCall): string {
 		const held = fingerprint ? this.lastResultByCall.get(fingerprint) : undefined;
 		if (!held) return "";
-		return `${this.heldResultOutput(held)}\n`;
+		return `${this.heldResultOutput(held, call)}\n`;
 	}
 
 	private async finish(call: ToolCall, ok: boolean, output: string, usage?: Usage): Promise<void> {
@@ -4806,6 +5501,8 @@ export class HarnessLoop {
 			const fix = typeof input.path === "string" ? noOpEditFix(this.state, toolInputsByCallId(this.state), input.path, Number(input.start_line) || undefined, Number(input.end_line) || undefined, same, this.deps.runId) : undefined;
 			if (fix) output = `${output}\n${fix}`;
 		}
+		const captured = this.editBases.get(call.callId);
+		if (!ok && captured && "hash" in captured && captured.retry) output = "[verified range retry] " + output;
 		const envelope = normalizeToolResult({ toolExecutionId: call.callId, toolName: call.name, input: call.input, output, ok });
 		// A refused call never executed — enforcement IS its resolution, so it must
 		// not enter failure-resolution accounting as work waiting to be fixed. The
@@ -4818,7 +5515,10 @@ export class HarnessLoop {
 			const plan = analyzeShell(command, this.deps.workspaceRoot);
 			await this.emit({ type: "shell.plan", callId: call.callId, command, roles: plan.roles.map((r) => ({ text: r.text, role: r.role, writes: r.writes, scratch: r.scratch })) });
 		}
-		await this.emit({ type: "tool.finished", callId: call.callId, name: call.name, ok, output, ...(usage ? { usage } : {}), envelope, evidenceRef: envelope.evidenceRef, ...(refused ? { refused } : {}) });
+		const base = this.editBases.get(call.callId);
+		this.editBases.delete(call.callId);
+		const editBase = base && "hash" in base && this.recordedVersions.has(base.hash) ? { path: base.path, hash: base.hash, ...(base.retry ? { retry: base.retry } : {}) } : base;
+		await this.emit({ type: "tool.finished", ...(editBase ? { editBase } : {}), callId: call.callId, name: call.name, ok, output, ...(usage ? { usage } : {}), envelope, evidenceRef: envelope.evidenceRef, ...(refused ? { refused } : {}) });
 		// The next move shows a failed edit's target lines numbered (failedEditMove): replace_lines must accept them.
 		const editRegion = this.deps.workspaceRoot ? failedEditRegion(call.name, call.input, output) : undefined;
 		if (editRegion) noteShownLines(this.deps.workspaceRoot!, editRegion.path, editRegion.from, editRegion.from + editRegion.lines.length - 1);
@@ -4827,6 +5527,8 @@ export class HarnessLoop {
 		// call's result would wrap the previous answer again on every repeat (v2 T36: two nested "Not re-run" lines).
 		const notRun = this.notRunCalls.delete(call.callId);
 		if (!refused && !notRun) {
+			const program = this.programRunKey(call);
+			if (program) this.programRuns.set(program, { ok, output: output.slice(0, RESULT_KEEP_CHARS), seq: this.state.lastSeq });
 			this.lastResultByCall.set(callFingerprint(call.name, call.input), { ok, output: output.length > RESULT_KEEP_CHARS ? output.slice(0, RESULT_KEEP_CHARS) : output, epoch: this.stateEpoch });
 			await this.observeAfterCall(call, ok, output);
 			if (SHELL_TOOL_NAMES.has(call.name) && this.isVerificationCall(call)) await this.recordProgress(call, ok, output);
@@ -5041,7 +5743,7 @@ export class HarnessLoop {
 		// invocation. Once per episode+step, say so — the model either closes the
 		// step with this call's evidence or confirms the divergence stands.
 		const soft = softMatchStep(this.state.ledger, this.deps.runId, call);
-		if (soft) {
+		if (soft && !this.planStands()) {
 			const key = `${this.divergenceId}:${soft.taskId}/${soft.step.id}`;
 			if (!this.divergenceNoted.has(key)) {
 				this.divergenceNoted.add(key);
@@ -5596,7 +6298,7 @@ export class HarnessLoop {
 				// The task must reopen before the step transition validates — a step
 				// move inside a done task is rejected by the ledger (same ordering as
 				// the model-initiated reopen path).
-				if (this.state.ledger.tasks[id]?.status === "done") await this.emit({ type: "task.updated", id, to: "in_progress" });
+				if (this.state.ledger.tasks[id]?.status === "done" && !(await this.reopenTask(id))) break;
 				if (checkStepUpdate(this.state.ledger, id, step.id, "in_progress", [], this.state.outcomes, REOPEN_REASON).ok) {
 					await this.emit({ type: "step.updated", taskId: id, stepId: step.id, to: "in_progress", callIds: [], reason: REOPEN_REASON });
 					this.reopenedThisBatch = true;
@@ -5676,7 +6378,7 @@ export class HarnessLoop {
 				?? commandCore.split(/\s+/).slice(0, 3).join(" ");
 			const errorLines = output.split("\n").filter((l) => /error|cannot|symbol|failed/i.test(l)).slice(0, 5).join("\n");
 			const goal = (this.state.messages.find((m): m is Extract<import("./projections").Message, { kind: "user" }> => m.kind === "user" && m.seq > this.runStartSeq)?.text ?? "").slice(0, 300);
-			const language = /\.java\b|pom\.xml|maven|\bmvn\b/.test(output + command) ? "java" : undefined;
+			const language = languageNamedIn(`${command}\n${output}`);
 			await this.emit({ type: "research.requested", subject, trigger: `${count} consecutive failures: ${signature}`, signature });
 			const t0 = Date.now();
 			let result;
@@ -5865,7 +6567,7 @@ export class HarnessLoop {
 		const task = this.runTask();
 		// The task usually names the intended approach ("Use Apache POI streaming/XSSF event reader APIs…").
 		const approach = task.split(/(?<=[.!?])\s+/).find((s) => /\b(use|using|via|with)\b/i.test(s) && /[A-Z][\w]+|api|library|reader|stream/i.test(s)) ?? task.slice(0, 200);
-		const language = /\.java\b|\bjava\b|maven|\bmvn\b|POI/i.test(task + construct) ? "java" : undefined;
+		const language = languageNamedIn(`${task}\n${construct}`) ?? (this.deps.workspaceRoot ? languageOf(entryFile(this.deps.workspaceRoot, workspaceFiles(this.deps.workspaceRoot)) ?? "")?.id : undefined);
 		// Concise search terms from the task's own approach — never the forbidden construct.
 		const techWords = [...new Set((approach.match(/[A-Za-z][\w-]*/g) ?? []).filter((w) => /^[A-Z]/.test(w) || /^(streaming|stream|event|events|sax|reader|iterator|rows?|api|parser|cursor|lazy|chunked?)$/i.test(w)).filter((w) => !/^(Use|Using|Done|The|Add|Rework)$/.test(w)))].slice(0, 7);
 		const artifact = (task.match(/\b(xlsx|csv|json|xml|pdf|docx|parquet)\b/i)?.[1] ?? "").toLowerCase();
@@ -5928,6 +6630,8 @@ export class HarnessLoop {
 	 *  which jar holds the class, and the model's own command with the dependency classpath added. Once per class. */
 	private async noteRunClasspath(call: ToolCall, ok: boolean, output: string): Promise<void> {
 		if (ok || !SHELL_TOOL_NAMES.has(call.name) || !this.deps.workspaceRoot) return;
+		// The corrected command asks Maven for the classpath, so it is no use to a project another tool builds.
+		if (!existsSync(path.join(this.deps.workspaceRoot, "pom.xml"))) return;
 		const missing = missingClassOf(output);
 		if (!missing || this.runClasspathNoted.has(missing)) return;
 		const command = String(((call.input ?? {}) as { command?: unknown }).command ?? "");
@@ -5975,7 +6679,7 @@ export class HarnessLoop {
 		// next 25 writes over 72 turns were never built or logged.
 		// A syntax error does not skip the build: javac's errors, with their hints and numbered lines, become the next
 		// move. Skipping it left r14 T4-T10 with "not built yet" as the next move while the file stayed broken.
-		const built = /\.java$/i.test(before.rel) && !!this.deps.postEditCheck;
+		const built = !!this.deps.postEditCheck && compiledByProject(this.deps.workspaceRoot, before.rel);
 		if (built) this.pendingBuildFiles.add(before.rel);
 		// A method that keeps its name and changes shape, while existing tests call it with the old shape: name
 		// the decision once, before the next write. Every later rewrite then answers the same decision.
@@ -6033,7 +6737,7 @@ export class HarnessLoop {
 			const key = `${file}#${change.name}#${change.after}`;
 			if (this.signatureNoted.has(key)) continue;
 			this.signatureNoted.add(key);
-			const owner = path.basename(file).replace(/\.java$/i, "");
+			const owner = sourceName(file)!;
 			const was = paramCount(change.before);
 			const now = paramCount(change.after);
 			const calls = testCallsOf(this.deps.workspaceRoot, change.name, 4, owner, was !== now ? now : undefined);
@@ -6155,7 +6859,7 @@ export class HarnessLoop {
 		}
 		if (again) {
 			this.harnessRed.set("build", !again.ok);
-			await this.emit({ type: "harness.check", check: "build", files: restored, ...(again.command ? { command: again.command } : {}), ok: again.ok, durationMs: Date.now() - started, ...(!again.ok ? { output: again.output.slice(0, 2000) } : {}) });
+			await this.emit({ type: "harness.check", check: "build", files: restored, ...(again.command ? { command: again.command } : {}), ok: again.ok, durationMs: Date.now() - started, ...(!again.ok ? { output: limitOutput(again.output) } : {}) });
 		}
 		const now = again ? (again.ok ? " The build was run again on it and passes." : " The build was run again on it and still fails; its errors are in the next move.") : "";
 		await this.emit({
@@ -6166,18 +6870,15 @@ export class HarnessLoop {
 	}
 
 	/** One task at a time (planning/taskFocus.ts): the harness closes the active task when its requirements are shown
-	 *  met, keeps the last good text of the run's files, and sets a task aside when it stops moving. */
+	 *  met, and sets a task aside when it stops moving on code that builds. The files are the model's: they stay as it
+	 *  left them. */
 	private get taskFocusOn(): boolean {
 		return this.requirementChecksOn && this.behavior.control?.planning?.factsFirst === "on" && this.behavior.boardControl !== "none";
 	}
 
-	private safePoint = new Map<string, string>();
-	/** Each file's text before the run first wrote it: the safe point until a build passes. */
+	/** Each file's text before the run first wrote it. */
 	private readonly originals = new Map<string, string>();
-	private safeMet = new Set<string>();
-	/** Every file built so far in the run; one the safe point does not hold cannot be put back. */
-	private readonly builtPaths = new Set<string>();
-	private taskMark: { id: string; best: TaskProgress; turn: number; rounds: number; builtAt?: number } | undefined;
+	private taskMark: { id: string; best: TaskProgress; turn: number; rounds: number; builtAt?: number; wasRed?: boolean; graced?: boolean } | undefined;
 
 	private focus() {
 		return this.taskFocusOn && this.isWritable() ? focusOf(this.state.ledger, this.requirementsOfRun(), this.deps.runId) : undefined;
@@ -6186,27 +6887,27 @@ export class HarnessLoop {
 	/** After every tool batch. `built`: the files whose change was just built. */
 	private async settleTask(built: readonly string[]): Promise<void> {
 		if (!this.taskFocusOn || this.finishing) return;
-		for (const p of built) this.builtPaths.add(p);
 		const green = this.harnessRed.get("build") !== true;
-		if (built.length) {
-			await this.refreshRequirements();
-			if (green) this.keepSafePoint();
-		}
+		if (built.length) await this.refreshRequirements();
 		await this.closeProvenTasks(green);
+		if (!green && (await this.stopOnStuckBuild())) return;
+		await this.probeRedTests();
 		await this.setAsideWhenStuck(built.length > 0, green);
 	}
 
-	/** The text of the run's files while the build passes and nothing shown met has been lost. */
-	private keepSafePoint(): void {
-		const root = this.deps.workspaceRoot;
-		if (!root) return;
-		const status = this.requirementsOfRun()?.status ?? {};
-		if ([...this.safeMet].some((id) => status[id]?.status === "unmet")) return;
-		for (const [id, s] of Object.entries(status)) if (s.status === "met") this.safeMet.add(id);
-		for (const p of this.builtPaths) {
-			const text = readWorkspaceText(root, p);
-			if (text !== undefined) this.safePoint.set(p, text);
-		}
+	private stuckBuildAsked = -1;
+
+	/** One build error that turn after turn does not move ends in a question, not in the rest of the budget: a broken build
+	 *  stops every task, so there is nothing else to go on with (nemotron adv-focus-r28: 29 turns, about 600,000 tokens). */
+	private async stopOnStuckBuild(): Promise<boolean> {
+		const stuck = stuckBuild(this.state, toolInputsByCallId(this.state), this.stuckBuildAsked);
+		if (!stuck || stuck.turns < STUCK_BUILD_TURNS || stuck.attempts < STUCK_BUILD_ATTEMPTS) return false;
+		this.stuckBuildAsked = this.state.lastSeq;
+		const { error } = stuck;
+		const where = `${error.path.split("/").pop()} line ${error.line}, ${error.message}${error.detail.symbol ? ` (${error.detail.symbol})` : ""}`;
+		const reason = `stuck on one build error for ${stuck.turns} turns: ${where}`;
+		await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}. The build is broken, so no other task can start. The run is paused.` });
+		return !(await this.askToContinue(reason, `The agent has tried ${stuck.attempts} times to fix one build error: ${where}.`, "Keep going?"));
 	}
 
 	/** Closes the active task as soon as the checks show what it owns, then the next, as far as the evidence goes. A
@@ -6214,13 +6915,14 @@ export class HarnessLoop {
 	private async closeProvenTasks(green: boolean): Promise<void> {
 		if (!green) return;
 		for (let guard = 0; guard < 20; guard++) {
-			await this.takeUpAgain();
 			const focus = this.focus();
 			if (!focus) return;
 			const { active, owned } = focus;
 			const reqs = this.requirementsOfRun()!;
 			let why: string | undefined;
 			if (owned.length) {
+				// A task that has just come up may have checks no build ran on this code.
+				await this.runRequirementRunChecks([active]);
 				await this.runTestsFor(active, owned);
 				if (this.successfulMutations > 0 && this.coveredRequirementsNotMet(active).length === 0) why = `${owned.join(", ")} ${owned.length === 1 ? "is" : "are"} shown met by the harness's checks on the current code`;
 			} else if (!active.covers?.includes("done") && this.groundworkWritten(active)) {
@@ -6228,31 +6930,15 @@ export class HarnessLoop {
 			} else if (active.covers?.length && active.covers.every((r) => reqs.status[r]?.status === "met")) {
 				why = "everything it covers is shown met";
 			}
-			if (!why) return;
+			if (!why || (await this.sharedOwed(active))) return;
 			if (active.status !== "in_progress" && checkTransition(this.state.ledger, active.id, "in_progress").ok) await this.emit({ type: "task.updated", id: active.id, to: "in_progress" });
 			await this.emit({ type: "task.updated", id: active.id, to: "done", reason: `${PROVEN} ${why}` });
 			await this.advanceBoard();
 		}
 	}
 
-	/** A task set aside over a broken build comes back as soon as a task has closed on a build that passes: what stopped it
-	 *  is gone, and the tasks after it, the tests above all, judge what it was to make. In adv-focus-r3 the `.xlsx` rows of
-	 *  the first task printed empty, the harness's own check said so from T21 on, and the model spent T28 to T37 on four
-	 *  tests that failed for it. Once per task; set aside a second time, it waits until the others are through. */
-	private async takeUpAgain(): Promise<void> {
-		const ids = tasksOfRun(this.state.ledger, this.deps.runId);
-		const back = ids.map((id) => this.state.ledger.tasks[id]).find((t) => t?.parked?.includes(BUILD_FAILED_WAS) && (t.parkedTimes ?? 0) < MAX_SET_ASIDE);
-		if (!back || !this.greenSinceAside(back) || !checkTransition(this.state.ledger, back.id, "in_progress").ok) return;
-		await this.emit({ type: "task.updated", id: back.id, to: "in_progress" });
-		this.taskMark = undefined;
-	}
-
-	/** Another task has been closed since this one was set aside (the restored files alone are green, and prove nothing). */
-	private greenSinceAside(task: Task): boolean {
-		const closed = tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.status === "done").length;
-		return closed > (this.closedAtAside.get(task.id) ?? closed);
-	}
-	private readonly closedAtAside = new Map<string, number>();
+	/** Turns in which only an exit code no project input produces was left to show. */
+	private gapTurns = 0;
 
 	/** The edit the harness last ran the project's tests for. */
 	private testedAtEdit = -1;
@@ -6276,7 +6962,8 @@ export class HarnessLoop {
 		if (!command) return;
 		this.testedAtEdit = ctx.lastEditSeq;
 		const verdict = await this.deps.verifier.check({ ...task, acceptance: { kind: "command", command } });
-		await this.emit({ type: "verifier.result", taskId: task.id, ok: verdict.ok, detail: verdict.ok ? `the harness ran \`${command}\`: all tests pass` : verdict.detail.slice(0, 8000), command });
+		await this.emit({ type: "verifier.result", taskId: task.id, ok: verdict.ok, detail: verdict.ok ? `the harness ran \`${command}\`: all tests pass` : verdict.detail, command });
+		if (!verdict.ok) await this.probeTests(task, verdict.detail, command);
 		await this.refreshRequirements();
 	}
 
@@ -6297,11 +6984,11 @@ export class HarnessLoop {
 	private taskProgress(active: Task, owned: readonly string[]): TaskProgress {
 		const reqs = this.requirementsOfRun();
 		const { runs, writes } = verificationTimeline(this.state, toolInputsByCallId(this.state));
-		const mine = Object.entries(reqs?.checks ?? {}).filter(([k]) => k.split("#")[0] === active.id).map(([, r]) => r);
-		const commands = new Set(mine.map((r) => r.command));
-		const passed = new Set((reqs?.checkHistory ?? []).filter((h) => h.ok && commands.has(h.command)).map((h) => h.command));
+		const mine = Object.entries(reqs?.checks ?? {}).filter(([k]) => k.split("#")[0] === active.id);
+		const keys = new Set(mine.map(([key]) => key));
+		const passed = new Set((reqs?.checkHistory ?? []).filter((h) => h.ok && h.key && keys.has(h.key)).map((h) => h.key));
 		const down: Record<string, number> = {};
-		for (const r of mine) down[`check ${r.command}`] = r.ok ? 0 : 1 + [...(/(?:^|; )output lacks (.*)$/.exec(r.detail.split("\n")[0]!)?.[1] ?? "").matchAll(/"(?:[^"\\]|\\.)*"/g)].length;
+		for (const [key, r] of mine) down[`check ${key}`] = r.ok ? 0 : 1 + [...lackedIn(r.detail.split("\n")[0]!).matchAll(/"(?:[^"\\]|\\.)*"/g)].length;
 		const last = runs.filter((r) => !r.masked).at(-1);
 		const rank = last ? rankCheck(last.ok, last.output) : undefined;
 		return {
@@ -6317,13 +7004,34 @@ export class HarnessLoop {
 	}
 
 	/** A task that has not moved for several rounds is set aside while other work is open, so one problem cannot use the
-	 *  whole budget (nemotron adv-v10-plan-r29 T8-T25, r32 T17-T32). The run's files go back to the last good text when
-	 *  the build is broken or a requirement was lost: the next task starts from code that works. */
+	 *  whole budget (nemotron adv-v10-plan-r29 T8-T25, r32 T17-T32). Only on code that builds: a broken build stops every
+	 *  task alike, so it is mended first. The files used to go back to the last good text here. Over the 10 recorded times
+	 *  that was done for a broken build, 9 had three errors or fewer and 59% of the lines thrown away were sent again word
+	 *  for word (adv-focus-r19: the same 78-line file three times, 830,000 tokens). */
 	private async setAsideWhenStuck(builtNow: boolean, green: boolean): Promise<void> {
 		const focus = this.focus();
 		if (!focus || this.successfulMutations === 0) return;
 		const { active, owned } = focus;
+		if (active.status === "pending") {
+			if (!checkTransition(this.state.ledger, active.id, "in_progress").ok) return;
+			await this.emit({ type: "task.updated", id: active.id, to: "in_progress" });
+		}
 		const turn = this.state.counters.turns;
+		// r23: repeated shell probes of temporary inputs could never satisfy
+		// the missing branch. Keep the obligation, work on another task first.
+		const statuses = this.requirementsOfRun()?.status;
+		const gaps = owned.map(id => statuses?.[id]).filter(v => v?.status !== "met");
+		if (green && gaps.length && gaps.every(v => /^(Missing evidence for conditional exit|Missing independent evidence)/.test(v?.reason ?? ""))) {
+			const next = otherWork(this.state.ledger, active.id, this.deps.runId);
+			if (next && !next.parked && checkTransition(this.state.ledger, active.id, "pending").ok) {
+				await this.emit({ type: "task.updated", id: active.id, to: "pending", reason: `${SET_ASIDE} ${gaps[0]!.reason} Shell runs on temporary inputs and echoed statuses cannot prove it. Continue other work.` });
+				this.taskMark = undefined;
+				await this.advanceBoard();
+				// The program may already do what the next tasks ask for.
+				await this.closeProvenTasks(green);
+				return;
+			}
+		}
 		const now = this.taskProgress(active, owned);
 		if (this.taskMark?.id !== active.id) {
 			this.taskMark = { id: active.id, best: now, turn, rounds: 0 };
@@ -6340,6 +7048,17 @@ export class HarnessLoop {
 			this.taskMark.rounds++;
 			this.taskMark.builtAt = turn;
 		}
+		if (!green) this.taskMark.wasRed = true;
+		else if (this.taskMark.wasRed) {
+			// The build has just been mended, and the task's checks ran on it for the first time in a while: once per task it
+			// gets a few turns to act on them.
+			this.taskMark.wasRed = false;
+			if (!this.taskMark.graced) {
+				this.taskMark.graced = true;
+				this.taskMark.rounds = Math.min(this.taskMark.rounds, STUCK_ROUNDS - MENDED_ROUNDS);
+				this.taskMark.turn = Math.max(this.taskMark.turn, turn - STUCK_TURNS + 2 * MENDED_ROUNDS);
+			}
+		}
 		const { rounds } = this.taskMark;
 		const idle = turn - this.taskMark.turn;
 		// An edit that has just gone in gets a look at its build before the turns count against it (adv-focus-r2: ten turns of
@@ -6347,22 +7066,23 @@ export class HarnessLoop {
 		if (rounds < STUCK_ROUNDS && (idle < STUCK_TURNS || turn - (this.taskMark.builtAt ?? -9) < 3)) return;
 		const next = (active.parkedTimes ?? 0) < MAX_SET_ASIDE ? otherWork(this.state.ledger, active.id, this.deps.runId) : undefined;
 		const stuckOn = this.stuckOn(active, owned);
-		// Broken files that no earlier text brings back leave nothing for another task to build on.
-		const at = this.checkContext().lastEditSeq;
-		const goOn = !!next && this.noWayBack !== at && (await this.restoreSafePoint(green));
-		if (!goOn) {
-			this.noWayBack = next ? at : -1;
+		// The next task fails for the same reason: moving on would only name it again under another title (nemotron
+		// adv-focus-r30: one line of option handling, three tasks). The run stays on it for as long as it would with no other work.
+		const cause = next && green ? knownCause(this.state, toolInputsByCallId(this.state), (k) => k.split("#")[0] === active.id) : undefined;
+		const fails = (id: string) => !!cause && (cause.keys.some((k) => k.split("#")[0] === id) || (!!cause.order && !!this.state.ledger.tasks[id]?.checks?.some((c) => c.kind === "run" && optionsAfterInputs(c.command))));
+		if (next && fails(active.id) && fails(next.id) && rounds < STUCK_ROUNDS * GIVE_UP_FACTOR && idle < STUCK_TURNS * GIVE_UP_FACTOR) return;
+		if (!next || !green) {
 			if (rounds < STUCK_ROUNDS * GIVE_UP_FACTOR && idle < STUCK_TURNS * GIVE_UP_FACTOR) return;
 			this.taskMark = undefined;
 			const reason = `no progress on "${active.title}" in ${rounds} rounds of edits and ${idle} turns`;
-			await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}, and no other task can go on from here. The run is paused.` });
+			await this.emit({ type: "steer.note", rule: "task.stuck", text: `${reason}, ${green ? "and no other task can go on from here" : "and the build is broken, so no other task can start"}. The run is paused.` });
 			await this.askToContinue(reason, `The agent is stuck on "${active.title}": ${stuckOn}`, "Keep going?");
 			return;
 		}
 		// Both sides of the swap are durable: the reason is what the model reads now, and what it is reminded of on return.
+		if (!checkTransition(this.state.ledger, active.id, "pending").ok) return;
 		await this.emit({ type: "task.updated", id: active.id, to: "pending", reason: `${SET_ASIDE} ${rounds} rounds of edits and ${idle} turns did not move it. ${stuckOn}` });
-		this.closedAtAside.set(active.id, tasksOfRun(this.state.ledger, this.deps.runId).filter((id) => this.state.ledger.tasks[id]?.status === "done").length);
-		if (next.parked && this.state.ledger.tasks[next.id]?.status === "pending") await this.emit({ type: "task.updated", id: next.id, to: "in_progress" });
+		if (next.parked && checkTransition(this.state.ledger, next.id, "in_progress").ok) await this.emit({ type: "task.updated", id: next.id, to: "in_progress" });
 		this.taskMark = undefined;
 		await this.advanceBoard();
 	}
@@ -6379,59 +7099,6 @@ export class HarnessLoop {
 		const open = owned.find((r) => reqs?.status[r]?.status !== "met");
 		return open ? `${open} is not shown met: ${(reqs?.status[open]?.reason ?? "no passing check").slice(0, 200)}.` : "Its steps are still open.";
 	}
-
-	/** Leaves the files in a state the next task can build on. False when that is not possible: the build is broken and
-	 *  no earlier good text brings it back, so the task keeps the run. */
-	private async restoreSafePoint(green: boolean): Promise<boolean> {
-		const root = this.deps.workspaceRoot;
-		const status = this.requirementsOfRun()?.status ?? {};
-		const lost = [...this.safeMet].filter((id) => status[id]?.status === "unmet");
-		if (green && !lost.length) return true;
-		const good = new Map([...this.originals].filter(([p]) => this.builtPaths.has(p)));
-		for (const [p, text] of this.safePoint) good.set(p, text);
-		if (!root || !good.size || !this.deps.postEditCheck) return green;
-		const before = new Map<string, string | undefined>();
-		const change = (p: string, text: string | undefined): void => {
-			before.set(p, readWorkspaceText(root, p));
-			const abs = path.join(root, p);
-			if (text === undefined) rmSync(abs, { force: true });
-			else writeFileSync(abs, text);
-		};
-		for (const [p, text] of good) if (readWorkspaceText(root, p) !== text) change(p, text);
-		// A file the run made since, and never got to build, goes too; its text stays in the log.
-		const created = this.createdByRun();
-		for (const p of this.builtPaths) if (!good.has(p) && created.has(p) && readWorkspaceText(root, p) !== undefined) change(p, undefined);
-		if (!before.size) return green;
-		const started = Date.now();
-		const again = await this.deps.postEditCheck().catch(() => undefined);
-		if (!again?.ok) {
-			for (const [p, text] of before) {
-				if (text === undefined) rmSync(path.join(root, p), { force: true });
-				else writeFileSync(path.join(root, p), text);
-			}
-			return green;
-		}
-		const removed = [...before.keys()].filter((p) => !good.has(p));
-		const restored = [...before.keys()].filter((p) => good.has(p));
-		await this.logOwnChange(restored.map((p) => [p, before.get(p), good.get(p)!]), removed);
-		for (const p of removed) this.builtPaths.delete(p);
-		this.errorSig = undefined;
-		this.errorStreak = 0;
-		this.harnessRed.set("build", false);
-		await this.emit({ type: "harness.check", check: "build", files: [...before.keys()], ...(again.command ? { command: again.command } : {}), ok: true, durationMs: Date.now() - started });
-		const cause = green ? `a later edit took away ${lost.join(", ")}` : "the build was failing";
-		await this.emit({
-			type: "steer.note",
-			rule: "task.restored",
-			text: `Because ${cause}, the harness put the files back to the last text that built with every met requirement in place${restored.length ? `: ${restored.join(", ")}` : ""}.${removed.length ? ` ${removed.join(", ")}, made since then, ${removed.length === 1 ? "was" : "were"} taken out.` : ""} The build passes on it. Edits made after that point are not in the files.`,
-		});
-		await this.runRequirementRunChecks("all");
-		await this.refreshRequirements();
-		return true;
-	}
-
-	/** The edit no earlier good text could undo: not built again until the files change. */
-	private noWayBack = -1;
 
 	private createdByRun(): Set<string> {
 		const inputs = toolInputsByCallId(this.state);
@@ -6470,15 +7137,49 @@ export class HarnessLoop {
 
 	/** Java files changed in the current tool batch, awaiting the one combined build. */
 	private pendingBuildFiles = new Set<string>();
+	/** Files built before their batch ended. */
+	private builtEarly = new Set<string>();
 
 	/** Runs the project's compile check once over everything the batch changed. Silent when it passes, so
 	 *  a green build costs no model tokens; a failure becomes one steer note naming the first errors. */
 	private async flushPostEditBuild(): Promise<void> {
-		const built = [...this.pendingBuildFiles];
+		const built = [...new Set([...this.builtEarly, ...this.pendingBuildFiles])];
+		this.builtEarly = new Set();
+		this.noteTakenOut(built);
+		const rest = await this.finishHalfFix();
 		await this.buildPending();
+		await rest?.();
 		await this.addMissingImports();
 		await this.applyCertainFix();
+		for (const p of built) { const now = this.deps.workspaceRoot ? readWorkspaceText(this.deps.workspaceRoot, p) : undefined; if (now === undefined) this.settledText.delete(p); else this.settledText.set(p, now); }
 		await this.settleTask(built);
+	}
+
+	/** Each changed file as it stood when the harness was last done with it: what the model's next edit starts from. */
+	private readonly settledText = new Map<string, string>();
+	private readonly takenOut = new Map<string, SourcePast["types"][number]>();
+	/** Each file the run changed, as it was when the project last built. */
+	private readonly greenText = new Map<string, string>();
+	/** Imports the harness tried that name another class than the code uses. */
+	private readonly refusedImports = new Set<string>();
+
+	/** The types an edit took out of a file: a build that misses one is told where it went, not given a namesake
+	 *  (nemotron adv-focus-r43 T14-T20: the program's own class was gone, and a library's was imported in its place, twice). */
+	private noteTakenOut(files: readonly string[]): void {
+		const root = this.deps.workspaceRoot;
+		if (!root) return;
+		for (const p of files) {
+			const types = languageOf(p)?.types;
+			const was = types && (this.settledText.get(p) ?? this.originalText(p));
+			if (!types || was === undefined) continue;
+			const now = new Set(types(readWorkspaceText(root, p) ?? "").map((t) => t.name));
+			for (const { name, source, nested } of types(was)) if (!now.has(name)) this.takenOut.set(name, { name, path: p, source, nested });
+			for (const n of now) this.takenOut.delete(n);
+		}
+	}
+
+	private get sourcePast(): SourcePast {
+		return { types: [...this.takenOut.values()], refused: [...this.refusedImports], green: (p) => this.greenText.get(p) ?? this.originalText(p) };
 	}
 
 	/** Imports the build asks for, where the hint names the one class it can be: the harness adds them and builds again, at
@@ -6492,8 +7193,9 @@ export class HarnessLoop {
 			const build = this.state.harnessBuilds?.at(-1);
 			if (!build || build.ok) break;
 			const wanted = new Map<string, Set<string>>();
-			for (const h of this.state.compileHints?.[build.seq] ?? []) for (const line of importsOf(h.fix)) wanted.set(h.path, (wanted.get(h.path) ?? new Set()).add(line));
+			for (const h of this.state.compileHints?.[build.seq] ?? []) for (const line of importsOf(h.fix)) if (!this.refusedImports.has(line)) wanted.set(h.path, (wanted.get(h.path) ?? new Set()).add(line));
 			let changed = false;
+			const prior = new Map<string, string>();
 			for (const [file, lines] of wanted) {
 				const before = readWorkspaceText(root, file);
 				let text = before;
@@ -6501,14 +7203,72 @@ export class HarnessLoop {
 				if (before === undefined || text === undefined || text === before) continue;
 				writeFileSync(path.join(root, file), text);
 				await this.logOwnChange([[file, before, text]], []);
+				if (lines.size === 1) prior.set(file, before);
 				added.set(file, [...(added.get(file) ?? []), ...lines]);
 				this.pendingBuildFiles.add(file);
 				changed = true;
 			}
 			if (!changed) break;
 			await this.buildPending();
+			// A class of the right name and the wrong library: the build says so, and it goes again.
+			const after = this.state.harnessBuilds?.at(-1);
+			let undone = false;
+			for (const [file, lines] of added) for (const line of lines) {
+				const text = readWorkspaceText(root, file);
+				if (!after || after.ok || text === undefined || !languageOf(file)?.build?.foreignImport?.(after.output, line)) continue;
+				this.refusedImports.add(line);
+				const without = (wanted.get(file)?.has(line) ? prior.get(file) : undefined) ?? text.split("\n").filter((l) => l.trim() !== line).join("\n");
+				writeFileSync(path.join(root, file), without);
+				await this.logOwnChange([[file, text, without]], []);
+				added.set(file, added.get(file)!.filter((l) => l !== line));
+				this.pendingBuildFiles.add(file);
+				undone = true;
+			}
+			for (const [file, lines] of [...added]) if (!lines.length) added.delete(file);
+			if (undone) await this.buildPending();
 		}
 		if (added.size) await this.emit({ type: "steer.note", rule: "implementation.fixed", text: [...added].map(([f, ls]) => `The harness added the missing imports to ${f}: ${ls.map((l) => `\`${l}\``).join(", ")}. The lines below them moved down.`).join("\n") });
+	}
+
+	/** The model made one part of a fix the harness had compiled as a whole: the harness makes the other part before the
+	 *  build. Gives back what to do after it: say so, or take its own part out again when the build fails with it. */
+	private async finishHalfFix(): Promise<(() => Promise<void>) | undefined> {
+		const root = this.deps.workspaceRoot;
+		const build = this.state.harnessBuilds?.at(-1);
+		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck || !build || build.ok || !this.pendingBuildFiles.size) return undefined;
+		const kept = new Set(this.protectedFiles().map((f) => normWorkspacePath(f.path, root)));
+		for (const hint of this.state.compileHints?.[build.seq] ?? []) {
+			if (!hint.parts || hint.parts.some((p) => kept.has(p.path) || !this.writtenSourcePaths.has(p.path))) continue;
+			const rest = restOfFix(hint.parts, (p) => readWorkspaceText(root, p));
+			if (!rest) continue;
+			const before = new Map([...new Set(rest.map((r) => r.path))].map((p) => [p, readWorkspaceText(root, p)!] as const));
+			const after = new Map([...before].map(([p, text]) => {
+				const lines = text.split("\n");
+				// From the bottom up, so a deleted line does not move the next one.
+				for (const r of rest.filter((x) => x.path === p).sort((a, b) => b.line - a.line)) lines.splice(r.line - 1, 1, ...(r.now ? [/^\s*/.exec(r.was)![0] + r.now.trim()] : []));
+				return [p, lines.join("\n")] as const;
+			}));
+			const write = async (texts: ReadonlyMap<string, string>, prior: ReadonlyMap<string, string>) => {
+				for (const [p, text] of texts) { writeFileSync(path.join(root, p), text); this.pendingBuildFiles.add(p); }
+				await this.logOwnChange([...texts].map(([p, text]) => [p, prior.get(p)!, text]), []);
+			};
+			await write(after, before);
+			return async () => {
+				const now = this.state.harnessBuilds?.at(-1);
+				// Taken out again only when the build fails for it: an error on a line it changed, or about the name it is about.
+				// Any other error was there without it (nemotron adv-focus-r43 T14: undone over a class another edit had lost).
+				const names = hint.parts!.map((p) => new Set(`${p.was} ${p.now}`.match(/[A-Za-z_]\w*/g) ?? [])).reduce((a, b) => new Set([...a].filter((n) => /^[a-z]/.test(n) && b.has(n))));
+				const about = (e: BuildError) => rest.some((r) => r.path === e.path && r.line === e.line) || [...names].some((n) => e.detail.symbol?.split(" ").pop() === n || e.message.startsWith(`variable ${n} `));
+				const errors = now && !now.ok && now.seq > build.seq ? buildErrors(now.output) : undefined;
+				if (errors && (!errors.length || errors.some(about))) {
+					await write(before, after);
+					await this.buildPending();
+					return;
+				}
+				await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `Your edit made one part of the fix for \`${hint.error}\`; the harness made the other part: ${rest.map((r) => `${r.path} line ${r.line} ${r.now ? `is now \`${r.now.trim().slice(0, 160)}\`` : `(\`${r.was.trim().slice(0, 160)}\`) was deleted`}`).join(", ")}. One part alone compiles and does something else.` });
+			};
+		}
+		return undefined;
 	}
 
 	private certainFixes = 0;
@@ -6522,45 +7282,86 @@ export class HarnessLoop {
 	}
 
 	private readonly fixesTried = new Set<string>();
+	private readonly fixesKept = new Map<string, number>();
+	/** A fix that worked may be made again when the model writes the same slip once more (nemotron adv-focus-r44: the
+	 *  harness corrected `boolean finished = p.waitFor()` at T14 and left the model to it at T19). Three times at most. */
+	private fixStood(sig: string): void {
+		const n = (this.fixesKept.get(sig) ?? 0) + 1;
+		this.fixesKept.set(sig, n);
+		if (n < 3) this.fixesTried.delete(sig);
+	}
 
 	private async applyOneCertainFix(): Promise<boolean> {
 		const root = this.deps.workspaceRoot;
 		if (!root || !this.requirementChecksOn || !this.deps.postEditCheck || this.certainFixes >= 12) return false;
 		const build = this.state.harnessBuilds?.at(-1);
-		const hint = build && !build.ok ? (this.state.compileHints?.[build.seq] ?? []).find((h) => certainEdit(h.fix)) : undefined;
-		if (!build || !hint) return false;
+		const hints = build && !build.ok ? this.state.compileHints?.[build.seq] ?? [] : [];
+		const kept = new Set(this.protectedFiles().map((f) => normWorkspacePath(f.path, root)));
+		const hint = hints.find((h) => certainEdit(h.fix) && !kept.has(h.path));
+		if (!hint) return this.applyRepair(hints);
 		const sig = `${hint.path}:${hint.error}:${hint.source ?? ""}`;
-		if (this.fixesTried.has(sig)) return false;
+		if (this.fixesTried.has(sig)) return this.applyRepair(hints);
 		this.fixesTried.add(sig);
 		const before = readWorkspaceText(root, hint.path);
 		const edit = certainEdit(hint.fix)!;
 		const lines = before?.split("\n");
 		const now = lines?.[hint.line - 1]?.trim();
+		// Back to the names the model has just moved away from: that is its decision, not a slip (nemotron adv-focus-r43 T22).
+		const names = (l: string) => (l.match(/[A-Za-z_]\w*/g) ?? []).join(" ");
+		const target = lines?.[edit.start - 1]?.trim();
+		if (target !== undefined && edit.text && names(edit.text) !== names(target) && !lines!.some((l) => l.trim() === edit.text.trim()) && this.settledText.get(hint.path)?.split("\n").some((l) => l.trim() === edit.text.trim())) return this.applyRepair(hints);
 		// The hint is about the line as the build saw it.
 		if (!before || !lines || !now || (hint.source && !now.startsWith(hint.source.replace(/…$/, "")))) return false;
 		const indent = /^\s*/.exec(lines[edit.start - 1] ?? "")![0];
 		const next = [...lines.slice(0, edit.start - 1), ...(edit.text === "" ? [] : [indent + edit.text.trim()]), ...lines.slice(edit.end)].join("\n");
 		if (next === before) return false;
-		const errors = () => { const b = this.state.harnessBuilds?.at(-1); return !b || b.ok ? 0 : Math.max(1, buildErrors(b.output).length); };
-		const had = errors();
+		const gone = `line${edit.end > edit.start ? `s ${edit.start}-${edit.end} were` : ` ${edit.start} was`} deleted (\`${lines[edit.start - 1]!.trim().slice(0, 120)}\`)`;
+		const stood = await this.keepIfBetter(hint, hint.path, before, next, edit.text === "" ? gone : `line ${edit.start} is now \`${edit.text.trim().slice(0, 160)}\``, edit.text === "" ? undefined : { from: edit.start, to: edit.start });
+		if (stood) this.fixStood(sig);
+		return stood;
+	}
+
+	/** A repair the language works out itself, where no single line says it: a catch nothing needs, `private` on a method
+	 *  another class calls. Only in files this run wrote and may change; elsewhere the hint says it and the model decides.
+	 *  Two of adv-focus-r19's three stuck tasks stood on one such error each. */
+	private async applyRepair(hints: readonly BuildHint[]): Promise<boolean> {
+		const root = this.deps.workspaceRoot;
+		if (!root) return false;
+		const kept = new Set(this.protectedFiles().map((f) => normWorkspacePath(f.path, root)));
+		const mine = [...this.writtenSourcePaths].filter((p) => !kept.has(p));
+		for (const hint of hints) {
+			const sig = `repair ${hint.path}:${hint.error}:${hint.source ?? ""}`;
+			if (this.fixesTried.has(sig)) continue;
+			const repair = languageOf(hint.path)?.build?.repair?.(hint, (p) => readWorkspaceText(root, p), mine);
+			const before = repair && readWorkspaceText(root, repair.path);
+			if (!repair || before === undefined || before === repair.text) continue;
+			this.fixesTried.add(sig);
+			if (await this.keepIfBetter(hint, repair.path, before, repair.text, repair.said)) { this.fixStood(sig); return true; }
+		}
+		return false;
+	}
+
+	/** Writes the harness's own fix and builds. The text it replaced goes back unless the build is better for it. */
+	private async keepIfBetter(hint: BuildHint, file: string, before: string, next: string, said: string, at?: { from: number; to: number }): Promise<boolean> {
+		const root = this.deps.workspaceRoot!;
+		const was = this.state.harnessBuilds?.at(-1)?.output ?? "";
 		const write = async (text: string, prior: string) => {
-			writeFileSync(path.join(root, hint.path), text);
-			await this.logOwnChange([[hint.path, prior, text]], []);
+			writeFileSync(path.join(root, file), text);
+			await this.logOwnChange([[file, prior, text]], []);
 		};
 		this.certainFixes++;
 		await write(next, before);
-		await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `The harness made this fix itself: in ${hint.path}, ${edit.text === "" ? `line${edit.end > edit.start ? `s ${edit.start}-${edit.end} were` : ` ${edit.start} was`} deleted (\`${lines[edit.start - 1]!.trim().slice(0, 120)}\`)` : `line ${edit.start} is now \`${edit.text.trim().slice(0, 160)}\``}. The build was run again on it.` });
-		this.pendingBuildFiles.add(hint.path);
+		this.pendingBuildFiles.add(file);
 		await this.buildPending();
 		const after = this.state.harnessBuilds?.at(-1);
-		// A parse error hides the ones after it, so more errors can be progress; the same one again is not.
-		const again = after && !after.ok && buildErrors(after.output).some((e) => e.message === hint.error && Math.abs(e.line - hint.line) <= 2);
-		if (again && errors() >= had) {
+		if (after && !after.ok && languageOf(file)?.build?.better?.(was, after.output, hint, at && { path: file, ...at }) === false) {
 			await write(before, next);
-			this.pendingBuildFiles.add(hint.path);
+			this.pendingBuildFiles.add(file);
 			await this.buildPending();
 			return false;
 		}
+		// Said once it stands, so the model is never told of a fix that was taken back.
+		await this.emit({ type: "steer.note", rule: "implementation.fixed", text: `The harness made this fix itself: in ${file}, ${said}. The build was run again on it.` });
 		return true;
 	}
 
@@ -6577,6 +7378,7 @@ export class HarnessLoop {
 		} catch (err) {
 			error = err instanceof Error ? err.message : String(err);
 		}
+		this.buildUnavailable = !verdict;
 		if (verdict) this.harnessRed.set("build", !verdict.ok);
 		await this.emit({
 			type: "harness.check",
@@ -6586,7 +7388,7 @@ export class HarnessLoop {
 			...(verdict ? { ok: verdict.ok } : { skipped: error ? `check failed to run: ${error.slice(0, 200)}` : "no build command" }),
 			...(verdict?.purged ? { purged: verdict.purged } : {}),
 			durationMs: Date.now() - started,
-			...(verdict && !verdict.ok ? { output: verdict.output.slice(0, 2000) } : {}),
+			...(verdict && !verdict.ok ? { output: limitOutput(verdict.output) } : {}),
 		});
 		// The build's own seq: the findings logged next have moved the log on by the time its hints are (every hint of four
 		// live runs was filed under the findings, and Next said "No hint for this error" beside it).
@@ -6596,6 +7398,7 @@ export class HarnessLoop {
 		if (verdict?.ok && this.rollbackOn) await this.rollbackAfterBuild(files, verdict);
 		// A passing build closes the write steps that were waiting on it.
 		if (verdict?.ok) {
+			for (const p of new Set([...files, ...this.settledText.keys()])) { const now = this.deps.workspaceRoot ? readWorkspaceText(this.deps.workspaceRoot, p) : undefined; if (now !== undefined) this.greenText.set(p, now); }
 			await this.advanceBoard();
 			// The harness's own build passed: it runs the request's example and every task's run checks now, so their
 			// results are facts in the next request, not "not run by the harness" (r13: the model rebuilt and re-ran
@@ -6613,8 +7416,8 @@ export class HarnessLoop {
 		const parsed = buildErrors(verdict.output);
 		// Each error once, by file and line (Maven repeats them in its summary with the full workspace path).
 		const errors = parsed.length
-			? sameLineErrors(parsed).slice(0, 6)
-			: verdict.output.split("\n").filter((l) => /ERROR|error:/.test(l)).map((l) => l.replace(/\s+/g, " ").trim().slice(0, 240)).slice(0, 6);
+			? sameLineErrors(parsed)
+			: [this.cleaned(verdict.command ?? "", verdict.output)];
 		const fixes = await this.emitCompileHints(buildSeq, verdict.output);
 		const hint = fixes.length ? undefined : classifyCompileErrors(verdict.output).find((e) => e.hint)?.hint;
 		const errorCount = parsed.length;
@@ -6634,10 +7437,11 @@ export class HarnessLoop {
 			await this.emit({
 				type: "steer.note",
 				rule: "implementation.stuck-error",
-				text: `The same build error has come back after ${this.errorStreak} builds, with edits between them: ${sig}. Stop changing other lines. Replace only the line the error names, with the corrected line its hint gives, then build again.`,
+				text: `The same build error has come back after ${this.errorStreak} builds, with edits between them: ${sig}. Small edits have not reached it.`,
 			});
 		}
-		// With other work open the task is set aside in this same round (setAsideWhenStuck), and the run goes on.
+		// With more of the plan open it gets two more builds: of the three recorded runs that saw one error six times, two
+		// then went green (adv-focus-r4, adv-pkg-r41).
 		const stuckTask = this.focus()?.active;
 		const canGoOn = !!stuckTask && (stuckTask.parkedTimes ?? 0) < MAX_SET_ASIDE && !!otherWork(this.state.ledger, stuckTask.id, this.deps.runId);
 		if (sig && this.errorStreak >= (canGoOn ? 8 : 6)) {
@@ -6647,7 +7451,7 @@ export class HarnessLoop {
 		await this.emit({
 			type: "steer.note",
 			rule: "implementation.build",
-			text: `The build failed after this round of edits (${files.join(", ")}):\n${(errors.length ? errors : verdict.output.trim().split("\n").slice(-6)).join("\n")}${rest}`,
+			text: `The build failed after this round of edits (${files.join(", ")}):\n${errors.join("\n")}${rest}`,
 		});
 		if (this.rollbackOn) await this.rollbackAfterBuild(files, verdict, fixes);
 	}
@@ -6688,16 +7492,22 @@ export class HarnessLoop {
 		const root = this.deps.workspaceRoot;
 		if (!root || !buildErrors(output).length) return [];
 		const read = (p: string) => readWorkspaceText(root, p);
-		const hints = await buildHintsIn(root, output, read, 6, workspaceFiles(root));
+		const hints = await buildHintsIn(root, output, read, 6, workspaceFiles(root), this.protectedFiles().map((f) => normWorkspacePath(f.path, root)), this.sourcePast);
 		// A call no text rule explained, whose receiver the compiler API resolved (a chained or static call, a project
 		// type): the type's real methods. An error that already has a hint keeps it.
 		for (const f of freshJavaFindings(this.state, toolInputsByCallId(this.state))) {
-			if (f.kind !== "no-method" || !f.members?.length || hints.length >= 6) continue;
-			const e = buildErrors(output).find((x) => x.line === f.line && x.path === f.path && /cannot find symbol/.test(x.message));
-			if (!e || hints.some((h) => h.path === f.path && (h.line === f.line || h.also?.includes(f.line)))) continue;
+			const about = f.kind === "no-method" && f.members?.length ? /cannot find symbol/ : f.kind === "no-impl" ? /is abstract; cannot be instantiated|does not override abstract method/ : f.kind === "no-override" ? /does not override or implement/ : undefined;
+			if (!about) continue;
+			const e = buildErrors(output).find((x) => x.line === f.line && x.path === f.path && about.test(x.message));
+			if (!e) continue;
+			// A sentence about the compiler's message in general gives way to what was read from this code.
+			const general = hints.findIndex((h) => h.general && h.path === f.path && h.line === f.line && h.error === e.message);
+			if (general >= 0) hints.splice(general, 1);
+			if (hints.length >= 6 || hints.some((h) => h.path === f.path && (h.line === f.line || h.also?.includes(f.line)))) continue;
 			const source = read(f.path)?.split(/\r?\n/)[f.line - 1]?.trim().slice(0, 160);
 			hints.push({ path: f.path, line: f.line, error: e.message, fix: renderFinding(f), ...(source ? { source } : {}) });
 		}
+		for (const h of hints) delete h.general;
 		// The numbered lines those errors touch, and the leftover lines the board waits on in the same files.
 		const extra: Record<string, number[]> = {};
 		for (const e of buildErrors(output)) if (!extra[e.path]) extra[e.path] = this.leftoversOf(e.path).map((l) => l.line);
@@ -7242,8 +8052,7 @@ export class HarnessLoop {
 			await this.emit({ type: "steer.note", rule: "acceptance.harness-final", text: `Before the stop, the harness ran the project's tests \`${command}\`: PASSED.` });
 			return "pass";
 		}
-		const errors = verdict.detail.split("\n").filter((l) => /\[ERROR\]|\bFAIL|Tests run:.*(?:Failures|Errors): [1-9]|error:|Exception/.test(l)).slice(0, 8);
-		const shown = errors.length ? errors.join("\n") : verdict.detail.slice(0, 1200);
+		const shown = this.cleaned(command, verdict.detail);
 		await this.emit({ type: "steer.note", rule: "acceptance.harness-final", text: `Before the stop, the harness ran the project's tests \`${command}\`: FAILED —\n${shown}\nThe run is not finished. Repair from this output.` });
 		if (this.window.refusals >= this.limits.maxRefusals) return "paused";
 		this.window.refusals++;
@@ -7271,10 +8080,9 @@ export class HarnessLoop {
 			const verdict = await this.deps.verifier.check(task);
 			await this.emit({ type: "verifier.result", taskId: id, ok: verdict.ok, detail: verdict.detail, command });
 			if (!verdict.ok) {
-				// Maven output leads with [INFO] noise — quote the error lines, not the head.
-				const errors = verdict.detail.split("\n").filter((l) => /\[ERROR\]|\bFAIL|Tests run:.*(?:Failures|Errors): [1-9]|error:|Exception/.test(l)).slice(0, 8);
-				const shown = errors.length ? errors.join("\n") : `${verdict.detail.slice(0, 1200)}${/^failed: [^\n]*\n?\s*$/.test(verdict.detail) ? " (no output: a guard in the command — e.g. a ! grep — failed)" : ""}`;
-				notes.push({ rule: "acceptance.harness-check", text: `The harness ran ${id}'s acceptance check \`${command}\`: FAILED —\n${shown}\nRepair from this output.` });
+				// The check's own result, right above, holds the whole output.
+				const silent = /^failed: [^\n]*\n?\s*$/.test(verdict.detail) ? " (no output: a guard in the command — e.g. a ! grep — failed)" : "; its output is in the check result above";
+				notes.push({ rule: "acceptance.harness-check", text: `The harness ran ${id}'s acceptance check \`${command}\`: FAILED${silent}.\nRepair from this output.` });
 				continue;
 			}
 			// The passing check is the evidence for the task's open steps (the last green run decides): close
@@ -7336,13 +8144,13 @@ export class HarnessLoop {
 			await this.emit({ type: "verifier.result", taskId: id, ok: verdict.ok, detail: verdict.detail, command: acceptanceCommand });
 			if (verdict.ok) continue;
 			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
-				await this.emit({ type: "task.updated", id, to: "in_progress", reason: "acceptance regressed: writes after the passing verification broke it" });
+				await this.reopenTask(id, "acceptance regressed: writes after the passing verification broke it");
 			}
 			reopened = true;
 			await this.emit({
 				type: "steer.note",
 				rule: "finish.acceptance-regressed",
-				text: `${id} "${task.title}" passed its acceptance earlier, but files changed after that check and it now FAILS: ${verdict.detail.slice(0, 1500)} — repair the regression and do not break verified work again: before finishing, re-run the acceptance and confirm it stays green.`,
+				text: `${id} "${task.title}" passed its acceptance earlier, but files changed after that check and it now FAILS (its output is in the check result above) — repair the regression and do not break verified work again: before finishing, re-run the acceptance and confirm it stays green.`,
 			});
 		}
 		return reopened;
@@ -7459,12 +8267,12 @@ export class HarnessLoop {
 			await this.emit({ type: "verifier.result", taskId: id, ok: verdict.ok, detail: verdict.detail, command: broadened });
 			if (verdict.ok) continue;
 			if (checkTransition(this.state.ledger, id, "in_progress").ok) {
-				await this.emit({ type: "task.updated", id, to: "in_progress", reason: "full suite fails though the test-filtered acceptance passed" });
+				await this.reopenTask(id, "full suite fails though the test-filtered acceptance passed");
 			}
 			await this.emit({
 				type: "steer.note",
 				rule: "finish.full-suite",
-				text: `${id} "${task.title}" passed its filtered acceptance, but the project's full suite \`${broadened}\` FAILS: ${verdict.detail.slice(0, 1500)} — repair it; finishing requires the full suite green.`,
+				text: `${id} "${task.title}" passed its filtered acceptance, but the project's full suite \`${broadened}\` FAILS (its output is in the check result above) — repair it; finishing requires the full suite green.`,
 			});
 			return true;
 		}
@@ -7482,6 +8290,9 @@ export class HarnessLoop {
 			// Divergence records are harness-managed — they close on the return to
 			// plan work or stay honestly in_progress, never force-closed here.
 			if (task.origin === "divergence") continue;
+			// Set aside: it comes back in its turn, not because the model tried to stop (nemotron adv-focus-r25 T43-T46: the
+			// stop took t3 up again beside t4, and Next lost t4's failing check).
+			if (task.parked) continue;
 			// A blocked dependency can never go done, so its dependents can't either.
 			const blockedDep = task.dependsOn.find((d) => this.state.ledger.tasks[d]?.status === "blocked");
 			if (blockedDep) {
@@ -7515,7 +8326,7 @@ export class HarnessLoop {
 				// steps stay open so the stop pauses the run, instead of blocking them and closing it green.
 				if (this.noWriteEvidence()) continue;
 				const missing = stranded.map((s) => `"${task.title}" — step "${s.text}" (expected ${s.signal!.tool}${s.signal!.path ? ` ${s.signal!.path}` : ""})`).join("; ");
-				const unmatched = { rule: "finish.evidence-unmatched", text: `Finish is not allowed yet: ${missing}. Perform the missing work or verification. If the target or signal is wrong, correct the board (task_replace, or fail the step with a replacement). Manually marking a step done uses the same evidence check.` };
+				const unmatched = { rule: "finish.evidence-unmatched", text: `Finish is not allowed yet: ${missing}. Perform the missing work or verification.${this.planStands() ? "" : " If the target or signal is wrong, correct the board (task_replace, or fail the step with a replacement). Manually marking a step done uses the same evidence check."}` };
 				if (this.stopNoteSink) this.stopNoteSink.push(unmatched);
 				else await this.emit({ type: "steer.note", ...unmatched });
 				continue;
@@ -7544,7 +8355,7 @@ export class HarnessLoop {
 				await this.emit({
 					type: "steer.note",
 					rule: "finish.acceptance-unverified",
-					text: `Finish is not allowed yet: "${task.title}" has no passing acceptance evidence${failDetail ? ` — latest failure: ${failDetail.slice(0, 1200)}` : ""}. Repair the smallest failing behavior, rerun ${acceptanceCommand ? `\`${acceptanceCommand}\`` : "the acceptance check"} failure-closed, and only then finish.`,
+					text: `Finish is not allowed yet: "${task.title}" has no passing acceptance evidence${failDetail ? ` — latest failure: ${this.cleaned(this.state.ledger.tasks[id]?.acceptance.kind === "command" ? (this.state.ledger.tasks[id]!.acceptance as { command: string }).command : "", failDetail)}` : ""}. Repair the smallest failing behavior, rerun ${acceptanceCommand ? `\`${acceptanceCommand}\`` : "the acceptance check"} failure-closed, and only then finish.`,
 				});
 				continue;
 			}
@@ -7613,11 +8424,19 @@ export class HarnessLoop {
 		const events = (await this.deps.log.read()).filter((e) => e.seq >= (input.from as number) && e.seq <= (input.to as number) && !OBSERVABILITY.has(e.type));
 		// A tool result comes back as the text the model originally saw, not as the event record
 		// around it: the JSON wrapper escaped the file content, and the model re-asked for ranges.
-		const text = events.map((e) => (e.type === "tool.finished" ? e.output : JSON.stringify(e))).join("\n");
-		if (!text) return { ok: true, output: "No events in that range." };
+		// Only what was said and what commands gave: the harness's own records (file copies, statuses) are not content. r38
+		// asked for 1-100 and got 50,000 characters of them.
+		const parts = events.flatMap((e) => {
+			const text = sliceText(e, (input.to as number) - (input.from as number) < 3);
+			return text ? [{ seq: e.seq, what: e.type === "tool.finished" ? e.name : e.type, text }] : [];
+		});
+		if (!parts.length) return { ok: true, output: "No tool output in that range." };
+		const text = parts.length === 1 ? parts[0]!.text : parts.map((x) => `[${x.seq} ${x.what}]\n${x.text}`).join("\n");
 		if (text.length <= LOG_SLICE_CAP) return { ok: true, output: text };
-		const head = Math.floor(LOG_SLICE_CAP / 6);
-		return { ok: true, output: `${text.slice(0, head)}\n…[${text.length - LOG_SLICE_CAP} chars of this range omitted — narrow the range for them]…\n${text.slice(-(LOG_SLICE_CAP - head))}` };
+		// Reserve space for the recovery marker inside the reporting limit.
+		const kept = LOG_SLICE_CAP - 100;
+		const head = Math.floor(kept / 6);
+		return { ok: true, output: `${text.slice(0, head)}\n…[${text.length - kept} chars of this range omitted — narrow the range for them]…\n${text.slice(-(kept - head))}` };
 	}
 
 	/** The call's input with working-out comments taken out of the text it writes (`stripWorkingOut`): write_file
@@ -7643,6 +8462,28 @@ export class HarnessLoop {
 		}
 	}
 
+	/** An edit call written another way than its tool asks is logged and run in the tool's own form (`inToolForm`): under the tool
+	 *  its arguments are for, with that tool's names, the file it means, and its text without what stood around it. */
+	private inItsForm(call: ToolCall): ToolCall {
+		const root = this.deps.workspaceRoot;
+		let files: string[] | undefined;
+		const form = inToolForm(call.name, call.input, root ? { root, get files() { return (files ??= workspaceFiles(root)); }, read: (f) => this.diskText(f), exists: existsSync } : undefined);
+		if (!form || !this.tools.some((t) => t.name === form.name)) return call;
+		if (form.notes.length) this.formNotes.set(call.callId, form.notes.join(" "));
+		return { ...call, name: form.name, input: form.input };
+	}
+
+	/** An edit without a path gets the one file that holds the text it replaces, before the call is logged, so everything
+	 *  that reads the log sees the file. What was found is told in the call's result (`runExternal`). */
+	private withPath(call: ToolCall): ToolCall {
+		const root = this.deps.workspaceRoot;
+		if (!root || call.name !== "edit_file" || (call.input as { path?: unknown } | null)?.path) return call;
+		const guess = guessPath(call.name, call.input, workspaceFiles(root), (f) => this.diskText(f));
+		if (!guess) return call;
+		this.pathGuesses.set(call.callId, guess.note);
+		return guess.path ? { ...call, input: { ...(call.input as object), path: guess.path } } : call;
+	}
+
 	/** The write_file input with the Java package line restored when the text has none (`restorePackageLine`). */
 	private withPackageLine(input: unknown): { input: unknown; restored?: string } {
 		if (!input || typeof input !== "object") return { input };
@@ -7656,7 +8497,30 @@ export class HarnessLoop {
 		return r.restored ? { input: { ...rec, content: r.content }, restored: r.restored } : { input };
 	}
 
+	private readonly pathGuesses = new Map<string, string>();
+
+	private readonly formNotes = new Map<string, string>();
+
 	private async runExternal(call: ToolCall): Promise<ToolResult> {
+		const form = this.formNotes.get(call.callId);
+		if (!form) return this.runGuessed(call);
+		this.formNotes.delete(call.callId);
+		const result = await this.runGuessed(call);
+		// After the first line of an applied edit, which is read back as "Edited <file>: …"; at the end of a refused one.
+		return { ...result, output: result.ok ? result.output.replace(/\n|$/, () => `\n${form}\n`) : `${result.output}\n${form}` };
+	}
+
+	private async runGuessed(call: ToolCall): Promise<ToolResult> {
+		const guess = this.pathGuesses.get(call.callId);
+		if (!guess) return this.runTool(call);
+		this.pathGuesses.delete(call.callId);
+		if (!(call.input as { path?: unknown }).path) return { ok: false, output: `Nothing was written: the call named no file. ${guess}` };
+		const result = await this.runTool(call);
+		// After the first line: that one is read back as "Edited <file>: …".
+		return result.ok ? { ...result, output: result.output.replace(/\n|$/, () => `\n${guess}\n`) } : result;
+	}
+
+	private async runTool(call: ToolCall): Promise<ToolResult> {
 		// Board-mirroring interception, BEFORE the write hits disk: a mirrored
 		// document is defective as a deliverable, and letting it land means the
 		// rewrite (typically under a different slug) leaves it as litter in
@@ -7687,7 +8551,17 @@ export class HarnessLoop {
 		// model need not know (nemotron adv-tdd-r37 seq 34). The log keeps the call as sent.
 		const pkg = call.name === "write_file" ? this.withPackageLine(cleaned.input) : { input: cleaned.input };
 		try {
-			const result = await this.deps.tools.execute(call.name, pkg.input, call.callId, { signal: this.abort.signal });
+			const execute = () => this.deps.tools.execute(call.name, pkg.input, call.callId, { signal: this.abort.signal });
+			const result = call.name === "edit_file" || call.name === "replace_lines"
+				? await editCapture.run({
+					secrets: this.deps.secretValues, expectedHash: this.retryHashes.get(call),
+					record: base => this.editBases.set(call.callId, base),
+					suggest: (start, end) => {
+						const base = this.editBases.get(call.callId);
+						if (base && "hash" in base) base.retry = { start, end };
+					},
+				}, execute)
+				: await execute();
 			if (pkg.restored && result.ok) return { ...result, output: `${result.output}\n[harness: the package line \`package ${pkg.restored};\` was missing from what was written and has been put back, as the file's package.]` };
 			return cleaned.removed && result.ok
 				? { ...result, output: `${result.output}\n[harness: ${cleaned.removed} line${cleaned.removed === 1 ? "" : "s"} of working-out comments were left out of what was written (${cleaned.sample.map((l) => `\`${l.length > 60 ? `${l.slice(0, 57)}…` : l}\``).join(", ")}${cleaned.removed > cleaned.sample.length ? ", …" : ""}). Think in your reply, not in the file.]` }
@@ -7803,6 +8677,7 @@ export class HarnessLoop {
 					// (csv-solar-v21: three replans after a passing build, ~500k tokens with no change).
 					// A repeat of the open plan, verified and unchanged, re-creates work already proven. A replacement
 					// with different tasks or steps is a real replan and goes through.
+					if (this.planStands()) return { ok: false, output: "The plan stands: the harness made one task per requirement, with its checks, and brings each up when the one before it works. Nothing on the board was changed. Go on with the task that is up; ask_user if the request itself is unclear." };
 					const planned = withRunCommands(call.input, this.programRunCommand());
 					const replacement = parseTaskReplaceInput(planned).tasks;
 					const returned = this.firstPlanProblems(planned, replacement);
@@ -7812,7 +8687,7 @@ export class HarnessLoop {
 							const task = this.state.ledger.tasks[id];
 							return task && task.origin !== "divergence" ? task.steps.filter((s) => !stepSettled(s)).map((s) => `${task.id}/${s.id} "${s.text}"`) : [];
 						});
-						const listed = open.length ? ` Steps still open: ${open.join("; ")}. Mark each done with task_step_update if its work is finished, or do that work.` : "";
+						const listed = open.length ? ` Steps still open: ${open.join("; ")}.${this.offered.some((t) => t.name === TASK_TOOL_NAMES.stepUpdate) && !this.planStands() ? " Mark each done with task_step_update if its work is finished, or do that work." : ""}` : "";
 						return rejected(`Refused: this replacement adds no work, its acceptance already passed with nothing changed since.${listed}`);
 					}
 					const tasks = replacement;
@@ -8165,6 +9040,8 @@ export class HarnessLoop {
 		const rejected = (message: string): ToolResult => ({ ok: false, output: message });
 		input.id = resolveTaskId(this.state.ledger, input.id);
 		const reasonField = input.reason === undefined ? {} : { reason: input.reason };
+		// "Done" in the same reply as the edit is judged on that edit, so it is built first (which may close the task).
+		if (input.status === "done" && this.state.ledger.tasks[input.id]) await this.buildBeforeBatchEnd();
 		if (this.state.ledger.tasks[input.id]?.status === input.status) return { ok: true, output: `Task ${input.id} is already ${input.status}.` };
 		// Full-continuous (boardControl: "none"): no board invariants — apply directly.
 		if (this.behavior.boardControl === "none") {
@@ -8175,7 +9052,9 @@ export class HarnessLoop {
 		const target = this.state.ledger.tasks[input.id];
 		if (input.status === "done" && target && !(await this.requirementsAllowClose(target))) {
 			const notShown = this.coveredRequirementsNotMet(target);
-			return rejected(`Task ${input.id} cannot be done yet: its checks do not show ${notShown.map((r) => `${r.id} (${r.reason})`).join("; ")}. Do that work, or correct the task's checks with task_replace.`);
+			const owed = notShown.length ? undefined : this.requirementsOfRun()?.design;
+			if (owed) return rejected(`Task ${input.id} works, but the tasks after it build on \`${owed.signature}\` from your plan: ${sharedMissing(owed)}.`);
+			return rejected(`Task ${input.id} cannot be done yet: its checks do not show ${notShown.map((r) => `${r.id} (${r.reason})`).join("; ")}. Do that work${this.planStands() ? "." : ", or correct the task's checks with task_replace."}`);
 		}
 		const blockedRefusal = input.status === "blocked" && target ? this.unfinishedNotBlocked(target, input.reason) : undefined;
 		if (blockedRefusal) return rejected(blockedRefusal);

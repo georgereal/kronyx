@@ -69,13 +69,12 @@ describe("facts that were true once", () => {
 		const r1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "r1");
 		const out = r1?.kind === "tool" ? r1.output : "";
 		expect(out).toContain("the file changed after this");
-		// The write_file call shows the file whole, so Working files leaves it out and the pointer names that call.
-		expect(out).toContain("in your write_file call for it");
+		// It names no place: a pointer near the front that changes with every edit costs the whole cached request.
+		expect(out).toContain("its current text is further down");
 		expect(ctx.messages.some((m) => m.kind === "system" && m.text.startsWith("Working files") && m.text.includes(REL))).toBe(false);
-		expect(out).not.toContain("below");
 	});
 
-	it("the pointer names Working files when the block holds the file", () => {
+	it("the pointer reads the same when Working files holds the file", () => {
 		seq = 0;
 		const st = stateOf([
 			ev({ type: "user.input", text: "go" }),
@@ -87,6 +86,7 @@ describe("facts that were true once", () => {
 		const r1 = ctx.messages.find((m) => m.kind === "tool" && m.callId === "r1");
 		const out = r1?.kind === "tool" ? r1.output : "";
 		const working = ctx.messages.some((m) => m.kind === "system" && m.text.startsWith("Working files") && m.text.includes(REL));
-		expect(out.includes("Working files at the start of this conversation")).toBe(working);
+		expect(working).toBe(true);
+		expect(out).toContain("its current text is further down");
 	});
 });

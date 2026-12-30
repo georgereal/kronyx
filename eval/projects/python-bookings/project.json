@@ -1,0 +1,5 @@
+{
+ "kind": "bugfix",
+ "language": "python",
+ "task": "The room booking tool gives wrong answers. The office reports four things:\n1. A booking that starts exactly when another one ends is refused as a clash. Back-to-back bookings in the same room are fine.\n2. `free` leaves out time: a gap after the last booking of the day is missing, and when one booking lies inside another (a hold inside a longer hold) it lists time as free that is taken.\n3. Two calendars made one after the other in the same program share their bookings.\n4. `import` stops at the first bad line and keeps nothing. It should add the good lines, skip each bad one with a message on stderr that holds the line number and what is wrong, and exit with 1 when any line was skipped. A booking that clashes counts as a bad line.\nFind the causes and fix them. Keep the public functions and the output of the commands as they are, and keep the existing tests. Add a test for each of the four.\nDone means: `python3 -m unittest discover -s tests` passes and the four problems are gone."
+}

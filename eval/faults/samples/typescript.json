@@ -1,0 +1,717 @@
+{
+	"about": "What tsc says, one error in main.ts each, named by its number.",
+	"setup": {
+		"run": "$JS/tsc -p . --pretty false",
+		"files": {
+			"tsconfig.json": "{\"compilerOptions\":{\"target\":\"es2022\",\"module\":\"nodenext\",\"moduleResolution\":\"nodenext\",\"strict\":true,\"noEmit\":true,\"noUnusedLocals\":true,\"noUnusedParameters\":true,\"noImplicitReturns\":true,\"allowUnreachableCode\":false,\"noUncheckedIndexedAccess\":true,\"skipLibCheck\":true,\"types\":[]},\"include\":[\"main.ts\"]}",
+			"package.json": "{\"name\":\"s\",\"type\":\"module\"}",
+			"helper.ts": "export const x = 1;\nexport const size = (t: string) => 1;\nexport interface Shape { a: number }\nexport class T { }\n",
+			"untyped.js": "export default 1;\n",
+			"sub/index.ts": "export const x = 1;\n"
+		}
+	},
+	"samples": {
+		"TS2304": {
+			"files": {
+				"main.ts": "console.log(totl);\nexport {};\n"
+			},
+			"output": "main.ts(1,13): error TS2304: Cannot find name 'totl'."
+		},
+		"TS2304#type": {
+			"files": {
+				"main.ts": "let a: Rw;\nexport {};\n"
+			},
+			"output": "main.ts(1,5): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,8): error TS2304: Cannot find name 'Rw'."
+		},
+		"TS2552": {
+			"files": {
+				"main.ts": "const rows = [1]; console.log(row5);\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'rows' is declared but its value is never read.\nmain.ts(1,31): error TS2304: Cannot find name 'row5'."
+		},
+		"TS2552#near": {
+			"files": {
+				"main.ts": "const total = 1; console.log(totl);\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'total' is declared but its value is never read.\nmain.ts(1,30): error TS2552: Cannot find name 'totl'. Did you mean 'total'?"
+		},
+		"TS2307": {
+			"files": {
+				"main.ts": "import x from 'no-such-package';\n"
+			},
+			"output": "main.ts(1,8): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,15): error TS2307: Cannot find module 'no-such-package' or its corresponding type declarations."
+		},
+		"TS2307#file": {
+			"files": {
+				"main.ts": "import { x } from './gone.js';\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,19): error TS2307: Cannot find module './gone.js' or its corresponding type declarations."
+		},
+		"TS2305": {
+			"files": {
+				"main.ts": "import { y } from './helper.js';\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,10): error TS2305: Module '\"./helper.js\"' has no exported member 'y'.\nmain.ts(1,10): error TS6133: 'y' is declared but its value is never read."
+		},
+		"TS2724": {
+			"files": {
+				"main.ts": "import { sise } from './helper.js';\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,10): error TS2305: Module '\"./helper.js\"' has no exported member 'sise'.\nmain.ts(1,10): error TS6133: 'sise' is declared but its value is never read."
+		},
+		"TS2613": {
+			"files": {
+				"main.ts": "import helper from './helper.js';\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,8): error TS1192: Module '\"/work/helper\"' has no default export.\nmain.ts(1,8): error TS6133: 'helper' is declared but its value is never read."
+		},
+		"TS1192": {
+			"files": {
+				"main.ts": "import h from './helper.js'; h;\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,8): error TS1192: Module '\"/work/helper\"' has no default export."
+		},
+		"TS2322": {
+			"files": {
+				"main.ts": "const a: number = 'x';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2322: Type 'string' is not assignable to type 'number'.\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2322#null": {
+			"files": {
+				"main.ts": "let a: string = 'x'; a = null;\nexport {};\n"
+			},
+			"output": "main.ts(1,5): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,22): error TS2322: Type 'null' is not assignable to type 'string'."
+		},
+		"TS2322#undef": {
+			"files": {
+				"main.ts": "const m = new Map<string, number>(); const n: number = m.get('a');\nexport {};\n"
+			},
+			"output": "main.ts(1,44): error TS2322: Type 'number | undefined' is not assignable to type 'number'.\n  Type 'undefined' is not assignable to type 'number'.\nmain.ts(1,44): error TS6133: 'n' is declared but its value is never read."
+		},
+		"TS2322#array": {
+			"files": {
+				"main.ts": "const a: string[] = 'x';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2322: Type 'string' is not assignable to type 'string[]'.\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2322#promise": {
+			"files": {
+				"main.ts": "const f = async () => 1; const n: number = f();\nexport {};\n"
+			},
+			"output": "main.ts(1,32): error TS2322: Type 'Promise<number>' is not assignable to type 'number'.\nmain.ts(1,32): error TS6133: 'n' is declared but its value is never read."
+		},
+		"TS2322#union": {
+			"files": {
+				"main.ts": "type A = 'a' | 'b'; const a: A = 'c';\nexport {};\n"
+			},
+			"output": "main.ts(1,27): error TS2322: Type '\"c\"' is not assignable to type 'A'.\nmain.ts(1,27): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2322#literal": {
+			"files": {
+				"main.ts": "type A = 'a' | 'b'; const s = { k: 'a' }; const a: A = s.k;\nexport {};\n"
+			},
+			"output": "main.ts(1,49): error TS2322: Type 'string' is not assignable to type 'A'.\nmain.ts(1,49): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2345": {
+			"files": {
+				"main.ts": "const f = (n: number) => n; f('x');\nexport {};\n"
+			},
+			"output": "main.ts(1,31): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'."
+		},
+		"TS2345#undef": {
+			"files": {
+				"main.ts": "const f = (s: string) => s; const m = new Map<string, string>(); f(m.get('a'));\nexport {};\n"
+			},
+			"output": "main.ts(1,68): error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.\n  Type 'undefined' is not assignable to type 'string'."
+		},
+		"TS2339": {
+			"files": {
+				"main.ts": "const a = { b: 1 }; a.c;\nexport {};\n"
+			},
+			"output": "main.ts(1,23): error TS2339: Property 'c' does not exist on type '{ b: number; }'."
+		},
+		"TS2339#union": {
+			"files": {
+				"main.ts": "const f = (a: string | number) => a.length;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,37): error TS2339: Property 'length' does not exist on type 'string | number'.\n  Property 'length' does not exist on type 'number'."
+		},
+		"TS2339#never": {
+			"files": {
+				"main.ts": "const a: never[] = []; a[0].x;\nexport {};\n"
+			},
+			"output": "main.ts(1,24): error TS2532: Object is possibly 'undefined'."
+		},
+		"TS2339#unknown": {
+			"files": {
+				"main.ts": "const f = (a: {}) => a.x;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,24): error TS2339: Property 'x' does not exist on type '{}'."
+		},
+		"TS2551": {
+			"files": {
+				"main.ts": "const a = { total: 1 }; a.totl;\nexport {};\n"
+			},
+			"output": "main.ts(1,27): error TS2551: Property 'totl' does not exist on type '{ total: number; }'. Did you mean 'total'?"
+		},
+		"TS2531": {
+			"files": {
+				"main.ts": "const f = (a: { b: 1 } | null) => a.b;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,35): error TS18047: 'a' is possibly 'null'."
+		},
+		"TS2532": {
+			"files": {
+				"main.ts": "const a = [1]; const b = a.find((x) => x > 1); b.toFixed();\nexport {};\n"
+			},
+			"output": "main.ts(1,48): error TS18048: 'b' is possibly 'undefined'."
+		},
+		"TS18047": {
+			"files": {
+				"main.ts": "const a: string | null = Math.random() > 1 ? 'x' : null; a.length;\nexport {};\n"
+			},
+			"output": "main.ts(1,58): error TS18047: 'a' is possibly 'null'."
+		},
+		"TS18048": {
+			"files": {
+				"main.ts": "const f = (a?: string) => a.length;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,27): error TS18048: 'a' is possibly 'undefined'."
+		},
+		"TS18046": {
+			"files": {
+				"main.ts": "try { } catch (e) { e.message; }\nexport {};\n"
+			},
+			"output": "main.ts(1,21): error TS18046: 'e' is of type 'unknown'."
+		},
+		"TS2554": {
+			"files": {
+				"main.ts": "const f = (a: number, b: number) => a + b; f(1);\nexport {};\n"
+			},
+			"output": "main.ts(1,44): error TS2554: Expected 2 arguments, but got 1."
+		},
+		"TS2554#many": {
+			"files": {
+				"main.ts": "const f = (a: number) => a; f(1, 2);\nexport {};\n"
+			},
+			"output": "main.ts(1,34): error TS2554: Expected 1 arguments, but got 2."
+		},
+		"TS2555": {
+			"files": {
+				"main.ts": "const f = (a: number, ...b: number[]) => a; f();\nexport {};\n"
+			},
+			"output": "main.ts(1,26): error TS6133: 'b' is declared but its value is never read.\nmain.ts(1,45): error TS2555: Expected at least 1 arguments, but got 0."
+		},
+		"TS7006": {
+			"files": {
+				"main.ts": "const f = (a) => a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,12): error TS7006: Parameter 'a' implicitly has an 'any' type."
+		},
+		"TS7031": {
+			"files": {
+				"main.ts": "const f = ({ a }) => a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,14): error TS7031: Binding element 'a' implicitly has an 'any' type."
+		},
+		"TS7053": {
+			"files": {
+				"main.ts": "const a = { b: 1 }; const k: string = 'b'; a[k];\nexport {};\n"
+			},
+			"output": "main.ts(1,44): error TS7053: Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ b: number; }'.\n  No index signature with a parameter of type 'string' was found on type '{ b: number; }'."
+		},
+		"TS7016": {
+			"files": {
+				"main.ts": "import x from './untyped.js';\n"
+			},
+			"output": "main.ts(1,8): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,15): error TS7016: Could not find a declaration file for module './untyped.js'. '/work/untyped.js' implicitly has an 'any' type."
+		},
+		"TS2741": {
+			"files": {
+				"main.ts": "const a: { b: number; c: number } = { b: 1 };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2741: Property 'c' is missing in type '{ b: number; }' but required in type '{ b: number; c: number; }'.\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2739": {
+			"files": {
+				"main.ts": "const a: { b: number; c: number; d: number } = { b: 1 };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2739: Type '{ b: number; }' is missing the following properties from type '{ b: number; c: number; d: number; }': c, d\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2353": {
+			"files": {
+				"main.ts": "const a: { b: number } = { b: 1, c: 2 };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,34): error TS2353: Object literal may only specify known properties, and 'c' does not exist in type '{ b: number; }'."
+		},
+		"TS2561": {
+			"files": {
+				"main.ts": "const a: { total: number } = { totl: 1 };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,32): error TS2561: Object literal may only specify known properties, but 'totl' does not exist in type '{ total: number; }'. Did you mean to write 'total'?"
+		},
+		"TS2355": {
+			"files": {
+				"main.ts": "function f(): number { }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,15): error TS2355: A function whose declared type is neither 'undefined', 'void', nor 'any' must return a value."
+		},
+		"TS2366": {
+			"files": {
+				"main.ts": "function f(a: boolean): number { if (a) return 1; }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,25): error TS2366: Function lacks ending return statement and return type does not include 'undefined'."
+		},
+		"TS2564": {
+			"files": {
+				"main.ts": "class A { b: string; }\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6196: 'A' is declared but never used.\nmain.ts(1,11): error TS2564: Property 'b' has no initializer and is not definitely assigned in the constructor."
+		},
+		"TS2420": {
+			"files": {
+				"main.ts": "interface I { go(): void } class A implements I { }\nexport {};\n"
+			},
+			"output": "main.ts(1,34): error TS2420: Class 'A' incorrectly implements interface 'I'.\n  Property 'go' is missing in type 'A' but required in type 'I'.\nmain.ts(1,34): error TS6196: 'A' is declared but never used."
+		},
+		"TS2515": {
+			"files": {
+				"main.ts": "abstract class A { abstract go(): void } class B extends A { }\nexport {};\n"
+			},
+			"output": "main.ts(1,48): error TS2515: Non-abstract class 'B' does not implement inherited abstract member go from class 'A'.\nmain.ts(1,48): error TS6196: 'B' is declared but never used."
+		},
+		"TS2511": {
+			"files": {
+				"main.ts": "abstract class A { } new A();\nexport {};\n"
+			},
+			"output": "main.ts(1,22): error TS2511: Cannot create an instance of an abstract class."
+		},
+		"TS2416": {
+			"files": {
+				"main.ts": "class A { go(): number { return 1; } } class B extends A { go(): string { return ''; } }\nexport {};\n"
+			},
+			"output": "main.ts(1,46): error TS6196: 'B' is declared but never used.\nmain.ts(1,60): error TS2416: Property 'go' in type 'B' is not assignable to the same property in base type 'A'.\n  Type '() => string' is not assignable to type '() => number'.\n    Type 'string' is not assignable to type 'number'."
+		},
+		"TS2341": {
+			"files": {
+				"main.ts": "class A { private b = 1; } new A().b;\nexport {};\n"
+			},
+			"output": "main.ts(1,36): error TS2341: Property 'b' is private and only accessible within class 'A'."
+		},
+		"TS2445": {
+			"files": {
+				"main.ts": "class A { protected b = 1; } new A().b;\nexport {};\n"
+			},
+			"output": "main.ts(1,38): error TS2445: Property 'b' is protected and only accessible within class 'A' and its subclasses."
+		},
+		"TS2540": {
+			"files": {
+				"main.ts": "const a: { readonly b: number } = { b: 1 }; a.b = 2;\nexport {};\n"
+			},
+			"output": "main.ts(1,47): error TS2540: Cannot assign to 'b' because it is a read-only property."
+		},
+		"TS2588": {
+			"files": {
+				"main.ts": "const a = 1; a = 2;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,14): error TS2588: Cannot assign to 'a' because it is a constant."
+		},
+		"TS2451": {
+			"files": {
+				"main.ts": "const a = 1; const a = 2;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2451: Cannot redeclare block-scoped variable 'a'.\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,20): error TS2451: Cannot redeclare block-scoped variable 'a'."
+		},
+		"TS2300": {
+			"files": {
+				"main.ts": "class A { b = 1; b = 2; }\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6196: 'A' is declared but never used.\nmain.ts(1,11): error TS2300: Duplicate identifier 'b'.\nmain.ts(1,18): error TS2300: Duplicate identifier 'b'."
+		},
+		"TS2349": {
+			"files": {
+				"main.ts": "const a = 1; a();\nexport {};\n"
+			},
+			"output": "main.ts(1,14): error TS2349: This expression is not callable.\n  Type 'Number' has no call signatures."
+		},
+		"TS2349#union": {
+			"files": {
+				"main.ts": "const a: string | (() => void) = 'x' as any; a();\nexport {};\n"
+			},
+			"output": "main.ts(1,46): error TS2349: This expression is not callable.\n  Not all constituents of type 'string | (() => void)' are callable.\n    Type 'string' has no call signatures."
+		},
+		"TS2351": {
+			"files": {
+				"main.ts": "const f = () => 1; new f();\nexport {};\n"
+			},
+			"output": "main.ts(1,20): error TS7009: 'new' expression, whose target lacks a construct signature, implicitly has an 'any' type."
+		},
+		"TS2362": {
+			"files": {
+				"main.ts": "const a = 'x' * 2;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,11): error TS2362: The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type."
+		},
+		"TS2363": {
+			"files": {
+				"main.ts": "const a = 2 * 'x';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,15): error TS2363: The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type."
+		},
+		"TS2365": {
+			"files": {
+				"main.ts": "const a = 1 < 'x';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,11): error TS2365: Operator '<' cannot be applied to types 'number' and 'string'."
+		},
+		"TS2367": {
+			"files": {
+				"main.ts": "const f = (a: 'x') => a === 'y';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,23): error TS2367: This comparison appears to be unintentional because the types '\"x\"' and '\"y\"' have no overlap."
+		},
+		"TS2367#types": {
+			"files": {
+				"main.ts": "const f = (a: number) => a === '1';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,26): error TS2367: This comparison appears to be unintentional because the types 'number' and 'string' have no overlap."
+		},
+		"TS2448": {
+			"files": {
+				"main.ts": "console.log(a1); const a1 = 1;\nexport {};\n"
+			},
+			"output": "main.ts(1,13): error TS2448: Block-scoped variable 'a1' used before its declaration.\nmain.ts(1,13): error TS2454: Variable 'a1' is used before being assigned."
+		},
+		"TS2454": {
+			"files": {
+				"main.ts": "let a: number; console.log(a);\nexport {};\n"
+			},
+			"output": "main.ts(1,28): error TS2454: Variable 'a' is used before being assigned."
+		},
+		"TS2683": {
+			"files": {
+				"main.ts": "function f() { return this.x; }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,23): error TS2683: 'this' implicitly has type 'any' because it does not have a type annotation."
+		},
+		"TS2693": {
+			"files": {
+				"main.ts": "interface A { } console.log(A);\nexport {};\n"
+			},
+			"output": "main.ts(1,11): error TS6196: 'A' is declared but never used.\nmain.ts(1,29): error TS2693: 'A' only refers to a type, but is being used as a value here."
+		},
+		"TS2749": {
+			"files": {
+				"main.ts": "const a = 1; let b: a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,18): error TS6133: 'b' is declared but its value is never read.\nmain.ts(1,21): error TS2749: 'a' refers to a value, but is being used as a type here. Did you mean 'typeof a'?"
+		},
+		"TS2314": {
+			"files": {
+				"main.ts": "let a: Array;\nexport {};\n"
+			},
+			"output": "main.ts(1,5): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,8): error TS2314: Generic type 'Array<T>' requires 1 type argument(s)."
+		},
+		"TS2344": {
+			"files": {
+				"main.ts": "function f<T extends { id: number }>(a: T) { } f<string>('x');\nexport {};\n"
+			},
+			"output": "main.ts(1,38): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,50): error TS2344: Type 'string' does not satisfy the constraint '{ id: number; }'."
+		},
+		"TS2488": {
+			"files": {
+				"main.ts": "const [a] = 5;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS2488: Type '5' must have a '[Symbol.iterator]()' method that returns an iterator.\nmain.ts(1,8): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2488#for": {
+			"files": {
+				"main.ts": "for (const x of { a: 1 }) { }\nexport {};\n"
+			},
+			"output": "main.ts(1,12): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,17): error TS2488: Type '{ a: number; }' must have a '[Symbol.iterator]()' method that returns an iterator."
+		},
+		"TS2489": {
+			"files": {
+				"main.ts": "const f = (a: Promise<number[]>) => { for (const x of a) { } };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,50): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,55): error TS2488: Type 'Promise<number[]>' must have a '[Symbol.iterator]()' method that returns an iterator."
+		},
+		"TS2769": {
+			"files": {
+				"main.ts": "new Date({});\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS2769: No overload matches this call.\n  The last overload gave the following error.\n    Argument of type '{}' is not assignable to parameter of type 'string | number'."
+		},
+		"TS2683#arrow": {
+			"files": {
+				"main.ts": "const o = { a: 1, f() { return function () { return this.a; }; } };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'o' is declared but its value is never read.\nmain.ts(1,53): error TS2683: 'this' implicitly has type 'any' because it does not have a type annotation."
+		},
+		"TS1308": {
+			"files": {
+				"main.ts": "function f() { await Promise.resolve(); }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,16): error TS1308: 'await' expressions are only allowed within async functions and at the top levels of modules."
+		},
+		"TS1375": {
+			"files": {
+				"main.ts": "const f = () => { await 1; };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,19): error TS1308: 'await' expressions are only allowed within async functions and at the top levels of modules."
+		},
+		"TS2801": {
+			"files": {
+				"main.ts": "const f = async () => true; if (f()) { }\nexport {};\n"
+			},
+			"output": "main.ts(1,33): error TS2801: This condition will always return true since this 'Promise<boolean>' is always defined."
+		},
+		"TS2774": {
+			"files": {
+				"main.ts": "const f = () => true; if (f) { }\nexport {};\n"
+			},
+			"output": "main.ts(1,27): error TS2774: This condition will always return true since this function is always defined. Did you mean to call it instead?"
+		},
+		"TS2872": {
+			"files": {
+				"main.ts": "if ({}) { }\nexport {};\n"
+			},
+			"output": "main.ts(1,5): error TS2872: This kind of expression is always truthy."
+		},
+		"TS2869": {
+			"files": {
+				"main.ts": "const f = (a: string) => a ?? 'x' ?? 'y'; const b = 'a' ?? 'c';\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,26): error TS2869: Right operand of ?? is unreachable because the left operand is never nullish.\nmain.ts(1,49): error TS6133: 'b' is declared but its value is never read.\nmain.ts(1,53): error TS2869: Right operand of ?? is unreachable because the left operand is never nullish."
+		},
+		"TS1361": {
+			"files": {
+				"main.ts": "import type { T } from './helper.js'; new T();\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,43): error TS1361: 'T' cannot be used as a value because it was imported using 'import type'."
+		},
+		"TS1484": {
+			"files": {
+				"main.ts": "import { Shape } from './helper.js'; let a: Shape;\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,42): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS1005": {
+			"files": {
+				"main.ts": "const a = [1, 2;\nexport {};\n"
+			},
+			"output": "main.ts(1,16): error TS1005: ',' expected."
+		},
+		"TS1005#paren": {
+			"files": {
+				"main.ts": "console.log('a';\nexport {};\n"
+			},
+			"output": "main.ts(1,16): error TS1005: ')' expected."
+		},
+		"TS1002": {
+			"files": {
+				"main.ts": "const a = 'x;\nexport {};\n"
+			},
+			"output": "main.ts(1,14): error TS1002: Unterminated string literal."
+		},
+		"TS1109": {
+			"files": {
+				"main.ts": "const a = ;\nexport {};\n"
+			},
+			"output": "main.ts(1,11): error TS1109: Expression expected."
+		},
+		"TS1128": {
+			"files": {
+				"main.ts": "}\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS1128: Declaration or statement expected."
+		},
+		"TS1003": {
+			"files": {
+				"main.ts": "const a = { 1a: 2 };\nexport {};\n"
+			},
+			"output": "main.ts(1,14): error TS1351: An identifier or keyword cannot immediately follow a numeric literal.\nmain.ts(1,15): error TS1005: ',' expected.\nmain.ts(1,19): error TS1005: ':' expected."
+		},
+		"TS1131": {
+			"files": {
+				"main.ts": "return 1;\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS1108: A 'return' statement can only be used within a function body."
+		},
+		"TS1155": {
+			"files": {
+				"main.ts": "const a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS1155: 'const' declarations must be initialized.\nmain.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,7): error TS7005: Variable 'a' implicitly has an 'any' type."
+		},
+		"TS1136": {
+			"files": {
+				"main.ts": "const a = { b: 1,, };\nexport {};\n"
+			},
+			"output": "main.ts(1,18): error TS1136: Property assignment expected."
+		},
+		"TS1160": {
+			"files": {
+				"main.ts": "const a = `x;\nexport {};\n"
+			},
+			"output": "main.ts(3,1): error TS1160: Unterminated template literal."
+		},
+		"TS1434": {
+			"files": {
+				"main.ts": "fucntion f() { }\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS1435: Unknown keyword or identifier. Did you mean 'function'?\nmain.ts(1,14): error TS1005: ';' expected."
+		},
+		"TS17004": {
+			"files": {
+				"main.ts": "const a = 1; //jsx\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2307#node": {
+			"files": {
+				"main.ts": "import fs from 'fz';\n"
+			},
+			"output": "main.ts(1,8): error TS6133: 'fs' is declared but its value is never read.\nmain.ts(1,16): error TS2307: Cannot find module 'fz' or its corresponding type declarations."
+		},
+		"TS2835": {
+			"files": {
+				"main.ts": "import { x } from './helper';\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,19): error TS2835: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Did you mean './helper.js'?"
+		},
+		"TS2834": {
+			"files": {
+				"main.ts": "import { x } from './sub';\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,19): error TS2834: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Consider adding an extension to the import path."
+		},
+		"TS5097": {
+			"files": {
+				"main.ts": "import { x } from './helper.ts';\n"
+			},
+			"output": "helper.ts(2,22): error TS6133: 't' is declared but its value is never read.\nmain.ts(1,10): error TS6133: 'x' is declared but its value is never read.\nmain.ts(1,19): error TS5097: An import path can only end with a '.ts' extension when 'allowImportingTsExtensions' is enabled."
+		},
+		"TS6133": {
+			"files": {
+				"main.ts": "const f = (a: number) => 1; export { f };\n"
+			},
+			"output": "main.ts(1,12): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS6133#local": {
+			"files": {
+				"main.ts": "export const f = () => { const b = 1; };\n"
+			},
+			"output": "main.ts(1,32): error TS6133: 'b' is declared but its value is never read."
+		},
+		"TS2532#index": {
+			"files": {
+				"main.ts": "const a = [1]; a[0].toFixed();\nexport {};\n"
+			},
+			"output": "main.ts(1,16): error TS2532: Object is possibly 'undefined'."
+		},
+		"TS2352": {
+			"files": {
+				"main.ts": "const a = 'x' as number;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,11): error TS2352: Conversion of type 'string' to type 'number' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first."
+		},
+		"TS2304#jest": {
+			"files": {
+				"main.ts": "describe('a', () => { });\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS2593: Cannot find name 'describe'. Do you need to install type definitions for a test runner? Try `npm i --save-dev @types/jest` or `npm i --save-dev @types/mocha` and then add 'jest' or 'mocha' to the types field in your tsconfig."
+		},
+		"TS2580": {
+			"files": {
+				"main.ts": "require('fs');\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS2591: Cannot find name 'require'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+		},
+		"TS2591": {
+			"files": {
+				"main.ts": "process.exit();\nexport {};\n"
+			},
+			"output": "main.ts(1,1): error TS2591: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node` and then add 'node' to the types field in your tsconfig."
+		},
+		"TS1117": {
+			"files": {
+				"main.ts": "const a = { b: 1, b: 2 };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,19): error TS1117: An object literal cannot have multiple properties with the same name."
+		},
+		"TS2678": {
+			"files": {
+				"main.ts": "const f = (a: number) => { switch (a) { case 'x': } };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,46): error TS2678: Type 'string' is not comparable to type 'number'."
+		},
+		"TS7027": {
+			"files": {
+				"main.ts": "const f = () => { return 1; f(); };\nexport {};\n"
+			},
+			"output": "main.ts(1,29): error TS7027: Unreachable code detected."
+		},
+		"TS7030": {
+			"files": {
+				"main.ts": "const f = (a: boolean) => { if (a) return 1; };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,11): error TS7030: Not all code paths return a value."
+		},
+		"TS18004": {
+			"files": {
+				"main.ts": "const a = { nope };\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'a' is declared but its value is never read.\nmain.ts(1,13): error TS18004: No value exists in scope for the shorthand property 'nope'. Either declare one or provide an initializer."
+		},
+		"TS1016": {
+			"files": {
+				"main.ts": "const f = (a?: number, b: number) => a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,24): error TS1016: A required parameter cannot follow an optional parameter.\nmain.ts(1,24): error TS6133: 'b' is declared but its value is never read."
+		},
+		"TS1015": {
+			"files": {
+				"main.ts": "const f = (a?: number = 1) => a;\nexport {};\n"
+			},
+			"output": "main.ts(1,7): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,12): error TS1015: Parameter cannot have question mark and initializer."
+		},
+		"TS2391": {
+			"files": {
+				"main.ts": "function f(a: number): void;\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS2391: Function implementation is missing or not immediately following the declaration.\nmain.ts(1,10): error TS6133: 'f' is declared but its value is never read."
+		},
+		"TS2394": {
+			"files": {
+				"main.ts": "function f(a: number): void; function f(a: string) { }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS2394: This overload signature is not compatible with its implementation signature.\nmain.ts(1,10): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,39): error TS6133: 'f' is declared but its value is never read.\nmain.ts(1,41): error TS6133: 'a' is declared but its value is never read."
+		},
+		"TS2556": {
+			"files": {
+				"main.ts": "const f = (a: number, b: number) => a; const x = [1, 2]; f(...x);\nexport {};\n"
+			},
+			"output": "main.ts(1,23): error TS6133: 'b' is declared but its value is never read.\nmain.ts(1,60): error TS2556: A spread argument must either have a tuple type or be passed to a rest parameter."
+		},
+		"TS2538": {
+			"files": {
+				"main.ts": "const a: Record<string, number> = {}; const k: string | undefined = Math.random() > 1 ? 'a' : undefined; a[k];\nexport {};\n"
+			},
+			"output": "main.ts(1,108): error TS2538: Type 'undefined' cannot be used as an index type."
+		},
+		"TS2536": {
+			"files": {
+				"main.ts": "function g<T>(a: T, k: string) { return a[k]; }\nexport {};\n"
+			},
+			"output": "main.ts(1,10): error TS6133: 'g' is declared but its value is never read.\nmain.ts(1,41): error TS7053: Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'unknown'.\n  No index signature with a parameter of type 'string' was found on type 'unknown'."
+		},
+		"TS2538#undefined": {
+			"files": {
+				"main.ts": "const a: number[] = []; const i: { a: number } = { a: 1 }; a[i];\nexport {};\n"
+			},
+			"output": "main.ts(1,62): error TS2538: Type '{ a: number; }' cannot be used as an index type."
+		}
+	}
+}

@@ -59,9 +59,11 @@ export function focusOf(ledger: Ledger, reqs: FocusRequirements | undefined, run
 export function otherWork(ledger: Ledger, active: string, runId?: string): Task | undefined {
 	const ids = runId === undefined ? ledger.order : tasksOfRun(ledger, runId);
 	const open = ids.map((id) => ledger.tasks[id]).filter((t): t is Task => !!t && t.id !== active && t.origin !== "divergence" && !RUNS_ONLY.test(t.id) && (t.status === "pending" || t.status === "in_progress"));
-	// A task set aside as often as this one is no way forward: two stuck tasks would hand the run back and forth.
-	const times = ledger.tasks[active]?.parkedTimes ?? 0;
-	return open.find((t) => !t.parked && t.dependsOn.every((d) => d === active || settledFor(ledger, d))) ?? open.find((t) => (t.parkedTimes ?? 0) <= times && (t.parkedTimes ?? 0) < MAX_SET_ASIDE);
+	// Work set aside earlier comes back before the run stops for the user, the task set aside least often first (nemotron
+	// adv-focus-r37 paused on its last task with two others waiting, each set aside once). It ends: no task is set aside
+	// more than MAX_SET_ASIDE times, and one that has been is not handed the run again.
+	const waiting = open.filter((t) => t.parked && (t.parkedTimes ?? 0) < MAX_SET_ASIDE).sort((a, b) => (a.parkedTimes ?? 0) - (b.parkedTimes ?? 0));
+	return open.find((t) => !t.parked && t.dependsOn.every((d) => d === active || settledFor(ledger, d))) ?? waiting[0];
 }
 
 const settledFor = (ledger: Ledger, id: string): boolean => {
@@ -96,5 +98,7 @@ export function foldProgress(best: TaskProgress, now: TaskProgress): { best: Tas
  *  and whole-block help of the repeat ladder comes at round three, so it has had its chance by then. */
 export const STUCK_ROUNDS = 5;
 export const STUCK_TURNS = 10;
+/** Rounds a stuck task still gets, once, when a broken build has just been mended. */
+export const MENDED_ROUNDS = 2;
 /** With nothing else to work on, the run pauses well past that rather than spend the rest of its budget. */
 export const GIVE_UP_FACTOR = 2;

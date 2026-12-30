@@ -18,6 +18,8 @@
  *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
  *  - tools   every failed tool call (an edit refused, a write or a run that errored) reaches the next request with its
  *            opening words, and the model does not send the same call again unchanged. Ungraded when the run ends first.
+ *  - calls   every past call in the request is the call the model sent, whole and with its result. The model copies what it
+ *            sees, so harness words in a call come back as a call the tool refuses (adv-focus-r39).
  *  - checks  a requirement has a check of its own (made for it, or on a task that covers it alone), and every check runs
  *            a class the project has. Checks worked out from the input rows need the project the run worked on: a copy of
  *            KRONYX_EVAL_PROJECT_REPO (.env.eval, or --project=<dir>) with the scenario's input files.
@@ -31,12 +33,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
+import { EditEvidence, replayPath } from "./editEvidence";
+import { shellWriteTargets, shellWriteUnknown } from "../src/harness/core/canonical";
 import type { SessionEvent } from "../src/harness/core/contracts";
 import { initialState, project, reduce, type HarnessState, type Message } from "../src/harness/core/projections";
-import { buildHarnessContextProjection, collectWorkingFiles, nextMoveLine, toolInputsByCallId } from "../src/context/adapters/harnessProjection";
+import { buildHarnessContextProjection, collectWorkingFiles, fullFileBlocks, nextMoveLine, toolInputsByCallId } from "../src/context/adapters/harnessProjection";
 import { inputBudgetForWindow } from "../src/context/budget/allocate";
 import { compileErrors } from "../src/languages/java/compileHints";
 import { runsTests } from "../src/harness/tools/requirementCheck";
+import { inToolForm } from "../src/tools/callForm";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
 import type { SyntaxCheck, SyntaxResult } from "../src/languages";
 import { javaSyntax } from "../src/languages/java/javaSyntax";
@@ -45,8 +50,8 @@ import { advancedCsvFixtures, csvFixtures, loadProjectRepo } from "./scenarios";
 import { packLogs, renderLatest, summarize } from "./packLogs";
 import { replayRun, turnsOf } from "./stepReplay";
 
-export type Rule = "edits" | "voice" | "loops" | "tools" | "checks";
-export const RULES: readonly Rule[] = ["edits", "voice", "loops", "tools", "checks"];
+export type Rule = "edits" | "voice" | "loops" | "checks" | "calls" | "tools";
+export const RULES: readonly Rule[] = ["edits", "voice", "loops", "checks", "calls", "tools"];
 export interface Case { id: string; rule: Rule; pass: boolean; why: string; detail?: string }
 export interface Scored { cases: Case[]; ungraded: Record<string, number> }
 
@@ -87,6 +92,9 @@ export function repeatedBlocks(text: string): string[] {
 			if (i + 2 * k > lines.length) continue;
 			const block = lines.slice(i, i + k);
 			if (!block.some(real) || !block.every((l, j) => l === lines[i + k + j])) continue;
+			// A return at the end of a nested branch and the fallback return in
+			// its caller are at different scopes (adv-focus-r13, event 451).
+			if (k === 2 && /^return\b.*;$/.test(block[0]!) && block[1] === "}") continue;
 			out.push(block.join("\n"));
 			i += k - 1;
 			break;
@@ -107,13 +115,16 @@ const newRepeat = (before: string, after: string): string | undefined => {
 interface EditAttempt { id: string; path: string; before: string; after?: string; plain?: string; accepted: boolean; message: string }
 
 /** Today's tool, run for real on a copy of the file as it was. */
-async function attemptEdit({ id, path: file, before, name, input }: SentEdit, check: SyntaxCheck): Promise<EditAttempt> {
+export async function attemptEdit({ id, path: file, before, name, input }: SentEdit, check: SyntaxCheck): Promise<EditAttempt> {
 	const root = mkdtempSync(path.join(tmpdir(), "kronyx-replay-score-"));
 	try {
 		const abs = path.join(root, file);
 		mkdirSync(path.dirname(abs), { recursive: true });
 		writeFileSync(abs, before);
 		noteShownLines(root, file, 1, before.split("\n").length);
+		// The loop puts a call into the tool's own form before it runs it.
+		const form = inToolForm(name, { ...input, path: file }, { root, files: [file], read: (f) => (f === file ? before : undefined) });
+		if (form) { name = form.name; input = form.input; }
 		const tool = createFileTools({ root, syntax: () => check }).find((t) => t.name === name) as unknown as { execute(i: unknown, c: unknown): Promise<unknown> };
 		let accepted = true, message = "";
 		try {
@@ -145,7 +156,7 @@ export function keptSyntax(check: SyntaxCheck = javaSyntax): SyntaxCheck {
 }
 
 /** An edit a run sent, to be tried with today's tool. */
-export interface SentEdit { id: string; path: string; before: string; name: string; input: Record<string, unknown> }
+export interface SentEdit { source?: string; id: string; path: string; before: string; name: string; input: Record<string, unknown> }
 
 /** Today's tool on every sent edit, and one verdict each. */
 export async function scoreEdits(sent: readonly SentEdit[], check: SyntaxCheck = keptSyntax()): Promise<Scored> {
@@ -174,7 +185,9 @@ export async function gradeEdits(attempts: readonly EditAttempt[], check: Syntax
 			return verdict(true, "allowed a sound edit");
 		}
 		if (broke || repeat) return verdict(true, "refused a harmful edit");
-		if (result === a.before) return verdict(true, "refused: it changes nothing");
+		// Only blanks at the ends of lines differ: the tool puts the file's indentation back, and then nothing is left to change.
+		const bare = (t: string) => t.split("\n").map((l) => l.trim()).join("\n");
+		if (a.path.endsWith(".java") && bare(result) === bare(a.before)) return verdict(true, "refused: it changes nothing");
 		// The file may still be broken after it: refusing the way back is what traps a run in a broken file.
 		return verdict(false, of(result).count < of(a.before).count ? "refused an edit that repairs the file" : "refused a sound edit", `tool said: ${clip(a.message, 500)}`);
 	});
@@ -184,7 +197,7 @@ export async function gradeEdits(attempts: readonly EditAttempt[], check: Syntax
 // ── One voice ────────────────────────────────────────────────────────────────────────
 
 // Written apart from the harness's own rule (context/ingest/oneVoice.ts), so that rule is not graded by itself.
-const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|never|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test|correct|re-?issue)\s+(?!\d|NOT\b|memory\b|failed\b|passed\b|script (?:failed|ran)\b|—|\()\S/i;
+const ORDER = /^(?:then |now |first,? |instead,? |please )?(?:run|re-?run|fix|change|add|write|edit|read|stop|put|send|use|call|make|do not|don't|never|create|update|continue|start|finish|give|choose|pick|try|rewrite|replace|remove|delete|move|build|test(?!\s+fails\b)|correct|re-?issue)\s+(?!\d|NOT\b|memory\b|failed\b|passed\b|script (?:failed|ran)\b|—|\()\S/i;
 /** State the request always carries. It lists facts and quotes the task, whose own wording is not an instruction from the harness. */
 const STATE = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Project facts|IDE state|\[earlier )/;
 
@@ -251,6 +264,27 @@ export class ToolErrorTrack {
 	}
 }
 
+// ── Calls ────────────────────────────────────────────────────────────────────────────
+
+/** A past call is whole or gone: nothing of the harness's stands inside one. */
+export function gradeCalls(id: string, messages: readonly Message[], sent: ReadonlyMap<string, unknown>): Case {
+	const answered = new Set(messages.flatMap((m) => (m.kind === "tool" ? [m.callId] : [])));
+	const shown = messages.flatMap((m) => (m.kind === "assistant" ? m.toolCalls : []));
+	const wrong = shown.flatMap((c) => {
+		if (!answered.has(c.callId)) return [`${c.name} (${c.callId}) has no result`];
+		if (!sent.has(c.callId)) return [`${c.name} (${c.callId}) was never sent`];
+		const was = sent.get(c.callId);
+		if (!was || typeof was !== "object" || !c.input || typeof c.input !== "object") return JSON.stringify(was) === JSON.stringify(c.input) ? [] : [`${c.name}: ${clip(JSON.stringify(c.input) ?? "", 200)}`];
+		const [a, b] = [was as Record<string, unknown>, c.input as Record<string, unknown>];
+		return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])
+			// A write shown as the file it left: the harness took the model's working-out out of it before writing.
+			&& !(c.name === "write_file" && k === "content" && typeof b[k] === "string" && (b[k] as string).includes("\n"))).map((k) => `${c.name}.${k}: ${clip(JSON.stringify(b[k]) ?? "left out", 200)}`);
+	});
+	const calls = new Set(shown.map((c) => c.callId));
+	for (const m of messages) if (m.kind === "tool" && !calls.has(m.callId)) wrong.push(`a result of ${m.name} (${m.callId}) without its call`);
+	return wrong.length ? { id, rule: "calls", pass: false, why: "a call in the request is not the one the model sent", detail: wrong.slice(0, 5).map((w) => `  ${w}`).join("\n") } : { id, rule: "calls", pass: true, why: "every call as it was sent" };
+}
+
 // ── Loops ────────────────────────────────────────────────────────────────────────────
 
 const shape = (s: string) => s.replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
@@ -271,8 +305,9 @@ export class FailureTrack {
 			this.checks.clear();
 			this.builds++;
 		} else if (e.type === "check.result") {
-			if (e.ok) this.checks.delete(e.command);
-			else this.checks.set(e.command, shape(e.detail.split("\n")[0] ?? ""));
+			const key = `${e.taskId}#${e.check} ${e.command}`;
+			if (e.ok) this.checks.delete(key);
+			else this.checks.set(key, shape(e.detail.split("\n")[0] ?? ""));
 		}
 	}
 
@@ -387,18 +422,21 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 	const task = events.flatMap((e) => (e.type === "user.input" ? [e.text] : e.type === "run.facts" ? [e.text] : [])).join("\n");
 	const written = new Map<string, string>();
 	const inputs = new Map<string, { name: string; input: Record<string, unknown> }>();
-	/** Lines the harness left out of a whole-file write: the held copy is the model's text, not the file's. */
-	const doubtful = new Set<string>();
+	const evidence = new EditEvidence();
 	let state = initialState();
 	let checked = false;
 	for (const e of events) {
+		evidence.event(e);
 		if (e.type === "model.request" && e.purpose !== "planning" && e.purpose !== "recap") {
 			const id = `${run}@${e.seq}`;
 			const byCall = toolInputsByCallId(state);
 			const next = nextMoveLine(state, byCall, e.runId);
-			const projected = () => buildHarnessContextProjection(state, [], "", e.runId, budget).messages;
-			errors.request(projected());
-			if (state.messages.some((m) => m.kind === "assistant")) cases.push(gradeVoice(id, projected(), next));
+			const request = buildHarnessContextProjection(state, [], "", e.runId, budget).messages;
+			errors.request(request);
+			if (state.messages.some((m) => m.kind === "assistant")) {
+				cases.push(gradeVoice(id, request, next));
+				cases.push(gradeCalls(id, request, new Map(state.messages.flatMap((m) => (m.kind === "assistant" ? m.toolCalls.map((c) => [c.callId, c.input] as const) : [])))));
+			}
 			const loop = track.request(id, next);
 			if (loop) cases.push(loop);
 		}
@@ -409,22 +447,30 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 		if (e.type === "tool.finished") {
 			const call = inputs.get(e.callId);
 			if (!e.ok) errors.failed(`${run}@${e.seq}`, call?.name ?? "tool", call?.input, e.output);
-			const file = typeof call?.input.path === "string" ? call.input.path.replace(/^.*?\/kronyx-eval-ws-[^/]+\//, "").replace(/^\.\//, "") : "";
-			if (call && EDIT_TOOLS.has(call.name) && file) {
-				const held = collectWorkingFiles(state, toolInputsByCallId(state), HELD).find((f) => f.path === file || f.path.endsWith(`/${file}`));
-				if (!file.endsWith(".java")) skip("edits: not a Java file");
-				else if (path.isAbsolute(file) || file.startsWith("..")) skip("edits: a file outside the workspace");
+			const rawPath = call?.input.path;
+			const file = typeof rawPath === "string" ? replayPath(rawPath) : undefined;
+			if (call && EDIT_TOOLS.has(call.name) && rawPath) {
+				if (!file) skip("edits: a file outside the workspace");
+				else if (!file.endsWith(".java")) skip("edits: not a Java file");
 				else if (typeof call.input.script === "string") skip("edits: a script edit");
-				else if (!held || doubtful.has(file)) skip("edits: the file's exact text is not in the log at that point");
-				else sent.push({ id: `${run}@${e.seq}`, path: file, before: held.lines.join("\n"), name: call.name, input: call.input });
+				else {
+					const copy = e.editBase ? { text: evidence.snapshot(file, e.editBase), source: "pre-edit snapshot" } : evidence.before(file, () => fixtureOf(task), () => collectWorkingFiles(state, toolInputsByCallId(state), HELD).find((f) => f.path === file)?.lines.join("\n"));
+					if (copy?.text === undefined) skip(e.editBase ? "edits: pre-edit snapshot " + ("omitted" in e.editBase ? e.editBase.omitted : "missing or invalid") : "edits: the file's exact text is not in the log at that point");
+					else sent.push({ id: `${run}@${e.seq}`, path: file, before: copy.text, source: copy.source, name: call.name, input: call.input });
+				}
 			}
-			if (call?.name === "write_file" && file && e.ok) {
-				written.set(file, String(call.input.content ?? ""));
-				if (/lines? of working-out comments|were left out of what was written/.test(e.output)) doubtful.add(file);
-				else doubtful.delete(file);
+			if (call && file && e.ok && WRITES.test(call.name)) {
+				evidence.invalidate(file);
+				if (call.name === "write_file") {
+					written.set(file, String(call.input.content ?? ""));
+					if (!/lines? of working-out comments|were left out of what was written/.test(e.output)) evidence.echo(file);
+				}
 			}
-			// Any whole copy in a result settles the file's text again.
-			for (const m of e.output.matchAll(/(\S+\.java) \(lines 1-(\d+) of \2\)/g)) doubtful.delete(m[1]!);
+			if (call?.name === "run_command" && typeof call.input.command === "string") {
+				if (shellWriteUnknown(call.input.command)) evidence.clear();
+				for (const target of shellWriteTargets(call.input.command)) evidence.invalidate(replayPath(target) ?? target);
+			}
+			for (const p of fullFileBlocks(e.output).keys()) evidence.echo(p);
 		}
 		track.event(e);
 		state = reduce(state, e);
@@ -445,7 +491,7 @@ export async function scoreRun(run: string, events: readonly SessionEvent[], fix
 	return { cases, ungraded, sent };
 }
 
-export interface Report { at: string; logs: number; skipped: string[]; ungraded: Record<string, number>; cases: Case[] }
+export interface Report { editSources?: Record<string, number>; at: string; logs: number; skipped: string[]; ungraded: Record<string, number>; cases: Case[] }
 
 const tally = (cases: readonly Case[], rule: Rule) => { const mine = cases.filter((c) => c.rule === rule); return { pass: mine.filter((c) => c.pass).length, all: mine.length }; };
 const pct = (t: { pass: number; all: number }) => (t.all ? `${Math.round((100 * t.pass) / t.all)}%` : "-");
@@ -453,6 +499,11 @@ const pct = (t: { pass: number; all: number }) => (t.all ? `${Math.round((100 * 
 export function render(now: Report, base?: Report): string {
 	const out = [`Replay score: ${now.logs} logs, ${now.cases.length} cases${base ? ` (baseline: ${base.logs} logs, ${base.at.slice(0, 16).replace("T", " ")})` : ""}`, "", `| rule | pass | cases |${base ? " baseline |" : ""}`, `|---|---|---|${base ? "---|" : ""}`];
 	for (const r of RULES) { const t = tally(now.cases, r); out.push(`| ${r} | ${pct(t)} | ${t.pass}/${t.all} |${base ? ` ${pct(tally(base.cases, r))} |` : ""}`); }
+	if (now.editSources) {
+		const captured = Object.values(now.editSources).reduce((a, b) => a + b, 0);
+		const missing = Object.entries(now.ungraded).filter(([key]) => key.startsWith("edits: pre-edit snapshot") || key.includes("file's exact text")).reduce((n, [, count]) => n + count, 0);
+		out.push("", `Pre-edit text available for ${captured}/${captured + missing} eligible edits. ${Object.entries(now.editSources).map(([source, count]) => count + " from " + source).join(", ")}.`);
+	}
 	if (base) {
 		const was = new Map(base.cases.map((c) => [`${c.rule} ${c.id}`, c.pass]));
 		const moved = (to: boolean) => now.cases.filter((c) => c.pass === to && was.get(`${c.rule} ${c.id}`) === !to);
@@ -528,6 +579,8 @@ async function main(): Promise<void> {
 	}
 	if (process.stderr.isTTY) process.stderr.write("\r\x1b[K");
 	for (const dir of made.values()) rmSync(dir, { recursive: true, force: true });
+	report.editSources = {};
+	for (const { source } of sent) if (source) report.editSources[source] = (report.editSources[source] ?? 0) + 1;
 	const edits = await scoreEdits(sent);
 	report.cases.push(...edits.cases);
 	add(edits.ungraded);

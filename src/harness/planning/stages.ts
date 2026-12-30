@@ -17,6 +17,8 @@ export interface StageOptions {
 	mint: (base: string) => string;
 	/** The program's file, for a step that names none. */
 	programFile?: string;
+	/** The first source file a text names. */
+	fileIn?: (text: string) => string | undefined;
 }
 
 const short = (text: string) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > 90 ? `${t.slice(0, 87)}…` : t; };
@@ -24,7 +26,7 @@ const short = (text: string) => { const t = text.replace(/\s+/g, " ").trim(); re
 /** A bad input row: its handling comes right after the first requirement, since later checks run on the same input. */
 const BAD_ROWS = /\b(?:cannot be parsed|can't be parsed|malformed|unparseable|invalid)\b[\s\S]*\bskip|\bskip[\s\S]*\b(?:cannot be parsed|malformed|unparseable|invalid)\b/i;
 
-const sameRun = (a: CompletionCheck, b: CompletionCheck) => a.kind === "run" && b.kind === "run" && a.command === b.command && a.exit === b.exit;
+const sameRun = (a: CompletionCheck, b: CompletionCheck) => a.kind === "run" && b.kind === "run" && a.command === b.command && a.exit === b.exit && a.exitCode === b.exitCode && JSON.stringify({ ...a, for: undefined, expect: undefined }) === JSON.stringify({ ...b, for: undefined, expect: undefined });
 
 /** The board, one task per requirement and in order, each waiting for the one before. Tasks that only run checks stay as
  *  they are and come last. Undefined when there is nothing to split up: fewer than two requirements have a task. */
@@ -51,19 +53,38 @@ export function stagePlan(tasks: readonly Task[], o: StageOptions): Task[] | und
 		checks.set(id, list);
 	}
 
-	const used = new Set<string>();
+	// The code the plan has most of its tasks wait for comes first, as the first task's opening steps (adv-focus-r24: the
+	// plan put a runner class in t1 with every other task depending on it; ordered by requirement it came fourth, and
+	// the model's writes for it were refused as "waiting" for seven turns).
+	const base = first && work.find((t) => {
+		const others = work.filter((x) => x !== t && !(x.covers ?? []).every((c) => reqs.some((r) => r.id === c && o.isTests(r.text))));
+		const waiting = others.filter((x) => x.dependsOn?.includes(t.id)).length;
+		return !t.dependsOn?.length && t !== owner.get(first.id) && waiting >= 2 && waiting * 2 > others.length && t.steps.some((s) => s.signal?.path ?? o.fileIn?.(s.text));
+	});
+	const writes = (s: Task["steps"][number]) => /^(?:write_file|edit_file|replace_lines)$/.test(s.signal?.tool ?? "");
+
+	const used = new Set<string>(base ? [base.id] : []);
 	const out: Task[] = [];
 	for (const r of order) {
 		const from = owner.get(r.id)!;
-		const alone = (from.covers ?? []).filter((c) => c !== "done").length === 1 && from.steps.length > 0;
-		const id = used.has(from.id) ? o.mint(`${from.id}_${r.id}`) : from.id;
+		const alone = from !== base && (from.covers ?? []).filter((c) => c !== "done").length === 1 && from.steps.length > 0;
+		const opens = !!base && r === first;
+		const id = opens ? base.id : used.has(from.id) ? o.mint(`${from.id}_${r.id}`) : from.id;
 		used.add(from.id);
 		const code = rank(r) === 1;
-		const signal = from.steps.find((s) => s.signal?.path && s.signal.tool !== "run_command")?.signal ?? (o.programFile ? { tool: "edit_file", path: o.programFile } : undefined);
-		const base = alone ? from : { ...from, title: short(r.text), steps: [{ id: "s1", text: `${code && signal?.path ? `In ${signal.path.split("/").pop()}: ` : ""}${r.text.replace(/\s+/g, " ").trim()}`, status: "pending" as const, callIds: [], ...(code && signal ? { signal } : {}) }] };
+		// Splitting a combined plan loses the mapping from steps to requirements.
+		// Its first file may be a data type with no responsibility for the behavior.
+		const named = from.steps.flatMap(s => s.signal?.path && /^(write_file|edit_file|replace_lines)$/.test(s.signal.tool)
+			&& r.text.split(/[^\w./-]+/).some(word => word.replace(/\.$/, "").split("/").pop() === s.signal!.path!.split("/").pop()) ? [s.signal.path] : []);
+		const target = new Set(named).size === 1 ? named[0] : !named.length && /\bmain\b/i.test(r.text) ? o.programFile : undefined;
+		const signal = code ? { tool: "edit_file", ...(target ? { path: target } : {}) } : undefined;
+		const own = alone ? from : { ...from, title: short(r.text), steps: [{ id: "s1", text: `${code && signal?.path ? `In ${signal.path.split("/").pop()}: ` : ""}${r.text.replace(/\s+/g, " ").trim()}`, status: "pending" as const, callIds: [], ...(code && signal ? { signal } : {}) }] };
 		const mine = checks.get(r.id);
-		const { checks: _c, needs, ...rest } = base;
-		out.push({ ...rest, ...(out.length ? { needs: alone && needs ? needs : `the program as ${out.at(-1)!.id} leaves it` } : {}), id, covers: [r.id], dependsOn: out.length && !o.isBuildOnly(r) ? [out.at(-1)!.id] : out.filter((t) => t.id !== id).slice(-1).map((t) => t.id), ...(mine?.length ? { checks: mine } : {}) });
+		const { checks: _c, needs, ...rest } = own;
+		// A code task is done by a write: a step no write proves was ticked by the first read (r24 T3).
+		const steps = rest.steps.map((s, i, all) => (code && !s.signal && !all.some(writes) && i === all.length - 1 ? { ...s, signal: { tool: "edit_file" } } : s));
+		const shared = opens ? base.steps.map((s) => { const file = s.signal?.path ?? o.fileIn?.(s.text); return writes(s) || !file ? s : { ...s, signal: { tool: "write_file", path: file } }; }) : [];
+		out.push({ ...rest, ...(out.length ? { needs: alone && needs ? needs : `the program as ${out.at(-1)!.id} leaves it` } : {}), id, covers: [r.id], steps: [...shared, ...steps].map((s, i) => (shared.length ? { ...s, id: `s${i + 1}` } : s)), dependsOn: out.length && !o.isBuildOnly(r) ? [out.at(-1)!.id] : out.filter((t) => t.id !== id).slice(-1).map((t) => t.id), ...(mine?.length ? { checks: mine } : {}) });
 	}
 	const ids = new Set(out.map((t) => t.id));
 	return [...out, ...last.map((t) => ({ ...t, dependsOn: [...ids] }))];

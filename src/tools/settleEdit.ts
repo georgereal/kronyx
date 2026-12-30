@@ -4,6 +4,7 @@
  * that would stop a file from parsing. Measured on 260 recorded runs: 66 such edits were written, and each cost builds and repairs.
  */
 import { languageOf, type SyntaxCheck } from "../languages";
+import type { FixTrial } from "./matching";
 
 export interface Settled {
 	text: string;
@@ -97,4 +98,36 @@ export async function settleEdit(rel: string, before: string, after: string, syn
 		};
 	}
 	return { text, notes };
+}
+
+/** What the parser says of each text an edit could leave: `fine` when it reads no worse than the file does now. Undefined
+ *  without a parser. */
+export async function readsFine(before: string, afters: readonly string[], syntax: SyntaxCheck | undefined): Promise<Array<{ fine: boolean; line?: number; error?: string }> | undefined> {
+	const found = await syntax?.([before, ...afters]);
+	return found?.slice(1).map((r) => ({ fine: r.count <= found[0]!.count, ...(r.line ? { line: r.line, error: r.error } : {}) }));
+}
+
+/** What to do with an edit whose brackets do not add up: `refusal` says why it is not written, `text` is the file with the
+ *  one fix it can have (`note` tells the model). Undefined when the edit is fine. Counting brackets only words the reason:
+ *  whether there is one is the parser's to say, and a fix is made or offered only once the parser has read the file with
+ *  it. Counting decides alone where the language has no parser here. */
+export async function damageOf(rel: string, before: string, after: string, syntax: SyntaxCheck | undefined, say: (trial: FixTrial) => string | undefined): Promise<{ refusal: string; text?: undefined } | { refusal?: undefined; text: string; note: string } | undefined> {
+	const trial: FixTrial = {};
+	const message = say(trial);
+	if (!message) return undefined;
+	const read = await readsFine(before, [after, ...(trial.text === undefined ? [] : [trial.text])], syntax);
+	if (!read) return { refusal: message };
+	if (read[0]!.fine) return undefined;
+	if (trial.text !== undefined && trial.done && read[1]!.fine) return { text: trial.text, note: trial.done };
+	const { line, error } = read[0]!;
+	const seen = line ? ` ${languageOf(rel)?.name ?? "The"}'s parser stops at line ${line} of the result, \`${cut(after.split("\n")[line - 1] ?? "")}\`: ${error}.` : "";
+	return { refusal: `${read[1] && !read[1].fine ? say({ skip: true }) ?? message : message}${seen}` };
+}
+
+/** An edit that touched only comments or blank lines, in words: the program does what it did before. */
+export function sameProgram(rel: string, before: string, after: string): string | undefined {
+	const code = languageOf(rel)?.withoutComments;
+	if (!code || before === after) return undefined;
+	const bare = (t: string) => code(t).split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+	return bare(before) === bare(after) ? "Only comments or blank lines changed: the program does exactly what it did before this edit." : undefined;
 }

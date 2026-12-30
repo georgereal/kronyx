@@ -151,6 +151,9 @@ export function runChecks(input: PostRunInput): CheckResult[] {
 	}
 	let lastTest: { command: string; ok: boolean } | undefined;
 	for (const e of events) {
+		// The harness runs the tests too, before it closes the last task: its run is the later one then.
+		const own = e.type === "verifier.result" ? /^(?:the harness ran `([^`]+)`|(?:passed|failed): ([^\n]+))/.exec(e.detail ?? "") : undefined;
+		if (own && e.type === "verifier.result" && TEST_COMMAND.test(own[1] ?? own[2]!)) lastTest = { command: own[1] ?? own[2]!, ok: e.ok };
 		if (e.type !== "tool.finished" || !requestedCommand.has(e.callId)) continue;
 		const command = requestedCommand.get(e.callId)!;
 		if (TEST_COMMAND.test(command)) lastTest = { command, ok: e.ok };

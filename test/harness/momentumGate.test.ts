@@ -25,3 +25,9 @@ describe("completion momentum gate", () => {
 		expect(momentumOf(events)).toBe(true);
 	});
 });
+
+it("distinguishes orphan closing tokens from an unsteered call", () => {
+	const check = (text: string) => analyze({ outcome: { status: "completed" }, events: [ev(1, { type: "model.response", text, toolCalls: [] })], wallMs: 1 }).textToolCallSteered;
+	expect(check("Done<|tool_arg:end|>\n<|tool_call:end|>")).toBe(true);
+	expect(check("<|tool_call:start|>read_file<|tool_call:end|>")).toBe(false);
+});

@@ -1,0 +1,149 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "Mockito.",
+	"build": [
+		{
+			"when": "package org\\.mockito[\\w.]* does not exist",
+			"say": "{#file} does not bring in Mockito. Write a small class for the test in place of the mock, or add the dependency `org.mockito:mockito-junit-jupiter` with scope `test`.",
+			"example": "package org.mockito does not exist"
+		}
+	],
+	"failure": [
+		{
+			"name": "UnnecessaryStubbing",
+			"say": "A `when(…)` in this test is never used: the code does not make that call, or makes it with other arguments. The numbered lines name it. Delete it, or correct its arguments."
+		},
+		{
+			"name": "PotentialStubbingProblem",
+			"say": "The code called the mock with other arguments than `when(…)` was told. Both calls stand in the message. Correct the arguments in the test, or use a matcher such as `any()` when they do not matter."
+		},
+		{
+			"name": "InvalidUseOfMatchers",
+			"when": "(\\d+) matchers expected, (\\d+) recorded",
+			"say": [
+				{
+					"if": {
+						"2": "^1$"
+					},
+					"say": "The call has {1} arguments and {2} matcher. When one argument is a matcher (`any()`, `anyString()`), each has to be: write plain values as `eq(value)`."
+				},
+				{
+					"say": "The call has {1} arguments and {2} matchers. When one argument is a matcher (`any()`, `anyString()`), each has to be: write plain values as `eq(value)`."
+				}
+			]
+		},
+		{
+			"name": "InvalidUseOfMatchers",
+			"say": "`any()` and the other matchers can stand only inside `when(…)` or `verify(…)`, for every argument or none.",
+			"example": "Misplaced argument matcher detected here"
+		},
+		{
+			"name": "MissingMethodInvocation",
+			"say": "`when(…)` needs a call on a mock inside it. The object is no mock (make it with `@Mock` or `mock(Class)`), or the method is final, static or private, which cannot be replaced this way."
+		},
+		{
+			"name": "NotAMock",
+			"when": "passed to verify\\(\\) is of type (\\w+)",
+			"say": "`verify` was given a real {1|code}. Give it the mock; the call that is checked stands outside: `verify(mock).method()`."
+		},
+		{
+			"name": "NotAMock",
+			"say": "This object is a real one and not a mock. Make it with `@Mock`, `mock(Class)` or `spy(object)`.",
+			"example": "Argument passed to when() is not a mock!"
+		},
+		{
+			"name": "NullInsteadOfMock",
+			"say": "The mock was never made. The class needs `@ExtendWith(MockitoExtension.class)` for its `@Mock` fields, or make it with `mock(Class)`."
+		},
+		{
+			"name": "UnfinishedStubbing",
+			"say": "A `when(…)` is not finished: put `.thenReturn(…)` or `.thenThrow(…)` after it. The line is named in the message. A mock must also not be called inside the `thenReturn(…)` of another."
+		},
+		{
+			"name": "UnfinishedVerification",
+			"say": "A `verify(mock)` has no call after it. Write `verify(mock).method(…)`, with the call outside the parentheses."
+		},
+		{
+			"name": "WrongTypeOfReturnValue",
+			"when": "(\\S+) cannot be returned by (\\w+)\\(\\)\\s+\\w+\\(\\) should return (\\S+)",
+			"say": "`{2}()` returns {3|code}, and the test makes it return a {1|code}. Give it a value of the right type."
+		},
+		{
+			"name": "CannotStubVoidMethodWithReturnValue",
+			"when": "'(\\w+)' is a \\*void method\\*",
+			"say": "`{1}` returns nothing, so it cannot be given a value. Use `doNothing().when(mock).{1}(…)` or `doThrow(…)`; without either it does nothing already."
+		},
+		{
+			"name": "CannotVerifyStubOnlyMock",
+			"say": "This mock was made with `stubOnly()`, which remembers no calls. Take that setting out to verify it."
+		},
+		{
+			"name": "InjectMocks",
+			"when": "Cannot instantiate @InjectMocks field named '(\\w+)'[\\s\\S]*?threw an exception : ([^\\n]*)",
+			"say": "Making `{1}` failed in its own constructor: {2}. Correct what the constructor needs, or make the object in the test with `new`."
+		},
+		{
+			"name": "InjectMocks",
+			"say": "Mockito could not make the object under `@InjectMocks`. Make it in the test with `new` and give it the mocks.",
+			"example": "Cannot instantiate @InjectMocks field named 'shop'"
+		},
+		{
+			"name": "MockitoInitialization",
+			"say": "Mockito's own part could not start on this JDK, most often because its version is older than the JDK. Use a newer Mockito from `~/.m2`, or a small hand-written class in place of the mock."
+		},
+		{
+			"when": "Cannot mock\\/spy (\\S+(?: \\S+)?)",
+			"say": "{1|code} cannot be mocked; the message says why. Mock an interface it implements, or use a real object."
+		},
+		{
+			"when": "Argument\\(s\\) are different! Wanted:",
+			"say": "The call was made, with other arguments. The message shows the wanted ones first and the real ones below. Correct whichever is wrong; use a matcher when an argument does not matter."
+		},
+		{
+			"name": "VerificationInOrderFailure",
+			"say": "The calls were made in another order than the test asks. The message names the call that had to come later. Correct the order in the code, or in the test when it does not matter."
+		},
+		{
+			"when": "Wanted but not invoked:\\s+([^\\n]+)",
+			"say": "The code never made the call `{1|trim}`. Check that it got this mock and not an object it made itself, and that this input leads to the call."
+		},
+		{
+			"name": "NeverWantedButInvoked",
+			"say": "The code made a call the test forbids; the line below \"But invoked here\" is where. Correct the condition that leads there, or the test."
+		},
+		{
+			"name": "NoInteractionsWanted",
+			"say": "The code made a call on the mock that no `verify` names; the line is in the message. Verify it too, or drop `verifyNoMoreInteractions` when it does not matter."
+		},
+		{
+			"name": "TooFewActualInvocations",
+			"when": "Wanted (\\d+) times?[\\s\\S]*?But was (\\d+) time",
+			"say": [
+				{
+					"if": {
+						"2": "^1$"
+					},
+					"say": "The call was wanted {1} times and made {2} time. The code skips it for some input, or the test counts wrong."
+				},
+				{
+					"say": "The call was wanted {1} times and made {2} times. The code skips it for some input, or the test counts wrong."
+				}
+			]
+		},
+		{
+			"name": "TooManyActualInvocations",
+			"when": "Wanted (\\d+) times?[\\s\\S]*?But was (\\d+) times",
+			"say": [
+				{
+					"if": {
+						"1": "^1$"
+					},
+					"say": "The call was wanted {1} time and made {2} times; the message lists where. The code repeats it, or the test needs `times({2})`."
+				},
+				{
+					"say": "The call was wanted {1} times and made {2} times; the message lists where. The code repeats it, or the test needs `times({2})`."
+				}
+			]
+		}
+	]
+}

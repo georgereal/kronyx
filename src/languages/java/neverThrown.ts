@@ -7,6 +7,7 @@
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { skipsDir } from "../../tools/buildDirs";
 
 export interface NeverThrownSite {
 	path: string;
@@ -81,7 +82,7 @@ export async function findDeclarations(root: string, name: string, cap = 3): Pro
 			if (out.length >= cap || scanned >= MAX_FILES) return;
 			const abs = path.join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (!SKIP_DIRS.has(entry.name)) await walk(abs);
+				if (!skipsDir(SKIP_DIRS, entry.name, dir, root)) await walk(abs);
 				continue;
 			}
 			if (!entry.isFile() || !/\.(java|kt)$/.test(entry.name)) continue;

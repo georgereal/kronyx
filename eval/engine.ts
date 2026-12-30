@@ -309,7 +309,7 @@ export async function runLive(mode: "plan" | "code", task: string, scenario: str
 		},
 		confirm: async () => true,
 	});
-	const verifier = new CommandVerifier(run);
+	const verifier = new CommandVerifier(run, root);
 	const system = buildSystemPrompt(root, mode);
 
 	const startedAt = Date.now();

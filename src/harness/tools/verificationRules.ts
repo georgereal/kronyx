@@ -1,11 +1,13 @@
-import { CAPABILITY_TABLE } from "./capabilities";
+import { entriesOf } from "../../languages/engine/tools";
+import { TOOLS } from "../../languages/tools";
 /**
  * Declarative verification-semantics ledger.
  *
  * This file is the maintenance surface for shell-verification knowledge learned
- * from evals: add a tool alias, validation goal, inherently validating tool, or
- * shell operator here rather than editing classifier logic. Every row should be
- * backed by a regression test that names the observed command shape.
+ * from evals. What belongs to one tool (its programs, goals and flags) stands in that
+ * tool's file under src/languages/<language>/rules/; what holds for all of them, such as
+ * shell operators, stands here. Every row should be backed by a regression test that
+ * names the observed command shape.
  */
 
 export interface InherentVerificationRule {
@@ -35,6 +37,8 @@ export interface VerificationRules {
 	validatingGoals: readonly string[];
 	/** Goals that validate only when run by the named executable. */
 	executableGoals: Readonly<Record<string, readonly string[]>>;
+	/** Programs of which only their own goals are checks: `python3 build.py` is none. */
+	ownGoals: readonly string[];
 	/** Tools that validate by their nature, or when their first argument is a validating subcommand. */
 	inherentlyValidating: readonly InherentVerificationRule[];
 	/** Shell-control semantics after the verification executable. */
@@ -51,52 +55,15 @@ export interface VerificationRules {
 	testSkippingFlags: readonly string[];
 }
 
-/** Per-executable validating goals, read from the capability table (the single source for Maven, Gradle and npm). */
-function validatingGoalsFromTable(executables: readonly string[]): Readonly<Record<string, readonly string[]>> {
-	return Object.fromEntries(executables.map((exe) => [exe, CAPABILITY_TABLE.filter((e) => e.executable === exe && e.validates).map((e) => e.goal.split(" ").pop()!)]));
-}
+const each = <T>(of: (t: (typeof TOOLS)[number]) => readonly T[] | undefined): T[] => [...new Set(TOOLS.flatMap((t) => of(t) ?? []))];
 
 export const VERIFICATION_RULES: VerificationRules = {
-	executables: [
-		"mvn",
-		"mvnw",
-		"gradle",
-		"gradlew",
-		"npm",
-		"pnpm",
-		"yarn",
-		"bun",
-		"npx",
-		"pytest",
-		"go",
-		"cargo",
-		"ctest",
-		"vitest",
-		"jest",
-		"tsc",
-		"eslint",
-		"make",
-		"cmake",
-		"javac",
-		"dotnet",
-		"composer",
-		"bundle",
-		"rake",
-	],
+	executables: each((t) => t.programs),
 	validatingGoals: ["test", "tests", "spec", "compile", "test-compile", "build", "verify", "check", "typecheck", "lint", "package", "surefire"],
 	/** Goals that validate only for one executable. `npm install` is not validation; `mvn install` runs the test phase. */
-	executableGoals: validatingGoalsFromTable(["mvn", "gradle", "npm"]),
-	inherentlyValidating: [
-		{ executable: "pytest", rationale: "pytest always executes tests" },
-		{ executable: "ctest", rationale: "ctest always executes tests" },
-		{ executable: "vitest", rationale: "vitest always executes tests" },
-		{ executable: "jest", rationale: "jest always executes tests" },
-		{ executable: "tsc", rationale: "tsc typechecks even without an explicit goal word" },
-		{ executable: "eslint", rationale: "eslint validates lint correctness" },
-		{ executable: "javac", rationale: "javac compiles sources" },
-		{ executable: "go", firstArguments: ["test"], rationale: "go test is inherently validating" },
-		{ executable: "cargo", firstArguments: ["test", "check"], rationale: "cargo test/check are inherently validating" },
-	],
+	executableGoals: Object.fromEntries(TOOLS.flatMap((t) => t.programs.map((p) => [p, entriesOf(t).filter((e) => e.executable === p && e.validates).map((e) => e.goal.split(" ").pop()!)]))),
+	ownGoals: each((t) => (t.ownGoals ? t.programs : [])),
+	inherentlyValidating: TOOLS.flatMap((t) => (t.always ?? []).map((a) => ({ executable: a.program ?? t.programs[0]!, ...(a.first ? { firstArguments: a.first } : {}), rationale: a.why }))),
 	shellOperators: [
 		{ token: "&&", masksExit: false, requiresFollowingCommand: true, rationale: "failure-closed: the right side runs only after success" },
 		{ token: "||", masksExit: true, requiresFollowingCommand: true, rationale: "a succeeding fallback can turn a failed verification into exit 0" },
@@ -106,10 +73,10 @@ export const VERIFICATION_RULES: VerificationRules = {
 		{ token: "&", masksExit: true, requiresFollowingCommand: true, rationale: "backgrounding detaches verification failure from the shell result" },
 	],
 	implementationSourceExtensions: ["java", "js", "jsx", "ts", "tsx", "mts", "cts", "kt", "kts", "py", "go", "rs", "c", "cc", "cpp", "cxx", "h", "hpp", "cs", "rb", "php", "swift", "scala", "sql"],
-	testCompilingGoals: ["test", "test-compile", "testCompile", "compileTestJava", "testClasses", "verify", "package", "install", "integration-test", "build", "check", "assemble"],
+	testCompilingGoals: each((t) => t.compilesTests),
 	// Maven `compile` and Gradle `compileJava` stop at src/main. Verified by eval r10 (csv-nemotron): a
 	// test file was edited through 27 turns of green `mvn -q compile` runs while every test error stayed.
-	mainOnlyGoals: ["compile", "compileJava"],
+	mainOnlyGoals: each((t) => t.mainOnly),
 	testSourcePatterns: [/(^|\/)src\/test\//, /(^|\/)(tests?|__tests__)\//, /(Tests?|Spec)\.(java|kt|scala)$/, /\.(test|spec)\.[cm]?[jt]sx?$/],
-	testSkippingFlags: ["-DskipTests", "-Dmaven.test.skip=true", "-Dskip.tests", "-x test", "--skipTests", "--tests=none"],
+	testSkippingFlags: each((t) => t.skipsTests),
 };

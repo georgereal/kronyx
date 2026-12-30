@@ -57,26 +57,34 @@ describe("the block to replace", () => {
 	});
 });
 
-const run = (o: { rounds: number; second?: boolean; build?: boolean; source?: string; ownBuild?: boolean }) => {
+const run = (o: { rounds: number; refocusAt?: number; orderArgs?: string; second?: boolean; build?: boolean; source?: string; ownBuild?: boolean }) => {
 	let seq = 0;
 	let state = initialState();
 	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
 	const cmd = (args: string) => `java -cp "target/classes:$(cat target/cp.txt)" com.threadestimator.ThreadEstimator repos.csv ${args}`.trim();
-	const checks = [{ kind: "run", command: cmd("--format=csv"), expect: ["githuburl,reponame,filesize"] }, { kind: "run", command: cmd("--sort=name"), expect: ["alpha"] }];
+	const checks = [{ kind: "run", command: cmd(o.orderArgs ?? "--format=csv"), expect: ["githuburl,reponame,filesize"] }, { kind: "run", command: cmd("--sort=name"), expect: ["alpha"] }];
 	ev({ type: "user.input", text: "go" });
 	ev({ type: "task.created", task: { id: "t1", title: "x", acceptance: { kind: "none" }, dependsOn: [], covers: ["r5"], checks, status: "pending", evidence: [], runId: "r", steps: [{ id: "s1", text: "Write ThreadEstimator.java", status: "pending", callIds: [], signal: { tool: "write_file", path: MAIN } }] } });
-	ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r5", text: "--format=csv prints a header line and plain-byte sizes", checks: [], protectedFiles: [] }] });
+	ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r5", text: o.orderArgs !== undefined ? "--sort=name orders by name. Default keeps input order." : "--format=csv prints a header line and plain-byte sizes", checks: [], protectedFiles: [] }] });
+	if (o.refocusAt) ev({ type: "task.created", task: { id: "t2", title: "other", acceptance: { kind: "none" }, dependsOn: [], covers: ["r6"], status: "pending", evidence: [], runId: "r", steps: [] } });
 	const said: string[] = [];
 	for (let i = 0; i < o.rounds; i++) {
+		if (i === o.refocusAt) {
+			ev({ type: "task.updated", id: "t1", to: "in_progress" });
+			ev({ type: "task.updated", id: "t1", to: "pending", reason: "set aside: another task" });
+			ev({ type: "task.updated", id: "t2", to: "in_progress" });
+			ev({ type: "task.updated", id: "t2", to: "done", reason: "proven: check passed" });
+			state = JSON.parse(JSON.stringify(state));
+		}
 		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: o.source ?? SRC } }] });
 		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: o.source ?? SRC } });
-		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (${SRC.split("\n").length} lines).` });
+		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (${(o.source ?? SRC).split("\n").length} lines).` });
 		if (o.build) {
 			const at = lineOf("duplicateCount++");
 			ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: false, output: `[ERROR] /w/${MAIN}:[${at},9] cannot find symbol\n  symbol:   variable seen\n  location: class com.threadestimator.ThreadEstimator\n[ERROR] /w/${MAIN}:[${at + 1},9] cannot find symbol\n  symbol:   variable other\n  location: class com.threadestimator.ThreadEstimator` });
 		} else {
 			ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
-			ev({ type: "check.result", taskId: "t1", check: 0, command: checks[0]!.command, ok: false, detail: 'printed a row it should not: "Processed 7 repos, total size 2.01 GB"\ngithuburl,reponame,filesize\nProcessed 7 repos, total size 2.01 GB' });
+			ev({ type: "check.result", taskId: "t1", check: 0, command: checks[0]!.command, ok: false, detail: o.orderArgs !== undefined ? "lines out of order: printed beta, alpha; expected alpha, beta\nbeta\nalpha" : 'printed a row it should not: "Processed 7 repos, total size 2.01 GB"\ngithuburl,reponame,filesize\nProcessed 7 repos, total size 2.01 GB' });
 			ev({ type: "check.result", taskId: "t1", check: 1, command: checks[1]!.command, ok: !o.second, detail: o.second ? 'output lacks "alpha"\nGamma' : "" });
 			ev({ type: "requirement.status", id: "r5", status: "unmet", reason: "printed a row it should not" });
 		}
@@ -93,6 +101,19 @@ const shape = (s: string) => s.replace(/\d+/g, "#");
 const differs = (said: string[]) => said.slice(2).map((s, i) => shape(s) !== shape(said[i + 1]!));
 
 describe("Next for a failure that is back", () => {
+	it("shows the input-order rule and a current sort site only on a default order failure", () => {
+		const source = "class Main {\n  // other.sort();\n  void f() { rows.sort(byName); }\n}";
+		const move = (orderArgs: string, text = source) => run({ rounds: 1, orderArgs, source: text })[0]!;
+		expect(move("")).toContain("Default keeps input order. ThreadEstimator.java line 3:");
+		expect(move("--sort=name")).not.toContain("Default keeps input order");
+		expect(move("", source.replace("// other.sort();", "void g() { other.sort(); }"))).not.toContain("ThreadEstimator.java line 3:");
+	});
+	it("starts a new streak when a parked task returns, including across resume (r20 T44)", () => {
+		const said = run({ rounds: 6, refocusAt: 3 });
+		expect(said[3]).not.toContain("rounds of");
+		expect(said[4]).not.toContain("rounds of");
+		expect(said[5]).toContain("3 rounds of small edits");
+	});
 	it("a program check: from the third round Next never repeats itself", () => {
 		for (const second of [false, true]) expect(differs(run({ rounds: 7, second })), `second ${second}`).toEqual([true, true, true, true, true]);
 	});
@@ -109,7 +130,7 @@ describe("Next for a failure that is back", () => {
 	it("a build error: whole file, then the block, in turn", () => {
 		const said = run({ rounds: 6, build: true });
 		expect(differs(said)).toEqual([true, true, true, true]);
-		expect(said.some((s) => /^Next: the same build error is back after \d rounds of edits: ThreadEstimator\.java line \d+, cannot find symbol \(variable seen\)\./.test(s))).toBe(true);
+		expect(said.some((s) => /^Next: ThreadEstimator\.java line \d+ still fails the build after \d tries: cannot find symbol \(variable seen\)\..*(?:rewrite the whole block it is in|a simpler way)/.test(s))).toBe(true);
 	});
 });
 
@@ -177,7 +198,7 @@ describe("the ladder has something new to say in the cases that went quiet", () 
 	});
 });
 
-it("a broken build outranks a plan still owed (adv-v8-r1)", () => {
+it.each([MAIN, "src/test/java/x/MainTest.java"])("a broken build in %s outranks a plan still owed", (file) => {
 	let seq = 0;
 	let state = initialState();
 	const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
@@ -187,15 +208,16 @@ it("a broken build outranks a plan still owed (adv-v8-r1)", () => {
 	expect(next()).toMatch(/^Next: send your plan/);
 	const said: string[] = [];
 	for (let i = 0; i < 5; i++) {
-		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } }] });
-		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: MAIN, content: SRC } });
-		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${MAIN} (9 lines).` });
-		ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: false, output: `[ERROR] /w/${MAIN}:[${lineOf("duplicateCount++")},9] cannot find symbol\n  symbol:   variable seen\n  location: class com.threadestimator.ThreadEstimator` });
+		ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: file, content: SRC } }] });
+		ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: file, content: SRC } });
+		ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${file} (9 lines).` });
+		ev({ type: "harness.check", check: "build", files: [file], command: "mvn -q test-compile", ok: false, output: `[ERROR] /w/${file}:[${lineOf("duplicateCount++")},9] cannot find symbol\n  symbol:   variable seen\n  location: class com.threadestimator.ThreadEstimator` });
 		said.push(next());
 	}
 	for (const s of said) expect(s).not.toContain("send your plan");
+	if (file !== MAIN) expect(said[0]).toContain("test compilation");
 	expect(differs(said)).toEqual([true, true, true]);
-	ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
+	ev({ type: "harness.check", check: "build", files: [file], command: "mvn -q test-compile", ok: true, output: "" });
 	expect(next()).toMatch(/^Next: send your plan/);
 });
 
@@ -230,4 +252,92 @@ describe("the round count holds over a long run", () => {
 it("the whole file is asked for every third failed build, not every time (adv-pkg-r41: ten requests in a row)", () => {
 	const whole = run({ rounds: 9, build: true }).map((s) => /Send the whole file once/.test(s));
 	expect(whole).toEqual([false, false, true, false, false, true, false, false, true]);
+});
+
+describe("the block shown is where the value goes wrong, not the line that prints it (nemotron adv-focus-r27 T35)", () => {
+	const code = (parse: string) => ["package x;", "class T {",
+		"  static void show(List<Row> rows) {", "    for (Row row : rows) {", '      System.out.printf("[%s](%s),%s,%s\\n", row.name, row.url, row.name, row.size);', "    }", "  }",
+		...Array.from({ length: 50 }, (_, i) => `  static int pad${i}() { return ${i}; }`),
+		"  static void parseCSV(String line, List<Row> rows) {", '    String[] parts = line.split(",");', `    rows.add(new Row(parts[1], parts[0], ${parse}));`, "  }",
+		...Array.from({ length: 50 }, (_, i) => `  static int gap${i}() { return ${i}; }`),
+		"  static String toSize(String raw) {", '    return "0 B";', "  }",
+		"  record Row(String name, String url, String size) { }", "}"].join("\n");
+	const file = "src/main/java/x/T.java";
+	const cmd = "java -cp target/classes x.T repos.csv";
+	const other = "java -cp target/classes x.T book.xlsx";
+	const row = (size: string) => `[delta](https://x/delta),delta,${size}`;
+	const at = (source: string, o: { probe?: boolean; otherRight?: boolean } = {}) => {
+		let seq = 0;
+		let state = initialState();
+		const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
+		ev({ type: "user.input", text: "go" });
+		ev({ type: "task.created", task: { id: "t1", title: "x", acceptance: { kind: "none" }, dependsOn: [], covers: ["r1"], checks: [cmd, other].map((command) => ({ kind: "run", command, expect: [row("1.00 KB")] })), status: "pending", evidence: [], runId: "r", steps: [{ id: "s1", text: "Write T.java", status: "pending", callIds: [], signal: { tool: "write_file", path: file } }] } });
+		ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r1", text: "Accept input paths and print the rows", checks: [], protectedFiles: [] }] });
+		for (let i = 0; i < 3; i++) {
+			ev({ type: "model.response", text: "", toolCalls: [{ callId: `w${i}`, name: "write_file", input: { path: file, content: source } }] });
+			ev({ type: "tool.requested", callId: `w${i}`, name: "write_file", input: { path: file, content: source } });
+			ev({ type: "tool.finished", callId: `w${i}`, name: "write_file", ok: true, output: `Overwrote ${file} (${source.split("\n").length} lines).` });
+			ev({ type: "harness.check", check: "build", files: [file], command: "mvn -q test-compile", ok: true, output: "" });
+			if (o.otherRight) ev({ type: "check.result", taskId: "t1", check: 1, command: other, ok: true, detail: row("1.00 KB") });
+			ev({ type: "check.result", taskId: "t1", check: 0, command: cmd, ok: false, detail: `output lacks "${row("1.00 KB")}"\n${row("0 B")}` });
+			if (o.probe !== undefined) ev({ type: "value.probe", command: cmd, path: file, method: "toSize", input: '"1024"', returned: o.probe ? "1.00 KB" : "0 B", expected: "1.00 KB", right: o.probe });
+			ev({ type: "requirement.status", id: "r1", status: "unmet", reason: "output lacks a row" });
+		}
+		return nextMoveLine(state, toolInputsByCallId(state), "r")!;
+	};
+	const src = code("toSize(parts[2])");
+	const line = (needle: string, s = src) => s.split("\n").findIndex((l) => l.includes(needle)) + 1;
+	it("the method the harness showed to be wrong; the line that feeds it when the method is right", () => {
+		expect(at(src)).toContain(`The likely place is T.java line ${line("String toSize(")}`);
+		// Measured wrong: that is the cause, with its lines, and no place is guessed.
+		const cause = at(src, { probe: false });
+		expect(cause).toContain(`\`toSize\` (T.java line ${line("String toSize(")}) gives the wrong value. Fix that method.`);
+		expect(cause).toContain(`${line("String toSize(")}|   static String toSize(String raw) {`);
+		expect(cause).not.toContain("The likely place is");
+		expect(at(src, { probe: true })).toContain(`The likely place is T.java line ${line("new Row(")}`);
+	});
+	it("no line both inputs share when the trace stopped and the other input prints the row right", () => {
+		const stuck = code("toSize(parts[2])").replace("static void parseCSV", "static void readA").replace("  static int gap0", "  static void readB(String s, List<Row> rows) {\n    rows.add(new Row(s, s, s));\n  }\n  static int gap0");
+		const said = at(stuck, { otherRight: true });
+		expect(said).not.toContain("The likely place is");
+		expect(said).toContain("are right for another input, so leave them as they are");
+	});
+});
+
+it("a loop that keeps only the last match is named when rows are missing or doubled, not for one missing word (nemotron adv-focus-r27 T37)", () => {
+	const cmd = "java -cp target/classes com.threadestimator.ThreadEstimator book.xlsx";
+	const finding = { path: MAIN, kind: "one-match", name: "printed", line: 3, type: 'Pattern.compile("^(.*)$", Pattern.MULTILINE)', lines: [5] };
+	const next = (detail: string) => {
+		let seq = 0;
+		let state = initialState();
+		const ev = (e: object) => { state = reduce(state, { ...e, seq: ++seq, at: seq, runId: "r" } as SessionEvent); };
+		ev({ type: "user.input", text: "go" });
+		ev({ type: "task.created", task: { id: "t1", title: "x", acceptance: { kind: "none" }, dependsOn: [], covers: ["r1"], checks: [{ kind: "run", command: cmd, expect: ["a", "b"] }], status: "pending", evidence: [], runId: "r", steps: [{ id: "s1", text: "Write it", status: "pending", callIds: [], signal: { tool: "write_file", path: MAIN } }] } });
+		ev({ type: "requirements.set", keyed: true, requirements: [{ id: "r1", text: "Accept input paths and print the rows", checks: [], protectedFiles: [] }] });
+		ev({ type: "model.response", text: "", toolCalls: [{ callId: "w", name: "write_file", input: { path: MAIN, content: SRC } }] });
+		ev({ type: "tool.requested", callId: "w", name: "write_file", input: { path: MAIN, content: SRC } });
+		ev({ type: "tool.finished", callId: "w", name: "write_file", ok: true, output: `Overwrote ${MAIN}` });
+		ev({ type: "harness.check", check: "build", files: [MAIN], command: "mvn -q test-compile", ok: true, output: "" });
+		ev({ type: "java.findings", files: [MAIN], findings: [finding] });
+		ev({ type: "check.result", taskId: "t1", check: 0, command: cmd, ok: false, detail });
+		ev({ type: "requirement.status", id: "r1", status: "unmet", reason: "x" });
+		return nextMoveLine(state, toolInputsByCallId(state), "r")!;
+	};
+	expect(next('output lacks "a,1", "b,2"\nc,3')).toContain("the loop finds the last line at most");
+	expect(next('"c,3" printed 2 times, expected once\nc,3\nc,3')).toContain("Pattern.MULTILINE");
+	expect(next('output lacks "1 duplicate"\nc,3')).not.toContain("the last line at most");
+});
+
+describe("no two rounds in the same words", () => {
+	it("the second round says the edit did not change the result, and names the file", () => {
+		const said = run({ rounds: 2 });
+		expect(said[0]).not.toContain("did not change this result");
+		expect(said[1]).toContain("Your last edit (ThreadEstimator.java) left this output exactly as it was");
+		expect(shape(said[1]!)).not.toBe(shape(said[0]!));
+	});
+	it("a task that comes back is not answered in the last round's words (solar adv-focus-r14, r15)", () => {
+		const said = run({ rounds: 6, refocusAt: 3 });
+		expect(said[3]).toContain("The last edit before this result left it exactly as it was");
+		expect(said.slice(4).every((s, i) => shape(s) !== shape(said[i + 3]!)), said.map((s) => s.slice(-160)).join("\n")).toBe(true);
+	});
 });

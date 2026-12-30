@@ -1,0 +1,151 @@
+{
+	"about": "Python's own test runner.",
+	"setup": {
+		"run": "python3 -m unittest discover -s tests -t ."
+	},
+	"samples": {
+		"equal": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertEqual(1024, size('1KB'))\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertEqual(1024, size('1KB'))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^\nAssertionError: 1024 != 1\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"list": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertEqual(['a', 'b'], names())\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertEqual(['a', 'b'], names())\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^\nAssertionError: Lists differ: ['a', 'b'] != ['b', 'a']\n\nFirst differing element 0:\n'a'\n'b'\n\n- ['a', 'b']\n+ ['b', 'a']\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"text": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertEqual('a\\nb\\nc', 'a\\nx\\nc')\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertEqual('a\\nb\\nc', 'a\\nx\\nc')\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'a\\nb\\nc' != 'a\\nx\\nc'\n  a\n- b\n+ x\n  c\n\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"dict": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertEqual({'a': 1}, {'a': 2})\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertEqual({'a': 1}, {'a': 2})\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\nAssertionError: {'a': 1} != {'a': 2}\n- {'a': 1}\n?       ^\n\n+ {'a': 2}\n?       ^\n\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=1)"
+		},
+		"in": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertIn('c', names())\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertIn('c', names())\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^\nAssertionError: 'c' not found in ['b', 'a']\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"true": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertTrue(size('a') == 2)\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertTrue(size('a') == 2)\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"raises": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        with self.assertRaises(ValueError):\n            size('x')\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    with self.assertRaises(ValueError):\n         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^\nAssertionError: ValueError not raised\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"almost": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertAlmostEqual(0.3, 0.4)\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertAlmostEqual(0.3, 0.4)\n    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^\nAssertionError: 0.3 != 0.4 within 7 places (0.10000000000000003 difference)\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"error": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        boom()\n"
+			},
+			"output": "E.\n======================================================================\nERROR: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    boom()\n    ~~~~^^\n  File \"/work/rows.py\", line 8, in boom\n    return int('x1')\nValueError: invalid literal for int() with base 10: 'x1'\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (errors=1)"
+		},
+		"message": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertEqual(2, size('a'), 'size of a')\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertEqual(2, size('a'), 'size of a')\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 2 != 1 : size of a\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"none": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        self.assertIsNone(size('a'))\n"
+			},
+			"output": "F.\n======================================================================\nFAIL: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    self.assertIsNone(size('a'))\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^\nAssertionError: 1 is not None\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (failures=1)"
+		},
+		"import": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, bom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self): pass\n"
+			},
+			"output": "E\n======================================================================\nERROR: tests.test_rows (unittest.loader._FailedTest.tests.test_rows)\n----------------------------------------------------------------------\nImportError: Failed to import test module: tests.test_rows\nTraceback (most recent call last):\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/loader.py\", line 396, in _find_test_path\n    module = self._get_module_from_name(name)\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/loader.py\", line 339, in _get_module_from_name\n    __import__(name)\n    ~~~~~~~~~~^^^^^^\n  File \"/work/tests/test_rows.py\", line 2, in <module>\n    from rows import names, size, bom\nImportError: cannot import name 'bom' from 'rows' (/work/rows.py). Did you mean: 'boom'?\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)"
+		},
+		"no-tests": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nclass RowsTest(unittest.TestCase):\n    def checks(self): pass\n"
+			},
+			"output": "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nNO TESTS RAN"
+		},
+		"no-init": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"checks/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n"
+			},
+			"run": "python3 -m unittest",
+			"output": "\n----------------------------------------------------------------------\nRan 0 tests in 0.000s\n\nNO TESTS RAN"
+		},
+		"no-dir": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n"
+			},
+			"output": "Traceback (most recent call last):\n  File \"<frozen runpy>\", line 198, in _run_module_as_main\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/__main__.py\", line 18, in <module>\n    main(module=None)\n    ~~~~^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/main.py\", line 103, in __init__\n    self.parseArgs(argv)\n    ~~~~~~~~~~~~~~^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/main.py\", line 119, in parseArgs\n    self._do_discovery(argv[2:])\n    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/main.py\", line 242, in _do_discovery\n    self.createTests(from_discovery=True, Loader=Loader)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/main.py\", line 149, in createTests\n    self.test = loader.discover(self.start, self.pattern, self.top)\n                ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/loader.py\", line 308, in discover\n    raise ImportError('Start directory is not importable: %r' % start_dir)\nImportError: Start directory is not importable: 'tests'"
+		},
+		"module-name": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n"
+			},
+			"run": "python3 -m unittest tests.test_rowz",
+			"output": "E\n======================================================================\nERROR: test_rowz (unittest.loader._FailedTest.test_rowz)\n----------------------------------------------------------------------\nImportError: Failed to import test module: test_rowz\nTraceback (most recent call last):\n  File \"/opt/homebrew/Cellar/python@3.13/3.13.7/Frameworks/Python.framework/Versions/3.13/lib/python3.13/unittest/loader.py\", line 137, in loadTestsFromName\n    module = __import__(module_name)\nModuleNotFoundError: No module named 'tests.test_rowz'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)"
+		},
+		"exit": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_it(self):\n        raise SystemExit(2)\n"
+			},
+			"output": "E.\n======================================================================\nERROR: test_it (tests.test_rows.RowsTest.test_it)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_it\n    raise SystemExit(2)\nSystemExit: 2\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nFAILED (errors=1)"
+		},
+		"two": {
+			"files": {
+				"rows.py": "def size(t):\n    return 1\n\ndef names():\n    return ['b', 'a']\n\ndef boom():\n    return int('x1')\n",
+				"tests/__init__.py": "",
+				"tests/test_rows.py": "import unittest\nfrom rows import names, size, boom\n\n\nclass RowsTest(unittest.TestCase):\n    def test_ok(self):\n        self.assertEqual(1, size('a'))\n\n    def test_a(self):\n        self.assertEqual(2, size('a'))\n\n    def test_b(self):\n        boom()\n"
+			},
+			"output": "FE.\n======================================================================\nERROR: test_b (tests.test_rows.RowsTest.test_b)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 13, in test_b\n    boom()\n    ~~~~^^\n  File \"/work/rows.py\", line 8, in boom\n    return int('x1')\nValueError: invalid literal for int() with base 10: 'x1'\n\n======================================================================\nFAIL: test_a (tests.test_rows.RowsTest.test_a)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/tests/test_rows.py\", line 10, in test_a\n    self.assertEqual(2, size('a'))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^\nAssertionError: 2 != 1\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=1, errors=1)"
+		}
+	}
+}

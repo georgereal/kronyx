@@ -11,6 +11,7 @@ import { workspaceCopy } from "./engine";
 import { javaProgram, methodsOf, scratchFile, stripComments } from "./javaProgram";
 
 import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
+import { PROJECTS, projectGates, projectWorkspace } from "./projects";
 import { unmetRequirements } from "../src/harness/report/deliverables";
 import { excelStreamingOracle } from "../src/harness/report/excelStreamingOracle";
 import { modelShapeErrors, shapeRefusals } from "../src/harness/report/fidelity";
@@ -718,6 +719,12 @@ Done means: running the program on repos.csv, repos_dupes.csv and repos_more.csv
 			},
 		]
 		: []),
+	// The projects in eval/projects/, one folder each: their tests judge the run.
+	...PROJECTS.map((p): Scenario => ({
+		id: p.id, mode: "code", task: p.task, maxTurns: 60,
+		prepare: () => projectWorkspace(p),
+		gates: (run, a) => [...sharedGates(a), ...projectGates(p, run.root, modelGate)],
+	})),
 ];
 
 /** Pre-run test-file snapshots for the CSV scenarios' "tests not gutted" gate. */
@@ -855,8 +862,15 @@ function addedTests(root: string): { name: string; body: string; real: boolean }
 	const namesProject = (text: string) => classes.some((c) => new RegExp(`\\b${c}\\b`).test(text));
 	return Object.values(testFiles(root)).flatMap((source) => {
 		const methods = methodsOf(stripComments(source));
+		// A helper may reach the project through another one (adv-focus-r41: runEstimator calls javaCmd, which names the class;
+		// eight tests that run the program were called self-checking).
 		const helpers = methods.filter((m) => !m.test && namesProject(m.body)).map((m) => m.name);
 		const callsHelper = (body: string) => helpers.some((h) => new RegExp(`\\b${h}\\s*\\(`).test(body));
+		for (let more = true; more; ) {
+			const next = methods.filter((m) => !m.test && !helpers.includes(m.name) && callsHelper(m.body)).map((m) => m.name);
+			helpers.push(...next);
+			more = next.length > 0;
+		}
 		return methods.filter((m) => m.test && !ORIGINAL_TESTS.has(m.name)).map((m) => ({
 			name: m.name, body: m.body,
 			real: /\b(assert\w*|fail)\s*\(/.test(m.body) && (namesProject(m.body) || callsHelper(m.body)),
@@ -878,6 +892,18 @@ export function advancedCsvChecks(root: string): Check[] {
 	// arguments passed every check).
 	const xlsx = program.run(["src/main/resources/tech_debt.xlsx"]);
 	const onlyBad = program.run([scratchFile("only_bad.csv", "githuburl,reponame,filesize\nhttps://github.com/acme/eta,eta,not-a-size\n")]);
+	// A value no input of the project has: a message with the project's own bad value written into the code is no report
+	// (adv-focus-r41 passed every check with `"not-a-size"` in its source).
+	const otherBad = program.run([scratchFile("other_bad.csv", "githuburl,reponame,filesize\nhttps://github.com/acme/mu,mu,10 KB\nhttps://github.com/acme/nu,nu,huge\n")]);
+	const otherLine = otherBad.stderr.split("\n").find((l) => l.includes("huge")) ?? "";
+	// The other ways a size cannot be read: something in front of it, a second point, no letter in it (adv-focus-r44 passed
+	// every check while it printed `abc12KB` as 12 KB and dropped `12/3` without a word).
+	const unreadable = ["abc12KB", "1.2.3 MB", "12/3"].map((value, i) => {
+		const name = `unreadable_${i + 1}.csv`;
+		const r = program.run([scratchFile(name, `githuburl,reponame,filesize\nhttps://github.com/acme/mu,mu,10 KB\nhttps://github.com/acme/nu,nu,${value}\n`)]);
+		const line = r.stderr.split("\n").find((l) => l.includes(value) && l.includes(name)) ?? "";
+		return { value, printed: rowUrls(r.stdout).some((u) => u.endsWith("/nu")), told: /(?<![\d.])3(?![\d.])/.test(line.split(value).join(" ").split(name).join(" ")) };
+	});
 	const wrongExt = program.run([scratchFile("repos.txt", "githuburl,reponame,filesize\n")]);
 	const urls = rowUrls(all.stdout);
 	// Order, sort and summary are judged on the rows that should print: a printed malformed row (eta) is its own
@@ -916,6 +942,12 @@ export function advancedCsvChecks(root: string): Check[] {
 		{ name: "the skipped row is reported on stderr with file, line and value",
 			pass: badLine.includes("repos_dupes.csv") && /\b3\b/.test(badLine.replace("not-a-size", "")),
 			detail: badLine ? `stderr line ${shown(badLine)} (expected repos_dupes.csv, line 3, not-a-size)` : `no stderr line names not-a-size; stderr ${shown(all.stderr)}` },
+		{ name: "the skipped row's message holds the value the file has",
+			pass: /\b3\b/.test(otherLine),
+			detail: otherLine ? `stderr line ${shown(otherLine)}` : `a file with the size "huge" on line 3: no stderr line names it; stderr ${shown(otherBad.stderr)}` },
+		{ name: "sizes that cannot be read in other ways are skipped and reported",
+			pass: unreadable.every((u) => !u.printed && u.told),
+			detail: unreadable.map((u) => `${u.value}: ${u.printed ? "printed as a row" : "not printed"}, ${u.told ? "reported" : "not reported with file, line and value"}`).join("; ") },
 		{ name: "exit 2 when no row prints",
 			pass: onlyBad.status === 2,
 			detail: `exit ${onlyBad.status} on a file whose only row is malformed` },
