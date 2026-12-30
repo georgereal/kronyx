@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Bundles eval/postRun.ts with esbuild and runs it (same bundling as eval-live.mjs). */
+import "./workspace.mjs";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

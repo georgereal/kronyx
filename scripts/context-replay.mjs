@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Bundles eval/contextReplay.ts with esbuild and runs it — no extra runtime deps. */
+import "./workspace.mjs";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

@@ -3,6 +3,7 @@
  * node eval/faults/recordSamples.mjs [names…] — PYTEST, JS (a node_modules/.bin folder) and JDK say where those tools
  * are; a sample whose tool is not there keeps its last output.
  */
+import "../../scripts/workspace.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

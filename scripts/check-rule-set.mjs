@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Bundles eval/ruleSetCheckCli.ts with esbuild and runs it: compares rules/default.json with the published set. */
+import "./workspace.mjs";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

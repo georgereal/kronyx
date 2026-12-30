@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./workspace.mjs";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";

@@ -43,7 +43,7 @@ function logs(filter: string): string[] {
 }
 
 /** The same failure whatever the folder and the time it took. */
-const strip = (s: string) => s.replace(/\/(?:private\/)?var\/\S*?kronyx-eval-ws-\w+\//g, "").replace(/\d+(?:\.\d+)? ?m?s\b/g, "");
+const strip = (s: string) => s.replace(/\/\S*?kronyx-eval-ws-\w+\//g, "").replace(/\d+(?:\.\d+)? ?m?s\b/g, "");
 
 const saysOf = (state: HarnessState, runId: string): { says: Turn["says"]; next: string } => {
 	const inputs = toolInputsByCallId(state);

@@ -4,6 +4,7 @@
  * Usage: node scripts/eval-progress.mjs [--follow] [--interval=10] [--log=<path>]
  * Without --log it follows the newest kronyx-eval-ide-log-* directory under the temp dir.
  */
+import "./workspace.mjs";
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";

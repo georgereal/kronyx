@@ -17,6 +17,7 @@
  *  - matrix.json (machine-readable) + matrix.md are rewritten after every cell;
  *  - no secrets: nothing here reads or writes the API key.
  */
+import "./workspace.mjs";
 import { spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

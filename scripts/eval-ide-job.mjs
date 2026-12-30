@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Bundles eval/ideJob.ts with esbuild and runs it — no checked-in shadow build. */
+import "./workspace.mjs";
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
