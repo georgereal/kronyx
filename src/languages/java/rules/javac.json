@@ -315,7 +315,7 @@
 		},
 		{
 			"when": "^cannot find symbol[\\s\\S]*symbol: class (\\S+)",
-			"say": "No class `{1}` is in the project, imported or in the JDK. Correct the name, or import it."
+			"say": "No class `{1}` is in the project or among this file's imports. Correct the name, or import it."
 		},
 		{
 			"when": "^no enclosing instance of type (\\S+) is in scope",

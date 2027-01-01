@@ -74,13 +74,13 @@ export function integrationFirstRules(): RegisteredRule[] {
 			const p = pathsOf(call)[0];
 			if (!p || !isProductionPath(p)) return { kind: "allow" };
 			// Re-deepening an orphan, or writing another never-seen file into the
-			// pile, is refused. Editing an existing file and writing to a file the
+			// pile, is pointed out. Editing an existing file and writing to a file the
 			// model has read are the escape paths — that IS the integration work.
 			if (created.has(p) || (call.name === "write_file" && !seen.has(p))) {
 				const list = [...created].join(", ");
 				return {
-					kind: "deny",
-					reason: `This run has created ${created.size} new production files (${list}) and has not changed any existing production code. New files are not progress until existing code uses them. The next production write must edit the existing file that currently implements the behavior the request is about: read it, then edit_file it to use or replace the new code. Test and build-file edits are still allowed.`,
+					kind: "note",
+					text: `This run has created ${created.size} new production files (${list}) and has not changed any existing production code. New files are not progress until existing code uses them. The next production write must edit the existing file that currently implements the behavior the request is about: read it, then edit_file it to use or replace the new code. Test and build-file edits are still allowed.`,
 				};
 			}
 			return { kind: "allow" };

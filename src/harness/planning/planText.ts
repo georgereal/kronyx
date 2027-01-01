@@ -7,6 +7,10 @@
  * four levels of brackets can still write "TASK 2: Drop repeated urls".
  */
 
+import { namedVersion, PACKAGE_NAME } from "../../languages/engine/packages";
+import { isVerificationCommand } from "../tools/verification";
+import { toolCheck } from "./planChecks";
+
 export interface PlanTextOptions {
 	/** The name the program is started by; what follows it in a check is its arguments. */
 	program?: string;
@@ -18,6 +22,12 @@ export interface PlanTextOptions {
 
 export interface PlanInput {
 	analysis: { reuse: string; shared: string; risk: string };
+	/** What a requirement comes down to, asked for when the request is written in plain sentences. No id: the first one. */
+	means?: Array<{ id?: string; text: string }>;
+	/** Libraries the work needs, as the registry names them, with what each is for. */
+	libraries?: Array<{ name: string; why?: string }>;
+	/** What only the user can give: an account, a key, an address. */
+	fromUser?: string[];
 	tasks: Array<{ id: string; title: string; covers: string[]; dependsOn: string[]; needs?: string; steps: Array<{ id: string; text: string }>; checks: object[];
 		/** Its checks say when it is complete, so there is no command to give; a task without one would be refused. */
 		acceptance?: { kind: "none" } }>;
@@ -54,18 +64,32 @@ NEEDS: tasks 1 and 3, for readLog and the filter
 DO: Write LogToolTest: parses a file, skips a bad line, filters by level.
 TEST: LogToolTest.filtersByLevel`;
 
-export function planTextRequest(args: boolean): string {
+/** Most requests are a sentence or two, and what "done" means is left to the reader. The model says it before it plans, so
+ *  that its code can be held against it and the user sees how the request was read. The harness never judges by it. */
+const MEANS_ASKED = (id: string) => [
+	`The request is written in plain sentences. After RISK, say in MEANS lines what it comes down to: one line for each thing that can be looked at when the work is done, two to five in all, with a value where there is one. Take them from the request and the code. Add nothing the request does not ask for; where it leaves something open, say what you chose. For a request about log files they could be:`,
+	`MEANS ${id}: a file with 12 entries, one of them broken, gives 11 entries and one message with its line number`,
+	`MEANS ${id}: an empty file gives no entries and no error`,
+	"",
+];
+
+/** `plainId`: the first requirement of a request without a list. */
+/** `nameForm`: how this project's package registry writes a name, when it is more than one word. */
+export function planTextRequest(args: boolean, plainId?: string, nameForm?: string): string {
 	return [
 		"The project facts above were read for you, and they are current. Your first reply is the plan, as plain text in the form shown below. No code yet, no JSON, no tool call.",
 		"",
 		"First three lines about the code: REUSE (existing code the work will call, and whether it returns data or only prints it), SHARED (the one method the later tasks get their data from: its return type, name and parameters, the class it is in, and the task that makes it; it returns the data, it does not print it), RISK (the part most likely to go wrong, and the first small check that would show it).",
+		"",
+		...(plainId ? MEANS_ASKED(plainId) : []),
+		`Two more kinds of line, each only where it applies. When a library this project does not have is needed, and nothing the project has does the job: "LIBRARY: <its name in the package registry${nameForm ? `, as ${nameForm}` : ""}> for <what>". When the work needs what only the user can give (an account, a key, an address): "FROM USER: <what>".`,
 		"",
 		"Then the tasks, one per building block: a part that can be written, run and seen working before the next one starts.",
 		"- Several requirements make several tasks. One task covers one to three requirements that share the same code. Every requirement is covered by a task.",
 		"- NEEDS names only the tasks whose code this one calls or whose data it reads, and says what that is. Tasks that do not use each other do not wait for each other, so one that gets stuck does not stop the rest.",
 		"- First the task that makes what the others share. The riskiest part early. Tests after the code they test.",
 		"- DO names the file and the method it adds or changes. Where data comes from code that must stay unchanged, say how the new code gets it.",
-		`- CHECK is ${args ? "the program's arguments (the harness adds the command that starts it)" : "a command that runs the program"}, then ->, then text its output must hold, in quotes; "fails" first for any error exit, or "exit N" for a required status. TEST names a test class and method.`,
+		`- CHECK is ${args ? "the program's arguments (the harness adds the command that starts it)" : "a command that runs the program"}, then ->, then text its output must hold, in quotes${args ? ". No build or test command here: the harness builds and runs the project's tests by itself after every change" : ""}; "fails" first for any error exit, or "exit N" for a required status. TEST names a test class and method.`,
 		"",
 		"Write each field on its own line, as below. Stop after the last task: the harness reads the plan and starts the work. The first task is done when its check passes and the program uses the SHARED method; the tasks and their order then stand, so think the method through now.",
 		"",
@@ -75,9 +99,11 @@ export function planTextRequest(args: boolean): string {
 	].join("\n");
 }
 
-const FIELD = /^(reuse|shared|risk|covers?|needs|depends(?: on)?|do|steps?|checks?|tests?)\s*:\s*(.*)$/i;
+const FIELD = /^(reuse|shared|risk|means(?:\s+r\d+)?|librar(?:y|ies)|from user|covers?|needs|depends(?: on)?|do|steps?|checks?|tests?)\s*:\s*(.*)$/i;
 const TASK = /^(?:task\s*#?\s*|t)(\d+)\s*(?:[:.)]|[-–—](?=\s)|(?=\[))\s*(.*)$/i;
 const NOTHING = /^(?:(?:nothing|none|no(?: other)? tasks?|n\/?a|-|—)\b.*)?[.\s-]*$/i;
+/** "no library is needed", "not needed" */
+const NEEDS_NONE = /^(?:no|not|none|nothing)\b/i;
 /** A numbered reference and what may join several: "1, 2 and 4", "2/3", "1-4". */
 const REFS = /\b(?:tasks?|t)\s*#?(\d+(?:\s*(?:,|and|&|\+|\/|-|to)+\s*(?:and\s+)?(?:tasks?\s*#?|t)?\d+)*)/gi;
 
@@ -113,10 +139,18 @@ function trailingArguments(command: string): string | undefined {
 function runCheck(text: string, o: PlanTextOptions): object | undefined {
 	const at = /\s*(?:->|=>|→|⇒)\s*/.exec(text);
 	if (!at) return undefined;
-	let left = unquote(text.slice(0, at.index));
+	const before = text.slice(0, at.index);
+	// "`mvn test` passes (existing tests keep working)": the command is what stands in code marks, the rest is about it. It was
+	// sent to the shell whole, and its syntax error was reported to the model as a red test run (nemotron tiers-r3-java-slug).
+	const marked = [...before.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
+	const around = before.replace(/`[^`]+`/g, " ").trim();
+	let left = marked.length && around ? marked[0]! : unquote(before);
+	if ((left.match(/`/g)?.length ?? 0) % 2) left = left.replace(/`.*$/, "").trim();
 	if (o.args) {
 		// The whole command where only its arguments were asked for: they follow the program's name.
 		const name = o.program ? left.lastIndexOf(o.program) : -1;
+		// A command of the build tool starts no program: it is kept as what it is.
+		if (name < 0 && isVerificationCommand(left)) return toolCheck(left, (n) => o.testFile?.(n));
 		const args = name >= 0 ? left.slice(name + o.program!.length).replace(/`.*$/, "").trim() : trailingArguments(left);
 		if (args === undefined) return undefined;
 		left = args;
@@ -134,6 +168,10 @@ function runCheck(text: string, o: PlanTextOptions): object | undefined {
 	return { kind: "run", ...(o.args ? { args: left } : { command: left }), expect, ...(status ? { exitCode: Number(status[1]), exit: Number(status[1]) ? "nonzero" : "zero" } : fails ? { exit: "nonzero" } : {}) };
 }
 
+/** What stands for a task's own line in a plan that numbers none. */
+const FIRST_TASK = /^(?:the )?(?:first|only) task\s*:\s*(.*)$/i;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
 type Draft = PlanInput["tasks"][number];
 /** A task that only runs what the harness runs by itself after every change ("Verify the build", "Final sanity check"). */
 const ONLY_CHECKS = /^(?:verify|run|check|confirm|ensure|build and test|final)\b/i;
@@ -143,16 +181,34 @@ const WRITES = /\b(?:write|add|implement|create|rewrite|modify|edit|update|fix|e
  *  or cut short: each time a task's number comes back a new version starts, and the fullest one is the plan. */
 export function parsePlanText(text: string, o: PlanTextOptions): PlanInput | undefined {
 	const analysis = { reuse: "", shared: "", risk: "" };
+	const means: NonNullable<PlanInput["means"]> = [];
+	const libraries: NonNullable<PlanInput["libraries"]> = [];
+	const fromUser: string[] = [];
 	const versions: Draft[][] = [[]];
 	const needs = new Map<Draft, string>();
+	/** Items under a line that ends in ":", with that line: the parts of one step, not steps of their own. */
+	const parts = new Map<Draft["steps"][number], string>();
 	// Where a line that opens no field goes on: a wrapped sentence, or the next item of a list under "DO:".
 	let more: ((s: string, item: boolean) => void) | undefined;
 	const lines = text.replace(/<think>[\s\S]*?<\/think>/g, "").split("\n").flatMap((raw) => {
 		const line = plain(raw);
 		// Fields on one line ("TASK 2: Merge the rows. NEEDS: task 1. CHECK: …") are fields all the same.
-		return line.split(/\s+(?=(?:COVERS|NEEDS|DO|CHECK|TEST)\s*:)/).map((part) => ({ line: part.trim(), item: /^\s*(?:[-*•]|\d+[.)])\s/.test(raw) }));
+		return line.split(/\s+(?=(?:COVERS|NEEDS|DO|CHECK|TEST|MEANS r\d+|LIBRARY|FROM USER)\s*:)/).map((part) => ({ line: part.trim(), item: /^\s*(?:[-*•]|\d+[.)])\s/.test(raw) }));
 	});
+	// A plan of one task is often written without its "TASK 1:" line, or with "First task: …" for it. The fields say it all the
+	// same (nemotron tiers-r6: both node plans went back for that line, a turn each).
+	const unnamed = !lines.some((l) => TASK.test(l.line));
 	for (const { line, item } of lines) {
+		if (unnamed) {
+			const first = FIRST_TASK.exec(line);
+			const key = FIELD.exec(line)?.[1]?.toLowerCase();
+			const current = versions.at(-1)!.at(-1);
+			if (first ? !current : key !== undefined && !/^(?:reuse|shared|risk|means.*|librar.*|from user)$/.test(key) && (!current || (/^cover/.test(key) && current.steps.length > 0))) {
+				versions.at(-1)!.push({ id: `t${versions.at(-1)!.length + 1}`, title: first?.[1]?.replace(/[\s.:]+$/, "") ?? "", covers: [], dependsOn: [], steps: [], checks: [] });
+				more = undefined;
+			}
+			if (first) { more = undefined; continue; }
+		}
 		if (!line || /^```|^-{3,}$/.test(line)) continue;
 		const head = TASK.exec(line);
 		if (head) {
@@ -179,6 +235,27 @@ export function parsePlanText(text: string, o: PlanTextOptions): PlanInput | und
 			if (analysis[key]) { more = undefined; continue; }
 			analysis[key] = value;
 			more = (s) => { analysis[key] = `${analysis[key]} ${s}`.trim(); };
+		} else if (/^librar/.test(key)) {
+			more = undefined;
+			for (const part of NEEDS_NONE.test(value) || NOTHING.test(value) ? [] : value.split(/[;,]\s+(?=[`"']?[@\w][\w.@/:=-]*[`"']?(?:\s+for\b|\s*[;,]|$))/)) {
+				const m = /^[`"']?([^\s`"',;()]+)[`"']?[\s,(—–-]*(.*)$/.exec(part.trim());
+				const name = m?.[1]!.replace(/[.:]$/, "");
+				const why = m?.[2]!.replace(/^.*?\bfor\s+/i, "").replace(/[\s.)]+$/, "").trim();
+				if (name && PACKAGE_NAME.test(namedVersion(name).name) && !libraries.some((l) => l.name === name)) libraries.push({ name, ...(why ? { why } : {}) });
+			}
+		} else if (key === "from user") {
+			more = undefined;
+			if (!NEEDS_NONE.test(value) && !NOTHING.test(value) && !fromUser.includes(value)) fromUser.push(value.replace(/[\s.]+$/, ""));
+		} else if (/^means/.test(key)) {
+			const id = /r\d+/.exec(key)?.[0];
+			const add = (s: string, next: boolean) => {
+				const last = means.at(-1);
+				if (!s || (next && means.some((m) => m.text === s))) return;
+				if (next || !last) means.push({ ...(id ? { id } : {}), text: s });
+				else last.text = `${last.text} ${s}`.trim();
+			};
+			add(value, true);
+			more = add;
 		} else if (!task) {
 			more = undefined;
 		} else if (/^cover/.test(key)) {
@@ -189,8 +266,12 @@ export function parsePlanText(text: string, o: PlanTextOptions): PlanInput | und
 			needs.set(task, value);
 			more = (s) => { needs.set(task, `${needs.get(task)} ${s}`.trim()); };
 		} else if (/^(?:do|step)/.test(key)) {
+			let heading: string | undefined;
 			const add = (s: string, next: boolean) => {
 				const last = task.steps.at(-1);
+				if (next && more && last && /:$/.test(last.text) && !parts.has(last)) { heading = last.text; task.steps.pop(); }
+				else if (!next) heading = undefined;
+				if (heading && next && s) { const step = { id: "", text: s }; parts.set(step, heading); task.steps.push(step); return; }
 				if (last && !next) last.text = `${last.text} ${s}`.trim();
 				else if (s) task.steps.push({ id: "", text: s.replace(/^\d+[.)]\s+/, "") });
 			};
@@ -213,6 +294,11 @@ export function parsePlanText(text: string, o: PlanTextOptions): PlanInput | und
 	}
 	const worth = (v: Draft[]) => new Set(v.flatMap((t) => t.covers)).size * 10 + v.length * 3 + v.filter((t) => t.steps.length).length;
 	let tasks = versions.reduce((best, v) => (worth(v) > worth(best) ? v : best));
+	if (unnamed) {
+		// Without a task line, only what says what to do is a task; its first sentence names it.
+		tasks = tasks.filter((t) => t.steps.length > 0);
+		for (const t of tasks) if (!t.title) t.title = clip(t.steps[0]!.text.split(/(?<=[^.\s]{3})[.;:](?=\s|$)/)[0]!, 90);
+	}
 	if (!tasks.length) return undefined;
 	const real = tasks.filter((t) => !(ONLY_CHECKS.test(t.title) && !WRITES.test(`${t.title} ${t.steps.map((x) => x.text).join(" ")}`)));
 	if (real.length) tasks = real;
@@ -224,8 +310,16 @@ export function parsePlanText(text: string, o: PlanTextOptions): PlanInput | und
 		const why = line.replace(REFS, " ").replace(/[^\p{L}\p{N}<>[\]]+/gu, " ").trim();
 		if (t.dependsOn.length && why.length > 3) t.needs = line;
 	}
+	// Few requirements: the parts stay together in one step. Many: each part is a step, and a short one names what it is a
+	// part of ("mixed punctuation" alone said nothing; nemotron tiers-r1 java-slug).
+	for (const t of tasks) t.steps = t.steps.reduce<Draft["steps"]>((out, x, i) => {
+		const heading = parts.get(x);
+		if (!heading) return [...out, x];
+		const joins = t.covers.length < 3 && i > 0 && parts.get(t.steps[i - 1]!) === heading;
+		return joins ? [...out.slice(0, -1), { ...x, text: `${out.at(-1)!.text.replace(/[.;,]$/, "")}; ${x.text}` }] : [...out, t.covers.length < 3 || x.text.split(/\s+/).length < 5 ? { ...x, text: `${heading} ${x.text}` } : x];
+	}, []);
 	for (const t of tasks) t.steps = t.steps.map((x, n) => ({ id: `s${n + 1}`, text: x.text }));
-	return { analysis, tasks };
+	return { analysis, ...(means.length ? { means: means.slice(0, 12) } : {}), ...(libraries.length ? { libraries: libraries.slice(0, 4) } : {}), ...(fromUser.length ? { fromUser: fromUser.slice(0, 4) } : {}), tasks };
 }
 
 /** A task cannot wait for one that waits for it. */

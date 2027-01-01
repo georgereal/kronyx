@@ -7,6 +7,7 @@
  * sequence exit is the last command.
  */
 
+import { fetchFailure } from "../../languages/fetch";
 import { TOOLS } from "../../languages/tools";
 import { VERIFICATION_RULES, type InherentVerificationRule } from "./verificationRules";
 
@@ -87,9 +88,25 @@ export const CHAIN_STOPPED_MARK = "the build/test did not run: an earlier comman
  *  compile, quoted the program's message as "javac's message as-is" for three turns, and refused two compiles. */
 export const PROGRAM_FAILED_MARK = "the build passed; the program this command ran after it exited non-zero";
 
-/** True when a verification's output says its own outcome is unknown, or that the failure was not the build's. */
+/** Marker the shell tool writes when a build/test was cut off by the command it was piped into. */
+export const CUT_OFF_MARK = "the build/test was cut off by the command after it, so this result does NOT tell whether it passed";
+
+/** Whether the exit of a build/test says nothing because a later command of its pipe (`head`, `grep -m`, `sed 5q`) stopped
+ *  reading before it had finished: writing into a closed pipe ends the writer with 141 in a shell and with another status
+ *  where the runtime reports it itself (Node: 7). Lines that show a failure still count. nemotron tiers-r4-spring-rooms T17:
+ *  `mvn test -X | grep … | head -20` was read as red tests, and three runs that would have cleared it up were refused. */
+export function cutOffByReader(command: string, output: string): boolean {
+	const inv = verificationInvocation(command);
+	if (!inv || BUILD_FAILED.test(output)) return false;
+	const flat = command.slice(inv.start).replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "''").replace(/\|\|/g, ";");
+	const stages = flat.split(/&&|;|\n/)[0]!.split("|").slice(1);
+	return stages.some((s) => /^&?\s*head\b|^&?\s*(?:[a-z]*grep|rg)\b.*\s(?:-\w*m\s*\d|--max-count)|^&?\s*sed\b.*\d+q\b/.test(s));
+}
+
+/** True when a verification's output says its own outcome is unknown, or that the failure was not the build's. A build tool
+ *  that could not download something built and tested nothing. */
 export function verificationOutcomeHidden(output: string | undefined): boolean {
-	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK) || output.includes(CHAIN_STOPPED_MARK) || output.includes(PROGRAM_FAILED_MARK));
+	return typeof output === "string" && (output.includes(FILTER_HID_OUTCOME_NOTE) || output.includes(NOT_RUN_MARK) || output.includes(CHAIN_STOPPED_MARK) || output.includes(PROGRAM_FAILED_MARK) || output.includes(CUT_OFF_MARK) || !!fetchFailure(output));
 }
 
 /** Lines a build tool or compiler prints when it fails. */

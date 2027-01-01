@@ -44,10 +44,32 @@ const AROUND = 15;
 
 export interface Block { from: number; to: number }
 
+/** The same where indentation makes the blocks: a header that ends in `:` with all that is indented under it. */
+function indentedBlock(lines: readonly string[], line: number, max: number): Block | undefined {
+	const depth = (l: string) => /^\s*/.exec(l)![0].length;
+	const blocks: Block[] = [];
+	let at = line;
+	let inner = depth(lines[line - 1] ?? "") + 1;
+	for (; at >= 1; at--) {
+		const l = lines[at - 1]!;
+		if (!l.trim() || depth(l) >= inner) continue;
+		if (at !== line) inner = depth(l);
+		if (/:\s*(?:#.*)?$/.test(l) && !/^\s*#/.test(l)) {
+			let to = at;
+			for (let n = at + 1; n <= lines.length && (!lines[n - 1]!.trim() || depth(lines[n - 1]!) > depth(l)); n++) if (lines[n - 1]!.trim()) to = n;
+			if (to >= line && to > at && to - at < max) blocks.push({ from: at, to });
+		}
+		inner = depth(l);
+		if (!inner) break;
+	}
+	return blocks.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+}
+
 /** The largest brace block around a line that is at most `max` lines and can be replaced on its own: it closes only
  *  what it opens, so `} else {` is taken with its `if`. */
 export function blockAround(source: string, line: number, max = 60): Block | undefined {
 	const code = blankStringsAndComments(source).split("\n");
+	if (!code.some((l) => /\{\s*$/.test(l)) && code.some((l) => /:\s*(?:#.*)?$/.test(l))) return indentedBlock(source.split("\n"), line, max);
 	const open: number[] = [];
 	const blocks: Block[] = [];
 	code.forEach((text, i) => {
@@ -78,14 +100,21 @@ export function blockAround(source: string, line: number, max = 60): Block | und
 	// statements around the line go together instead.
 	const lines = source.split("\n");
 	const inBody = (n: number) => n >= 1 && n <= lines.length;
+	// A range that ends on the last statement of a block around it, without the block's `}`, is left out: its `return` was
+	// taken for a part of the piece to rewrite, and was gone (nemotron tiers-r7-node-settings T18: three turns).
+	const cuts = (to: number) => { let n = to; while (n < code.length && !code[n]!.trim()) n++; return /^\s*\}/.test(code[n] ?? ""); };
+	const own = fits;
 	let near = fits;
+	for (const whatever of [false, true]) {
+	if (near && whatever) break;
 	for (let from = line; inBody(from) && line - from <= AROUND; from--) {
 		for (let to = Math.max(line, from + 1); inBody(to) && to - line <= AROUND; to++) {
 			// Whole statements: each side ends one, or is blank.
 			const ends = (n: number) => !inBody(n) || !code[n - 1]!.trim() || /[;{}]\s*$/.test(code[n - 1]!);
 			if (!lines[from - 1]!.trim() || !lines[to - 1]!.trim() || !ends(from - 1) || !ends(to)) continue;
-			if (whole({ from, to }) && to - from < max && (!near || to - from > near.to - near.from)) near = { from, to };
+			if (whole({ from, to }) && (whatever || !cuts(to) || to === own?.to) && to - from < max && (!near || to - from > near.to - near.from)) near = { from, to };
 		}
+	}
 	}
 	return near;
 }

@@ -1,0 +1,140 @@
+{
+ "numFailedTestSuites": 1,
+ "numFailedTests": 3,
+ "numPassedTestSuites": 0,
+ "numPassedTests": 1,
+ "numPendingTestSuites": 0,
+ "numPendingTests": 1,
+ "numRuntimeErrorTestSuites": 0,
+ "numTodoTests": 0,
+ "numTotalTestSuites": 1,
+ "numTotalTests": 5,
+ "openHandles": [],
+ "snapshot": {
+  "added": 0,
+  "didUpdate": false,
+  "failure": false,
+  "filesAdded": 0,
+  "filesRemoved": 0,
+  "filesRemovedList": [],
+  "filesUnmatched": 0,
+  "filesUpdated": 0,
+  "matched": 0,
+  "total": 0,
+  "unchecked": 0,
+  "uncheckedKeysByFile": [],
+  "unmatched": 0,
+  "updated": 0
+ },
+ "startTime": 1798650321809,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "g"
+     ],
+     "duration": 2,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [
+      "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 2\nReceived: 1\n    at Object.toBe (/w/j/a.test.js:1:50)\n    at new Promise (<anonymous>)"
+     ],
+     "fullName": "g eq",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "failed",
+     "title": "eq",
+     "startAt": 1798650321895
+    },
+    {
+     "ancestorTitles": [
+      "g"
+     ],
+     "duration": 2,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [
+      "Error: expect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 1\n\n  Object {\n-   \"a\": 2,\n+   \"a\": 1,\n  }\n    at Object.toEqual (/w/j/a.test.js:1:99)\n    at new Promise (<anonymous>)"
+     ],
+     "fullName": "g deep",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "failed",
+     "title": "deep",
+     "startAt": 1798650321900
+    },
+    {
+     "ancestorTitles": [
+      "g"
+     ],
+     "duration": 0,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [
+      "TypeError: Cannot read properties of null (reading 'x')\n    at Object.x (/w/j/a.test.js:1:145)\n    at new Promise (<anonymous>)"
+     ],
+     "fullName": "g thr",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "failed",
+     "title": "thr",
+     "startAt": 1798650321902
+    },
+    {
+     "ancestorTitles": [
+      "g"
+     ],
+     "duration": 0,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "g ok",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "passed",
+     "title": "ok",
+     "startAt": 1798650321902
+    },
+    {
+     "ancestorTitles": [
+      "g"
+     ],
+     "duration": null,
+     "failing": false,
+     "failureDetails": [],
+     "failureMessages": [],
+     "fullName": "g sk",
+     "invocations": 1,
+     "location": null,
+     "numPassingAsserts": 0,
+     "retryMessages": [],
+     "retryReasons": [],
+     "status": "pending",
+     "title": "sk",
+     "startAt": 1798650321902
+    }
+   ],
+   "endTime": 1798650321911,
+   "message": "",
+   "name": "/w/j/a.test.js",
+   "startTime": 1798650321859,
+   "status": "failed",
+   "summary": ""
+  }
+ ],
+ "wasInterrupted": false
+}

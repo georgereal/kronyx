@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "typescript",
+ "stack": "react",
+ "tier": "simple",
+ "task": "`Rating` only shows stars. Let it take a rating too.\n1. `value` can be any number: it is rounded to whole stars (2.5 is 3), below 0 it counts as 0 and above 5 as 5.\n2. With the new, optional prop `onRate` there are five buttons named `1 star`, `2 stars` … `5 stars`. A click calls `onRate` with that number, a click on the star number it has now calls it with 0. The button of the current number has `aria-pressed` true, the others false. Without `onRate` there are no buttons.\nKeep what the existing test checks, and add tests.\nDone means: `npm test` passes and both points hold."
+}

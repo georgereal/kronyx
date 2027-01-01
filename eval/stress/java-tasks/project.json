@@ -1,0 +1,58 @@
+{
+	"language": "java",
+	"kind": "tasks",
+	"about": "This project has no build tool: `javac -d out src/*.java`. Classes are in the default package.",
+	"build": "javac -d out src/*.java",
+	"pieces": [
+		{
+			"file": "src/Names.java",
+			"ask": "`Names.initials(\"Ada Lovelace\")` gives `al`. Initials should be capital letters: `AL`.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Check.java && java -cp out Check names",
+					"expect": "AL AMT"
+				}
+			]
+		},
+		{
+			"file": "src/Cart.java",
+			"ask": "The cart total is too low: the last item is never counted.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Check.java && java -cp out Check cart",
+					"expect": "31 4 0"
+				}
+			]
+		},
+		{
+			"file": "src/Clock.java",
+			"ask": "65 minutes shows as `1:5`. It should be `1:05`.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Check.java && java -cp out Check clock",
+					"expect": "1:05 2:10 1:00"
+				}
+			]
+		},
+		{
+			"file": "src/Temperature.java",
+			"ask": "We need the way back too: add `toFahrenheit(double celsius)` next to `toCelsius`.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Check.java && java -cp out Check temperature",
+					"expect": "212 -40 100"
+				}
+			]
+		},
+		{
+			"file": "src/Greeting.java",
+			"ask": "The greeting should read `Hello, Ada!` and no longer `Hi, Ada`. With an empty name it is just `Hello!`.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Check.java && java -cp out Check greeting",
+					"expect": "Hello, Ada!|Hello!"
+				}
+			]
+		}
+	]
+}

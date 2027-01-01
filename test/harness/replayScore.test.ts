@@ -22,11 +22,10 @@ const attempt = (before: string, input: Range, accepted: boolean) => {
 const verdict = (before: string, input: Range, accepted: boolean) => gradeEdits([attempt(before, input, accepted)]).then((s) => s.cases[0]!);
 
 describe("edits", () => {
-	it("allowing the two edits that repeated their neighbours fails; refusing them passes", async () => {
+	it("writing the two edits that repeated their neighbours as they came fails, and so does refusing them", async () => {
 		expect(await verdict(r40.before24, r40.edit24, true)).toMatchObject({ pass: false, why: "allowed an edit that leaves a repeated block" });
-		expect(await verdict(r40.before27, r40.edit27, true)).toMatchObject({ pass: false, why: "allowed an edit that breaks the file" });
-		expect(await verdict(r40.before24, r40.edit24, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
-		expect(await verdict(r40.before27, r40.edit27, false)).toMatchObject({ pass: true, why: "refused a harmful edit" });
+		expect(await verdict(r40.before27, r40.edit27, true)).toMatchObject({ pass: false, why: "wrote an edit that breaks the file without saying so" });
+		expect(await verdict(r40.before24, r40.edit24, false)).toMatchObject({ pass: false, why: "refused an edit it could place" });
 	}, 60_000);
 
 	it("refusing the edit that repairs a broken file fails", async () => {
@@ -147,7 +146,7 @@ describe("a log walked end to end", () => {
 		expect(s.sent[0]?.before).toBe(good);
 		expect(s.sent.map((e) => e.source)).toEqual(["pre-edit snapshot", "pre-edit snapshot"]);
 		const edits = await scoreEdits(s.sent);
-		expect(edits.cases.map((c) => c.why)).toEqual(["allowed a sound edit", "refused a harmful edit"]);
+		expect(edits.cases.map((c) => c.why)).toEqual(["allowed a sound edit", "wrote an edit that breaks the file, and named the line"]);
 		expect(s.cases.filter((c) => c.rule === "voice").length).toBeGreaterThanOrEqual(3);
 
 		const home = mkdtempSync(path.join(tmpdir(), "kronyx-replay-score-cli-"));

@@ -119,6 +119,23 @@
 			"build/classes",
 			"build/test-classes"
 		],
+		"fetch": {
+			"failed": [
+				"Downloading (?<what>https?://\\S+)[\\s\\S]*?(?:ConnectException|SocketTimeoutException|SocketException|UnknownHostException|NoRouteToHostException|SSL\\w*Exception|failed: timeout|HTTP response code: 50\\d)[\\s\\S]*?\\bat org\\.gradle\\.wrapper\\.",
+				"command timed out after \\d+s[^\\n]*Downloading (?<what>https?://\\S+)[.\\d%\\s]*$",
+				"Could not (?:GET|HEAD|download) '?(?<what>[^\\s']+)[\\s\\S]{0,800}?(?:timed out|timeout|Connection refused|Connection reset|No route to host|Network is unreachable|Unknown ?[Hh]ost|nodename nor servname|Temporary failure in name resolution|status code:? 50[234])"
+			],
+			"running": "Downloading https?://\\S+\\s[.\\d%\\s]*$",
+			"version": {
+				"file": "gradle/wrapper/gradle-wrapper.properties",
+				"has": "distributionUrl=\\S*?gradle-(\\d[\\w.-]*?)-(?:bin|all)\\.zip",
+				"kept": {
+					"dir": "~/.gradle/wrapper/dists",
+					"name": "^gradle-(\\d.*?)-(?:bin|all)$",
+					"ready": "\\.ok$"
+				}
+			}
+		},
 		"noise": [
 			"^> Task :\\S+ (?:UP-TO-DATE|NO-SOURCE|FROM-CACHE)$",
 			"^(?:\\* Try:|> Run with --|> Get more help at|\\* Get more help at|Deprecated Gradle features were used|You can use '--warning-mode all'|For more on this, please refer to https://docs\\.gradle)"
@@ -334,6 +351,19 @@
 		{
 			"when": "Task :run FAILED[^]*?finished with non-zero exit value (\\d+)",
 			"say": "The build is fine: the program itself ended with exit code {1}. What it printed stands above `FAILURE`."
+		}
+	],
+	"looks": [
+		{
+			"when": "(?:Could not find|No cached version of) (?<group>[\\w-]+(?:\\.[\\w-]+)+):(?<artifact>[\\w.-]+):[\\w.-]*\\w",
+			"run": [
+				"ls",
+				"-1",
+				"~/.gradle/caches/modules-2/files-2.1/{group}/{artifact}"
+			],
+			"keep": "^\\d[\\w.-]*$",
+			"say": "Versions of `{group}:{artifact}` that are on this machine:",
+			"example": "> No cached version of com.google.code.gson:gson:9.9 available for offline mode."
 		}
 	]
 }

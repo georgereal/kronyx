@@ -1,0 +1,5 @@
+order,day,region,product,units,price
+101,2026-01-05,North,Lamp,2,10.50
+102,2026-01-09,South,Desk,1,120.00
+103,2026-01-20,,Desk,1,119.00
+104,2026-01-21,North,Chair,two,45.00

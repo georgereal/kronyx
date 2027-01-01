@@ -38,7 +38,7 @@ describe("brackets", () => {
 		const w = workspace();
 		const r = await w.edit("        return text.length();", "        if (text == null) {\n            return 0;\n        }\n        return text.length();\n    }");
 		expect(r).toMatchObject({ ok: true });
-		expect(r.out).toContain("ended with one `}` too many");
+		expect(r.out).toContain("had one `}` too many");
 		expect(r.out).toMatch(/^Edited T\.java: applied 1 of 1 edits\./);
 		expect(w.text()).toBe(SRC.replace("        return text.length();", "        if (text == null) {\n            return 0;\n        }\n        return text.length();"));
 	});
@@ -48,10 +48,13 @@ describe("brackets", () => {
 		expect(r.out).toContain("the harness added it");
 		expect(w.text()).toContain("        return n * 2;\n    }\n\n    static int size(String text) {");
 	});
-	it("a block inside a method it did not add goes back to the model: where it ends is not certain (l1-se-qwen-or-r7)", async () => {
+	it("a block inside a method it did not add is written, and the model says where it ends: that is not certain (l1-se-qwen-or-r7)", async () => {
 		const w = workspace();
 		const r = await w.edit("    static int size(String text) {\n        return text.length();", "    static int size(String text) {\n        try {\n            return text.length();");
-		expect(r.ok).toBe(false);
+		expect(r.ok).toBe(true);
+		expect(r.out).toMatch(/The edit is written, and T\.java no longer parses.*undo_edit \(path "T\.java"\)/);
+		expect(w.text()).toContain("        try {\n            return text.length();");
+		expect((await w.call("undo_edit", {})).out).toContain("reads as it did before your last edit");
 		expect(w.text()).toBe(SRC);
 	});
 });

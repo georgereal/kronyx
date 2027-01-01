@@ -642,6 +642,15 @@
 					"default": "http://localhost:4000",
 					"description": "Base URL of the Kronyx backend API used by Agent Mode cloud sessions (the web app's BACKEND_URL)."
 				},
+				"kronyx.harness.testResults": {
+					"type": "string",
+					"enum": [
+						"text",
+						"reports"
+					],
+					"default": "text",
+					"description": "Where the harness reads test results from: what the test runner prints, or the runner's own report (Node's test runner, pytest, vitest, jest). Maven and Gradle results always come from their reports."
+				},
 				"kronyx.harness.negativeEvidence": {
 					"type": "string",
 					"enum": [
@@ -673,7 +682,10 @@
 		"eval:ide-job": "node scripts/eval-ide-job.mjs",
 		"eval:reference": "node scripts/eval-reference.mjs",
 		"eval:check-control": "node scripts/check-control.mjs",
+		"eval:stress": "node scripts/eval-stress.mjs",
+		"eval:tiers": "node scripts/eval-tiers.mjs",
 		"eval:projects": "node scripts/project-control.mjs",
+		"eval:walk": "node scripts/walk.mjs",
 		"trace": "node scripts/eval-trace.mjs",
 		"context-replay": "node scripts/context-replay.mjs",
 		"step-replay": "node scripts/step-replay.mjs",
@@ -681,7 +693,9 @@
 		"trace-corpus": "node scripts/trace-corpus.mjs",
 		"fault-score": "node scripts/fault-score.mjs",
 		"message-score": "node scripts/fault-score.mjs --entry=messageScore",
+		"lib-faults": "node scripts/fault-score.mjs --entry=libFaults",
 		"edit-score": "node scripts/fault-score.mjs --entry=editScore",
+		"mistake-score": "node scripts/fault-score.mjs --entry=mistakeScore",
 		"failure-score": "node scripts/fault-score.mjs --entry=failureScore",
 		"stuck-turns": "node scripts/fault-score.mjs --entry=stuckTurns",
 		"cause-coverage": "node scripts/cause-coverage.mjs",
@@ -692,6 +706,8 @@
 		"check-rule-set": "node scripts/check-rule-set.mjs"
 	},
 	"devDependencies": {
+		"@testing-library/dom": "^10.4.2",
+		"@testing-library/react": "^16.3.3",
 		"@types/jsdom": "^30.0.0",
 		"@types/node": "^22.20.5",
 		"@types/sql.js": "^1.4.11",
@@ -702,6 +718,8 @@
 		"eslint": "^10.14.0",
 		"jsdom": "^29.1.1",
 		"mongodb": "^6.22.0",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
 		"typescript": "^5.9.3",
 		"typescript-eslint": "^8.72.1",
 		"vitest": "^5.0.5"

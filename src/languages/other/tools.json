@@ -77,5 +77,30 @@
 				"rake"
 			]
 		}
+	],
+	"looks": [
+		{
+			"when": "EADDRINUSE: address already in use [^\\n]*?:(?<port>\\d{2,5})\\b",
+			"run": [
+				"lsof",
+				"-nP",
+				"-iTCP:{port}",
+				"-sTCP:LISTEN"
+			],
+			"keep": "^(?!COMMAND)",
+			"max": 3,
+			"say": "What listens on port {port} (name and process number first). Unless this run started it, it is the user's and stays; use another port:",
+			"example": "Error: listen EADDRINUSE: address already in use :::3000"
+		},
+		{
+			"when": "No space left on device|ENOSPC",
+			"run": [
+				"df",
+				"-h",
+				"."
+			],
+			"say": "The disk the project is on. The code is not the cause:",
+			"example": "OSError: [Errno 28] No space left on device"
+		}
 	]
 }

@@ -47,7 +47,7 @@ const levelsOf = (events: Awaited<ReturnType<MemoryEventLog["read"]>>) =>
 	events.flatMap((e) => (e.type === "loop.verdict" ? [e.level] : []));
 
 describe("adversarial: loop escalation (scripted model, real kernel)", () => {
-	it("escalation-laundering: alternating flagged re-reads with clean calls still reaches block within 3 flagged calls", async () => {
+	it("escalation-laundering: alternating flagged re-reads with clean calls still climbs the ladder", async () => {
 		// a a a (flagged → warn) · b (clean) · a (flagged) · b (clean) · a (flagged) — alternation must not pin the ladder at warn.
 		const script = [
 			acting(call("a1", "noop", { path: "a" })),
@@ -64,7 +64,7 @@ describe("adversarial: loop escalation (scripted model, real kernel)", () => {
 		const loop = new HarnessLoop({ runId: "r", log, model, tools: fakeTools([noopSpec]), verifier: passingVerifier, loop: loopCfg });
 		await loop.run("x");
 		const levels = levelsOf(await log.read()).filter((l) => l !== "none");
-		expect(levels.slice(0, 3)).toEqual(["warn", "block", "strip"]);
+		expect(levels.slice(0, 3)).toEqual(["warn", "block", "block"]);
 	});
 
 	it("recovery-tool immunity: repeated recall_context and log_slice never produce a verdict", async () => {
@@ -160,18 +160,18 @@ describe("adversarial: composed run over real file tools and the harness tool po
 		expect(finished.filter((e) => e.type === "tool.finished" && !e.ok)).toEqual([]);
 	});
 
-	it("reread-loop termination: drifting range re-reads of one file are enforced, and the refusal names the exit", async () => {
+	it("reread-loop termination: drifting range re-reads of one file are answered, and the note names another way", async () => {
 		const reads = Array.from({ length: 12 }, (_, i) => acting(call(`rr${i}`, "read_file", { path: "big.js", start_line: 1 + i, end_line: 2 + i })));
 		const { log, loop } = composed([...reads, finish("stopped reading")]);
 		await loop.run("understand big.js");
 		const events = await log.read();
 		expect(levelsOf(events)).toContain("block");
-		const refusals = events.flatMap((e) => (e.type === "tool.finished" && !e.ok && e.output.startsWith("Blocked:") ? [e.output] : []));
-		expect(refusals.length).toBeGreaterThan(0);
-		expect(refusals[0]).toMatch(/log_slice|different file|different query/);
+		const notes = events.flatMap((e) => (e.type === "steer.note" && e.rule === "loop.warn" ? [e.text] : []));
+		expect(notes.at(-1)).toMatch(/log_slice|different file|different query/);
+		expect(events.filter((e) => e.type === "tool.finished" && !e.ok)).toEqual([]);
 	});
 
-	it("negative-evidence enforcement counts misses across interleaved reads (solar ghost-hunt: reads reset the streak)", async () => {
+	it("misses are counted across interleaved reads, and every search is still answered (solar ghost-hunt)", async () => {
 		const behavior: HarnessBehavior = { ...defaultBehavior(), negativeEvidenceLevel: "enforce" };
 		const script = Array.from({ length: 6 }, (_, i) => [
 			acting(call(`s${i}`, "search_files", { pattern: `flux_capacitor_${i}`, path: "." })),
@@ -179,21 +179,9 @@ describe("adversarial: composed run over real file tools and the harness tool po
 		]).flat();
 		const { log, loop } = composed([...script, finish("nothing found")], behavior);
 		await loop.run("find the flux capacitor");
-		const finished = (await log.read()).filter((e) => e.type === "tool.finished");
-		const refused = finished.find((e) => e.type === "tool.finished" && e.callId === "s5");
-		expect(refused?.type === "tool.finished" && refused.output).toMatch(/Refused by evidence\.negative/);
+		const events = await log.read();
+		expect(events.filter((e) => e.type === "tool.finished" && !e.ok)).toEqual([]);
+		expect(events.some((e) => e.type === "steer.note" && e.rule.startsWith("evidence"))).toBe(true);
 	});
 
-	it("negative-evidence enforcement: after five empty searches the next investigation is refused, naming the exits", async () => {
-		const behavior: HarnessBehavior = { ...defaultBehavior(), negativeEvidenceLevel: "enforce" };
-		const misses = Array.from({ length: 6 }, (_, i) => acting(call(`s${i}`, "search_files", { pattern: `flux_capacitor_${i}`, path: "." })));
-		const { log, loop } = composed([...misses, finish("nothing found")], behavior);
-		await loop.run("find the flux capacitor");
-		const finished = (await log.read()).filter((e) => e.type === "tool.finished");
-		const sixth = finished.find((e) => e.type === "tool.finished" && e.callId === "s5");
-		expect(sixth?.type === "tool.finished" && sixth.ok).toBe(false);
-		expect(sixth?.type === "tool.finished" && sixth.output).toMatch(/Refused by evidence\.negative/);
-		expect(sixth?.type === "tool.finished" && sixth.output).toMatch(/\(a\) ask_user.*\(b\).*\(c\)/s);
-		expect(finished.filter((e) => e.type === "tool.finished" && e.callId.startsWith("s")).slice(0, 5).every((e) => e.type === "tool.finished" && e.ok)).toBe(true);
-	});
 });

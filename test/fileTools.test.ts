@@ -494,10 +494,10 @@ describe("no-op writes", () => {
 		expect(read("a.ts")).toBe("export const b = 2;\n");
 	});
 
-	it("replace_lines refuses a replacement that leaves the file as it is", async () => {
+	it("replace_lines says so when a replacement leaves the file as it is", async () => {
 		// Show the file first so the line-number guard passes; the replacement matches line 2.
 		await run("read_file", { path: "a.ts" });
-		await expect(run("replace_lines", { path: "a.ts", start_line: 2, end_line: 2, new_text: "  return a + b;" })).rejects.toThrow(/leaves the file exactly as it is/);
+		await expect(run("replace_lines", { path: "a.ts", start_line: 2, end_line: 2, new_text: "  return a + b;" })).rejects.toThrow(/^Nothing changed: lines 2-2 of a\.ts already/);
 		expect(read("a.ts")).toBe("export function add(a, b) {\n  return a + b;\n}\n");
 	});
 });

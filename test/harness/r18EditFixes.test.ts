@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bracketDamage, lineRangeDamage } from "../../src/tools/matching";
+import { bracketDamage, lineRangeDamage, type FixTrial } from "../../src/tools/matching";
 import { compileErrors, compileFixHints, escapeFix, plausibleLine } from "../../src/languages/java/compileHints";
 import { unreadCollections } from "../../src/languages/java/unreadRows";
 import { failureDigest } from "../../src/context/ingest/failureDigest";
@@ -136,13 +136,15 @@ describe("r19 fixes", () => {
 		"}",
 		"",
 	];
-	it("replace_lines over a `}` it does not keep is refused, naming the lost brace (T15)", () => {
+	it("replace_lines over a `}` it does not keep is moved to the line it fits (T15)", () => {
 		const nt = '    } else if (ext.equals("xlsx")) {';
 		const before = file.join("\n");
 		const after = [...file.slice(0, 7), nt, ...file.slice(9)].join("\n");
-		const msg = lineRangeDamage("src/T.java", before, after, file.slice(7, 9).join("\n"), nt, 8, 9);
-		expect(msg).toContain("Lines 8-9 close 1 `{` opened above them; your new_text would open and close the same number of `{`, so 1 `}` would be missing");
-		expect(msg).toContain("start_line 9 and end_line 9 instead: that keeps line 8");
+		const trial: FixTrial = {};
+		const msg = lineRangeDamage("src/T.java", before, after, file.slice(7, 9).join("\n"), nt, 8, 9, trial);
+		expect(msg).toContain("Lines 8-9 close 1 `{` opened above them; your new_text opens and closes the same number of `{`, so 1 `}` is missing");
+		expect(trial.range).toEqual({ s: 9, e: 9 });
+		expect(trial.done).toContain("line 8 stayed");
 		expect(lineRangeDamage("src/T.java", before, [...file.slice(0, 8), nt, ...file.slice(9)].join("\n"), file[8]!, nt, 9, 9)).toBeUndefined();
 	});
 
@@ -236,10 +238,12 @@ describe("r22 bracket refusals name the edit", () => {
 	const file = "class T {\n    void run(String s) {\n        if (!ok(s)) {\n            return;\n        }\n    }\n\n    private static double parse(String text) {\n        return 0;\n    }\n}\n";
 	it("a new method missing its last `}` is named, and the new_text comes back completed (T7)", () => {
 		const oldT = "private static double parse(String text) {";
+		const trial: FixTrial = {};
 		const newT = "private static boolean isValid(String text) { try { return true; } catch (RuntimeException e) { return false; }\n\n    private static double parse(String text) {";
-		const msg = bracketDamage("T.java", file, file.replace(oldT, newT), [{ label: "Edit 2", newText: newT, oldText: oldT }])!;
+		const msg = bracketDamage("T.java", file, file.replace(oldT, newT), [{ label: "Edit 2", newText: newT, oldText: oldT }], trial)!;
 		expect(msg).toContain("Edit 2's new_text opens one `{` more than its old_text: its new `isValid` method is never closed");
-		expect(msg).toContain("catch (RuntimeException e) { return false; } }\n\n    private static double parse(String text) {\nRe-send Edit 2");
+		expect(trial.text).toContain("return false; } }\n\n    private static double parse(");
+		expect(trial.done).toContain("the harness added it after");
 	});
 
 	it("when two edits each look one brace off, the one opening a new method is named (T7 as sent)", () => {
@@ -252,9 +256,10 @@ describe("r22 bracket refusals name the edit", () => {
 	it("a stray `}` is named, with the new_text without it (T6)", () => {
 		const oldT = "if (!ok(s)) {";
 		const newT = "if (!ok(s)) {\n            // check\n        }";
-		const msg = bracketDamage("T.java", file, file.replace(oldT, newT), [{ label: "Edit 1", newText: newT, oldText: oldT }])!;
+		const trial: FixTrial = {};
+		const msg = bracketDamage("T.java", file, file.replace(oldT, newT), [{ label: "Edit 1", newText: newT, oldText: oldT }], trial)!;
 		expect(msg).toContain("Edit 1's new_text closes one `}` more than its old_text");
-		expect(msg).toContain("Without its line `}`, Edit 1's new_text is:\nif (!ok(s)) {\n            // check\nRe-send Edit 1");
+		expect(trial.text).toBe(file.replace(oldT, "if (!ok(s)) {\n            // check"));
 	});
 });
 
@@ -411,16 +416,17 @@ describe("r24 input fixes", () => {
 	];
 	const METHOD = "    private static java.util.List<String> parseInputPaths(String[] args) {\n        java.util.List<String> paths = new java.util.ArrayList<>();\n        for (String arg : args) {\n            if (arg.startsWith(\"--top=\")) continue;\n            paths.add(arg);\n        }\n        return paths;\n    }";
 	const before = FILE.join("\n");
-	const refusal = (nt: string, s: number, e: number) => lineRangeDamage("src/R.java", before, [...FILE.slice(0, s - 1), ...nt.split("\n"), ...FILE.slice(e)].join("\n"), FILE.slice(s - 1, e).join("\n"), nt, s, e);
+	const refusal = (nt: string, s: number, e: number, trial?: FixTrial) => lineRangeDamage("src/R.java", before, [...FILE.slice(0, s - 1), ...nt.split("\n"), ...FILE.slice(e)].join("\n"), FILE.slice(s - 1, e).join("\n"), nt, s, e, trial);
 
 	it("a range that swallows `}` lines names the missing braces only and the range that keeps them (T11–T14)", () => {
-		const msg = refusal(`${METHOD}\n\n}`, 10, 12)!;
-		expect(msg).toContain("Lines 10-12 close 3 `{` opened above them; your new_text would close 1 `{` opened above it, so 2 `}` would be missing");
+		const trial: FixTrial = {};
+		const msg = refusal(`${METHOD}\n\n}`, 10, 12, trial)!;
+		expect(msg).toContain("Lines 10-12 close 3 `{` opened above them; your new_text closes 1 `{` opened above it, so 2 `}` are missing");
 		expect(msg).not.toContain("`(`");
-		expect(msg).toContain("Send the same new_text with start_line 12 and end_line 12 instead: that keeps lines 10-11 (they close the `Row` constructor and class `Row`)");
-		const msg2 = refusal(`}\n\n${METHOD}\n\n}`, 10, 12)!;
-		expect(msg2).toContain("1 `}` would be missing");
-		expect(msg2).toContain("start_line 11 and end_line 12");
+		expect(trial.range).toEqual({ s: 12, e: 12 });
+		expect(trial.done).toContain("lines 10-11 stayed (they close the `Row` constructor and class `Row`)");
+		expect(refusal(`}\n\n${METHOD}\n\n}`, 10, 12, trial)).toContain("1 `}` is missing");
+		expect(trial.range).toEqual({ s: 11, e: 12 });
 	});
 
 	it("the model's refused method that goes on to close the class still comes back as the fix", () => {

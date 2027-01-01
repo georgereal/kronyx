@@ -65,7 +65,7 @@ export function summarize(run: string, file: string): RunSummary {
 	let last: number | undefined;
 	for (const l of readFileSync(file, "utf8").split("\n")) {
 		if (/"type":"model\.response"/.test(l)) turns++;
-		if (/"type":"tool\.finished"/.test(l) && /"name":"(?:edit_file|replace_lines|write_file|append_file|insert_lines)"/.test(l)) {
+		if (/"type":"tool\.finished"/.test(l) && /"name":"(?:edit_file|replace_lines|undo_edit|write_file|append_file|insert_lines)"/.test(l)) {
 			edits.sent++;
 			if (/"ok":false/.test(l)) edits.refused++;
 		}

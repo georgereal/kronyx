@@ -159,7 +159,7 @@ describe("scenario: malformed input", () => {
 });
 
 describe("scenario: budgets", () => {
-	it("auto-extends the input allowance and continues when the budget is spent", async () => {
+	it("asks before it goes past its input limit", async () => {
 		const r = await run({
 			limits: { maxInputTokens: 500 },
 			steps: [
@@ -167,8 +167,8 @@ describe("scenario: budgets", () => {
 				finish(),
 			],
 		});
-		expect(r.outcome).toMatchObject({ status: "completed" });
-		expect(r.left()).toBe(0);
+		expect(r.outcome).toMatchObject({ status: "paused" });
+		expect(r.left()).toBe(1);
 	});
 });
 

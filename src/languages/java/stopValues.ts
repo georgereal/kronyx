@@ -5,12 +5,7 @@
  * what one look at the values shows (nemotron adv-focus-r10 T10-T42: `path = "--sort=size"`, an option taken for an
  * input file; adv-focus-r9 T14-T28: `ext = "csv"` where the code tests for ".csv").
  */
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import * as path from "node:path";
-import { promisify } from "node:util";
+import { helperClasses } from "./helperClasses";
 import type { EmptyOrigin, StopPlan, StopValues } from "../types";
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 
@@ -90,21 +85,7 @@ public class KronyxStop {
 }
 `;
 
-let compiled: Promise<string | undefined> | undefined;
-
-const classes = (): Promise<string | undefined> => (compiled ??= (async () => {
-	const dir = path.join(tmpdir(), `kronyx-java-stop-${createHash("sha256").update(SOURCE).digest("hex").slice(0, 12)}`);
-	if (existsSync(path.join(dir, "KronyxStop.class"))) return dir;
-	try {
-		mkdirSync(dir, { recursive: true });
-		const file = path.join(dir, "KronyxStop.java");
-		writeFileSync(file, SOURCE);
-		await promisify(execFile)("javac", ["-nowarn", "-d", dir, file], { timeout: 30_000 });
-		return dir;
-	} catch {
-		return undefined;
-	}
-})());
+const classes = helperClasses("stop", { "KronyxStop.java": SOURCE }, ["KronyxStop.class"]);
 
 /** The lines a run that ended with `output` can have given up on: a message whose fixed text it printed, and every exit. */
 export function givingUpLines(text: string, output: string): number[] {

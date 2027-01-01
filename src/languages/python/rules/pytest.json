@@ -39,12 +39,30 @@
 				"start": "(?m)^_{3,} (?:ERROR at (?:setup|teardown) of |ERROR collecting )?(?<name>\\S.*?) _{3,}$",
 				"stop": "(?m)^={3,} ",
 				"place": "(?m)^(?:file )?(?<path>[^\\s:,]+\\.py)(?::|, line )(?<line>\\d+)",
+				"raised": {
+					"at": "(?m)^(?:file )?(?<path>[^\\s:,]+\\.py)(?::|, line )(?<line>\\d+)",
+					"last": true
+				},
+				"also": "(?m)^E +(?:\\+ +)?(?<message>where .+|At index .+|(?:Left|Right) contains .+|\\{.+\\} != \\{.+\\}|assert .+ [=!<>]=? .+)$",
 				"lines": "(?m)^(?:E +|(?=In \\S+: function))(?<message>\\S.*)$",
 				"counts": {
 					"passed": "(?m)^.*?\\b(\\d+) passed.* in [\\d.]+s",
 					"failed": "(?m)^.*?\\b(\\d+) failed.* in [\\d.]+s",
 					"errors": "(?m)^.*?\\b(\\d+) errors?.* in [\\d.]+s",
 					"skipped": "(?m)^.*?\\b(\\d+) skipped.* in [\\d.]+s"
+				},
+				"report": {
+					"form": "junit",
+					"env": {
+						"PYTEST_ADDOPTS": "--junitxml={file}"
+					},
+					"unless": "--junit-?xml|no:junitxml",
+					"reads": [
+						"pytest.ini",
+						"pyproject.toml",
+						"setup.cfg",
+						"tox.ini"
+					]
 				}
 			}
 		},

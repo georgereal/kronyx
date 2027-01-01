@@ -1,21 +1,26 @@
 /**
  * What an edit is turned into before it is written, for a language with a parser (src/languages). The harness corrects
- * what has one certain answer (a copy of the lines next to the edit, a line the language can fix) and holds back an edit
- * that would stop a file from parsing. Measured on 260 recorded runs: 66 such edits were written, and each cost builds and repairs.
+ * what the parser agrees with (a copy of the lines next to the edit, a missing bracket, a line the language can fix). Any
+ * other edit is written as it came: when the file no longer parses, the result says which line is wrong and gives the model
+ * its two ways on, a correction or `undo_edit`. An edit is never held back for what it does to the file.
  */
+import { doubled, sayDoubled, withLastBrace } from "../languages/engine/doubles";
 import { languageOf, type SyntaxCheck } from "../languages";
-import type { FixTrial } from "./matching";
+import { addsUp, bracketBalance, type FixTrial } from "./matching";
+import { UNDO_EDIT } from "./undoEdits";
 
 export interface Settled {
 	text: string;
 	/** What the harness changed, one sentence each. */
 	notes: string[];
-	/** Why nothing should be written. */
-	refusal?: string;
+	/** The file already reads like this: there is nothing to write. */
+	unchanged?: string;
 }
 
-/** Starts every refusal for syntax; the Next line reads the rest from the message. */
-export const WOULD_NOT_PARSE = "Nothing was written: with this edit";
+/** Begins the comment on an edit that was written and left its file broken; the Next line is made from it. */
+export const LEFT_BROKEN = "The edit is written, and";
+
+const twoWays = (rel: string) => `Correct it with another edit, or take this edit back with ${UNDO_EDIT} (path "${rel}").`;
 
 interface Changed { from: number; to: number; oldTo: number }
 
@@ -56,9 +61,10 @@ export function copiedBlock(a: readonly string[], b: readonly string[]): { at: n
 
 const cut = (l: string) => (l.trim().length > 160 ? `${l.trim().slice(0, 157)}…` : l.trim());
 
-export async function settleEdit(rel: string, before: string, after: string, syntax: SyntaxCheck): Promise<Settled> {
+export async function settleEdit(rel: string, before: string, after: string, syntax: SyntaxCheck | undefined, what = ""): Promise<Settled> {
 	const language = languageOf(rel);
-	if (!language || before === after) return { text: after, notes: [] };
+	const said = what ? [`${LEFT_BROKEN} the brackets of ${rel} no longer add up (they did before it). ${what} ${twoWays(rel)}`] : [];
+	if (!language || !syntax || before === after) return { text: after, notes: said };
 	const a = before.split("\n");
 	let b = after.split("\n");
 	const notes: string[] = [];
@@ -81,23 +87,84 @@ export async function settleEdit(rel: string, before: string, after: string, syn
 		const next = await syntax([before, without.join("\n")]);
 		// The copy goes only when the parser agrees the file is no worse without it.
 		if (!next || next[1]!.count > counts[1]!.count) break;
-		if (without.join("\n") === before) return { text: before, notes, refusal: `Nothing was written: the lines this edit adds are already in ${rel}, right beside it (\`${cut(a.slice(copy.at - copy.size).find(isCode) ?? "")}\`).` };
+		if (without.join("\n") === before) return { text: before, notes, unchanged: `Nothing changed: the lines this edit adds are already in ${rel}, right beside it (\`${cut(a.slice(copy.at - copy.size).find(isCode) ?? "")}\`).` };
 		notes.push(`The edit left ${copy.size === 1 ? "a line" : `${copy.size} lines`} in the file twice (\`${cut(b.slice(copy.at, copy.at + copy.size).find(isCode) ?? b[copy.at]!)}\`); the harness kept one copy.`);
 		b = without;
 		counts = next;
 	}
-	const now = counts?.[1];
+	if (!counts) return { text: b.join("\n"), notes: [...notes, ...said] };
+	const was = found![0]!;
+	if (was.count === 0 && counts[1]!.count > 0) {
+		const fixed = closeParen(b, changed(a, b));
+		const next = fixed && await syntax([before, fixed.lines.join("\n")]);
+		if (fixed && next?.[1]!.count === 0) {
+			notes.push(`Line ${fixed.at + 1} had ${fixed.added ? "a `(` that was never closed" : "one `)` too many"}: the harness wrote it as \`${cut(fixed.lines[fixed.at]!)}\`. If the bracket belongs elsewhere in that line, change it.`);
+			b = fixed.lines;
+			counts = next;
+		}
+	}
+	if (was.count === 0 && counts[1]!.count > 0) {
+		const whole = withLastBrace(b.join("\n"));
+		const next = whole === undefined ? undefined : await syntax([before, whole]);
+		if (whole !== undefined && next?.[1]!.count === 0) {
+			notes.push(`The file ended before its outermost block did; the harness put the missing \`}\` at its end.`);
+			b = whole.split("\n");
+			counts = next;
+		}
+	}
+	// Declared again beside the old one. Not every language says so itself: in some the later one just replaces the first.
+	let left = counts;
+	if (language.declares && left[1]!.count <= was.count) {
+		const had = doubled(before, language.declares).map((d) => d.name);
+		for (let round = 0; round < 4; round++) {
+			const d = doubled(b.join("\n"), language.declares).find((x) => !had.includes(x.name));
+			if (!d) break;
+			const without = [...b.slice(0, d.second.from - 1), ...b.slice(d.second.to)];
+			const next = d.same ? await syntax([before, without.join("\n")]) : undefined;
+			if (!next || next[1]!.count > left[1]!.count) { notes.push(sayDoubled(d, b.join("\n"), before)); break; }
+			notes.push(`The edit left \`${d.name}\` in the file twice, word for word; the harness kept the one on lines ${d.first.from}-${d.first.to}.`);
+			b = without;
+			left = next;
+		}
+	}
+	const now = left[1]!;
 	const text = b.join("\n");
-	// Only a file that parses is protected. A broken one takes any edit: refusing the way back is what traps a run.
-	if (found && now && found[0]!.count === 0 && now.count > 0) {
+	if (was.count === 0 && now.count > 0) {
 		const line = now.line ? b[now.line - 1] : undefined;
 		const fix = line ? language.fixLine?.(line, text) : undefined;
-		return {
-			text, notes,
-			refusal: `${WOULD_NOT_PARSE} ${rel} would no longer parse, and it does now. Line ${now.line ?? "?"} would be \`${cut(line ?? "")}\`: ${now.error ?? "syntax error"}.${fix ? ` With escapes ${language.name} has it is \`${cut(fix.line)}\`.` : ""}${now.count > 1 ? ` ${now.count - 1} more error${now.count === 2 ? "" : "s"} follow${now.count === 2 ? "s" : ""}.` : ""}`,
-		};
+		notes.push(`${LEFT_BROKEN} ${rel} no longer parses (it did before it). ${now.line ? `Line ${now.line} is \`${cut(line ?? "")}\`: ` : ""}${now.error ?? "syntax error"}.${fix ? ` With escapes ${language.name} has it is \`${cut(fix.line)}\`.` : ""}${now.count > 1 ? ` ${now.count - 1} more error${now.count === 2 ? "" : "s"} follow${now.count === 2 ? "s" : ""}.` : ""}${what ? ` ${what}` : ""} ${twoWays(rel)}`);
 	}
 	return { text, notes };
+}
+
+/** The one changed line whose round brackets are off by one, with the bracket put in at its end or the extra one taken
+ *  out. Undefined when no line, or more than one, is off. */
+function closeParen(b: readonly string[], c: Changed): { lines: string[]; at: number; added: boolean } | undefined {
+	const off = [];
+	for (let i = c.from; i < c.to; i++) {
+		const x = bracketBalance(b[i]!);
+		if (x.openStrings || x.square) return undefined;
+		if (x.paren) off.push({ i, by: x.paren });
+	}
+	if (off.length !== 1 || Math.abs(off[0]!.by) !== 1) return undefined;
+	const { i, by } = off[0]!;
+	const line = b[i]!;
+	const lines = [...b];
+	if (by > 0) {
+		const tail = /\s*[;{:]?\s*$/.exec(line)!;
+		// A line that stops where more has to come was cut off, or goes on below.
+		if (/[(,=+\-*/.&|?<>]$/.test(line.slice(0, tail.index))) return undefined;
+		lines[i] = `${line.slice(0, tail.index)})${line.slice(tail.index)}`;
+		return { lines, at: i, added: true };
+	}
+	let depth = 0;
+	for (let k = 0; k < line.length; k++) {
+		const ch = line[k];
+		if (ch === '"' || ch === "'") { let e = k + 1; while (e < line.length && line[e] !== ch) e += line[e] === "\\" ? 2 : 1; k = e; continue; }
+		if (ch === "(") depth++;
+		else if (ch === ")" && --depth < 0) { lines[i] = line.slice(0, k) + line.slice(k + 1); return { lines, at: i, added: false }; }
+	}
+	return undefined;
 }
 
 /** What the parser says of each text an edit could leave: `fine` when it reads no worse than the file does now. Undefined
@@ -107,21 +174,31 @@ export async function readsFine(before: string, afters: readonly string[], synta
 	return found?.slice(1).map((r) => ({ fine: r.count <= found[0]!.count, ...(r.line ? { line: r.line, error: r.error } : {}) }));
 }
 
-/** What to do with an edit whose brackets do not add up: `refusal` says why it is not written, `text` is the file with the
- *  one fix it can have (`note` tells the model). Undefined when the edit is fine. Counting brackets only words the reason:
- *  whether there is one is the parser's to say, and a fix is made or offered only once the parser has read the file with
- *  it. Counting decides alone where the language has no parser here. */
-export async function damageOf(rel: string, before: string, after: string, syntax: SyntaxCheck | undefined, say: (trial: FixTrial) => string | undefined): Promise<{ refusal: string; text?: undefined } | { refusal?: undefined; text: string; note: string } | undefined> {
+/** An edit whose brackets do not add up. `text` is the file with the fix the parser accepts, and `note` tells the model
+ *  what was put where; `what` says what is wrong when there is no such fix, and the edit is then written as it came.
+ *  Undefined when the edit is fine: counting only words the comment, whether there is a fault is the parser's to say.
+ *  Without a parser the count decides. */
+export async function mendBrackets(rel: string, before: string, after: string, syntax: SyntaxCheck | undefined, say: (trial: FixTrial) => string | undefined): Promise<{ text: string; note: string; range?: { s: number; e: number }; what?: undefined } | { what: string; text?: undefined } | undefined> {
 	const trial: FixTrial = {};
-	const message = say(trial);
-	if (!message) return undefined;
-	const read = await readsFine(before, [after, ...(trial.text === undefined ? [] : [trial.text])], syntax);
-	if (!read) return { refusal: message };
-	if (read[0]!.fine) return undefined;
-	if (trial.text !== undefined && trial.done && read[1]!.fine) return { text: trial.text, note: trial.done };
-	const { line, error } = read[0]!;
-	const seen = line ? ` ${languageOf(rel)?.name ?? "The"}'s parser stops at line ${line} of the result, \`${cut(after.split("\n")[line - 1] ?? "")}\`: ${error}.` : "";
-	return { refusal: `${read[1] && !read[1].fine ? say({ skip: true }) ?? message : message}${seen}` };
+	const what = say(trial);
+	if (!what) return undefined;
+	const fixed = trial.done && trial.text !== before ? trial.text : undefined;
+	const read = await readsFine(before, [after, ...(fixed === undefined ? [] : [fixed])], syntax);
+	if (read?.[0]!.fine) return undefined;
+	if (fixed !== undefined && (!read || read[1]!.fine)) return { text: fixed, note: trial.done!, ...(trial.range ? { range: trial.range } : {}) };
+	return { what };
+}
+
+/** Everything done to an edit's text before it is written, for every edit tool: the bracket fix the parser accepts, the
+ *  copies and escapes `settleEdit` corrects, and the comment on what is left. `instead` is a reading of the edit to take when
+ *  it adds up and the edit as sent does not. */
+export async function finishEdit(rel: string, before: string, after: string, syntax: SyntaxCheck | undefined, say: (trial: FixTrial) => string | undefined, instead?: { text: string; note: string }): Promise<Settled & { range?: { s: number; e: number } }> {
+	const mended = await mendBrackets(rel, before, after, syntax, say);
+	const other = mended && instead && ((await readsFine(before, [instead.text], syntax))?.[0]!.fine ?? addsUp(before, instead.text)) ? instead : undefined;
+	const fixed = other ?? (mended?.text !== undefined ? mended : undefined);
+	const settled = await settleEdit(rel, before, fixed?.text ?? after, syntax, fixed ? "" : mended?.what);
+	const same = settled.unchanged ? undefined : sameProgram(rel, before, settled.text);
+	return { ...settled, notes: [...(fixed ? [fixed.note] : []), ...settled.notes, ...(same ? [same] : [])], ...(!other && mended && "range" in mended && mended.range ? { range: mended.range } : {}) };
 }
 
 /** An edit that touched only comments or blank lines, in words: the program does what it did before. */

@@ -12,6 +12,7 @@ import { SHELL_TOOL_NAMES } from "../tools/readOnly";
 import { shellWriteTargets } from "../core/canonical";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 import { isNoMatchExit } from "../../context/ingest/normalizeToolResult";
+import { REPORT_MARK } from "../../languages/engine/results";
 
 type ModelRequest = Extract<SessionEvent, { type: "model.request" }>;
 
@@ -129,6 +130,10 @@ export interface TraceSummary {
 	questionPauses: number;
 	autoAnswers: number;
 	networkRetries: number;
+	/** Results of commands and checks that were read from the test runner's own report. */
+	reportedTests: number;
+	/** Files one reply was asked for, what set that, and the replies that did write several. */
+	replies: { asked: number; source: string; several: number; most: number };
 	budgetPauses: number;
 	turnLimitPauses: number;
 	/** What the harness did and whether it helped. */
@@ -161,6 +166,12 @@ function callSummary(name: string, input: unknown): string {
 }
 
 const BOARD_LINE = /^-\s+(\S+)\s*\[([^\]]+)\]/;
+
+/** How many files the replies wrote at once, beside what they were asked for. */
+function repliesOf(events: readonly SessionEvent[], reply: { files: number; source: string } | undefined): { asked: number; source: string; several: number; most: number } {
+	const files = events.flatMap((e) => (e.type === "model.response" ? [new Set(e.toolCalls.filter((c) => WRITE_ISH.has(c.name)).map((c) => (c.input as { path?: unknown } | undefined)?.path).filter(Boolean)).size] : []));
+	return { asked: reply?.files ?? 1, source: reply?.source ?? "default", several: files.filter((n) => n > 1).length, most: Math.max(0, ...files) };
+}
 
 export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}): Trace {
 	const runId = opts.runId ?? [...events].reverse().find((e) => e.runId)?.runId;
@@ -587,6 +598,8 @@ export function buildTrace(events: SessionEvent[], opts: { runId?: string } = {}
 		textOnlyTurns: turns.filter((t) => t.response && t.response.calls.length === 0).length,
 		questionPauses: scoped.filter((e) => e.type === "run.status" && e.status === "paused" && e.reason === "question").length,
 		autoAnswers: turns.reduce((n, t) => n + t.autoAnswers, 0),
+		replies: repliesOf(scoped, controlEvent?.control.reply),
+		reportedTests: scoped.filter((e) => e.type !== "model.request" && e.type !== "model.response" && JSON.stringify(e).includes(REPORT_MARK)).length,
 		networkRetries: scoped.filter((e) => e.type === "harness.error" && e.site === "model.network-retry").length,
 		budgetPauses: scoped.filter((e) => e.type === "run.status" && e.status === "paused" && e.reason?.startsWith("budget")).length,
 		turnLimitPauses: scoped.filter((e) => e.type === "run.status" && e.status === "paused" && /turn/i.test(e.reason ?? "")).length,
@@ -633,6 +646,8 @@ export function renderTraceSummary(t: Trace): string {
 	out.push(`| hidden-tool turns | ${s.turnsWithHiddenTools} |`);
 	out.push(`| text-only turns | ${s.textOnlyTurns} |`);
 	out.push(`| question pauses / auto-answers | ${s.questionPauses} / ${s.autoAnswers} |`);
+	out.push(`| test results read from the runner's report | ${s.reportedTests} |`);
+	out.push(`| files asked for in one reply | ${s.replies.asked} (${s.replies.source}); ${s.replies.several} replies wrote several, at most ${s.replies.most} |`);
 	out.push(`| network retries | ${s.networkRetries} |`);
 	out.push(...renderInterventions(s.interventions));
 	out.push(`| budget / turn-limit pauses | ${s.budgetPauses} / ${s.turnLimitPauses} |`);

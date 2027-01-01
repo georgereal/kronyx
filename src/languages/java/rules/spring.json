@@ -7,6 +7,20 @@
 			"starts": "\\bSpringApplication\\b"
 		}
 	],
+	"imports": [
+		{
+			"names": "get|post|put|patch|delete|multipart",
+			"uses": "\\bMockMvc\\b",
+			"import": "import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.{name};",
+			"example": "post"
+		},
+		{
+			"names": "status|content|jsonPath|header|view|model",
+			"uses": "\\bMockMvc\\b",
+			"import": "import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.{name};",
+			"example": "jsonPath"
+		}
+	],
 	"compileAndBuild": [
 		{
 			"when": "package javax\\.(servlet|persistence|validation|transaction|annotation)([\\w.]*) does not exist",
@@ -266,6 +280,21 @@
 		{
 			"when": "No value at JSON path \"([^\"]+)\"",
 			"say": "The answer has nothing at {1|code}. The body is printed above (`Body = …`): the name is another, the answer is a list (`$[0]…`), or the class returned has no getter for it."
+		}
+	],
+	"looks": [
+		{
+			"when": "Port (?<port>\\d{2,5}) was already in use",
+			"run": [
+				"lsof",
+				"-nP",
+				"-iTCP:{port}",
+				"-sTCP:LISTEN"
+			],
+			"keep": "^(?!COMMAND)",
+			"max": 3,
+			"say": "What listens on port {port} (name and process number first). Unless this run started it, it is the user's and stays; use another port:",
+			"example": "Web server failed to start. Port 8080 was already in use."
 		}
 	]
 }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="5" skipped="1" tests="8" time="0.022" timestamp="2026-12-30T22:34:35.652468+05:30" hostname="host"><testcase classname="test_rows" name="test_a" time="0.000"><failure message="assert 3 == 4&#10; +  where 3 = size(3)">&gt;   def test_a(): assert size(3) == 4
+                  ^^^^^^^^^^^^^^^^^^^
+E   assert 3 == 4
+E    +  where 3 = size(3)
+
+test_rows.py:3: AssertionError</failure></testcase><testcase classname="test_rows" name="test_d" time="0.000"><failure message="AssertionError: assert {'a': 1, 'b': 2} == {'a': 1, 'b': 3}&#10;  &#10;  Omitting 1 identical items, use -vv to show&#10;  Differing items:&#10;  {'b': 2} != {'b': 3}&#10;  Use -v to get more diff">&gt;   def test_d(): assert {"a":1,"b":2} == {"a":1,"b":3}
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: assert {'a': 1, 'b': 2} == {'a': 1, 'b': 3}
+E     
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'b': 2} != {'b': 3}
+E     Use -v to get more diff
+
+test_rows.py:4: AssertionError</failure></testcase><testcase classname="test_rows" name="test_t" time="0.000"><failure message="ValueError: bad &lt;x&gt;">&gt;   def test_t(): raise ValueError("bad &lt;x&gt;")
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ValueError: bad &lt;x&gt;
+
+test_rows.py:5: ValueError</failure></testcase><testcase classname="test_rows" name="test_p[1KB]" time="0.000"><failure message="AssertionError: assert '1KB' == '2'&#10;  &#10;  - 2&#10;  + 1KB">v = '1KB'
+
+    @pytest.mark.parametrize("v",["1KB","2"])
+&gt;   def test_p(v): assert v == "2"
+                   ^^^^^^^^^^^^^^^
+E   AssertionError: assert '1KB' == '2'
+E     
+E     - 2
+E     + 1KB
+
+test_rows.py:7: AssertionError</failure></testcase><testcase classname="test_rows" name="test_p[2]" time="0.000" /><testcase classname="test_rows.TestX" name="test_m" time="0.000"><failure message="AssertionError: assert 'a\nb' == 'a\nc'&#10;  &#10;    a&#10;  - c&#10;  + b">self = &lt;test_rows.TestX object at 0x10635a990&gt;
+
+&gt;   def test_m(self): assert "a\nb" == "a\nc"
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: assert 'a\nb' == 'a\nc'
+E     
+E       a
+E     - c
+E     + b
+
+test_rows.py:9: AssertionError</failure></testcase><testcase classname="test_rows" name="test_s" time="0.000"><skipped type="pytest.skip" message="unconditional skip">/w/p/test_rows.py:10: unconditional skip</skipped></testcase><testcase classname="test_rows" name="test_f" time="0.000"><error message="failed on setup with &quot;RuntimeError: setup&quot;">@pytest.fixture
+&gt;   def f(): raise RuntimeError("setup")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   RuntimeError: setup
+
+test_rows.py:13: RuntimeError</error></testcase></testsuite></testsuites>

@@ -1,0 +1,7 @@
+{
+	"kind": "feature",
+	"language": "java",
+	"stack": "maven",
+	"tier": "complex",
+	"task": "This billing program knows one currency and one tax rate for all time. Change both.\n1. `TaxRule.tax(long net)` becomes `tax(long net, LocalDate date)`, and an invoice is taxed at the rate of its own date. From 2020-07-01 to 2020-12-31 the standard rate is 16 % and the reduced rate 5 %; on all other days they stay at 19 % and 7 %. The method with one parameter goes.\n2. An invoice has a currency such as \"USD\", the last parameter of a second constructor. The constructor that is there stays and means \"EUR\". `Invoice.total()` returns a new record `Money(long cents, String currency)`.\n3. `Totals.sum` returns a `List<Money>`: one sum for each currency, ordered by the currency's code. MonthlyReport and CustomerStatement write their last line once for each of them. Every amount they and Reminder write is shown in the invoice's own currency (\"12.50 USD\").\n4. CsvExport has one more column at the end, `currency`.\n5. For invoices in EUR outside those six months, and for a month or a customer without invoices, MonthlyReport, CustomerStatement and Reminder write exactly what they write today. The reminder's limit and fee are the same numbers in every currency.\n6. Keep what the existing tests expect, changing only how they call the code, and add JUnit tests for the new behaviour.\nDone means: `mvn test` passes."
+}

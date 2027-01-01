@@ -54,7 +54,7 @@ export function runBuildTime(events: readonly SessionEvent[]): number {
 
 const TYPE_DECL = /\b(?:class|interface|enum|record)\s+([A-Z][\w$]*)/g;
 const PACKAGE = /^\s*package\s+([\w.]+)/m;
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "file_editor", "append_file", "insert_lines"]);
+const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "undo_edit", "file_editor", "append_file", "insert_lines"]);
 const LIMIT_PAUSE = /^(?:budget:|max_turns$|no progress:|board\.churn$|integration gap:|open work requires user direction|no write evidence: open work)/;
 
 const writtenText = (input: unknown): string => {

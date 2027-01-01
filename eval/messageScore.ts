@@ -70,7 +70,7 @@ async function main(): Promise<void> {
 				const own = importsOf(hint.fix).reduce<string | undefined>((t, i) => languageOf("A.java")!.addImport!(t ?? SAMPLES[name!]!, i), undefined);
 				const certain = certainEdit(hint.fix);
 				const repair = certain || own ? undefined : languageOf("A.java")!.build!.repair!(hint, read, ["src/A.java"]);
-				const shown = /The harness compiled it|Each of these compiles/.test(hint.fix);
+				const shown = /The harness compiled it|Each of these takes the error away/.test(hint.fix);
 				const edit = certain ?? (() => { const m = /(?:[Cc]hange line (\d+) to|[Ll]ine (\d+) becomes|[Rr]eplace the line with:?) `([^`]+)`/.exec(hint.fix); const n = m && Number(m[1] ?? m[2] ?? hint.line); const gone = /[Dd]elete (?:that )?lines? ?(\d*)[:. ]/.exec(hint.fix); return m ? { start: n!, end: n!, text: m[3]! } : gone ? { start: Number(gone[1] || hint.line), end: Number(gone[1] || hint.line), text: "" } : undefined; })();
 				if (!own && !repair && !certain && shown) { results.push({ name, verdict: "edit", text }); continue; }
 				if (!own && !repair && !edit) { results.push({ name, verdict: "model", text }); continue; }

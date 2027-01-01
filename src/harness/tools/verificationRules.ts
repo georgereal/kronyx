@@ -77,6 +77,6 @@ export const VERIFICATION_RULES: VerificationRules = {
 	// Maven `compile` and Gradle `compileJava` stop at src/main. Verified by eval r10 (csv-nemotron): a
 	// test file was edited through 27 turns of green `mvn -q compile` runs while every test error stayed.
 	mainOnlyGoals: each((t) => t.mainOnly),
-	testSourcePatterns: [/(^|\/)src\/test\//, /(^|\/)(tests?|__tests__)\//, /(Tests?|Spec)\.(java|kt|scala)$/, /\.(test|spec)\.[cm]?[jt]sx?$/],
+	testSourcePatterns: [/(^|\/)src\/test\//, /(^|\/)(tests?|__tests__)\//, /(Tests?|Spec)\.(java|kt|scala)$/, /\.(test|spec)\.[cm]?[jt]sx?$/, /(^|\/)(?:test_[^/]+|[^/]+_test|conftest)\.py$/],
 	testSkippingFlags: each((t) => t.skipsTests),
 };

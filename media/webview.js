@@ -1218,7 +1218,7 @@
 	 *  its job. A build or test that fails is the work in progress (the model reads it and corrects itself),
 	 *  and an edit that does not match is iteration too. Refusals are harness policy, counted on their own. */
 	const BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
-	const EDIT_TOOLS_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+	const EDIT_TOOLS_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|undo_edit|file_editor|create_file|delete_file)$/;
 	const callKind = (/** @type {string} */ name = "", /** @type {any} */ input = undefined) => {
 		if (EDIT_TOOLS_RE.test(name)) return "edit";
 		if (name === "run_command" || name === "bash" || name === "shell") {
@@ -1291,18 +1291,20 @@
 		return box;
 	};
 	/** What the run accomplished, from the harness: each requirement of the request with its verdict, then the plan's tasks. */
-	const outcomeMark = (/** @type {string} */ s = "") => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
+	const outcomeMark = (/** @type {string} */ s = "") => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "unconfirmed" ? "?" : s === "in_progress" ? "▸" : "○");
 	/** The run's requirements, met or not, with the reason for each one not met. */
 	const renderRequirements = (/** @type {any[]} */ reqs = []) => {
 		const box = el("div", "result-outcome result-requirements");
 		const met = reqs.filter((/** @type {any} */ r = undefined) => r.status === "met").length;
-		box.appendChild(el("div", "outcome-head", `Requirements — ${met} of ${reqs.length} met`));
+		const unsure = reqs.filter((/** @type {any} */ r = undefined) => r.status === "unconfirmed").length;
+		box.appendChild(el("div", "outcome-head", `Requirements — ${met} of ${reqs.length} met${unsure ? `, ${unsure} not confirmed` : ""}`));
 		const list = el("ul", "outcome-list");
 		for (const r of reqs) {
 			const li = el("li", `outcome-item ${r.status}`);
 			li.appendChild(el("span", "outcome-mark", outcomeMark(r.status)));
 			li.appendChild(el("span", "outcome-text", r.text));
-			if (r.status !== "met" && r.reason) li.appendChild(el("div", "outcome-reason muted", r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason));
+			// Met by the run's own tests only, or with a name left out: the user is the one to look.
+			if ((r.status !== "met" || r.ownWord) && r.reason) li.appendChild(el("div", "outcome-reason muted", r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason));
 			list.appendChild(li);
 		}
 		box.appendChild(list);

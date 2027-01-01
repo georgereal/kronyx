@@ -5,6 +5,7 @@
  * same plan the model is held to.
  */
 
+import { sayCallersLeft } from "../../languages/engine/callers";
 import { focusOf } from "../planning/taskFocus";
 import type { PlanTableTask, RunOutcomeSummary, RunViewEvent } from "../../agent/types";
 import type { HarnessState } from "./projections";
@@ -47,6 +48,8 @@ export interface HarnessRunDeps {
 	/** Opt-in workspace observation (see HarnessDeps.workspaceObserver in loop.ts). */
 	workspaceObserver?: import("./policies/workspace").WorkspaceObserver;
 	research?: import("./policies/research").ResearchProvider;
+	/** Looks a library up in its registry by name (see HarnessDeps.packageRegistry in loop.ts). */
+	packageRegistry?: import("../../languages/engine/packages").Get;
 	/** Behaviour-failure rung: library contracts of the run's own files (default: local sources jars). */
 	contractFacts?: (files: readonly string[]) => Promise<string | undefined>;
 	/** Pause before each model turn (interactive hosts only). See HarnessDeps.pace in loop.ts. */
@@ -358,7 +361,7 @@ export function runOutcome(state: HarnessState | undefined): RunOutcomeSummary |
 	const requirements = (req?.items ?? []).map((r) => {
 		const s = req?.status[r.id];
 		const reason = s?.reason?.replace(/`([^`]+)`/g, (_m, cmd: string) => `\`${shortCommand(cmd)}\``);
-		return { id: r.id, text: r.text, status: s?.status ?? ("open" as const), ...(reason ? { reason } : {}) };
+		return { id: r.id, text: r.text, status: s?.status ?? ("open" as const), ...(reason ? { reason } : {}), ...(s?.status === "met" && /^the project's tests\b|\bbut (?:no code or test|`[^`]+` does not have)/.test(s.reason) ? { ownWord: true as const } : {}) };
 	});
 	if (!tasks.length && !requirements.length) return undefined;
 	return { tasks, requirements };
@@ -551,11 +554,26 @@ function viewEventsOf(e: SessionEvent, st: Tracker, _limit: number, debug = fals
 			// A task that has not come up yet is not failing, it is not written: its red checks filled the chat after every
 			// edit (user review of adv-focus-r9, r10: "it seems like all round work and failures").
 			if (notYet(st, e.taskId)) return [];
-			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\``, ok: e.ok, detail: e.detail }];
+			return [{ type: "harness-step", kind: "check", title: `Ran ${st.taskTitles.get(e.taskId) ? `"${st.taskTitles.get(e.taskId)}"` : e.taskId}'s check: \`${shortCommand(e.command)}\`${e.guess ? ": it did not print what the plan guessed, so the model compares" : ""}`, ...(e.guess ? {} : { ok: e.ok }), detail: e.detail }];
 		case "options.probe":
 			return [{ type: "harness-step", kind: "check", title: `Ran it without ${e.options.map((o) => `\`${o}\``).join(", ")}: the output is the same${e.first?.differs ? "; with the options first it is not" : ""}`, ok: false, detail: `$ ${e.command}` }];
 		case "test.probe":
 			return [{ type: "harness-step", kind: "check", title: `Ran the program the way ${e.test} does: \`${shortCommand(e.command)}\``, ok: !e.nameless && e.exitCode === 0, detail: `$ ${e.command}\n${e.output}` }];
+		case "callers.left":
+			return [{ type: "harness-step", kind: "check", title: e.changes.length ? `Found code that still uses ${e.changes.map((c) => `\`${c.owner ? `${c.owner}.` : ""}${c.name}\``).join(", ")} the way it was` : "No code uses an old form any more", ok: !e.changes.length, detail: e.changes.length ? sayCallersLeft(e.changes) : "" }];
+		case "behavior.compared":
+			return [
+				...(e.lost ? [{ type: "harness-step" as const, kind: "check" as const, title: "Compared the code before and after the changes: some of what it did has no counterpart now", detail: e.lost }] : []),
+				...(e.text || !e.lost ? [{ type: "harness-step" as const, kind: "check" as const, title: `Ran the project's earlier tests on the code before and after the changes: ${e.text ? "what they see differs" : "nothing they see differs"}`, ...(e.text ? { detail: e.text } : { ok: true }) }] : []),
+			];
+		case "test.followed":
+			return [{ type: "harness-step", kind: "check", title: e.alone ? `Ran ${e.test} by itself: it passes, and fails when all the tests run` : e.passed ? `Ran the tests again on the same code: ${e.test} passed this time` : `Ran ${e.test} again and followed it through the project's code`, ok: !!e.passed && !e.alone, detail: e.text }];
+		case "library.step": {
+			const title = { asked: "", needed: `To be added: ${e.name}${e.version ? ` ${e.version}` : ""} (${e.registry})`, declined: "", unknown: `${e.registry} has no library ${e.name}`, added: `${e.name} is in the project now`, left: `${e.name} was not added` }[e.status];
+			return title ? [{ type: "harness-step", kind: "research", title, detail: [e.about, e.add].filter(Boolean).join("\n") }] : [];
+		}
+		case "look.result":
+			return [{ type: "harness-step", kind: "research", title: e.command ? `Looked it up: \`${e.command}\`` : "Looked it up in the project's files", detail: e.text }];
 		case "test.record":
 			return e.runs.length ? [{ type: "harness-step", kind: "check", title: `Ran ${e.test} again and recorded the program it starts`, ok: false, detail: e.runs.map((r) => `$ ${r.args.join(" ")}\n${r.stdout}${r.stderr ? `\nstderr:\n${r.stderr}` : ""}`).join("\n\n") }] : [];
 		case "value.probe":
@@ -687,6 +705,7 @@ export async function runHarness(deps: HarnessRunDeps, task: string, displayTask
 		...(deps.symbolProbe ? { symbolProbe: deps.symbolProbe } : {}),
 		...(deps.workspaceObserver ? { workspaceObserver: deps.workspaceObserver } : {}),
 		...(deps.research ? { research: deps.research } : {}),
+		...(deps.packageRegistry ? { packageRegistry: deps.packageRegistry } : {}),
 		...(deps.contractFacts ? { contractFacts: deps.contractFacts } : {}),
 		...(deps.pace ? { pace: deps.pace } : {}),
 		...(deps.specFiles?.length ? { specFiles: deps.specFiles } : {}),

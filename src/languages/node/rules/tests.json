@@ -16,16 +16,38 @@
 			"testOne": "npx vitest run {file} -t \"{test}\"",
 			"reads": {
 				"tests": {
-					"seen": "(?m)^ +RUN +v\\d",
+					"seen": "(?m)^ *RUN +v\\d",
 					"start": "(?m)^ FAIL {2}(?<path>[^\\s>[]+)(?: > (?<name>.+)| \\[ .+ \\])$",
 					"stop": "(?m)^⎯{8,}\\[",
+					"grouped": true,
 					"place": "(?m)^ ❯ (?:\\S+ )?(?<path>[^\\s:]+):(?<line>\\d+):\\d+$",
+					"raised": {
+						"at": "(?m)^ ❯ (?:\\S+ )?(?<path>[^\\s:]+):(?<line>\\d+):\\d+$"
+					},
 					"message": "^\\n(?<message>[^]*?)(?=\\n\\n- Expected|\\n ❯ |$)",
+					"also": "(?m)^ *(?<message>- Expected\\b.*\\n *\\+ Received\\b.*|(?<=^ *- Expected\\b[^]*?)[-+] .*[\\w\\\"'].*)$",
 					"values": "\\+ Received\\n\\n- (?<expected>.+)\\n\\+ (?<was>.+)\\n\\n",
 					"counts": {
 						"passed": "(?m)^ +Tests .*?(\\d+) passed",
 						"failed": "(?m)^ +Tests .*?(\\d+) failed",
 						"skipped": "(?m)^ +Tests .*?(\\d+) skipped"
+					},
+					"report": {
+						"form": "junit",
+						"args": "--reporter=default --reporter=junit --outputFile.junit={file}",
+						"unless": "--(?:reporter|outputFile|watch|ui)\\b|\\b(?:reporters|outputFile)\\s*:",
+						"reads": [
+							"package.json",
+							"vitest.config.ts",
+							"vitest.config.mts",
+							"vitest.config.js",
+							"vitest.config.mjs",
+							"vite.config.ts",
+							"vite.config.mts",
+							"vite.config.js",
+							"vite.config.mjs"
+						],
+						"byFile": true
 					}
 				}
 			},
@@ -50,12 +72,29 @@
 					"stop": "(?m)^(?:Test Suites:|FAIL |PASS |Summary of all)",
 					"file": "(?m)^FAIL (?:\\.\\/)?(?<path>\\S+)",
 					"place": "(?m)[( ](?<path>[^\\s():]+):(?<line>\\d+):\\d+\\)?$",
+					"raised": {
+						"at": "(?m)^ +at .*?[( ](?<path>[^\\s():]+):(?<line>\\d+):\\d+\\)?$"
+					},
 					"message": "^\\s*(?<message>[^]*?)(?=\\n\\n\\s+Expected[ :]|\\n\\s*>? *\\d+ \\||\\n\\s+at |$)",
+					"also": "(?m)^ *(?<message>- Expected\\b.*\\n *\\+ Received\\b.*|(?<=^ *- Expected\\b[^]*?)[-+] .*[\\w\\\"'].*)$",
 					"values": "Expected(?: \\w+)?: (?<expected>.+)\\n\\s*Received(?: \\w+)?: +(?<was>.+)",
 					"counts": {
 						"passed": "(?m)^Tests: .*?(\\d+) passed",
 						"failed": "(?m)^Tests: .*?(\\d+) failed",
 						"skipped": "(?m)^Tests: .*?(\\d+) skipped"
+					},
+					"report": {
+						"form": "jest",
+						"args": "--json --outputFile={file}",
+						"unless": "--(?:json|outputFile|watch\\w*|listTests|showConfig|reporters)\\b|\"?\\breporters\"?\\s*:",
+						"reads": [
+							"package.json",
+							"jest.config.js",
+							"jest.config.ts",
+							"jest.config.mjs",
+							"jest.config.cjs",
+							"jest.config.json"
+						]
 					}
 				}
 			},
@@ -75,6 +114,7 @@
 					"counts": {
 						"ran": "(?m)^ℹ tests (\\d+)$",
 						"failed": "(?m)^ℹ fail (\\d+)$",
+						"errors": "(?m)^ℹ cancelled (\\d+)$",
 						"skipped": "(?m)^ℹ skipped (\\d+)$"
 					}
 				}
@@ -107,6 +147,11 @@
 		{
 			"when": "serializes to the same string|If it should pass with deep equality",
 			"say": "The two hold the same but are different objects. `toBe` asks for the very same object; compare what they hold with `toEqual`."
+		},
+		{
+			"when": "Promise resolution is still pending but the event loop has already resolved",
+			"say": "The test waits for a promise that nothing will settle any more: no timer, no job and no callback is left that could. Look for a `resolve` that is never called, work that is queued and never started, or a loop that stops before the last one.",
+			"example": "Promise resolution is still pending but the event loop has already resolved"
 		},
 		{
 			"when": "(?:Test timed out in|Exceeded timeout of) (\\d+) ?ms",

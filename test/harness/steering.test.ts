@@ -109,13 +109,13 @@ describe("list.repeat rule", () => {
 	const rule = () => builtinRules().find((r) => r.rule.id === "list.repeat")!.rule as HookRule<SteerContext["beforeTool"]>;
 	const lctx = (input: unknown): SteerContext["beforeTool"] => ({ call: { callId: "c", name: "list_files", input }, ledger: emptyLedger(), outcomes: {} });
 
-	it("denies a repeat of the same path+recursive listing, allows variations", async () => {
+	it("says so on a repeat of the same path+recursive listing, allows variations", async () => {
 		const r = rule();
 		expect(await r.decide(lctx({ path: "." }))).toEqual({ kind: "allow" });
 		// Same listing requested again — max_entries doesn't change a flat result.
 		const denied = await r.decide(lctx({ path: ".", max_entries: 3000 }));
-		expect(denied).toMatchObject({ kind: "deny" });
-		expect(denied.kind === "deny" && denied.reason).toContain("recursive");
+		expect(denied).toMatchObject({ kind: "note" });
+		expect(denied.kind === "note" && denied.text).toContain("recursive");
 		// A recursive listing or a different path is a different call.
 		expect(await r.decide(lctx({ path: ".", recursive: true }))).toEqual({ kind: "allow" });
 		expect(await r.decide(lctx({ path: "src" }))).toEqual({ kind: "allow" });
@@ -126,13 +126,13 @@ describe("list.repeat rule", () => {
 	it("re-allows a listing after a mutating call may have changed it", async () => {
 		const r = rule();
 		await r.decide(lctx({ path: "." }));
-		expect(await r.decide(lctx({ path: "." }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(lctx({ path: "." }))).toMatchObject({ kind: "note" });
 		// A write between the two lists makes the re-list legitimate again.
 		await r.decide(beforeTool({ callId: "w", name: "write_file", input: { path: "a.ts" } }));
 		expect(await r.decide(lctx({ path: "." }))).toEqual({ kind: "allow" });
 		// A task-board call does not reset it.
 		await r.decide(beforeTool({ callId: "t", name: "task_step_update", input: {} }));
-		expect(await r.decide(lctx({ path: "." }))).toMatchObject({ kind: "deny" });
+		expect(await r.decide(lctx({ path: "." }))).toMatchObject({ kind: "note" });
 	});
 
 	it("leaves other reads alone — the read cache dedupes them", async () => {
@@ -240,7 +240,7 @@ describe("implementation.verify-before-reconstruction", () => {
 		turn,
 	});
 
-	it("refuses post-write reconstruction until a failure-closed verification command runs", async () => {
+	it("answers every rerun and read after a failure; what it means is said beside it", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
 		// Same response batch: the model could not yet have seen the steering feedback.
@@ -271,15 +271,14 @@ describe("implementation.verify-before-reconstruction", () => {
 		expect(secondRead.kind === "note" && secondRead.text).toContain("smallest edit");
 		expect(await before.decide(beforeCtx("read_file", { path: "src/A.java" }, 7))).toEqual({ kind: "allow" });
 		const rerun = await before.decide(beforeCtx("run_command", { command: "mvn test" }, 6));
-		expect(rerun).toMatchObject({ kind: "deny" });
-		expect(rerun.kind === "deny" && rerun.reason).toContain("no successful edit");
+		expect(rerun).toMatchObject({ kind: "allow" });
 	});
 
 	it("a shell script's observed write to a source file counts as a landed edit (solar adv-v1 T44–T49)", async () => {
 		const { before, after } = rules();
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
 		await after.decide(afterCtx("run_command", { command: "mvn test" }, false, 2));
-		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 3))).toMatchObject({ kind: "deny" });
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 3))).toMatchObject({ kind: "allow" });
 		// A python heredoc rewrites the test file: the shape says "shell", the observer says "write".
 		await after.decide({ ...afterCtx("run_command", { command: "python3 - <<'EOF'\nopen(p,'w').write(s)\nEOF" }, true, 3), observedWrites: ["src/test/java/ATest.java"] });
 		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toEqual({ kind: "allow" });
@@ -298,7 +297,7 @@ describe("implementation.verify-before-reconstruction", () => {
 		await after.decide(afterCtx("write_file", { path: "src/A.java", content: "class A {}" }, true, 1));
 		await after.decide(afterCtx("run_command", { command: "mvn test" }, false, 2));
 		await after.decide({ ...afterCtx("run_command", { command: "echo x > notes.txt" }, true, 3), observedWrites: ["notes.txt"] });
-		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toMatchObject({ kind: "deny" });
+		expect(await before.decide(beforeCtx("run_command", { command: "mvn test" }, 4))).toMatchObject({ kind: "allow" });
 	});
 
 	it("shell commands after a write are answered with a one-time note, never refused", async () => {
@@ -332,8 +331,8 @@ describe("implementation.verify-before-reconstruction", () => {
 	it("rejects empty implementation source files as placeholder progress", async () => {
 		const { before } = rules();
 		const empty = await before.decide(beforeCtx("write_file", { path: "src/Placeholder.java", content: "" }, 1));
-		expect(empty).toMatchObject({ kind: "deny" });
-		expect(empty.kind === "deny" && empty.reason).toContain("not implementation progress");
+		expect(empty).toMatchObject({ kind: "note" });
+		expect(empty.kind === "note" && empty.text).toContain("does none of the work");
 		expect(await before.decide(beforeCtx("write_file", { path: "src/Real.java", content: "class Real {}" }, 1))).toEqual({ kind: "allow" });
 	});
 
@@ -515,13 +514,13 @@ describe("implementation.verify-starvation (PLAN-024 6.4)", () => {
 		expect(await b.decide(bctx(noneLedger))).toEqual({ kind: "allow" });
 	});
 
-	it("denies mutation past the threshold and names the closure path", async () => {
+	it("past the threshold every change is written, beside a note that names the closure path", async () => {
 		const { before: b, after: a } = pair();
 		const ledger = starvingLedger();
 		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
 		const denied = await b.decide(bctx(ledger));
-		expect(denied.kind).toBe("deny");
-		expect(denied.kind === "deny" && denied.reason).toContain("task_update");
+		expect(denied.kind).toBe("note");
+		expect(denied.kind === "note" && denied.text).toContain("the harness closes the task itself");
 		// Verification commands and task tools stay open — closure must remain reachable.
 		expect(await b.decide({ call: { callId: "v", name: "run_command", input: { command: "mvn test" } }, ledger: ledger as never, outcomes: {} })).toEqual({ kind: "allow" });
 	});
@@ -530,7 +529,7 @@ describe("implementation.verify-starvation (PLAN-024 6.4)", () => {
 		const { before: b, after: a } = pair();
 		const ledger = starvingLedger();
 		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
-		expect((await b.decide(bctx(ledger))).kind).toBe("deny");
+		expect((await b.decide(bctx(ledger))).kind).toBe("note");
 		// The acceptance check ran and passed — t1 is verified now.
 		const verifiedLedger = starvingLedger(["t1"]);
 		await a.decide(actx("task_update", { id: "t1", status: "done" }, true, "", verifiedLedger));
@@ -542,7 +541,7 @@ describe("implementation.verify-starvation (PLAN-024 6.4)", () => {
 		const { before: b, after: a } = pair();
 		const ledger = starvingLedger();
 		for (let i = 0; i < 35; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
-		expect((await b.decide(bctx(ledger))).kind).toBe("deny");
+		expect((await b.decide(bctx(ledger))).kind).toBe("note");
 		// Failed acceptance still counts as engagement — the verifier ran.
 		await a.decide(actx("task_update", { id: "t1", status: "done" }, false, "Acceptance check failed for t1: mvn test exited 1", ledger));
 		for (let i = 0; i < 10; i++) await a.decide(actx("write_file", write.input, true, "", ledger));
@@ -570,13 +569,13 @@ describe("implementation.verify-starvation — repairs of a named failure (csv-s
 		};
 	};
 	const COMPILE = "[ERROR] /w/src/main/java/com/x/ThreadEstimator.java:[21,13] incompatible types: missing return value";
-	it("refuses an unrelated edit past the threshold, but lets the named file be repaired", async () => {
+	it("notes an unrelated edit past the threshold, and says nothing of a repair of the named file", async () => {
 		const { before: b, after: a } = pair();
 		const l = ledger();
 		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
 		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never });
 		const other = await b.decide({ call: { callId: "o", name: "write_file", input: { path: "src/B.java", content: "y" } }, ledger: l as never, outcomes: {} } as never);
-		expect(other.kind).toBe("deny");
+		expect(other.kind).toBe("note");
 		const repair = await b.decide({ call: { callId: "r", name: "edit_file", input: { path: "src/main/java/com/x/ThreadEstimator.java", edits: [] } }, ledger: l as never, outcomes: {} } as never);
 		expect(repair).toEqual({ kind: "allow" });
 	});
@@ -588,7 +587,7 @@ describe("implementation.verify-starvation — repairs of a named failure (csv-s
 		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never });
 		await a.decide({ call: { callId: "c2", name: "run_command", input: { command: "mvn -q compile" } }, ok: true, output: "BUILD SUCCESS", ledger: l as never });
 		const after = await b.decide({ call: { callId: "w9", name: "write_file", input: { path: "src/main/java/com/x/ThreadEstimator.java", content: "z" } }, ledger: l as never, outcomes: {} } as never);
-		expect(after.kind).toBe("deny");
+		expect(after.kind).toBe("note");
 	});
 });
 
@@ -625,7 +624,7 @@ describe("implementation.verify-starvation — 2m-r1 regressions", () => {
 		const { before: b, after: a } = pair();
 		const ledger = ledgerWith("in_progress");
 		for (let i = 0; i < 35; i++) await a.decide(after(ledger));
-		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("deny");
+		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("note");
 		// The harness ran the acceptance check itself (it failed): evidence grew.
 		const checked = ledgerWith("in_progress", ["exit 1: Tests run: 3, Failures: 1"]);
 		expect(await b.decide({ call: write, ledger: checked as never, outcomes: {} })).toEqual({ kind: "allow" });
@@ -636,7 +635,7 @@ describe("implementation.verify-starvation — 2m-r1 regressions", () => {
 		const ledger = ledgerWith("in_progress");
 		for (let i = 0; i < 35; i++) await a.decide(after(ledger));
 		const denied = await b.decide({ call: write, ledger: ledger as never, outcomes: {} });
-		expect(denied.kind === "deny" && denied.reason).toContain("`mvn test`");
+		expect(denied.kind === "note" && denied.text).toContain("`mvn test`");
 	});
 });
 
@@ -670,7 +669,7 @@ describe("continuous mode (scaffold: false)", () => {
 describe("implementation.verify-starvation — genuine repairs judged by file state (observed)", () => {
 	const h = (t: string) => createHash("sha1").update(t).digest("hex").slice(0, 16);
 	const ledger = { order: [], tasks: {}, verified: [] } as never;
-	it("refuses a return to a state that already failed with the same error, allows a new state, refuses a no-op", async () => {
+	it("notes a return to a state that already failed with the same error; a new state and a no-op pass", async () => {
 		const dir = mkdtempSync(path.join(tmpdir(), "starve-"));
 		const rules = builtinRules({ writable: true, workspaceRoot: dir });
 		const b = rules.find((r) => r.rule.id === "implementation.verify-starvation")!.rule as HookRule<SteerContext["beforeTool"]>;
@@ -682,8 +681,8 @@ describe("implementation.verify-starvation — genuine repairs judged by file st
 		// The file has since moved on to x=2.
 		writeFileSync(path.join(dir, "A.java"), "x=2");
 		const edit = (newText: string) => ({ call: { callId: "e", name: "edit_file", input: { path: "A.java", edits: [{ old_text: "x=2", new_text: newText }] } }, ledger, outcomes: {}, observedHash: observe("x=2") } as never);
-		expect((await b.decide(edit("x=1"))).kind).toBe("deny");   // back to the failed state
-		expect((await b.decide(edit("x=2"))).kind).toBe("deny");   // no change
+		expect((await b.decide(edit("x=1"))).kind).toBe("note");   // back to the failed state
+		expect((await b.decide(edit("x=2"))).kind).toBe("allow");   // no change
 		expect(await b.decide(edit("x=3"))).toEqual({ kind: "allow" }); // a genuinely new state
 	});
 });
@@ -722,18 +721,18 @@ describe("implementation.verify-starvation — what counts as a change (csv-sola
 		const ledger = starvingLedger();
 		const sed = { callId: "s", name: "run_command", input: { command: "sed -i 's/a/b/' src/A.java" } };
 		for (let i = 0; i < 35; i++) await a.decide({ call: { ...sed, callId: `s${i}` }, ok: true, output: "", ledger: ledger as never });
-		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("deny");
+		expect((await b.decide({ call: write, ledger: ledger as never, outcomes: {} })).kind).toBe("note");
 	});
 
-	it("a masked verification is refused with the unpiped acceptance command, not the generic mutation refusal", async () => {
+	it("a masked verification runs, with a note that names the acceptance command", async () => {
 		const { before: b, after: a } = pair();
 		const ledger = starvingLedger();
 		for (let i = 0; i < 35; i++) await a.decide({ call: { ...write, callId: `w${i}` }, ok: true, output: "", ledger: ledger as never });
 		const masked = { callId: "m", name: "run_command", input: { command: "mvn -q compile 2>&1 | tail -5; echo COMPILE_EXIT=$?" } };
 		const verdict = await b.decide({ call: masked, ledger: ledger as never, outcomes: {} });
-		expect(verdict.kind).toBe("deny");
-		expect(verdict.kind === "deny" && verdict.reason).toContain("without a pipe");
-		expect(verdict.kind === "deny" && verdict.reason).toContain("mvn -q compile && mvn test");
+		expect(verdict.kind).toBe("note");
+		expect(verdict.kind === "note" && verdict.text).toContain("hidden by the pipe");
+		expect(verdict.kind === "note" && verdict.text).toContain("mvn -q compile && mvn test");
 	});
 });
 
@@ -786,17 +785,17 @@ describe("implementation.verify-starvation — threshold and repair edges (csv-s
 	const COMPILE = "[ERROR] /w/src/main/java/com/x/ThreadEstimator.java:[21,13] incompatible types: missing return value";
 	const REPAIR_PATH = "src/main/java/com/x/ThreadEstimator.java";
 
-	it("allows the 29th unverified change and refuses the 30th unrelated write (STARVE_AT = 30 exactly)", async () => {
+	it("allows the 29th unverified change and notes the 30th unrelated write (STARVE_AT = 30 exactly)", async () => {
 		const { before: b, after: a } = pair();
 		const l = ledger();
 		const other = { callId: "o", name: "write_file", input: { path: "src/B.java", content: "y" } };
 		for (let i = 0; i < 29; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: `x${i}` } }, ok: true, output: "", ledger: l as never });
 		expect(await b.decide({ call: other, ledger: l as never, outcomes: {} } as never)).toEqual({ kind: "allow" });
 		await a.decide({ call: { callId: "w29", name: "write_file", input: { path: "src/B.java", content: "x29" } }, ok: true, output: "", ledger: l as never });
-		expect((await b.decide({ call: other, ledger: l as never, outcomes: {} } as never)).kind).toBe("deny");
+		expect((await b.decide({ call: other, ledger: l as never, outcomes: {} } as never)).kind).toBe("note");
 	});
 
-	it("refuses a repair of the named file that leaves it unchanged", async () => {
+	it("leaves a repair that changes nothing to the edit tool, which says so", async () => {
 		const { before: b, after: a } = pair();
 		const l = ledger();
 		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
@@ -804,11 +803,10 @@ describe("implementation.verify-starvation — threshold and repair edges (csv-s
 		const observedHash = (p: string) => (p === REPAIR_PATH ? hash(current) : undefined);
 		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never, observedHash } as never);
 		const same = await b.decide({ call: { callId: "r", name: "write_file", input: { path: REPAIR_PATH, content: current } }, ledger: l as never, outcomes: {}, observedHash } as never);
-		expect(same.kind).toBe("deny");
-		expect(same.kind === "deny" && same.reason).toContain("unchanged");
+		expect(same.kind).toBe("allow");
 	});
 
-	it("refuses a repair that returns the named file to a state that already failed with the same error", async () => {
+	it("notes a repair that returns the named file to a state that already failed with the same error", async () => {
 		const { before: b, after: a } = pair();
 		const l = ledger();
 		for (let i = 0; i < 40; i++) await a.decide({ call: { callId: `w${i}`, name: "write_file", input: { path: "src/B.java", content: "x" } }, ok: true, output: "", ledger: l as never });
@@ -820,8 +818,8 @@ describe("implementation.verify-starvation — threshold and repair edges (csv-s
 		await a.decide({ call: { callId: "c", name: "run_command", input: { command: "mvn -q compile" } }, ok: false, output: COMPILE, ledger: l as never, observedHash: at(bad) } as never);
 		// The file has since moved on to `now`; the edit returns it to `bad`, which already failed.
 		const back = await b.decide({ call: { callId: "r", name: "write_file", input: { path: REPAIR_PATH, content: bad } }, ledger: l as never, outcomes: {}, observedHash: at(now) } as never);
-		expect(back.kind).toBe("deny");
-		expect(back.kind === "deny" && back.reason).toContain("already failed");
+		expect(back.kind).toBe("note");
+		expect(back.kind === "note" && back.text).toContain("already failed");
 		// A genuinely new state is allowed.
 		const fresh = await b.decide({ call: { callId: "r2", name: "write_file", input: { path: REPAIR_PATH, content: "class ThreadEstimator { int f() { return 3; } }" } }, ledger: l as never, outcomes: {}, observedHash: at(now) } as never);
 		expect(fresh).toEqual({ kind: "allow" });

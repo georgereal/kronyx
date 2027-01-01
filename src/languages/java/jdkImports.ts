@@ -28,6 +28,11 @@ export function missingJdkImports(output: string): string[] {
 		const fq = BY_CLASS.get(m[1]!);
 		if (fq) out.add(`import ${fq};`);
 	}
+	// `Map.Entry` without the import reads as a package to javac.
+	for (const m of output.matchAll(/package ([A-Z]\w*) does not exist/g)) {
+		const fq = BY_CLASS.get(m[1]!);
+		if (fq) out.add(`import ${fq};`);
+	}
 	return [...out];
 }
 
@@ -60,7 +65,10 @@ export function missingImportHint(output: string): string {
  *  that name already: two of them do not compile. */
 export function addImport(text: string, statement: string): string {
 	const name = /\.(\w+);?$/.exec(statement)?.[1];
-	if (!name || new RegExp(`^\\s*import\\s+(?:[\\w.]+\\.)?${name}\\s*;`, "m").test(text)) return text;
+	if (!name || new RegExp(`^\\s*import\\s+(?:static\\s+)?(?:[\\w.]+\\.)?${name}\\s*;`, "m").test(text)) return text;
+	// `import static org.junit.jupiter.api.Assertions.*;` brings the method in already.
+	const all = /^import static ([\w.]+)\.\w+;?$/.exec(statement)?.[1];
+	if (all && text.includes(`import static ${all}.*;`)) return text;
 	const lines = text.split("\n");
 	const line = statement.endsWith(";") ? statement : `${statement};`;
 	let last = lines.length - 1;

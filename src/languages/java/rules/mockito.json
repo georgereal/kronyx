@@ -1,6 +1,20 @@
 {
 	"$schema": "../../rules.schema.json",
 	"about": "Mockito.",
+	"imports": [
+		{
+			"names": "mock|spy|when|verify|verifyNoInteractions|verifyNoMoreInteractions|never|times|atLeast|atLeastOnce|atMost|inOrder|do(?:Return|Throw|Nothing|Answer)",
+			"uses": "\\borg\\.mockito\\b",
+			"import": "import static org.mockito.Mockito.{name};",
+			"example": "verify"
+		},
+		{
+			"names": "any|any(?:String|Int|Long|Double|Boolean|List|Map|Set)|eq|argThat|isNull",
+			"uses": "\\borg\\.mockito\\b",
+			"import": "import static org.mockito.ArgumentMatchers.{name};",
+			"example": "anyString"
+		}
+	],
 	"build": [
 		{
 			"when": "package org\\.mockito[\\w.]* does not exist",

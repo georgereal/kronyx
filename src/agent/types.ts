@@ -31,6 +31,10 @@ export interface ProviderSettings {
 	/** Eval override of the behavior profile's context scope ("task": one task per request). Applied while
 	 *  the profile resolves, so the context policy is built with it; never published to the rule set. */
 	contextScope?: "task";
+	/** How many files one reply is asked for (evals); absent: the model's measured level (behaviors/modelLevels.ts). */
+	replyFiles?: number;
+	/** Where test results are read from: "text" (what the runner prints, default) or "reports" (its own report). */
+	testResults?: import("../languages/testSummary").TestResults;
 	/** A/B experiment arm ("minimal"): the rules named in harness/core/arms.ts are off for this run. */
 	arm?: "minimal";
 	/** Canonical autonomy override (PLAN-025). Explicit run/job/provider-profile
@@ -213,7 +217,7 @@ export const WRITE_MODES: ReadonlySet<AgentMode> = new Set(["code", "smart", "by
 /** A run's end state for the result card: the live plan tasks and every requirement with its evidence-judged status. */
 export interface RunOutcomeSummary {
 	tasks: Array<{ id: string; title: string; status: string; by: "plan" | "harness" | "split" }>;
-	requirements: Array<{ id: string; text: string; status: "open" | "met" | "unmet"; reason?: string }>;
+	requirements: Array<{ id: string; text: string; status: "open" | "met" | "unmet" | "unconfirmed"; reason?: string; /** Only the run's own tests show it, or a name it asks for was left out. */ ownWord?: boolean }>;
 }
 
 /** One task of a `plan-table` view event. */

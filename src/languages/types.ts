@@ -3,6 +3,11 @@
  * and does without what the answer leaves out. Every capability is optional. A missing one means the harness stays
  * silent on that point; it never guesses.
  */
+import type { Declares } from "./engine/doubles";
+import type { Watched } from "./engine/watch";
+import type { Packages } from "./engine/packages";
+import type { FollowedCall } from "./engine/follow";
+import type { Guide } from "./engine/guide";
 import type { ToolCapability, ValidationScope } from "../harness/tools/capabilities";
 
 export interface SyntaxResult {
@@ -62,6 +67,8 @@ export interface SourcePast {
 	refused: readonly string[];
 	/** A file as it was when the project last built (or before the run): what is not in it is new. */
 	green?: (path: string) => string | undefined;
+	/** A file as it was before the model's last edit of it. */
+	before?: (path: string) => string | undefined;
 }
 
 /** What a build error means, and the edit that fixes it. */
@@ -81,6 +88,25 @@ export interface BuildHint {
 	source?: string;
 	/** The fix only explains the compiler's message in general; anything read from this code replaces it. Not logged. */
 	general?: true;
+	/** What the fix rests on: compiled in a copy, or only read from the message and the code. */
+	basis?: "compiled" | "read";
+	/** The error shows up only once the others are mended. */
+	behind?: true;
+}
+
+/** What a build's exact edits come to when they are made together in a copy (engine/settle.ts). */
+export interface Together { builds: boolean; left?: Array<{ path: string; line: number; message: string }>; /** Errors of other files, there before and after. */ elsewhere?: number }
+
+/** A compiler that is asked again and again about changed texts of a project; nothing is written. */
+export interface CheckSession {
+	files: readonly string[];
+	/** The text with these imports and every line on its number. */
+	withImports(text: string, imports: readonly string[]): string;
+	/** The compiler's output for the project with these files changed; undefined when it can not say. */
+	errors(changed: ReadonlyMap<string, string>): Promise<string | undefined>;
+	/** What the language says of such an output, for the files as they are in the copy. */
+	hints(output: string, read: ReadText): BuildHint[] | Promise<BuildHint[]>;
+	close(): void;
 }
 
 /** A build error put right by the harness: the whole new text of one file, and what was done, in words. */
@@ -141,6 +167,17 @@ export interface SharedState {
 
 /** One start of the program by a test: its arguments, the small files they name, and what it printed on each stream. */
 export interface StartedProgram { args: string[]; files: Array<{ name: string; text: string }>; stdout: string; stderr: string }
+
+/** The lines of the project's code a failing test reached, with their values, ready to show; and their numbers by file. `calls`: the whole record the
+ *  text was chosen from. */
+export interface Followed { text: string; lines: Record<string, number[]>; calls?: FollowedCall[] }
+/** The command that runs the test again and records it; `read` gives what it wrote, once. `lost`, after `read`: there was no whole record,
+ *  as on a busy machine, so another try with more time can still give one. */
+export interface FollowPlan { command: string; read(): Followed | undefined; lost?(): boolean }
+
+/** One frame of a process that does not end, the innermost first; or what it stays open for when no code runs. */
+export interface StandFrame { path: string; line: number; name?: string }
+export interface Standing { frames: StandFrame[]; waitsFor?: string }
 
 /** The helper of a test file that writes a file a test hands the program: its lines, the call, and the values the call gives
  *  it when all of them are written out. */
@@ -214,14 +251,34 @@ export interface Language {
 	name: string;
 	/** Source file extensions, with the dot. */
 	extensions: readonly string[];
+	/** Variables that the project's own environment sets for every command, when it has one in its folder. */
+	commandEnv?(root: string): Readonly<Record<string, string>> | undefined;
 	/** The ids of its build tools and test runners (tools.ts). */
 	tools?: readonly string[];
 	/** What a command of this language's build tool or runtime printed, without the lines that say nothing about the
 	 *  project: the tool's lines about itself, an error listed twice, library frames. Never a line a program printed.
 	 *  `files`: the project's files as far as known. Another tool's command comes back as it is. */
 	clean?(command: string, output: string, files: readonly string[]): string;
+	/** For names in a plan that read like a library's and are in none: a sentence each, with what the library has instead.
+	 *  Never for a name the project may be about to write itself. Undefined while the libraries are
+	 *  still being read: ask again. */
+	unknownNames?(root: string, text: string, sources: ReadonlyArray<{ path: string; text: string }>): Promise<string[] | undefined>;
+	/** A library feature the text is about and the project does not use yet: what its parts need and an example, from the
+	 *  installed version. `done`: names shown before. `beside`: when the text names nothing new, what the libraries in use
+	 *  have that shares words with it and no source uses. Null when there is none; undefined while the libraries are still
+	 *  being read. */
+	guide?(root: string, text: string, sources: ReadonlyArray<{ path: string; text: string }>, done: ReadonlySet<string>, beside?: boolean): Promise<Guide | null | undefined>;
+	/** Changes when the project's libraries do: what was looked up before may be out of date. */
+	libraries?(root: string): string;
+	/** Libraries the project does not have yet: what the registry says and how one is added. */
+	packages?: Packages;
 	/** What a failed command's message means and what mends it, read from the text alone. */
-	explain?(output: string, only?: "command"): string | undefined;
+	/** `beside`: only what a tool says beside the failure. `context`: the output this message is from. */
+	explain?(output: string, only?: "command" | "beside", context?: string): string | undefined;
+	/** The lines that take the letters or digits of every alphabet, where the request may want a to z only. */
+	alphabets?(text: string): { line: number; say: string }[];
+	/** Where one of its processes stands, asked while it runs; undefined for a process that is not its own. It may end it. */
+	standsAt?(pid: number, command: string, output: () => string): Promise<Standing | undefined>;
 	/** Where a run failed in the project's own code: the frame of its trace. */
 	errorPlace?(output: string): { path: string; line: number; name?: string } | undefined;
 	/** The exact edit for a failed run, when its message and the line it names leave one way to write it. `read` finds a file
@@ -250,6 +307,8 @@ export interface Language {
 		/** Whether the build shows that an import line names another class than the one the code uses. */
 		foreignImport?(output: string, statement: string): boolean;
 		/** The lines the errors touch, as the files are now, with `extra` lines by path. */
+		/** Compiles the project with changed texts, for engine/settle.ts. */
+		session?(root: string, sources: readonly string[], past?: SourcePast): Promise<CheckSession | undefined>;
 		excerpts(output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[];
 		/** The edit for an error that leaves one way to fix it, in one of `files`; undefined when there is a choice. */
 		repair?(hint: BuildHint, readText: ReadText, files: readonly string[]): FileRepair | undefined;
@@ -280,6 +339,8 @@ export interface Language {
 	};
 	/** The declarations in a source, one line each. */
 	outline?(lines: readonly string[]): string[];
+	/** How it writes declarations, for finding one that stands in a file twice. */
+	declares?: Declares;
 	/** The types a source declares, each with its own text. */
 	types?(text: string): Array<{ name: string; source: string; line: number; nested: boolean }>;
 	/** What a test file holds: its tests and helpers, on one line. */
@@ -303,12 +364,20 @@ export interface Language {
 		launches?(source: string, program: string): TestLaunch[];
 		/** The command that runs one failing test again and writes down what the program it starts was given and printed. */
 		record?(command: string, program: string, test: { cls: string; name: string }): Promise<{ command: string; read(): StartedProgram[] } | undefined>;
+		/** The line of the source that a line of a built test file comes from; undefined when it cannot be told. */
+		written?(root: string, path: string, line: number): { path: string; line: number } | undefined;
+		/** Runs a failing test again and follows it through the project's code. `command` is the one that was red. `patient`: with
+		 *  far more time, after a try that was lost. */
+		follow?(root: string, command: string, test: { path: string; name: string; line: number }, patient?: boolean): Promise<FollowPlan | undefined>;
+		/** A test file that writes down, to `out`, what its variables get from calls. */
+		watch?(source: string, path: string, out: string): Watched | undefined;
 		/** The helper that writes this input file of a test. */
 		writer?(source: string, test: string, file: string): InputWriter | undefined;
 		/** What the assertion on this line of a test asks for. */
 		assertion?(source: string, test: string, line: number): TestAssertion | undefined;
-		/** Where the tests of a production file go. */
-		fileFor(codePath: string): string | undefined;
+		/** Where the tests of a production file go. `tests` are the project's test files in this language: its own file for
+		 *  this code, or its own layout, comes before the language's usual one. */
+		fileFor(codePath: string, tests?: readonly string[]): string | undefined;
 	};
 	/** The method a plan shares between its tasks. */
 	shared?: {
@@ -320,8 +389,9 @@ export interface Language {
 		ignoredArguments?(source: string): string | undefined;
 		/** Runs a failing command again so that it stops where the program gave up. */
 		stopPlan?(command: string, text: string, output: string): Promise<StopPlan | undefined>;
-		/** Runs a command of the program again and records every line of the project's code that runs; `why` reads the record. */
-		tracePlan?(command: string): Promise<{ command: string; why(want: TraceWanted, files: ReadonlyArray<{ path: string; text: string }>): string | undefined } | undefined>;
+		/** Runs a command of the program again and records every line of the project's code that runs; `why` reads the record; `lost` and
+		 *  `patient` as in `tests.follow`. */
+		tracePlan?(command: string, patient?: boolean): Promise<{ command: string; lost?(): boolean; why(want: TraceWanted, files: ReadonlyArray<{ path: string; text: string }>): string | undefined } | undefined>;
 		/** What the stopped run said its variables held. */
 		readStop?(output: string): StopValues | undefined;
 		/** Where the empty value the run gave up on came from, when that is what stopped it. */

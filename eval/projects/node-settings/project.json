@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "typescript",
+ "stack": "node",
+ "tier": "advanced",
+ "task": "`loadSettings` takes a program's settings from a file's content only. Extend it.\n1. `loadSettings(schema, { file, env })`: a value comes from env, else from file, else from the setting's default. In env a setting has the name `APP_` and its key in upper case with `_` between the words: `maxRetries` is `APP_MAX_RETRIES`. Both file and env can be left out.\n2. Values in env are text and are converted by the setting's kind: a number must be finite and not blank, a boolean is true, false, 1 or 0 in any case. A value in file must already have the right type.\n3. A setting can have `required: true`. All problems are found before anything is thrown: a required setting without a value, a value that is wrong, and a key in file that the schema does not have. They are thrown as one `SettingsError` (an Error, exported from index.ts) with `problems: string[]`, one text for each problem that holds the setting's key. Settings come in the order of the schema, unknown keys after them.\n4. A setting can have `secret: true`. Its value never stands in a problem or in the error's message.\nKeep what the existing test checks, and add tests for the four points.\nDone means: `npm test` passes and the four points hold."
+}

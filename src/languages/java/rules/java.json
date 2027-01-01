@@ -1,10 +1,25 @@
 {
 	"$schema": "../../rules.schema.json",
 	"about": "The `java` command and the exceptions of the JDK.",
+	"changesInPlace": ["sort", "add", "addAll", "remove", "removeAll", "removeIf", "clear", "put", "putAll", "set", "replaceAll"],
+	"commonMethods": ["accept", "add", "addAll", "apply", "clear", "close", "compareTo", "contains", "containsKey", "count", "end", "entrySet", "equals", "filter", "find", "format", "get", "getKey", "getName", "getValue", "group", "hashCode", "indexOf", "isEmpty", "iterator", "join", "keySet", "length", "map", "matches", "max", "min", "name", "next", "of", "ordinal", "parse", "poll", "pop", "push", "put", "read", "remove", "replace", "run", "set", "size", "sort", "split", "start", "stream", "submit", "sum", "test", "toString", "total", "trim", "update", "value", "valueOf", "values", "write"],
 	"frame": {
 		"at": "(?m)^\\s*at\\s+(?:[\\w.-]+//?)?(?<name>[\\w$.]+\\.[\\w$<>]+)\\((?<path>[\\w$]+\\.java):(?<line>\\d+)\\)",
 		"skip": "^(?:java|javax|jdk|sun|org\\.apache|org\\.junit|org\\.springframework|com\\.sun)\\."
 	},
+	"alphabets": [
+		{
+			"when": "\\b(Character\\.(?:isLetterOrDigit|isLetter|isAlphabetic|isDigit))\\b",
+			"unless": "<=?\\s*(?:12[78]|0x7[fF]|'\\\\u007[fF]')|\\bASCII\\b",
+			"say": "`{1}` is true for every alphabet (`é`, `ß`, `٣`). For a to z and 0 to 9 only, compare with the ends: `(c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')`",
+			"example": "if (Character.isLetterOrDigit(c)) out.append(c);"
+		},
+		{
+			"when": "(\\\\\\\\[pP]\\{(?:Is)?(?:L|Ll|Lu|N|Nd|Alphabetic|Letter)\\})",
+			"say": "`{1}` is every alphabet's (`é`, `ß`, `٣`). For a to z and 0 to 9 only, write `[a-z0-9]`",
+			"example": "text.replaceAll(\"[^\\\\p{L}]\", \"-\")"
+		}
+	],
 	"command": [
 		{
 			"when": "Could not find or load main class (\\S+)",
@@ -800,6 +815,49 @@
 		{
 			"name": "Zip",
 			"say": "The file is no zip, and an .xlsx or .jar is one. The code opened a file of another kind, or one that was not written to its end."
+		}
+	],
+	"looks": [
+		{
+			"when": "release version \\d+ not supported|invalid (?:target|source) release: [\\d.]+|Unsupported class file major version \\d+|has been compiled by a more recent version of the Java Runtime",
+			"run": [
+				"/usr/libexec/java_home",
+				"-V"
+			],
+			"keep": "^\\s+\\d",
+			"say": "The JDKs on this machine:",
+			"example": "error: release version 99 not supported"
+		},
+		{
+			"when": "(?:FileNotFoundException|NoSuchFileException): (?<file>[^\\s:()]+)",
+			"run": [
+				"find",
+				".",
+				"-maxdepth",
+				"9",
+				"-type",
+				"f",
+				"-name",
+				"{file|base}",
+				"-not",
+				"-path",
+				"*/node_modules/*",
+				"-not",
+				"-path",
+				"*/.git/*",
+				"-not",
+				"-path",
+				"*/target/*",
+				"-not",
+				"-path",
+				"*/build/*",
+				"-not",
+				"-path",
+				"*/.venv/*"
+			],
+			"say": "Files called {file|base|code} in the project, from its top folder:",
+			"max": 6,
+			"example": "java.io.FileNotFoundException: repos.csv (No such file or directory)"
 		}
 	]
 }

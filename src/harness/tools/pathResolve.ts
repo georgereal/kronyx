@@ -128,5 +128,5 @@ export function resolveStepPaths<S extends { text: string; signal?: { tool: stri
 	return { steps: final, corrected };
 }
 
-const WRITE_SHAPED = /^(?:write_file|edit_file|replace_lines|file_editor|apply_patch|append_file|insert_lines)$/;
+const WRITE_SHAPED = /^(?:write_file|edit_file|replace_lines|undo_edit|file_editor|apply_patch|append_file|insert_lines)$/;
 const READ_SHAPED = /^(?:read_file|read_files|open_file|search_files|list_files|explore_codebase)$/;

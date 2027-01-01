@@ -6,12 +6,10 @@
  * nemotron adv-focus-r40 T64-T78: a test counted three lines and never said which, another handed a `.csv` file to a check
  * of an unknown extension. Both assertions said only "expected: <2> but was: <3>" and "expected: <true> but was: <false>".
  */
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { promisify } from "node:util";
+import { helperClasses } from "./helperClasses";
 import type { Tool } from "../engine/tools";
 import type { StartedProgram } from "../types";
 import { RULE_FILES } from "./rules";
@@ -61,22 +59,8 @@ public class KronyxRecord {
 }
 `;
 
-let built: Promise<string | undefined> | undefined;
-const agent = (): Promise<string | undefined> => (built ??= (async () => {
-	const dir = path.join(tmpdir(), `kronyx-java-record-${createHash("sha256").update(`${SOURCE}11`).digest("hex").slice(0, 12)}`);
-	const jar = path.join(dir, "record.jar");
-	if (existsSync(jar)) return jar;
-	try {
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(path.join(dir, "KronyxRecord.java"), SOURCE);
-		writeFileSync(path.join(dir, "manifest.txt"), "Premain-Class: KronyxRecord\n");
-		await promisify(execFile)("javac", ["-nowarn", "--release", "11", "-d", dir, "KronyxRecord.java"], { cwd: dir, timeout: 30_000 });
-		await promisify(execFile)("bash", ["-c", "jar cfm record.jar manifest.txt KronyxRecord*.class"], { cwd: dir, timeout: 30_000 });
-		return existsSync(jar) ? jar : undefined;
-	} catch {
-		return undefined;
-	}
-})());
+const agentIn = helperClasses("record", { "KronyxRecord.java": SOURCE, "manifest.txt": "Premain-Class: KronyxRecord\n" }, ["record.jar"], { args: ["--release", "11"], then: "jar cfm record.jar manifest.txt KronyxRecord*.class" });
+const agent = async (): Promise<string | undefined> => { const dir = await agentIn(); return dir && path.join(dir, "record.jar"); };
 
 const BUILD_TOOLS = [RULE_FILES.maven.tool, RULE_FILES.gradle.tool] as unknown as readonly Tool[];
 

@@ -7,6 +7,7 @@
  * Register a new scenario by adding one line; reuse the scenario's own check function so the in-run gate and
  * the post-run check can't disagree.
  */
+import { excelStream } from "./excelStream";
 import { PROJECTS, projectChecks } from "./projects";
 import { advancedCsvChecks, csvInputChecks } from "./scenarios";
 
@@ -19,6 +20,7 @@ export interface FunctionalCheck {
 export const FUNCTIONAL_CHECKS: Readonly<Record<string, (root: string) => FunctionalCheck[]>> = {
 	"threadestimator-csv-input": csvInputChecks,
 	"threadestimator-csv-advanced": advancedCsvChecks,
+	"threadestimator-excel-streaming": (root) => projectChecks(excelStream()!, root),
 	...Object.fromEntries(PROJECTS.map((p) => [p.id, (root: string) => projectChecks(p, root)])),
 };
 

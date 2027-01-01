@@ -162,7 +162,7 @@ export interface ErrorScore {
 	verdict: Verdict;
 }
 
-export interface HintEdit { file?: string; line: number; text: string }
+export interface HintEdit { file?: string; line: number; text: string; /** Added at that end of the line, whose own text stays. */ add?: "start" | "end" }
 
 /** The lines a hint spells out. "Change Row.java line 4 to `…`" names another file; a bare correction is the error's line. */
 export function hintEdits(fix: string, errorLine: number): HintEdit[] {
@@ -170,6 +170,9 @@ export function hintEdits(fix: string, errorLine: number): HintEdit[] {
 	for (const m of fix.matchAll(/(?:[Ll]ine (\d+) becomes|[Cc]hange (?:(\w+\.java) )?line (\d+) to|[Rr]eplace the line with:?) `([^`]+)`/g)) {
 		if (!m[4]!.endsWith("…")) out.push({ ...(m[2] ? { file: m[2] } : {}), line: Number(m[1] ?? m[3] ?? errorLine), text: m[4]! });
 	}
+	// A `try` around a method's body, put on the lines it stands between so that no line moves.
+	const put = /Put `(try \{)` below line (\d+) and `(\} catch [^`]+)` above line (\d+)/.exec(fix);
+	if (put) out.push({ line: Number(put[2]), text: put[1]!, add: "end" }, { line: Number(put[4]), text: put[3]!, add: "start" });
 	return out;
 }
 
@@ -194,7 +197,7 @@ export function scoreCorpus(cases: CorpusCase[], fixes: CorpusFix[], opts: { can
 			const h = hints.find((x) => (x.line === e.line || x.also?.includes(e.line)) && x.path.split("/").pop() === base);
 			const fix = usable.find((f) => f.caseId === c.id && f.error.line === e.line && f.error.message === e.message && f.error.path.split("/").pop() === base);
 			const edits = h ? hintEdits(h.fix, h.line) : [];
-			const own = edits.find((x) => !x.file && x.line === e.line)?.text;
+			const own = edits.find((x) => !x.file && !x.add && x.line === e.line)?.text;
 			const line = own ?? edits[0]?.text;
 			let verdict: Verdict = h ? (line ? "advice" : "advice") : "none";
 			if (own && fix && fix.after.length === 1 && fix.before.length === 1) verdict = norm(own) === norm(fix.after[0]!) ? "exact" : "different";

@@ -10,8 +10,8 @@ const specs: ToolSpec[] = [
 ];
 const tools: ToolPort = { specs: () => specs, execute: async () => ({ ok: true, output: "same content" }) };
 
-describe("stripping removes writes, never reads", () => {
-	it("after a non-read loop strips, the next turn still offers read_file and withholds write_file and lookup", async () => {
+describe("a repeated call takes no tool away", () => {
+	it("the next turn offers every tool", async () => {
 		const offered: string[][] = [];
 		let turn = 0;
 		const model: ModelPort = {
@@ -26,10 +26,8 @@ describe("stripping removes writes, never reads", () => {
 		const loop = new HarnessLoop({ runId: "r", log, model, tools });
 		await loop.run("look it up");
 		const verdicts = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e as { level: string }).level);
-		expect(verdicts).toContain("strip");
+		expect(verdicts).toContain("block");
 		const afterStrip = offered.at(-1) ?? [];
-		expect(afterStrip).toContain("read_file");
-		expect(afterStrip).not.toContain("write_file");
-		expect(afterStrip).not.toContain("lookup");
+		for (const name of ["read_file", "write_file", "lookup"]) expect(afterStrip).toContain(name);
 	});
 });

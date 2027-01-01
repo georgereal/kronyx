@@ -45,7 +45,7 @@ describe("implementation.caller-broken", () => {
 		const note = await noteOf(rules, { call: verify(), ok: false, output: JAVAC_BREAK });
 		expect(note?.text).toContain("src/main/java/com/app/Foo.java");
 		expect(note?.text).toContain("Main.java");
-		expect(note?.text).toContain("restore the original signature");
+		expect(note?.text).toContain("give the code its old form back");
 		expect(note?.text).toContain("public Foo(String path)");
 		expect(note?.text).toContain("public int read()");
 		expect(note?.text).not.toContain("   4|");

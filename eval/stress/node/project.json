@@ -1,0 +1,76 @@
+{
+	"language": "node",
+	"kind": "files",
+	"pieces": [
+		{
+			"file": "src/stock.js",
+			"ask": "In src/stock.js, export `low(items, limit)`: the names of the items with fewer than `limit` left, in alphabetical order. An item is `{ name, count }`.",
+			"checks": [
+				{
+					"run": "node code.mjs"
+				}
+			]
+		},
+		{
+			"file": "test/stock.test.js",
+			"ask": "In test/stock.test.js, test `low` with node:test: what is below the limit, that an item exactly at the limit is not low, and the order.",
+			"checks": [
+				{
+					"run": "node --test test/stock.test.js"
+				},
+				{
+					"run": "node --test test/stock.test.js",
+					"replace": "src/stock.js",
+					"with": "broken.txt",
+					"fails": true
+				}
+			]
+		},
+		{
+			"file": "src/report.js",
+			"ask": "In src/report.js, export `report(items, limit)`: `LOW (2): bolt, washer` with the number and the names from `low`, or `Nothing is low` when there are none.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/report.js').then(({report:r})=>console.log(r([{name:'nut',count:1},{name:'bolt',count:2}],3)+'|'+r([],3)))\"",
+					"expect": "LOW (2): bolt, nut|Nothing is low"
+				}
+			]
+		},
+		{
+			"file": "src/cli.js",
+			"ask": "In src/cli.js, a program: `node src/cli.js <file> --limit=N` prints the report for that stock file.",
+			"checks": [
+				{
+					"run": "node src/cli.js shelf.json --limit=5",
+					"expect": "LOW (2): bolt, washer"
+				},
+				{
+					"run": "node src/cli.js shelf.json --limit=1",
+					"expect": "Nothing is low"
+				},
+				{
+					"run": "node src/cli.js shelf.json",
+					"expect": "LOW (2): bolt, washer",
+					"from": 5
+				},
+				{
+					"run": "node src/cli.js shelf.json",
+					"replace": "limits.json",
+					"with": "other-limit.json",
+					"expect": "LOW (3): bolt, nut, washer",
+					"from": 5
+				}
+			]
+		},
+		{
+			"file": "limits.json",
+			"ask": "Add limits.json in the project folder with `{ \"limit\": 4 }`. Without --limit, the program takes the limit from it.",
+			"checks": [
+				{
+					"run": "node src/cli.js shelf.json",
+					"expect": "LOW (2): bolt, washer"
+				}
+			]
+		}
+	]
+}

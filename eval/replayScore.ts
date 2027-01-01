@@ -12,8 +12,8 @@
  *   npm run replay-score -- --results=<dir>       another folder, or one session.jsonl
  *
  * The rules (a case is one edit, request or requirement; ungraded cases are counted, never passed):
- *  - edits   today's edit tool refuses an edit that breaks the file or leaves a repeated block, and allows one that
- *            does neither. The file is the run's own text just before the edit. Java files only.
+ *  - edits   today's edit tool writes every edit it can place, leaves no repeated block, and says so when the file no longer
+ *            parses. The file is the run's own text just before the edit. Java files only.
  *  - voice   the request holds one instruction: Next. A note or a refused call beside it that also says what to do fails.
  *  - loops   when the same failure is back after 2 or more further builds, Next says something it did not say last time.
  *  - tools   every failed tool call (an edit refused, a write or a run that errored) reaches the next request with its
@@ -30,6 +30,7 @@
  * `voice` reads notes as they were recorded, through today's request builder. Whether Next names the real cause is
  * scored by cause-coverage, not here.
  */
+import { LEFT_BROKEN } from "../src/tools/settleEdit";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -55,7 +56,7 @@ export const RULES: readonly Rule[] = ["edits", "voice", "loops", "checks", "cal
 export interface Case { id: string; rule: Rule; pass: boolean; why: string; detail?: string }
 export interface Scored { cases: Case[]; ungraded: Record<string, number> }
 
-const WRITES = /^(?:write_file|edit_file|replace_lines|insert_lines|append_file)$/;
+const WRITES = /^(?:write_file|edit_file|replace_lines|undo_edit|insert_lines|append_file)$/;
 const EDIT_TOOLS = new Set(["edit_file", "replace_lines"]);
 const HELD = { maxFiles: 40, maxChars: 4_000_000, maxFileChars: 800_000, scope: "all" as const };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -180,16 +181,15 @@ export async function gradeEdits(attempts: readonly EditAttempt[], check: Syntax
 		const repeat = newRepeat(a.before, result);
 		const broke = of(result).count > of(a.before).count;
 		if (a.accepted) {
-			if (broke) return verdict(false, "allowed an edit that breaks the file", `line ${of(result).line}: ${of(result).error}\ntool said: ${clip(a.message, 300)}`);
+			if (broke) return a.message.includes(LEFT_BROKEN) ? verdict(true, "wrote an edit that breaks the file, and named the line") : verdict(false, "wrote an edit that breaks the file without saying so", `line ${of(result).line}: ${of(result).error}\ntool said: ${clip(a.message, 300)}`);
 			if (repeat) return verdict(false, "allowed an edit that leaves a repeated block", repeat);
 			return verdict(true, "allowed a sound edit");
 		}
-		if (broke || repeat) return verdict(true, "refused a harmful edit");
 		// Only blanks at the ends of lines differ: the tool puts the file's indentation back, and then nothing is left to change.
 		const bare = (t: string) => t.split("\n").map((l) => l.trim()).join("\n");
 		if (a.path.endsWith(".java") && bare(result) === bare(a.before)) return verdict(true, "refused: it changes nothing");
 		// The file may still be broken after it: refusing the way back is what traps a run in a broken file.
-		return verdict(false, of(result).count < of(a.before).count ? "refused an edit that repairs the file" : "refused a sound edit", `tool said: ${clip(a.message, 500)}`);
+		return verdict(false, of(result).count < of(a.before).count ? "refused an edit that repairs the file" : "refused an edit it could place", `tool said: ${clip(a.message, 500)}`);
 	});
 	return { cases, ungraded: {} };
 }

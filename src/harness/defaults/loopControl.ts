@@ -21,7 +21,7 @@ import type { CallRecord, LoopReason, LoopControlPolicy } from "../core/policies
 export type { CallRecord, LoopReason };
 
 /** Write-ish tools: a state change. The fingerprint prefix is "tool:". */
-const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch", "rename_symbol"];
+const WRITE_PREFIXES = ["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "undo_edit", "apply_patch", "rename_symbol"];
 
 /** Write detection over a fingerprint, shell-aware: `sed -i`/`>`/`cp` edits are
  * writes exactly like write-tool edits — re-running tests or re-reading the file

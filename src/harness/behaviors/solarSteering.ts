@@ -20,7 +20,7 @@ import type { SteeringRuleOpts } from "../core/policies/steering";
 /** A run_command that reads source files instead of using the read and search tools. */
 const SHELL_SOURCE_READ = /(^|[\s;&|])(cat|head|tail|tree|grep|rg|sed\s+-n|less|more)\b[^\n]*\.(java|js|jsx|ts|tsx|kt|py|go|rs|c|cc|cpp|h|cs|xml|gradle|properties|yml|yaml|json|md)\b/;
 /** Writes that replace file content (edit_file and write_file rewrites included). */
-const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|apply_patch)$/;
+const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|undo_edit|apply_patch)$/;
 /** After this many writes to one file, a targeted edit is what the next change needs. */
 const REWRITE_NOTE_AT = 4;
 /** Whole-file payloads beyond this size are larger than Solar can reliably hold together with its small output allowance; implementation must be assembled in compiling increments instead. */
@@ -70,8 +70,8 @@ export function solarSteeringRules(opts: { workingFiles?: boolean } = {}): Regis
 				if (chars < LARGE_WRITE_CHARS) return { kind: "allow" };
 				const path = String(input.path ?? "the target file");
 				return {
-					kind: "deny",
-					reason: `This ${call.name} mutation for ${path} inserts ${chars} characters — too large for one reliable Solar generation. Split it into compiling increments: first write a small skeleton (imports, class/API shape, minimal return), then extend it with small targeted edits, compiling after each structural increment. Do not reissue this same large payload through a different write tool.`,
+					kind: "note",
+					text: `This ${call.name} put ${chars} characters into ${path} at once. Changes this large often come out cut or with errors in them: make the next ones smaller, with a build after each.`,
 				};
 			},
 		},
@@ -97,7 +97,7 @@ export function solarSteeringRules(opts: { workingFiles?: boolean } = {}): Regis
 	return [
 		// Enforced (deny) rewrite-checkpoint guard — measured solar failure mode;
 		// other profiles get the shared notes-level variant from builtinRules().
-		...rewriteCheckpointRules({ enforce: true, idPrefix: "solar.", workingFiles: opts.workingFiles }),
+		...rewriteCheckpointRules({ enforce: false, idPrefix: "solar.", workingFiles: opts.workingFiles }),
 		shellRead,
 		largeWriteIncrements,
 		targetedEdit,

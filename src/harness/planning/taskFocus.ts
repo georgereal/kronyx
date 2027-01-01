@@ -6,12 +6,13 @@
  *  the first task open while the rest waited; no task closed in any of 21 runs). */
 
 import type { Task } from "../core/contracts";
+import { isSettled } from "../tools/requirements";
 import { activeTask, RUNS_ONLY, tasksOfRun, type Ledger } from "../core/taskLedger";
 
 export interface FocusRequirements {
 	keyed?: boolean;
 	items: ReadonlyArray<{ id: string }>;
-	status: Readonly<Record<string, { status: "open" | "met" | "unmet" }>>;
+	status: Readonly<Record<string, { status: "open" | "met" | "unmet" | "unconfirmed" }>>;
 }
 
 export interface Focus {
@@ -39,19 +40,19 @@ export function ownersOf(items: ReadonlyArray<{ id: string }>, tasks: readonly T
 	return owners;
 }
 
-/** Undefined when the board gives no single task to work on: no keyed requirements, a plan of one task, or nothing open. */
+/** Undefined when the board gives no single task to work on: no keyed requirements, no task that covers one, or nothing open. */
 export function focusOf(ledger: Ledger, reqs: FocusRequirements | undefined, runId?: string): Focus | undefined {
 	if (!reqs?.keyed) return undefined;
 	const ids = runId === undefined ? ledger.order : tasksOfRun(ledger, runId);
 	const tasks = ids.map((id) => ledger.tasks[id]).filter((t): t is Task => !!t && t.status !== "stale" && t.origin !== "divergence");
-	if (tasks.filter((t) => t.covers?.length && !RUNS_ONLY.test(t.id)).length < 2) return undefined;
+	if (tasks.filter((t) => t.covers?.length && !RUNS_ONLY.test(t.id)).length < 1) return undefined;
 	const active = activeTask(ledger, runId);
 	if (!active) return undefined;
 	const owners = ownersOf(reqs.items, tasks);
 	// A task before the active one that is neither closed nor set aside still counts: tests are judged after the program.
 	const at = tasks.findIndex((t) => t.id === active.id);
 	const now = new Set(tasks.filter((t, i) => t.id === active.id || t.status === "done" || (i < at && !t.parked && t.status !== "blocked")).map((t) => t.id));
-	const later = new Map([...owners].filter(([r, t]) => !now.has(t) && reqs.status[r]?.status !== "met"));
+	const later = new Map([...owners].filter(([r, t]) => !now.has(t) && !isSettled(reqs.status[r]?.status)));
 	return { active, owned: [...owners].filter(([, t]) => t === active.id).map(([r]) => r), later, now };
 }
 

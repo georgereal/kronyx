@@ -42,6 +42,23 @@ export interface ResearchProvider {
 	research(query: ResearchQuery): Promise<ResearchResult | undefined>;
 }
 
+/** Whether a text is about writing where the task reads, or the other way round. A search for reading large files found the
+ *  library's writing classes, and three turns went on them (nemotron excel-focus-r3). A task that says both, or neither, takes
+ *  either. */
+export function wrongDirection(task: string, facts: string): boolean {
+	const words = (s: string) => (s.match(/[A-Za-z]+/g) ?? []).flatMap((w) => w.split(/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/)).map((w) => w.toLowerCase());
+	const count = (s: string, of: RegExp) => words(s).filter((w) => of.test(w)).length;
+	const reads = /^(?:read|reads|reader|reading|pars(?:e|es|ed|er|ing)|load|loads|loading|import|imports|importing|deserializ\w+)$/;
+	const writes = /^(?:writ(?:e|es|er|ing|ten)|sav(?:e|es|ing)|export|exports|exporting|generat(?:e|es|ing)|serializ\w+)$/;
+	// `import` and `export` are also words of code.
+	const code = (s: string) => s.replace(/^\s*(?:import|export|from)\b.*$/gm, "");
+	const r = count(task, reads), w = count(task, writes);
+	const fr = count(code(facts), reads), fw = count(code(facts), writes);
+	if (r && !w) return fw >= 2 && fw > 2 * fr;
+	if (w && !r) return fr >= 2 && fr > 2 * fw;
+	return false;
+}
+
 const FACTS_CAP = 1800;
 const PAGE_CAP = 12_000;
 
@@ -108,7 +125,7 @@ export function createWebResearchProvider(opts: { allowHosts?: readonly string[]
 			// One answer: the best-ranked one is the signal, the runner-up was measured as noise, and injected
 			// text is re-paid on every later turn.
 			const se = await stackExchangeResearch(buildSearchTerms(query), query.avoid ?? [], 1, `${query.goal} ${query.subject}`).catch(() => "stack exchange failed");
-			if (typeof se !== "string" && se.facts) return { facts: se.facts.slice(0, FACTS_CAP * 2), source: "web", citations: se.citations };
+			if (typeof se !== "string" && se.facts && !wrongDirection(query.goal, se.facts)) return { facts: se.facts.slice(0, FACTS_CAP * 2), source: "web", citations: se.citations };
 			const deadline = Date.now() + maxMs;
 			const citations: string[] = [];
 			const sections: string[] = [];
@@ -136,7 +153,7 @@ export function createWebResearchProvider(opts: { allowHosts?: readonly string[]
 					// Same weighted relevance bar as Stack Exchange answers (measured 2026-12-16: a Salesforce
 					// blog on Apex formulas was injected for an Apache POI streaming question).
 					const rel = relevanceScore([query.subject, ...(query.searchTerms ?? [])].join(" "), `${hit.title} ${distilled}`, query.avoid ?? []);
-					if (distilled.trim().length < 60 || rel.score < rel.need) {
+					if (distilled.trim().length < 60 || rel.score < rel.need || wrongDirection(query.goal, `${hit.title} ${distilled}`)) {
 						failed.add(hit.url);
 						continue;
 					}

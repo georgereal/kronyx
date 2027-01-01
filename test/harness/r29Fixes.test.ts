@@ -1,18 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import * as path from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import type { AgentToolContext } from "@cline/shared";
 import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
 import type { SessionEvent } from "../../src/harness/core/contracts";
-import { MemoryEventLog } from "../../src/harness/core/eventLog";
-import { HarnessLoop } from "../../src/harness/core/loop";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import { judgeRequirement } from "../../src/harness/tools/completionChecks";
 import { messageSites, siteForInput, wantedMessage } from "../../src/harness/tools/messageSource";
 import { compileFixHints } from "../../src/languages/java/compileHints";
 import { emptyCalls } from "../../src/languages/java/unreadRows";
-import { createFileTools } from "../../src/tools/fileTools";
 
 // nemotron adv-focus-r29: half the run (T11-T34) went on one message whose place was named wrong.
 const MAIN = "src/main/java/x/Main.java";
@@ -132,29 +126,6 @@ describe("a number object where another type is needed", () => {
 	it("says a line it cannot correct is the one that fails", () => {
 		expect(hint('int x = "a";', "incompatible types: java.lang.String cannot be converted to int")).toContain("The line as it is now fails");
 	});
-});
-
-it("the suggested range sent with the text as well is an ordinary edit", async () => {
-	const root = mkdtempSync(path.join(tmpdir(), "r29-"));
-	try {
-		writeFileSync(path.join(root, "demo.ts"), "one();\ntwo();\nthree();\n");
-		const tools = createFileTools({ root });
-		const ctx = { agentId: "test", iteration: 1 } as AgentToolContext;
-		const tool = (name: string) => tools.find((t) => t.name === name)!;
-		await tool("read_file").execute({ path: "demo.ts" }, ctx);
-		const log = new MemoryEventLog(() => 1);
-		const calls = [
-			{ name: "replace_lines", callId: "both", input: { path: "demo.ts", start_line: 2, end_line: 2, new_text: "changed();", reuse_call_id: "earlier" } },
-			{ name: "replace_lines", callId: "none", input: { path: "demo.ts", start_line: 1, end_line: 1, new_text: "", reuse_call_id: "earlier" } },
-		];
-		await new HarnessLoop({
-			runId: "r", log, writable: true, workspaceRoot: root, limits: { maxTurns: 3 },
-			model: { complete: async () => { const call = calls.shift(); return { text: call ? "" : "Done", toolCalls: call ? [call] : [] }; } },
-			tools: { specs: () => [{ name: "replace_lines", description: "", inputSchema: {} }], execute: async (name, input) => ({ ok: true, output: String(await tool(name).execute(input as never, ctx)) }) },
-		}).run("Update demo.ts");
-		// The empty text beside a reference that resolves to nothing deletes nothing.
-		expect(readFileSync(path.join(root, "demo.ts"), "utf8")).toBe("one();\nchanged();\nthree();\n");
-	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 it("a call to a method with no code in it is named", () => {

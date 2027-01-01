@@ -46,19 +46,19 @@ describe("verify-before-reconstruction after a behavior failure (R7)", () => {
 		expect(read.kind).toBe("allow");
 	});
 
-	it("still refuses a full rerun of the same unfiltered command after a behavior failure", async () => {
+	it("runs a full rerun of the same unfiltered command after a behavior failure", async () => {
 		const { before, after } = gates();
 		await after.decide({ call: { callId: "w", name: "write_file", input: { path: "src/main/java/A.java", content: "class A {}" } }, ok: true, output: "Created", ledger, turn: 1 });
 		await after.decide({ call: shell("v", "mvn test"), ok: false, output: ASSERTION, ledger, turn: 2 });
 		const rerun = await before.decide({ call: shell("r", "mvn test"), ledger, turn: 3, outcomes: {} });
-		expect(rerun.kind).toBe("deny");
+		expect(rerun.kind).toBe("allow");
 	});
 
-	it("compile failures keep refusing a rerun of the same command", async () => {
+	it("a rerun after a compile failure runs too", async () => {
 		const { before, after } = gates();
 		await after.decide({ call: { callId: "w", name: "write_file", input: { path: "src/main/java/A.java", content: "class A {}" } }, ok: true, output: "Created", ledger, turn: 1 });
 		await after.decide({ call: shell("v", "mvn test -Dtest=ExcelReaderTest"), ok: false, output: COMPILE, ledger, turn: 2 });
 		const rerun = await before.decide({ call: shell("r", "mvn test -Dtest=ExcelReaderTest"), ledger, turn: 3, outcomes: {} });
-		expect(rerun.kind).toBe("deny");
+		expect(rerun.kind).toBe("allow");
 	});
 });

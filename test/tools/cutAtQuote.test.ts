@@ -25,12 +25,11 @@ describe("an old_text cut off at a quote", () => {
 		expect(t.file()).toBe(`class T {\n${/^\s*/.exec(LINE)![0]}boolean sortSize = (sort == null || sort.equals("size"));\n}\n`);
 	});
 
-	it("is refused when new_text goes on past the cut and is no complete line", async () => {
+	it("is applied when new_text goes on past the cut, and the result shows how the line now reads", async () => {
 		const t = edit(`class T {\n${LINE}\n}\n`, { edits: [{ old_text: "boolean sortSize = (sort == null || sort.equals(", new_text: 'boolean sortSize = (sort == null || sort.equals("size") || other(' }] });
 		const out = await t.run();
-		expect(out).toMatch(/stops partway through line 2, right before a `"`/);
-		expect(out).toMatch(/nothing was changed/);
-		expect(t.file()).toContain(LINE);
+		expect(out).toMatch(/old_text stopped at a quote inside line 2; the rest of that line, `"size"\);`, was kept after your new_text/);
+		expect(t.file()).toContain('|| other("size");');
 	});
 
 	it("applies when both texts stop at the quote, and shows the line as it now reads", async () => {

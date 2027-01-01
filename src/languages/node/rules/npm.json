@@ -36,6 +36,11 @@
 			"file": "package.json",
 			"has": "\"test\"\\s*:\\s*\"(?!(?:[^\"\\\\]|\\\\.)*no test specified)[^\"]"
 		},
+		"fetch": {
+			"failed": [
+				"(?m)^npm (?:ERR!|error) (?:code )?(?:ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ENETUNREACH|ERR_SOCKET_TIMEOUT)\\b(?:[\\s\\S]*?request to (?<what>https?://\\S+))?"
+			]
+		},
 		"commands": [
 			{
 				"executable": "npm",

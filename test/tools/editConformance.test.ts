@@ -47,10 +47,10 @@ describe("edit_file conformance", () => {
 	it("matches old_text whose only difference is Java escaping of backslashes", async () => {
 		const out = await run({
 			path: "src/ExcelReader.java",
-			edits: [{ old_text: 'String clean = text.replaceAll("[A-Za-z\\s]", "");', new_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", "");' }],
+			edits: [{ old_text: 'String clean = text.replaceAll("[A-Za-z\\s]", "");', new_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", " ");' }],
 		});
 		expect(out).toMatch(/applied 1 of 1/);
-		expect(read()).toContain('String clean = text.replaceAll("[A-Za-z\\\\s]", "");');
+		expect(read()).toContain('String clean = text.replaceAll("[A-Za-z\\\\s]", " ");');
 	});
 
 	// r28/r30: the first line of old_text came without its indentation; the file has it. Must match.
@@ -112,13 +112,13 @@ describe("edit_file reports a broken literal it just wrote", () => {
 	// r31 T12: the successful edit wrote a Java string with no closing quote; the echo did not say so.
 	// Refused since the r18 review: a cut-off new_text that leaves a balanced file with an open string is not written
 	// (nemotron adv-v10-plan-r18 T5 deleted half a line that way); the refusal names the edit and the fix.
-	it("refuses an edit that leaves a string literal open, naming the edit", async () => {
+	it("writes an edit that leaves a string literal open, naming the edit", async () => {
 		const out = await Promise.resolve(run({
 			path: "src/ExcelReader.java",
 			edits: [{ old_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", "");', new_text: 'String clean = text.replaceAll("[A-Za-z\\\\s]", "");\n        String csv = "githuburl,reponame,filesize\\n' }],
-		})).then(() => "applied", (e: Error) => e.message);
+		})).then(String, (e: Error) => e.message);
 		expect(out).toMatch(/string literal left open/);
 		expect(out).toMatch(/Edit 1's new_text ends/);
-		expect(out).toMatch(/replace_lines/);
+		expect(out).toMatch(/The edit is written, and .*undo_edit/);
 	});
 });

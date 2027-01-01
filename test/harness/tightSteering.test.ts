@@ -108,11 +108,11 @@ describe("integration.first", () => {
 		for (const p of ["src/a.java", "src/b.java", "src/c.java"]) await afterCall(after, "write_file", { path: p, content: "x" }, `Created ${p} (3 lines).`);
 	};
 
-	it("denies writes that deepen the orphan pile once 3 production files are created with no existing file modified", async () => {
+	it("notes writes that deepen the orphan pile once 3 production files are created with no existing file modified", async () => {
 		const { after, before } = rules();
 		await createThree(after);
-		expect(await beforeCall(before, "write_file", { path: "src/d.java", content: "x" })).toMatchObject({ kind: "deny" });
-		expect(await beforeCall(before, "write_file", { path: "src/a.java", content: "x" })).toMatchObject({ kind: "deny" });
+		expect(await beforeCall(before, "write_file", { path: "src/d.java", content: "x" })).toMatchObject({ kind: "note" });
+		expect(await beforeCall(before, "write_file", { path: "src/a.java", content: "x" })).toMatchObject({ kind: "note" });
 	});
 
 	it("allows edit-style tools, seen paths, tests and build files", async () => {
@@ -141,8 +141,8 @@ describe("integration.first", () => {
 		// Editing the orphan must not count as modifying existing code: the file is
 		// in `created`, so the str_replace neither disarms the gate nor helps escape it.
 		await afterCall(after, "file_editor", { command: "str_replace", path: "src/c.java" }, "Edited src/c.java");
-		expect(await beforeCall(before, "write_file", { path: "src/d.java", content: "x" })).toMatchObject({ kind: "deny" });
-		expect(await beforeCall(before, "write_file", { path: "src/c.java", content: "x" })).toMatchObject({ kind: "deny" });
+		expect(await beforeCall(before, "write_file", { path: "src/d.java", content: "x" })).toMatchObject({ kind: "note" });
+		expect(await beforeCall(before, "write_file", { path: "src/c.java", content: "x" })).toMatchObject({ kind: "note" });
 	});
 
 	it("stays off below 3 created files", async () => {
@@ -153,12 +153,12 @@ describe("integration.first", () => {
 });
 
 describe("write.binary-placeholder", () => {
-	it("denies binary fixture paths and allows text formats", async () => {
+	it("notes binary fixture paths and allows text formats", async () => {
 		const reg = new SteeringRegistry();
 		for (const r of builtinRules({ writable: true, runId: "r" })) reg.add(r.point, r.rule);
 		const ctx = (name: string, path: string) => ({ call: { callId: "c", name, input: { path, content: "x" } }, ledger: emptyLedger, outcomes: {} }) as never;
-		expect((await reg.run("beforeTool", ctx("write_file", "src/test/resources/pilot-small.xlsx"))).verdict).toMatchObject({ kind: "deny", rule: "write.binary-placeholder" });
-		expect((await reg.run("beforeTool", ctx("append_file", "out/report.pdf"))).verdict).toMatchObject({ kind: "deny", rule: "write.binary-placeholder" });
+		expect((await reg.run("beforeTool", ctx("write_file", "src/test/resources/pilot-small.xlsx"))).notes.map((n) => n.rule)).toContain("write.binary-placeholder");
+		expect((await reg.run("beforeTool", ctx("append_file", "out/report.pdf"))).notes.map((n) => n.rule)).toContain("write.binary-placeholder");
 		expect((await reg.run("beforeTool", ctx("write_file", "src/Main.java"))).verdict.kind).toBe("allow");
 		expect((await reg.run("beforeTool", ctx("write_file", "data.csv"))).verdict.kind).toBe("allow");
 	});

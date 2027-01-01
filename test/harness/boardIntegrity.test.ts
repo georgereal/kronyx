@@ -121,9 +121,10 @@ describe("board integrity — no vacuous green", () => {
 			acting(call("claim", "task_step_update", { taskId: "t1", stepId: "s2", status: "done", callIds: [] })),
 			finish(),
 		]);
-		const events = await run({ model, tools: tools(async () => (++runs === 2 ? { ok: false, output: "exit 1" } : { ok: true, output: "exit 0" })), writable: true });
+		const events = await run({ model, tools: tools(async () => (++runs === 3 ? { ok: false, output: "exit 1" } : { ok: true, output: "exit 0" })), writable: true });
 		const s2Done = events.flatMap((e) => e.type === "step.updated" && e.taskId === "t1" && e.stepId === "s2" && e.to === "done" ? [e.callIds] : []);
-		expect(s2Done).toEqual([]);
+		// Closed by the build that passed, and not again after the one that failed.
+		expect(s2Done).toEqual([["pass"]]);
 	});
 
 	it("a retroactive read step closes on reads made before the replan (step-replay: kimi code-multiply-r3)", async () => {

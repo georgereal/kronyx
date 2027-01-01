@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "java",
+ "stack": "maven",
+ "tier": "simple",
+ "task": "Add `static String slug(String title)` to `Titles`. It makes the part of a web address that stands for a title.\n1. Letters are written in lower case. Only the letters a to z and the digits 0 to 9 are kept; every run of other characters becomes one `-`.\n2. There is no `-` at the start or at the end. A title that is null, or has nothing to keep, gives an empty text.\nAdd JUnit tests for both points. `Titles.shorten` stays as it is.\nDone means: `mvn test` passes."
+}

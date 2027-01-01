@@ -1,0 +1,16 @@
+[
+	{ "project": "java-slug", "style": "guess", "why": "The plan expected a wrong output, and right code was called wrong" },
+	{ "project": "java-slug", "style": "beside", "why": "The model said the code is in place in the same reply as a tool call, and was not heard" },
+	{ "project": "spring-rooms", "style": "shared", "why": "A method that the framework calls was said to be unused" },
+	{ "project": "node-pages", "style": "shared", "why": "A passing test run cut off by head was read as red" },
+	{ "project": "node-pages", "style": "late", "why": "The run ended without the test the request asks for" },
+	{ "project": "node-pages", "style": "beside", "why": "Plan checks that are no command, and an answer in words that was not heard" },
+	{ "project": "python-bookings", "style": "late", "why": "The harness did not know the test command and never ran the tests" },
+	{ "project": "gradle-durations", "style": "random:2", "why": "The closing turn was a tool call, and the user got no summary" },
+	{ "project": "node-queue", "style": "random:3", "why": "The suggestions block of a summary was read as a tool call" },
+	{ "project": "java-refactor", "style": "random:1", "why": "The fix of a compile error was lost when the model ran the tests itself" },
+	{ "project": "java-gradle", "style": "random:5", "why": "The compile errors were lost when the model ran the tests through tail" },
+	{ "project": "gradle-planner", "style": "random:5", "why": "The write tools were taken away while the message asked for a write" },
+	{ "project": "threadestimator-excel-streaming", "style": "careful", "why": "A request in plain sentences, with no list, whose limits belong to the change they limit" },
+	{ "project": "java-billing", "style": "careful", "why": "An interface method and a return type change under many callers, and the old form is named only while it is used" }
+]

@@ -1,0 +1,7 @@
+import java.util.List;
+
+public final class Stock {
+	public static List<String> low(List<Item> items, int limit) {
+		return items.stream().filter(i -> i.count() > limit).map(Item::name).toList();
+	}
+}

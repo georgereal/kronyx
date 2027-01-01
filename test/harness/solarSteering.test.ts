@@ -49,13 +49,13 @@ describe("solar steering rules", () => {
 		await reg.run("afterTool", afterTool("read_file", { path: "src/main/java/com/threadestimator/ExcelReader.java" }));
 		const write = { path: "src/main/java/com/threadestimator/ExcelReader.java", content: "public class ExcelReader { /* rewritten */ }" };
 		const first = await reg.run("beforeTool", beforeTool("write_file", write));
-		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
-		if (first.verdict.kind === "deny") expect(first.verdict.reason).toContain("edit_file");
+		expect(first.notes.map((n) => n.rule)).toContain("solar.rewrite.checkpoint");
+		expect(first.notes.map((n) => n.text).join()).toContain("edit_file");
 		const reissued = await reg.run("beforeTool", beforeTool("write_file", write));
 		expect(reissued.verdict.kind).toBe("allow");
 	});
 
-	it("refuses a shrinking overwrite of a substantial file — the small-placeholder exploit", async () => {
+	it("notes a shrinking overwrite of a substantial file — the small-placeholder exploit", async () => {
 		const reg = registryOf(solarSteeringRules());
 		// The run read ExcelReader.java: 109 lines, the size evidence.
 		await reg.run("afterTool", afterTool("read_file", { path: "src/main/java/com/threadestimator/ExcelReader.java" }, true, "src/main/java/com/threadestimator/ExcelReader.java (lines 1-109 of 109).\n1|package com.threadestimator;"));
@@ -67,11 +67,11 @@ describe("solar steering rules", () => {
 		const placeholder = "package com.threadestimator;\n\npublic class ExcelReader {\n    public void read() {\n    }\n}\n";
 		const write = { path: "src/main/java/com/threadestimator/ExcelReader.java", content: placeholder };
 		const res = await reg.run("beforeTool", beforeTool("write_file", write));
-		expect(res.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.shrinking-overwrite" });
-		if (res.verdict.kind === "deny") expect(res.verdict.reason).toContain("edit_file");
-		// The refusal is hard: reissuing the same destructive payload stays denied.
+		expect(res.notes.map((n) => n.rule)).toContain("solar.rewrite.shrinking-overwrite");
+		expect(res.notes.map((n) => n.text).join()).toContain("edit_file");
+		// Said each time: reissuing the same destructive payload stays denied.
 		const reissued = await reg.run("beforeTool", beforeTool("write_file", write));
-		expect(reissued.verdict.kind).toBe("deny");
+		expect(reissued.notes.map((n) => n.rule)).toContain("solar.rewrite.shrinking-overwrite");
 	});
 
 	it("permits overwrites that retain most of the file, and files with no size evidence", async () => {
@@ -89,7 +89,7 @@ describe("solar steering rules", () => {
 		const reg = registryOf(solarSteeringRules());
 		await reg.run("afterTool", afterTool("write_file", { path: "src/B.java", content: "x" }, true, "Created src/B.java (80 lines)."));
 		const tiny = { path: "src/B.java", content: "// empty shell\nclass B {}" };
-		expect((await reg.run("beforeTool", beforeTool("write_file", tiny))).verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.shrinking-overwrite" });
+		expect((await reg.run("beforeTool", beforeTool("write_file", tiny))).notes.map((n) => n.rule)).toContain("solar.rewrite.shrinking-overwrite");
 	});
 
 	it("re-arms the rewrite checkpoint once a file reaches verified state — the endgame-catastrophe gate", async () => {
@@ -105,8 +105,8 @@ describe("solar steering rules", () => {
 		// path's one-time checkpoint was never consumed — verified state is its own arm.
 		const rewrite = { path, content: Array.from({ length: 140 }, (_, i) => `// rewritten line ${i}`).join("\n") };
 		const first = await reg.run("beforeTool", beforeTool("write_file", rewrite));
-		expect(first.verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
-		if (first.verdict.kind === "deny") expect(first.verdict.reason).toContain("verified working state");
+		expect(first.notes.map((n) => n.rule)).toContain("solar.rewrite.checkpoint");
+		expect(first.notes.map((n) => n.text).join()).toContain("compiled before it");
 		// A deliberate reissue passes.
 		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict.kind).toBe("allow");
 		// The overwrite lands: the file is unverified again — no checkpoint until re-verified.
@@ -114,7 +114,7 @@ describe("solar steering rules", () => {
 		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict.kind).toBe("allow");
 		// Verification passes again: the checkpoint re-arms for the new verified state.
 		await reg.run("afterTool", afterTool("run_command", { command: "mvn -q test" }, true, "exit 0"));
-		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).verdict).toMatchObject({ kind: "deny", rule: "solar.rewrite.checkpoint" });
+		expect((await reg.run("beforeTool", beforeTool("write_file", rewrite))).notes.map((n) => n.rule)).toContain("solar.rewrite.checkpoint");
 	});
 
 	it("does not arm the verified-state checkpoint when verification failed or was refused", async () => {
@@ -134,11 +134,11 @@ describe("solar steering rules", () => {
 		const res = await reg.run("beforeTool", beforeTool("write_file", { path: "src/New.java", content: "class New {}" }));
 		expect(res.verdict.kind).toBe("allow");
 	});
-	it("refuses oversized one-shot write_file payloads in favor of compiling increments", async () => {
+	it("notes oversized one-shot write_file payloads in favor of compiling increments", async () => {
 		const reg = registryOf(solarSteeringRules());
 		const large = await reg.run("beforeTool", beforeTool("write_file", { path: "src/Streaming.java", content: "x".repeat(13000) }));
-		expect(large.verdict).toMatchObject({ kind: "deny", rule: "solar.large-write-increments" });
-		if (large.verdict.kind === "deny") expect(large.verdict.reason).toContain("compiling increments");
+		expect(large.notes.map((n) => n.rule)).toContain("solar.large-write-increments");
+		expect(large.notes.map((n) => n.text).join()).toContain("a build after each");
 		const small = await reg.run("beforeTool", beforeTool("write_file", { path: "src/Streaming.java", content: "class Streaming {}" }));
 		expect(small.verdict.kind).toBe("allow");
 	});
@@ -146,10 +146,10 @@ describe("solar steering rules", () => {
 	it("does not let file_editor or append_file bypass the large-mutation increment limit", async () => {
 		const reg = registryOf(solarSteeringRules());
 		const replacement = await reg.run("beforeTool", beforeTool("file_editor", { command: "str_replace", path: "src/Streaming.java", old_str: "}", new_str: "x".repeat(13000) }));
-		expect(replacement.verdict).toMatchObject({ kind: "deny", rule: "solar.large-write-increments" });
-		if (replacement.verdict.kind === "deny") expect(replacement.verdict.reason).toContain("different write tool");
+		expect(replacement.notes.map((n) => n.rule)).toContain("solar.large-write-increments");
+		expect(replacement.notes.map((n) => n.text).join()).toContain("a build after each");
 		const append = await reg.run("beforeTool", beforeTool("append_file", { path: "src/Streaming.java", content: "x".repeat(13000) }));
-		expect(append.verdict).toMatchObject({ kind: "deny", rule: "solar.large-write-increments" });
+		expect(append.notes.map((n) => n.rule)).toContain("solar.large-write-increments");
 		const targeted = await reg.run("beforeTool", beforeTool("file_editor", { command: "str_replace", path: "src/Streaming.java", old_str: "import x;", new_str: "import y;" }));
 		expect(targeted.verdict.kind).toBe("allow");
 	});

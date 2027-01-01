@@ -16,8 +16,14 @@ export interface MessageRule {
 	near?: { of: number; words: readonly string[] };
 	/** The sentence, or cases of which the first that fits counts. When none fits, the next rule is tried. */
 	say?: string | readonly MessageCase[];
+	/** The group that names a type: where the project declares it is added to the sentence. */
+	type?: number;
 	/** What a sentence cannot work out: a function of the language's module, by name. */
 	use?: string;
+	/** What the whole output has to hold as well: a trace through the library this rule is about. */
+	seen?: string;
+	/** A warning that the output holds beside the failure: said after the failure's own sentence, not in its place. */
+	beside?: boolean;
 	/** A text this rule answers. Needed unless a recorded output does (test/languages/rules.test.ts). */
 	example?: string;
 }

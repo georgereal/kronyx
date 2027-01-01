@@ -63,6 +63,9 @@ export interface HarnessBehavior {
 	/** A first plan that is one task for many requirements, leaves one out or does not say what a dependency is for goes
 	 *  back once (planning/planRequest.ts). "off" takes it as sent: a replay's recorded plan cannot answer. Default on. */
 	planReview?: "off";
+	/** What the harness looks up by itself after a failed command (languages/looks.ts: commands that only read). "off" for
+	 *  replays, whose machine and files are not the recorded ones. Default on. */
+	looks?: "off";
 	/** The first plan as a task_replace call instead of plain text the harness turns into one (planning/planText.ts). For a
 	 *  model that writes nested JSON well, and to compare the two with plan-score. */
 	planForm?: "json";

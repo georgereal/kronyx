@@ -24,8 +24,8 @@ const SETS = Object.fromEntries(readdirSync(DIR).filter((f) => f.endsWith(".json
 const outputs = (set: string) => Object.entries(SETS[set]!.samples).map(([name, s]) => [name, s.output] as const);
 
 const LANGUAGES = {
-	python: { files: PYTHON, rules: PYTHON_RULES, failure: PYTHON.python.tool.reads.failure, sets: ["python", "unittest", "pytest"] },
-	node: { files: NODE, rules: NODE_RULES, failure: NODE.node.tool.reads.failure, sets: ["node", "npm", "node-test", "vitest", "jest"] },
+	python: { files: PYTHON, rules: PYTHON_RULES, failure: PYTHON.python.tool.reads.failure, sets: ["python", "unittest", "pytest", "pandas"] },
+	node: { files: NODE, rules: NODE_RULES, failure: NODE.node.tool.reads.failure, sets: ["node", "npm", "node-test", "vitest", "jest", "react"] },
 };
 /** A plain comparison of two values: the output says all there is to say. */
 const PLAIN = /^(?:python\/AssertionError|node\/assert(?:-deep)?|(?:unittest|pytest|node-test|vitest|jest)\/(?:equal|text|in|list|truth|deep|nested|called|contain|undef|message|class|param|two|match|error|rejects|ok|module-name|no-dir|exit|no-match|no-file|param-names|dict|true|none))$/;
@@ -106,6 +106,8 @@ describe.each(Object.entries(readers))("the results of %s", (set, id) => {
 		for (const [name, text] of outputs(set).filter(([n]) => set !== "gradle" || /^(?:equal|message|error|two|named|param|before)$/.test(n))) {
 			const run = readTests(reader, text);
 			if (!run) { if (!/^(?:no-|none|no$)/.test(name)) wrong.push(`${name}: not read`); continue; }
+			// The same without what a package manager prints above it, and without blanks around it.
+			for (const less of [text.trim(), text.replace(/^(?:\s*(?:> .*)?\n)+/, "").trim()]) if (readTests(reader, less)?.failures.length !== run.failures.length) wrong.push(`${name}: read otherwise without its banner`);
 			if (/no-|none|^ok$/.test(name)) continue;
 			if (!run.failures.length) wrong.push(`${name}: no failure`);
 			for (const f of run.failures) if (!f.message || (!f.line && !/import|syntax|collect|module|esm|names/.test(name))) wrong.push(`${name}: ${JSON.stringify(f)}`);

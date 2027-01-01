@@ -41,6 +41,8 @@ export interface RunControl {
 	arm?: "minimal";
 	autonomy: AutonomyTier;
 	autonomySource: AutonomySource;
+	/** How many files one reply is asked for, and what says so (behaviors/modelLevels.ts). Absent in older logs = 1. */
+	reply?: { files: number; source: "run" | "measured" | "default" };
 	/** requirementChecks (PLAN-026): "enforce" judges each requirement from the checks of the tasks that cover it
 	 *  and refuses a stop while one is not met; "off" leaves completion to the board. Absent in older logs = off. */
 	/** factsFirst (PLAN-026 phase 4): "on" reads the project before the first turn and puts the facts in the request in
@@ -169,6 +171,7 @@ export function parseRunControl(value: unknown, path = "control"): RunControl {
 		// The steering rule set the run used (rules/ruleSet.ts). Dropping it here left the field out of every recorded control event.
 		...(o.ruleSet === undefined ? {} : { ruleSet: parseRuleSetRef(o.ruleSet, `${path}.ruleSet`) }),
 		...(typeof o.behaviorProfile === "string" ? { behaviorProfile: o.behaviorProfile } : {}),
+		...(o.reply === undefined ? {} : { reply: { files: expectInteger(expectObject(o.reply, `${path}.reply`).files, `${path}.reply.files`, 1), source: expectOneOf(expectObject(o.reply, `${path}.reply`).source, ["run", "measured", "default"] as const, `${path}.reply.source`) } }),
 		autonomy: expectOneOf(o.autonomy, AUTONOMY_TIERS, `${path}.autonomy`),
 		autonomySource: expectOneOf(o.autonomySource, AUTONOMY_SOURCES, `${path}.autonomySource`),
 		planning: {

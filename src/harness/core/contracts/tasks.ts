@@ -36,6 +36,10 @@ export type CompletionCheck =
 			expect: string[];
 			/** Parallel to expect. Only harness-produced task events may persist these. */
 			sources?: LiteralSource[];
+			/** Harness-set only: the plan expects a failure exit that the request says nothing about. */
+			exitGuess?: true;
+			/** It gives the program arguments that only the plan knows of. */
+			argsGuess?: true;
 			exit?: "zero" | "nonzero";
 			exitCode?: number;
 			/** Harness-set only: any one of `expect` is enough. For "a clear error" the request leaves the wording open: the
@@ -91,7 +95,7 @@ export function parseCompletionCheck(value: unknown, path: string, durable = fal
 		...(exitCode === undefined ? {} : { exitCode }),
 		...(message ? { message: { has: expectStringArray(message.has, `${path}.message.has`), number: expectInteger(message.number, `${path}.message.number`), ...(message.count === true ? { count: true } : {}), ...(message.stderr === true ? { stderr: true } : {}) } } : {}),
 		...(stdout?.length ? { stdout } : {}),
-		...(sources ? { sources } : {}), ...(exit ? { exit } : {}), ...(o.any === true ? { any: true } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
+		...(sources ? { sources } : {}), ...(durable && o.exitGuess === true ? { exitGuess: true as const } : {}), ...(durable && o.argsGuess === true ? { argsGuess: true as const } : {}), ...(exit ? { exit } : {}), ...(o.any === true ? { any: true } : {}), ...(lines?.length ? { lines } : {}), ...(rows?.length ? { rows } : {}), ...(forReq ? { for: forReq } : {}) };
 }
 
 export interface Step {

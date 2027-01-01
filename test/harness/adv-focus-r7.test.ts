@@ -87,10 +87,10 @@ describe("in the loop", () => {
 		const command = 'java -cp "target/classes" x.Main a.csv';
 		expect((await run(["run_command", { command }])).ran[0]!.input).toEqual({ command });
 	});
-	it("tests the project had are not written over", async () => {
+	it("tests the project had that a write leaves out are named, with the two ways on", async () => {
 		const { ran, said } = await run(["write_file", { path: "src/test/java/x/ReaderTest.java", content: TESTS.replace("skips", "sorts") }]);
-		expect(ran).toEqual([]);
-		expect(said[0]).toMatch(/leaves out 1 of them \(skips\).*new file src\/test\/java\/x\/MainTest\.java/);
+		expect(ran).toHaveLength(1);
+		expect(said[0]).toMatch(/leaves out 1 of them \(skips\).*undo_edit.*new file src\/test\/java\/x\/MainTest\.java/);
 	});
 	it("a rewrite that keeps them goes through", async () => {
 		expect((await run(["write_file", { path: "src/test/java/x/ReaderTest.java", content: `${TESTS}// more\n` }])).ran).toHaveLength(1);

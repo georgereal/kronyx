@@ -4,6 +4,7 @@
  * out is a short list of lines that ran, each with the values it had: facts of this run, not a reading of the source.
  */
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
+import { hidesError, hidingBlock, renderHidden } from "../engine/hidden";
 import type { RunTrace, TraceStep } from "./runTrace";
 
 export interface Wanted { /** Every line the run should print, in order. */ lines: readonly string[]; /** Nothing else may be printed. */ exact?: boolean; /** Parts of lines the run did print as it should: a line with one of them is not followed. */ fine?: readonly string[]; exit?: "zero" | "nonzero"; exitCode?: number; /** The text of the run's input files; undefined when not all of it is known. */ data?: string }
@@ -693,8 +694,34 @@ function emptied(run: Run): string | undefined {
 	return undefined;
 }
 
-/** What the run did to get this output wrong, or undefined when the record does not show it. */
+/** The errors this run caught and said nothing about, when lines it should print are missing. */
+function hiddenIn(raw: RunTrace, want: Wanted, sources: readonly SourceText[]): string | undefined {
+	const printed = new Set([...linesOf(raw.out), ...linesOf(raw.err)]);
+	if (!raw.caught?.length || !want.lines.map(norm).some((w) => w && !printed.has(w))) return undefined;
+	const textOf = (p: string) => sources.find((s) => s.path === p)?.text;
+	return renderHidden(raw.caught.flatMap((c) => {
+		const path = sources.find((s) => s.path === c.f || s.path.endsWith(`/${c.f}`))?.path;
+		const block = path && hidingBlock(textOf(path)!, [c.l]);
+		return block && hidesError(block, c.error) ? [{ path, from: block.from, to: block.to, error: plain(c.error) }] : [];
+	}), textOf);
+}
+
+/** What the run did to get this output wrong, or undefined when the record does not show it. An error it hid comes first:
+ *  the lines after the one that failed never ran, whatever else the record shows. */
 export function whyWrong(raw: RunTrace, want: Wanted, sources: readonly SourceText[]): string | undefined {
+	const hidden = hiddenIn(raw, want, sources);
+	const why = explain(raw, want, sources);
+	return hidden ? `The harness ran it again. ${hidden}${why ? `\n${why}` : ""}` : why;
+}
+
+/** A trace shows what the run did, not what is wrong with it: of the 12 wrong answers of the fault score each followed the
+ *  right value through the right lines and then called one of them "the line to change". Only a cause worked out keeps that. */
+export const seenOnly = (tail: string): string => (tail.startsWith("The cause:") ? tail : tail
+	.replace(/the first wrong one shows the line to change, or the method that line calls\./i, (m) => `${m[0]}he first wrong one shows where to look: that line or the method it calls. If it is wrong from the first line here on, it was made before these lines.`)
+	.replace(/(: |, )that is the line to change(?=[.,])/g, "$1look there first")
+	.replace(/ is the line to change(?=[.,])/g, " is the one to look at first"));
+
+function explain(raw: RunTrace, want: Wanted, sources: readonly SourceText[]): string | undefined {
 	const run = new Run(raw, sources);
 	const unread = argsUnread(run);
 	if (unread) return unread;
@@ -715,7 +742,7 @@ export function whyWrong(raw: RunTrace, want: Wanted, sources: readonly SourceTe
 		const out = [...names].flatMap((n) => [...run.files.values()].flatMap((s) => s.code.flatMap((c, k) => (new RegExp(`\\bfinal\\b.*\\b${n}\\s*=(?!=)`).test(c) ? [`  ${s.name} line ${k + 1}: \`${clip(s.statement(k + 1), 200)}\``] : []))));
 		return out.length ? `\nConstants in these lines:\n${out.slice(0, 3).join("\n")}` : "";
 	};
-	const list = (head: string, at: readonly number[], tail = "Compare each value with what it should be: the first wrong one shows the line to change, or the method that line calls.") => (at.length ? `The harness ran it again and followed ${head}:\n${render(run, at)}${constants(at)}\n${tail}` : undefined);
+	const list = (head: string, at: readonly number[], tail = "Compare each value with what it should be: the first wrong one shows the line to change, or the method that line calls.") => (at.length ? `The harness ran it again and followed ${head}:\n${render(run, at)}${constants(at)}\n${seenOnly(tail)}` : undefined);
 	const stepAt = (file: string, line: number) => { const own = run.stopsAt(file, line); return own.length ? own : run.stopsAt(file, run.files.get(file)?.first(line) ?? line); };
 
 	if (crash) {
@@ -753,7 +780,7 @@ export function whyWrong(raw: RunTrace, want: Wanted, sources: readonly SourceTe
 			const c = s.conditions(i + 1);
 			const last = (ns: readonly number[]) => ns.flatMap((n) => stepAt(s.name, n).slice(-1));
 			const head = `${s.name} line ${i + 1} (\`${clip(s.lines[i]!.trim(), 100)}\`) is what changes \`${name}\`, and it never ran.`;
-			const tests = (at: number[]) => (at.length ? `${head} The tests in front of it, the last time they were made, and what they went by:\n${render(run, origin(at.slice(0, 4)).slice(0, 6))}\nThe one that turned it away is the line to change.` : undefined);
+			const tests = (at: number[]) => (at.length ? `${head} The tests in front of it, the last time they were made, and what they went by:\n${render(run, origin(at.slice(0, 4)).slice(0, 6))}\n${seenOnly("The one that turned it away is the line to change.")}` : undefined);
 			const around = tests(last(c.around));
 			if (around) return around;
 			const loop = c.loops[0];
@@ -777,7 +804,7 @@ export function whyWrong(raw: RunTrace, want: Wanted, sources: readonly SourceTe
 			}
 		}
 		const values = new Set(t.steps.flatMap((s) => [s.v[name], s.v[`.${name}`]].filter((v) => v !== undefined)));
-		if (values.size > 1) return "Compare each value with what it should be: the first wrong one shows the line to change, or the method that line calls.";
+		if (values.size > 1) return seenOnly("Compare each value with what it should be: the first wrong one shows the line to change, or the method that line calls.");
 		const idle = notRun(name, new Set());
 		return idle ?? `Nothing in this run ever changed \`${name}\`${declared(run, name)}: change it at the place where what it stands for happens.`;
 	};

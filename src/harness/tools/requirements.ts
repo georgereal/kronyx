@@ -16,8 +16,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { isVerificationCommand, verificationExitCanBeMasked } from "./verification";
 import { checkKey, rankCheck } from "./progress";
-import { runsTests } from "./requirementCheck";
+import { asksForTests, runsTests } from "./requirementCheck";
 import { buildErrors } from "../../languages";
+import { proseRequirements } from "./proseRequest";
 import { inSkippedDir, skipsDir } from "../../tools/buildDirs";
 
 export interface Requirement {
@@ -39,13 +40,18 @@ export interface ProtectedFile {
 	textHash?: string;
 }
 
-export type RequirementStatus = "open" | "met" | "unmet";
+/** `unconfirmed`: the run goes on, and nothing but the model's silence speaks for it. The user is told (every unfinished
+ *  solution of eval/walk-unfinished.json used to close as met on "the change is made and the tests pass"). */
+export type RequirementStatus = "open" | "met" | "unmet" | "unconfirmed";
+/** Nothing more is asked of the model for it. Not the same as met: what is shown to a reader asks for the status itself. */
+export const isSettled = (s: string | undefined): boolean => s === "met" || s === "unconfirmed";
 
 const ITEM = /^\s*(?:\d+[.)]|[-*•])\s+(.*)$/;
-const DONE = /\bDone means:\s*([\s\S]*)$/i;
+const DONE = /(?:\bDone means:|(?<=^|[.!?]\s|\n)(?:(?:It|This) is )?done (?:means|when)\b:?)\s*([\s\S]*)$/i;
 
 /** Requirements from the request text: the numbered or bulleted items after "Requirements:" (or the
- *  first such list), plus the "Done means:" clause. Empty when the request has no list. */
+ *  first such list), else what its sentences ask for (proseRequest.ts), plus the "Done means:" clause. Empty when it asks
+ *  for no change: a question, a word of agreement, a request to run something. */
 export function extractRequirements(text: string): Requirement[] {
 	const done = DONE.exec(text);
 	const body = done ? text.slice(0, done.index) : text;
@@ -53,8 +59,22 @@ export function extractRequirements(text: string): Requirement[] {
 	const listText = start ? body.slice(start.index + start[0].length) : body;
 	const items: string[] = [];
 	let current: string | undefined;
-	for (const raw of listText.split(/\n/)) {
+	const lines = listText.split(/\n/);
+	const lastItem = lines.reduce((at, l, i) => (ITEM.test(l) ? i : at), -1);
+	// What the request says after its list ("Add tests in the project's style.") is no part of the last item. A wrapped item
+	// goes on in the middle of a sentence, or indented (nemotron tiers-r1 java-slug: the tests were a clause of the last item).
+	const after: string[] = [];
+	const firstItem = lines.findIndex((l) => ITEM.test(l));
+	// Before its list, or where it has none, a request can ask for tests just as well ("Find the cause and fix it. Add a test.").
+	const before = start ? [body.slice(0, start.index)] : firstItem < 0 ? [body] : lines.slice(0, firstItem);
+	for (const [i, raw] of lines.entries()) {
 		const m = ITEM.exec(raw);
+		if (!m && i > lastItem && lastItem >= 0 && raw.trim() && (current === undefined || (/^[A-Z`]/.test(raw) && /[.!?)`]$/.test(current)))) {
+			if (current !== undefined) items.push(current);
+			current = undefined;
+			after.push(raw.trim());
+			continue;
+		}
 		if (m) {
 			if (current !== undefined) items.push(current);
 			current = m[1]!.trim();
@@ -66,13 +86,24 @@ export function extractRequirements(text: string): Requirement[] {
 		}
 	}
 	if (current !== undefined) items.push(current);
+	const plain = lastItem < 0;
+	if (plain) items.splice(0, items.length, ...proseRequirements(body, (t) => namedChecks(t).length > 0));
+	if (!plain && (items.length || done) && !items.some(asksForTests)) {
+		const asked = [...before, ...after].join(" ").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-Z`])/).filter(asksForTests);
+		if (asked.length) items.push(asked.join(" "));
+	}
 	const out: Requirement[] = items.filter(Boolean).map((t, i) => ({ id: `r${i + 1}`, text: t, checks: namedChecks(t), protects: protectedNames(t) }));
 	if (done && done[1]!.trim()) {
 		const t = done[1]!.trim().replace(/\s+/g, " ");
 		out.push({ id: "done", text: t, checks: namedChecks(t), protects: protectedNames(t) });
 	}
-	return out.length >= 2 || done ? out : [];
+	if (out.length >= 2 || done || plain) return out;
+	// A list of one point says no more than its sentences do, so it is read as they are.
+	return extractRequirements(text.split("\n").map((l) => { const m = ITEM.exec(l); return m ? l.slice(l.indexOf(m[1]!)) : l; }).join("\n"));
 }
+
+/** Whether the request has no list: its requirements are the harness's reading of plain sentences. */
+export const isPlainRequest = (text: string): boolean => !text.split("\n").some((l) => ITEM.test(l));
 
 const PLAIN_CHECK = /(?:\.\/)?\b(?:mvnw?|gradlew?|npm|yarn|pnpm|bun|pytest|go|cargo|dotnet|make|tsc)\b(?:\s+(?:-[\w.=:-]+|run|clean|[\w:-]+))*?\s*\b(?:compile|test|build|verify|check|install|package|tsc|vet)\b|\bpytest\b|\btsc\b/g;
 
@@ -247,6 +278,10 @@ export function provesFail(run: CheckRun): boolean {
 	return !run.ok && !(run.masked ?? verificationExitCanBeMasked(run.command, run.output));
 }
 
+/** The latest run that says whether the tests pass, else the latest one: a run cut off by `head` or hidden by a filter takes
+ *  nothing back that an earlier run on the same code showed. */
+export const latestTelling = (runs: readonly CheckRun[]): CheckRun | undefined => runs.filter((r) => provesPass(r) || provesFail(r)).at(-1) ?? runs.at(-1);
+
 /** Whether `run` covers the named check: a named test command needs a test run with the same (or no)
  *  filter; a named compile is covered by any compile or test run. */
 export function runCovers(named: string, run: CheckRun): boolean {
@@ -267,7 +302,7 @@ export function checksStatus(named: readonly string[], runs: readonly CheckRun[]
 	const failing: string[] = [];
 	for (const n of named) {
 		const after = runs.filter((r) => r.seq > lastEditSeq && runCovers(n, r));
-		const latest = after.at(-1);
+		const latest = latestTelling(after);
 		if (latest && provesPass(latest)) continue;
 		// Tests that ran and failed ran on compiled code: a named compile passed in that run, whatever the tests say.
 		if (latest && !runsTests(n) && isVerificationCommand(n) && runsTests(latest.command) && /Tests run: [1-9]/.test(latest.output) && !buildErrors(latest.output).length) continue;

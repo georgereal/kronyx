@@ -16,7 +16,7 @@ import type { SessionEvent } from "../core/contracts/events";
 import { isVerificationCommand } from "../tools/verification";
 
 /** Tools that change file content: a turn with one of these is not waiting. */
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "file_editor", "append_file", "insert_lines", "replace_function", "str_replace"]);
+const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "undo_edit", "file_editor", "append_file", "insert_lines", "replace_function", "str_replace"]);
 
 /** A call target repeated this many times in one no-write streak is stuck. */
 export const STUCK_REPEATS = 3;

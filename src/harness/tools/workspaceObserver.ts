@@ -40,7 +40,12 @@ export function parsePorcelainZ(out: string): string[] {
 	return paths;
 }
 
+/** The paths git has never had (`??`, or added in this work). */
+const newIn = (out: string): string[] => out.split("\0").flatMap((e) => (/^(\?\?|A.) /.test(e) ? [e.slice(3)] : []));
+
 export function createFsWorkspaceObserver(root: string): WorkspaceObserver {
+	let listed: Set<string> | undefined;
+	let fresh = new Set<string>();
 	const cache = new Map<string, { mtimeMs: number; size: number; hash: string; text?: string }>();
 	return {
 		async observe(paths, maxContentChars) {
@@ -78,9 +83,13 @@ export function createFsWorkspaceObserver(root: string): WorkspaceObserver {
 		dirty: () =>
 			new Promise<string[]>((resolve) => {
 				execFile("git", ["status", "--porcelain=v1", "-z", "-uall"], { cwd: root, timeout: 5_000, maxBuffer: 4_000_000 }, (err, stdout) => {
-					resolve(err ? [] : parsePorcelainZ(stdout));
+					const paths = err ? [] : parsePorcelainZ(stdout);
+					listed = err ? undefined : new Set(paths);
+					fresh = new Set(err ? [] : newIn(stdout));
+					resolve(paths);
 				});
 			}),
+		isNew: (p) => (listed?.has(p) ? fresh.has(p) : undefined),
 	};
 }
 
@@ -167,5 +176,6 @@ export function withEditorSignals(base: WorkspaceObserver, editor: EditorSignals
 			const vcs = (await base.dirty?.().catch(() => [] as string[])) ?? [];
 			return [...new Set([...vcs, ...(editor.drainChanged?.() ?? [])])];
 		},
+		...(base.isNew ? { isNew: (p: string) => base.isNew!(p) } : {}),
 	};
 }

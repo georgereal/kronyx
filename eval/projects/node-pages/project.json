@@ -1,0 +1,7 @@
+{
+ "kind": "bugfix",
+ "language": "javascript",
+ "stack": "node",
+ "tier": "simple",
+ "task": "`paginate` loses the end of a list. With 21 items in pages of 10 it says there are 2 pages, so nobody ever gets to see the last item. There should be 3, and page 2 should name 3 as the `next` one.\nFind the cause and fix it. Lists that fill their pages exactly, and empty lists, give the same as today. Add a test.\nDone means: `npm test` passes."
+}

@@ -44,7 +44,7 @@ type Finished = { callId: string; name: string; ok: boolean; output: string };
 const REFUSED = /^(Refused by|Blocked:|Refused:)/;
 const PLANNER_SYSTEM = "You are the planner inside the Kronyx harness.";
 const NO_RECORDING = "[step-replay: no recorded execution for this call — the recording refused it or never made it, so its real output is unknown]";
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "replace_lines"]);
+const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "apply_patch", "replace_lines", "undo_edit"]);
 /** Board tools, log_slice and ask_user are the harness's own — it offers them itself. */
 const HARNESS_OWNED = /^(task_\w+|log_slice|ask_user)$/;
 /** Notes from IDE-only ports whose answers the log does not record (symbol.probe keeps counts, not
@@ -296,7 +296,7 @@ export async function replayRun(all: readonly Ev[], opts: ReplayOptions = {}): P
 	const withRecordedStart = <B extends { control?: { planning: { factsFirst?: "on" | "off" } } }>(b: B): B =>
 		b.control ? { ...b, control: { ...b.control, planning: { ...b.control.planning, factsFirst: recordedFacts ? "on" : "off" } } } : b;
 	// The recorded plan answered another request and cannot be sent again: it goes on the board, as it did then.
-	const behaviorFor = () => withRecordedStart({ planReview: "off" as const, ...resolveBehaviorProfile({
+	const behaviorFor = () => withRecordedStart({ planReview: "off" as const, looks: "off" as const, ...resolveBehaviorProfile({
 		providerId: manifest?.providerId ?? "replay",
 		modelId: manifest?.modelId ?? "replay",
 		...(manifest?.contextWindow ? { contextWindow: manifest.contextWindow.tokens, contextWindowSource: manifest.contextWindow.source === "catalog" ? "catalog" : "settings" } : {}),

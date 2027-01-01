@@ -1,0 +1,56 @@
+{
+	"language": "python",
+	"kind": "tasks",
+	"pieces": [
+		{
+			"file": "names.py",
+			"ask": "`initials(\"Ada Lovelace\")` gives `al`. Initials should be capital letters: `AL`.",
+			"checks": [
+				{
+					"run": "python3 -c \"import names as m; print(m.initials('ada lovelace'), m.initials('Alan Mathison Turing'))\"",
+					"expect": "AL AMT"
+				}
+			]
+		},
+		{
+			"file": "cart.py",
+			"ask": "The cart total is too low: the last item is never counted.",
+			"checks": [
+				{
+					"run": "python3 -c \"import cart as m; print(m.total([{'price':5,'count':2},{'price':7,'count':3}]), m.total([{'price':4,'count':1}]), m.total([]))\"",
+					"expect": "31 4 0"
+				}
+			]
+		},
+		{
+			"file": "clock.py",
+			"ask": "65 minutes shows as `1:5`. It should be `1:05`.",
+			"checks": [
+				{
+					"run": "python3 -c \"import clock as m; print(m.clock(65), m.clock(130), m.clock(60))\"",
+					"expect": "1:05 2:10 1:00"
+				}
+			]
+		},
+		{
+			"file": "temperature.py",
+			"ask": "We need the way back too: add `to_fahrenheit(celsius)` next to `to_celsius`.",
+			"checks": [
+				{
+					"run": "python3 -c \"import temperature as m; print(round(m.to_fahrenheit(100)), round(m.to_fahrenheit(-40)), round(m.to_celsius(212)))\"",
+					"expect": "212 -40 100"
+				}
+			]
+		},
+		{
+			"file": "greeting.py",
+			"ask": "The greeting should read `Hello, Ada!` and no longer `Hi, Ada`. With an empty name it is just `Hello!`.",
+			"checks": [
+				{
+					"run": "python3 -c \"import greeting as m; print(m.greeting('Ada')+'|'+m.greeting(''))\"",
+					"expect": "Hello, Ada!|Hello!"
+				}
+			]
+		}
+	]
+}

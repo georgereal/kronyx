@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelPort, ModelRequest, ModelResponse, ToolCall, ToolPort, ToolResult, ToolSpec, VerifierPort } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
-import { HarnessLoop, type HarnessDeps, type HarnessLimits } from "../../src/harness/core/loop";
+import { DEFAULT_LIMITS, HarnessLoop, type HarnessDeps, type HarnessLimits } from "../../src/harness/core/loop";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { classifyRunError } from "../../src/agent/errorKind";
 import { shouldStall } from "../../src/ui/evalStall";
@@ -211,16 +211,13 @@ describe("inputTokenCeiling", () => {
 		expect((note as { text?: string }).text).toContain("the budget for this model");
 	});
 
-	it("keeps the old auto-extension behavior when no ceiling is set", async () => {
-		const { loop, log } = harness({
-			script: [...turns(3, 100), finish()],
-			limits: { maxInputTokens: 200 },
-		});
-		const outcome = await loop.run("do work");
-		expect(outcome.status).toBe("completed");
-		const events = await log.read();
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "context.budget")).toBe(true);
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "budget.ceiling")).toBe(false);
+	it("a sub-run's own limit stops it the same way, and no ceiling means no limit", async () => {
+		const limited = harness({ script: [...turns(3, 100), finish()], limits: { maxInputTokens: 200 } });
+		expect(await limited.loop.run("do work")).toMatchObject({ status: "paused" });
+		expect(DEFAULT_LIMITS.maxInputTokens).toBeUndefined();
+		const free = harness({ script: [...turns(3, 100), finish()] });
+		expect(await free.loop.run("do work")).toMatchObject({ status: "completed" });
+		expect((await free.log.read()).some((e) => e.type === "budget.warning")).toBe(false);
 	});
 });
 

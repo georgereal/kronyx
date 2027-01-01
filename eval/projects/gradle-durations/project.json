@@ -1,0 +1,7 @@
+{
+ "kind": "bugfix",
+ "language": "java",
+ "stack": "gradle",
+ "tier": "simple",
+ "task": "`Durations.format` writes some times wrong: exactly one hour is printed as `60m 0s`, and exactly one minute as `60s`. They should be `1h 0m 0s` and `1m 0s`.\nFind the cause and fix it. All other times stay as they are printed today. Add a JUnit test for both.\nDone means: `./gradlew test` passes."
+}

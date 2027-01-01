@@ -43,24 +43,32 @@ describe("replace_lines", () => {
 		expect(disk("f.txt")).toBe("one\nfive\n");
 	});
 
-	it("writes nothing for a file the model was never shown, and the returned lines make the retry valid", async () => {
-		const refused = await fail("replace_lines", { path: "f.txt", start_line: 2, end_line: 2, new_text: "X" });
-		expect(refused).toMatch(/Nothing was written: you have not been shown f.txt yet/);
-		expect(refused).toContain("2| two");
-		expect(disk("f.txt")).toBe(FIVE);
+	it("takes the numbers as they are in a file the model was never shown", async () => {
 		await run("replace_lines", { path: "f.txt", start_line: 2, end_line: 2, new_text: "X" });
 		expect(disk("f.txt")).toBe("one\nX\nthree\nfour\nfive\n");
 	});
 
-	it("writes nothing when the file changed on disk since the model's view", async () => {
-		await run("read_file", { path: "f.txt" });
-		writeFileSync(path.join(root, "f.txt"), "zero\none\ntwo\nthree\nfour\nfive\n");
-		const refused = await fail("replace_lines", { path: "f.txt", start_line: 2, end_line: 2, new_text: "X" });
-		expect(refused).toMatch(/f.txt changed since you were last shown it/);
-		expect(disk("f.txt")).toBe("zero\none\ntwo\nthree\nfour\nfive\n");
+	it("a range past the end of the file ends with the file", async () => {
+		expect(await run("replace_lines", { path: "f.txt", start_line: 4, end_line: 9, new_text: "X" })).toContain("The file has 5 lines, so everything from line 4 to its end was replaced");
+		expect(disk("f.txt")).toBe("one\ntwo\nthree\nX\n");
 	});
 
-	it("after an edit, keeps the numbers of lines above the change and refuses lines below it", async () => {
+	it("finds the lines when the file changed on disk since the model's view", async () => {
+		await run("read_file", { path: "f.txt" });
+		writeFileSync(path.join(root, "f.txt"), "zero\none\ntwo\nthree\nfour\nfive\n");
+		expect(await run("replace_lines", { path: "f.txt", start_line: 2, end_line: 2, new_text: "X" })).toContain("the ones you numbered 2-2 are now 3-3");
+		expect(disk("f.txt")).toBe("zero\none\nX\nthree\nfour\nfive\n");
+	});
+
+	it("writes nothing when the lines themselves changed since: there is no place left that is meant", async () => {
+		await run("read_file", { path: "f.txt" });
+		writeFileSync(path.join(root, "f.txt"), "one\nother\nthree\nfour\nfive\n");
+		const refused = await fail("replace_lines", { path: "f.txt", start_line: 2, end_line: 2, new_text: "X" });
+		expect(refused).toContain("themselves changed since you were last shown them");
+		expect(refused).toContain("2| other");
+	});
+
+	it("after an edit, a line above the change keeps its number, and one below it is found where it is now", async () => {
 		const big = Array.from({ length: 600 }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
 		writeFileSync(path.join(root, "big.txt"), big);
 		await run("read_file", { path: "big.txt", start_line: 1, end_line: 600 });
@@ -68,9 +76,11 @@ describe("replace_lines", () => {
 		await run("replace_lines", { path: "big.txt", start_line: 300, end_line: 300, new_text: "a\nb\nc" });
 		await run("replace_lines", { path: "big.txt", start_line: 10, end_line: 10, new_text: "TEN" });
 		expect(disk("big.txt").split("\n")[9]).toBe("TEN");
-		const refused = await fail("replace_lines", { path: "big.txt", start_line: 500, end_line: 500, new_text: "X" });
-		expect(refused).toMatch(/lines 500-500 of big.txt were not in what you were shown since its last change/);
-		expect(refused).toContain("500| line 498");
+		expect(await run("replace_lines", { path: "big.txt", start_line: 500, end_line: 500, new_text: "X" })).toContain("are now 502-502");
+		expect(disk("big.txt").split("\n").slice(500, 503)).toEqual(["line 499", "X", "line 501"]);
+		// The model that moved the number itself means the line it names.
+		await run("replace_lines", { path: "big.txt", start_line: 552, end_line: 552, new_text: "the line 550" });
+		expect(disk("big.txt").split("\n")[551]).toBe("the line 550");
 	});
 
 	it("knows every line of a file the model wrote itself", async () => {
@@ -89,7 +99,7 @@ describe("replace_lines", () => {
 
 	it("rejects ranges past the end or reversed", async () => {
 		await run("read_file", { path: "f.txt" });
-		expect(await fail("replace_lines", { path: "f.txt", start_line: 4, end_line: 9, new_text: "X" })).toMatch(/has 5 lines; end_line 9 is past the end/);
+		expect(await fail("replace_lines", { path: "f.txt", start_line: 6, end_line: 9, new_text: "X" })).toMatch(/has 5 lines; start_line 6 is past the end/);
 		expect(await fail("replace_lines", { path: "f.txt", start_line: 3, end_line: 2, new_text: "X" })).toMatch(/1 <= start_line <= end_line/);
 	});
 });

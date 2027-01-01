@@ -70,7 +70,7 @@ export const emptyLedger = (relaxed = false): Ledger => ({ order: [], tasks: {},
  * contained, so a fabricated signal path would just stall the step.
  */
 /** Write-ish tools are interchangeable as step evidence — an edit is an edit. */
-export const WRITE_ISH = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
+export const WRITE_ISH = new Set(["write_file", "edit_file", "undo_edit", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
 
 /** Read-shaped investigation tools are interchangeable as step evidence: the
  * planner picks a tool name, but the evidence is the investigating itself —
@@ -94,6 +94,8 @@ const dispatchedName = (call: { name: string; input?: unknown }): string => {
 };
 
 export const signalHits = (signal: { tool: string; path?: string }, call: { name: string; input?: unknown }): boolean => {
+	// Taking an edit back is no step's work.
+	if (call.name === "undo_edit") return false;
 	if (!signal.path && READ_ISH.has(signal.tool) && RESEARCH_ISH.has(dispatchedName(call))) return true;
 	// A read_files batch satisfies read_file signals for any file it covered.
 	// Write-ish signals hit any write-ish tool — whether the model uses write_file,
@@ -228,6 +230,7 @@ export const isTestWritingStep = (stepText: string): boolean => /\b(?:add|update
 
 export const plausibleSignalHits = (signal: { tool: string; path?: string }, stepText: string, call: { name: string; input?: unknown }): boolean => {
 	const input = (call.input ?? {}) as { path?: string; command?: string; files?: { path?: string }[]; file_glob?: string; pattern?: string };
+	if (call.name === "undo_edit") return false;
 	if (WRITE_ISH.has(signal.tool) && call.name === "file_editor" && (input.command === "view" || input.command === "symbols")) return false;
 	if (WRITE_ISH.has(signal.tool) && isTestWritingStep(stepText)) {
 		// Any test-file write serves a test-writing step, whichever file the model chose.
@@ -694,6 +697,15 @@ export function mavenProseWords(command: string): string[] {
 	return out;
 }
 
+/** Where a command stops being one and goes on as a sentence: `mvn test passes, XSSFWorkbook, …` was run as given and
+ *  could never pass (excel-focus-r1). Quoted text is an argument, whatever it says. */
+export function sentenceFrom(command: string): number {
+	const bare = command.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (q) => "_".repeat(q.length));
+	if (/^\s*[A-Z][a-z]+\s+[a-z]/.test(bare)) return 0;
+	const at = /\s(?:pass|passes|passed|passing|succeeds?|succeeded|green|works|should|must|without)(?=[\s,.;:]|$)|(?<=[A-Za-z]),\s/.exec(bare);
+	return at ? at.index : -1;
+}
+
 export function acceptanceProblem(command: string): string | undefined {
 	let stripped = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").trim();
 	// `bash -lc 'echo ok'` is the same constant-output lie with a shell wrapper;
@@ -707,6 +719,8 @@ export function acceptanceProblem(command: string): string | undefined {
 	if (new Set(["echo", "printf", "true", "exit"]).has(first)) {
 		return `acceptance command never verifies anything — "${first}" produces constant output. Use the real build/test command (e.g. mvn test, npm test): its exit code IS the check, no grep or echo needed.`;
 	}
+	const sentence = sentenceFrom(stripped);
+	if (sentence >= 0) return `acceptance command goes on as a sentence ("${stripped.slice(sentence).replace(/^[\s,]+/, "").slice(0, 80)}") — the shell would run its words as arguments. The command alone is the check: its exit code decides.`;
 	const prose = mavenProseWords(stripped);
 	if (prose.length) {
 		return `acceptance command has words that are not Maven goals ("${prose.join('", "')}") — Maven would fail on them. The command alone is the check: its exit code decides.`;
@@ -737,6 +751,8 @@ export function acceptanceProblem(command: string): string | undefined {
  */
 export function repairAcceptanceCommand(command: string): string | undefined {
 	if (!acceptanceProblem(command)) return command;
+	const sentence = sentenceFrom(command);
+	if (sentence >= 0) return sentence ? repairAcceptanceCommand(command.slice(0, sentence).replace(/\s(-q|--quiet)\b/g, "").trim()) : undefined;
 	const segments = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").split(/&&|;/).map((s) => s.split("|")[0]!.trim()).filter(Boolean);
 	const build = [...segments].reverse().find((s) => isVerificationCommand(s) && !/^!/.test(s));
 	if (!build) return undefined;

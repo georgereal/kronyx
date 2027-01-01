@@ -31,7 +31,7 @@ const MAIN = "src/main/java/x/Main.java";
 const body = (...parts: string[]) => `package x;\npublic class Main {\n  public static void main(String[] args) { }\n${parts.map((p) => `  // ${p}\n`).join("")}}\n`;
 
 /** Each turn's file text, or a read. BROKEN in any file fails the build; ROWS, SORT and TOP make that part work. */
-type Turn = { write: string; path?: string } | { cmd: string } | "read" | "replan" | "done";
+type Turn = "ask" | { write: string; path?: string } | { cmd: string } | "read" | "replan" | "done";
 
 const TEST = "src/test/java/x/MainTest.java";
 const TESTS = (...parts: string[]) => `package x;\nclass MainTest {\n  @Test void sorts() { }\n${parts.map((p) => `  // ${p}\n`).join("")}}\n`;
@@ -55,6 +55,7 @@ async function go(turns: Turn[], maxTurns = 40, withTests = false, shared = PLAN
 			const t = turns.shift();
 			if (!t) return { text: "Done.", toolCalls: [], usage };
 			if (t === "replan") return { text: "", toolCalls: [{ callId: `c${n}`, name: "task_replace", input: { ...PLAN, tasks: PLAN.tasks.slice(0, 1) } }], usage };
+			if (t === "ask") return { text: "", toolCalls: [{ callId: `c${n}`, name: "ask_user", input: { questions: [{ question: "Which way?" }] } }], usage };
 			if (t === "done") return { text: "", toolCalls: [{ callId: `c${n}`, name: "task_update", input: { id: "t1", status: "done" } }], usage };
 			if (typeof t === "object" && "cmd" in t) return { text: "", toolCalls: [{ callId: `c${n}`, name: "run_command", input: { command: t.cmd } }], usage };
 			return { text: "", toolCalls: [t === "read" ? { callId: `c${n}`, name: "read_file", input: { path: "repos.csv", startLine: n } } : { callId: `c${n}`, name: "write_file", input: { path: t.path ?? MAIN, content: t.write } }], usage };
@@ -64,7 +65,7 @@ async function go(turns: Turn[], maxTurns = 40, withTests = false, shared = PLAN
 		specs: () => ["write_file", "read_file", "run_command"].map((name) => ({ name, description: "", inputSchema: {} })),
 		async execute(name, raw) {
 			const input = raw as { path?: string; content?: string };
-			if (name !== "write_file") return { ok: true, output: `lines ${n}` };
+			if (name !== "write_file") return { ok: true, output: name === "run_command" ? "rows printed" : `lines ${n}` };
 			const fresh = !existsSync(path.join(root, input.path!));
 			mkdirSync(path.dirname(path.join(root, input.path!)), { recursive: true });
 			writeFileSync(path.join(root, input.path!), input.content!);
@@ -93,7 +94,7 @@ async function go(turns: Turn[], maxTurns = 40, withTests = false, shared = PLAN
 	};
 	const log = new MemoryEventLog(() => 1);
 	const behavior = { ...defaultBehavior(), control: resolveRunControl({ providerId: "test", modelId: "scripted", autonomy: "l1-scaffolded", autonomySource: "run" }) };
-	const loop = new HarnessLoop({ runId: "r", log, model, tools, verifier, postEditCheck, workspaceRoot: root, writable: true, behavior, limits: { maxTurns } } as never);
+	const loop = new HarnessLoop({ runId: "r", log, model, tools, verifier, postEditCheck, workspaceRoot: root, writable: true, behavior, limits: { maxTurns }, ...(turns.includes("ask") ? { answerQuestion: async () => "No user is available. Use your best judgment." } : {}) } as never);
 	let outcome = await loop.run(withTests ? request.replace("Done means", "4. Add JUnit tests for the sort.\nDone means") : request, undefined, undefined as never);
 	if (reply) outcome = await loop.resume(reply);
 	const events = await log.read();
@@ -188,7 +189,7 @@ describe("one task at a time, in the loop", () => {
 		expect(r.moves.slice(0, 3)).toEqual(["t1 done", "t2 done", "t3 done"]);
 		expect(harnessWrites(r.events)).toEqual([]);
 		expect(r.last(7)).toMatch(/t2 \[work on this one now\]/);
-		expect(r.last(7)).toMatch(/Next: Main\.java line 4 still fails the build after 5 tries/);
+		expect(r.last(7)).toMatch(/Next: the edits so far have not made Main\.java compile\. Write the file again with write_file in a simpler form[\s\S]*Main\.java line 4: ';' expected/);
 		expect(r.outcome.status).toBe("completed");
 	});
 	it("a new file that broke the build stays too", async () => {
@@ -293,7 +294,7 @@ describe("the method the plan's later tasks build on", () => {
 		const r = await goShared([{ write: code("", "", "ROWS") }, { write: code(READ, "", "ROWS") }, { write: code(READ, "print(readRows(args[0]));", "ROWS") }, { write: code(READ, "print(readRows(args[0]));", "ROWS", "SORT", "TOP") }]);
 		expect(looks(r.events)).toEqual(["missing", "unused", "ok"]);
 		expect(r.last(1)).toMatch(/Next: t1.*get their data from `List<Row> readRows\(String path\)`, from your plan: write that method now/);
-		expect(r.last(2)).toMatch(/Next: t1 prints what it should\. The tasks after it build on `List<Row> readRows\(String path\)` from your plan, and no method like it is there yet\. Write it/);
+		expect(r.last(2)).toMatch(/Next: t1 does what it should\. The tasks after it build on `List<Row> readRows\(String path\)` from your plan, and no method like it is there yet\. Write it/);
 		expect(r.last(3)).toMatch(/`readRows` \(Main\.java line 4\) is there, but the program does not call it\. Keep it/);
 		expect(r.last(4)).toMatch(/t2 \[work on this one now\]/);
 		expect(r.moves.slice(0, 3)).toEqual(["t1 done", "t2 done", "t3 done"]);
@@ -322,20 +323,20 @@ describe("the method the plan's later tasks build on", () => {
 
 describe("the tool list stays as it is (nemotron adv-focus-r32: it changed on 12 of 47 turns)", () => {
 	const RUN = "java -cp target/classes x.Main repos.csv --sort=size";
-	it("runs of the program do not take commands away, and the same run on the same code is answered with its result", async () => {
+	it("runs of the program do not take commands away, and the same run on the same code runs, and says its result is the same", async () => {
 		const r = await go([{ write: body("ROWS") }, { cmd: `${RUN} 2>&1` }, { cmd: RUN }, { cmd: `${RUN} --top=1` }, { write: body("ROWS", "SORT") }, { cmd: RUN }, { write: body("ROWS", "SORT", "TOP") }]);
 		const names = r.requests.slice(1, 8).map((q) => (q.tools ?? []).map((t) => t.name).join());
 		expect(new Set(names).size).toBe(1);
 		expect(names[0]).toContain("run_command");
 		const said = r.events.flatMap((e) => (e.type === "tool.finished" && e.name === "run_command" ? [e.output] : []));
 		expect(said).toHaveLength(4);
-		expect(said[1]).toMatch(/^Not re-run: this is the result of your identical earlier call, unchanged/);
+		expect(said[1]).toMatch(/^It ran again, with the same result as before: nothing has changed since your identical earlier call/);
 		// A program that exits 0 has not "passed": its check decides that.
 		expect(said[1]!.split("\n")[0]).toMatch(/it ran and exited 0, which says nothing about whether its output is right/);
 		expect(said[1]).toContain(said[0]!.split("\n").at(-1));
 		// Other arguments, and the same ones after an edit, run.
-		expect(said[2]).not.toContain("Not re-run");
-		expect(said[3]).not.toContain("Not re-run");
+		expect(said[2]).not.toContain("same result");
+		expect(said[3]).not.toContain("same result");
 		expect(r.last(5)).not.toContain("commands are off");
 	});
 });
@@ -363,6 +364,14 @@ describe("the board belongs to the harness while the plan stands", () => {
 	});
 });
 
+describe("an answer nobody gave", () => {
+	it("does not open the plan again (nemotron excel-focus-r1: a second plan after the eval's standing answer)", async () => {
+		const r = await go([{ write: body("ROWS") }, "ask", "read", { write: body("ROWS", "SORT") }]);
+		expect(r.events.filter((e) => e.type === "user.input").map((e) => (e as { auto?: boolean }).auto ?? false)).toEqual([false, true]);
+		for (const q of r.requests.slice(1, 5)) expect((q.tools ?? []).map((t) => t.name)).not.toContain("task_replace");
+	});
+});
+
 describe("the focus", () => {
 	const t = (id: string, o: Partial<Task> = {}): Task => ({ id, title: id, acceptance: { kind: "none" }, dependsOn: [], status: "pending", steps: [{ id: "s1", text: "x", status: "pending", callIds: [] }], evidence: [], runId: "r", ...o });
 	const ledger = (...tasks: Task[]): Ledger => ({ order: tasks.map((x) => x.id), tasks: Object.fromEntries(tasks.map((x) => [x.id, x])), verified: [] });
@@ -372,10 +381,13 @@ describe("the focus", () => {
 		const own = ownersOf(reqs.items, [t("t1", { covers: ["r1", "r2"] }), t("t2", { covers: ["r2"] }), t("example", { covers: ["r1", "done"] })]);
 		expect([...own]).toEqual([["r1", "t1"], ["r2", "t2"]]);
 	});
-	it("what a later task owns is later; a plan of one task has no focus", () => {
+	it("what a later task owns is later; a plan of one task is driven the same way", () => {
 		const f = focusOf(ledger(t("t1", { covers: ["r1"], status: "in_progress" }), t("t2", { covers: ["r2"] })), reqs, "r")!;
 		expect([...f.later]).toEqual([["r2", "t2"]]);
-		expect(focusOf(ledger(t("t1", { covers: ["r1", "r2"] })), reqs, "r")).toBeUndefined();
+		expect(focusOf(ledger(t("t1", { covers: ["r1", "r2"], status: "in_progress" })), reqs, "r")).toMatchObject({ active: { id: "t1" }, owned: ["r1", "r2"], later: new Map() });
+		// Code first, and a task of its own for the one requirement (nemotron tiers-r6 node-pages).
+		expect(focusOf(ledger(t("t1", { covers: [], status: "in_progress" }), t("t2", { covers: ["r1"], dependsOn: ["t1"] })), reqs, "r")!.active.id).toBe("t1");
+		expect(focusOf(ledger(t("t1", { covers: [], status: "in_progress" })), reqs, "r")).toBeUndefined();
 	});
 	it("a task set aside does not hold up its dependents, and comes back last", () => {
 		let l = ledger(t("t1", { status: "in_progress" }), t("t2", { dependsOn: ["t1"] }));

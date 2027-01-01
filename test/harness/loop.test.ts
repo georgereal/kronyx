@@ -196,7 +196,7 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		expect(scripted.remaining()).toBe(0);
 	});
 
-	it("at its input allowance a run extends silently — no ask, no compaction; warns once at 80%", async () => {
+	it("warns once at 80% of its input limit, and asks at the limit without compacting", async () => {
 		const { loop, log } = harness({
 			limits: { maxInputTokens: 1000 },
 			script: [
@@ -206,10 +206,10 @@ describe("HarnessLoop: budgets and terminal states", () => {
 			],
 			tools: fakeTools([{ name: "noop", description: "", inputSchema: {} }]),
 		});
-		expect(await loop.run("x")).toMatchObject({ status: "completed" });
+		expect(await loop.run("x")).toMatchObject({ status: "paused" });
 		const events = await log.read();
-		expect(events.filter((e) => e.type === "budget.warning")).toHaveLength(1);
-		expect(events.some((e) => e.type === "steer.note" && e.rule === "context.budget")).toBe(true);
+		expect(events.filter((e) => e.type === "budget.warning")).toMatchObject([{ used: 850, limit: 1000 }]);
+		expect(events.some((e) => e.type === "steer.note" && e.rule === "budget.ceiling")).toBe(true);
 		expect(events.filter((e) => e.type === "context.recap").every((e) => e.type === "context.recap" && e.text.includes("Closeout of prior run"))).toBe(true);
 	});
 
@@ -223,7 +223,7 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		});
 		expect(await loop.run("a")).toMatchObject({ status: "completed" });
 		expect(await loop.run("b")).toMatchObject({ status: "completed" });
-		expect((await log.read()).some((e) => e.type === "steer.note" && e.rule === "context.budget")).toBe(false);
+		expect((await log.read()).some((e) => e.type === "steer.note" && e.rule === "budget.ceiling")).toBe(false);
 	});
 
 	it("a tool call written as text is not treated as the answer — the model is asked again and the real call runs", async () => {
@@ -283,7 +283,7 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		expect(events.some((e) => e.type === "steer.note" && e.rule === "evidence.negative")).toBe(false);
 	});
 
-	it("enforce level: investigation is refused at streak 5, a real action re-enables it", async () => {
+	it("investigation after five empty searches is still answered, with a note", async () => {
 		const { defaultBehavior } = await import("../../src/harness/core/behavior");
 		const searchSpec: ToolSpec = { name: "search_files", description: "", inputSchema: {} };
 		const scripted = scriptedModel([
@@ -292,9 +292,7 @@ describe("HarnessLoop: budgets and terminal states", () => {
 			acting(call("s3", "search_files", { q: "3" })),
 			acting(call("s4", "search_files", { q: "4" })),
 			acting(call("s5", "search_files", { q: "5" })),
-			// streak now 5 — this further search must be REFUSED
 			acting(call("s6", "search_files", { q: "6" })),
-			// the escape valve: a real write — investigation re-enables
 			acting(call("w1", "noop", {})),
 			acting(call("s7", "search_files", { q: "7" })),
 			finish("done"),
@@ -308,14 +306,8 @@ describe("HarnessLoop: budgets and terminal states", () => {
 		await loop.run("x");
 		const events = await log.read();
 		const s6 = events.find((e) => e.type === "tool.finished" && e.callId === "s6");
-		expect(s6?.type === "tool.finished" && s6.ok).toBe(false);
-		expect(s6?.type === "tool.finished" && s6.output).toContain("investigation is suspended");
-		expect(s6?.type === "tool.finished" && s6.output).toContain("ask_user");
-		// after the write (escape valve), s7 runs — not refused
-		const s7 = events.find((e) => e.type === "tool.finished" && e.callId === "s7");
-		expect(s7?.type === "tool.finished" && s7.output).not.toContain("investigation is suspended");
-		// and the re-enable note fires
-		expect(events.some((e) => e.type === "steer.note" && e.text.includes("Investigation re-enabled"))).toBe(true);
+		expect(s6?.type === "tool.finished" && s6.ok).toBe(true);
+		expect(events.some((e) => e.type === "steer.note" && e.rule.startsWith("evidence"))).toBe(true);
 	});
 
 	it("notes level (default): streak 5+ does NOT refuse investigation", async () => {
@@ -938,7 +930,7 @@ describe("HarnessLoop: steering integration (M4)", () => {
 describe("HarnessLoop: loop controller (M5)", () => {
 	const loopCfg = { repeatThreshold: 3, resultThreshold: 10, alternationThreshold: 3, window: 10 };
 
-	it("escalates warn, block, strip on repeated identical calls, then finishes once tools are stripped", async () => {
+	it("repeated identical calls all run, each with a note, and no tool is taken away", async () => {
 		const calls = [1, 2, 3, 4, 5].map((i) => call(`r${i}`, "noop", { path: "a" }));
 		const { loop, log, scripted } = harness({
 			verifier: passingVerifier,
@@ -950,9 +942,10 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		expect(outcome.status).toBe("completed");
 		expect(scripted.remaining()).toBe(0);
 		const levels = (await log.read()).filter((e) => e.type === "loop.verdict").map((e) => (e.type === "loop.verdict" ? e.level : ""));
-		expect(levels).toEqual(["warn", "block", "strip"]);
-		const blocked = loop.projection.messages.find((m) => m.kind === "tool" && m.callId === "r4");
-		expect(((blocked as { output?: string } | undefined)?.output ?? "")).toMatch(/^Not re-run|^Blocked/);
+		expect(levels).toEqual(["warn", "block", "block"]);
+		const again = loop.projection.messages.find((m) => m.kind === "tool" && m.callId === "r4");
+		expect(((again as { output?: string } | undefined)?.output ?? "")).not.toMatch(/^Not re-run|^Blocked/);
+		expect((await log.read()).filter((e) => e.type === "steer.note" && e.rule === "loop.warn").length).toBeGreaterThan(1);
 	});
 
 	it("flag-drift does not escape repeat detection — grep -r foo and grep foo -r are the same attempt", async () => {
@@ -1000,9 +993,9 @@ describe("HarnessLoop: loop controller (M5)", () => {
 		const events = await log.read();
 		const reads = events.filter((e) => e.type === "tool.finished" && e.name === "read_file");
 		expect(reads.length).toBe(7);
-		// The first two reads execute unflagged; every flagged one returns the held result with a "Not re-run" note.
+		// Every read runs.
 		expect(reads.filter((e) => e.type === "tool.finished" && e.ok).length).toBe(7);
-		expect(reads.filter((e) => e.type === "tool.finished" && e.output.includes("Not re-run")).length).toBe(2);
+		expect(reads.filter((e) => e.type === "tool.finished" && e.output.includes("Not re-run")).length).toBe(0);
 		expect(events.filter((e) => e.type === "run.status" && (e.status === "paused" || e.status === "failed")).length).toBe(0);
 	});
 

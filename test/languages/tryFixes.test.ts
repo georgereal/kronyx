@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -72,6 +73,13 @@ describe("fixes are compiled before they are suggested", () => {
 });
 
 describe("only what makes sense is offered", () => {
+	it("does not offer the number of values for the value itself, but does where a count is stored", async () => {
+		const src = (line: string) => `import java.util.List;\npublic class A {\n    static List<Integer> sums() { return List.of(7, 9); }\n    static String money(long cents) { return cents + " EUR"; }\n    ${line}\n}\n`;
+		const sum = await tryFixes(project({ "A.java": src("static String last() { return money(sums()); }") }), ["A.java"], "");
+		expect(JSON.stringify(sum)).not.toContain(".size()");
+		const count = await tryFixes(project({ "A.java": src("static void n() { int count = sums(); }") }), ["A.java"], "");
+		expect(JSON.stringify(count)).toContain(".size()");
+	});
 	const inA = (body: string) => `import java.util.*;\npublic class A {\n${body}\n}\n`;
 	it("takes no letter or digit out to make a line parse", async () => {
 		expect(await tryFixes(project({ "A.java": inA("    int n = 0b12;") }), ["A.java"], "")).toEqual([]);
@@ -104,7 +112,7 @@ describe("only what makes sense is offered", () => {
 describe("what is said about fixes that compile", () => {
 	const fix = (now: string, more: Partial<TriedFix> = {}): TriedFix => ({ path: "A.java", line: 5, error: "bad", kind: "extra", cost: 2, clears: 1, of: 1, what: "x", edits: [{ path: "A.java", line: 5, was: "f(x);", now, before: false }], ...more });
 	it("gives a choice when several do, and says the same edit once", () => {
-		expect(sayFixes([fix("f();"), fix("g();")])).toMatch(/^Each of these compiles.*1\).*2\)/);
+		expect(sayFixes([fix("f();"), fix("g();")])).toMatch(/^Each of these takes the error away.*1\).*2\)/);
 		expect(sayFixes([fix("f();"), fix("f();")])).not.toContain("Each of these");
 		expect(certainEdit(sayFixes([fix("f();")])!)).toBeUndefined();
 	});
@@ -131,7 +139,7 @@ describe("types that javac's message does not lead to", () => {
 	});
 	it("leaves the unit of a bare number to the model", async () => {
 		const said = await fix("Duration d = Duration.ofHours(1); d = d + 24;");
-		expect(said).toMatch(/^Each of these compiles/);
+		expect(said).toMatch(/^Each of these takes the error away/);
 		expect(said).toContain("d.plusHours(24)");
 	});
 	it("does not order texts that may be numbers by their letters", async () => {
@@ -159,5 +167,32 @@ ${call}
 	it("an error that only shows once the types are right does not cost the fix", async () => {
 		const root = project({ "Report.java": NESTED("", "        try {\n            System.out.println(size(2048));\n        } catch (IOException e) {\n            System.out.println(e);\n        }") });
 		expect(of(await tryFixes(root, ["Report.java"], ""), 8)).toContain("Row.size(2048)");
+	}, 60_000);
+});
+
+// nemotron excel-focus-r2: "one argument too many" left a table empty, and every cell came out blank; the value that a
+// library hands out as an interface was called wrong without saying which declaration to change.
+describe("a value the next call wants in another type", () => {
+	const LIB = `public class Store {
+    public interface Names { String at(int i); }
+    public static class Table implements Names { public Table() {} public Table(java.io.InputStream in) {} public String at(int i) { return ""; } }
+    public Names names() { return new Table(); }
+    public java.io.InputStream raw() { return null; }
+}
+`;
+	const only = async (body: string) => {
+		const lib = project({ "Store.java": LIB });
+		execFileSync("javac", ["-d", "out", "Store.java"], { cwd: lib });
+		return tryFixes(project({ "App.java": `public class App {\n${body}\n}\n` }), ["App.java"], path.join(lib, "out"));
+	};
+	it("is retyped where it is declared, through every method it goes through", async () => {
+		const fixes = await only("    void run(Store s) {\n        Store.Table t = s.names();\n        show(t);\n    }\n    void show(Store.Table t) { t.at(0); }");
+		const said = of(fixes, 3)!;
+		expect(said).toContain("Store.Names t = s.names();");
+		expect(said).toContain("void show(Store.Names t)");
+	}, 60_000);
+	it("an object is not offered without the data it was to be made from", async () => {
+		const fixes = await only("    void run(Store s) {\n        Store.Names n = new Store.Table(s.raw().toString());\n    }");
+		expect(of(fixes, 3) ?? "").not.toMatch(/becomes `Store\.Names n = new Store\.Table\(\);`|line 3 to `Store\.Names n = new Store\.Table\(\);`/);
 	}, 60_000);
 });

@@ -8,6 +8,7 @@
  *   npm run stuck-turns -- --today [--every=4]     what today's harness finds: the files as they stood at the start of a
  *                                             stuck stretch, built, run and traced again (KRONYX_EVAL_PROJECT_REPO)
  *   npm run stuck-turns -- --today --turns=8,43 --runs=adv-focus-r40 --list    only these turns, stuck or not
+ *                                             (--project=<dir>: what the run started from, when it is not known here)
  *
  * cause: a measured cause (knownCause). edit: the line as it should read, or what to add or delete. place: a line only.
  * none: neither. Recorded events only: hints and traces the harness makes while a run is going (compile.hints,
@@ -65,11 +66,11 @@ async function today(events: readonly SessionEvent[], upTo: number, turn: Turn, 
 	const recorded = events.slice(0, upTo);
 	// What the harness of that day measured on this code is measured again; blank events keep every number in place.
 	const names = toolInputsByCallId(project(recorded as SessionEvent[]));
-	const edited = recorded.findLastIndex((e) => (e.type === "tool.finished" && e.ok && /^(?:write_file|edit_file|replace_lines|insert_lines)$/.test(e.name) && /\.java$/.test(String((names.get(e.callId) as { path?: string } | undefined)?.path ?? ""))) || (e.type === "workspace.changed" && e.changes.some((c) => /\.java$/.test(c.path))));
-	const past = recorded.map((e, i) => (i > edited && /^(?:check\.result|example\.result|harness\.check|compile\.hints|java\.findings|(?:value|options|test)\.probe|test\.record|probe\.result)$/.test(e.type) ? { type: "blank", seq: e.seq, at: e.at, runId: e.runId } as unknown as SessionEvent : e));
+	const edited = recorded.findLastIndex((e) => (e.type === "tool.finished" && e.ok && /^(?:write_file|edit_file|replace_lines|undo_edit|insert_lines)$/.test(e.name) && /\.java$/.test(String((names.get(e.callId) as { path?: string } | undefined)?.path ?? ""))) || (e.type === "workspace.changed" && e.changes.some((c) => /\.java$/.test(c.path))));
+	const past = recorded.map((e, i) => (i > edited && /^(?:check\.result|example\.result|harness\.check|compile\.hints|java\.findings|(?:value|options|test)\.probe|test\.(?:record|followed)|look\.result|probe\.result)$/.test(e.type) ? { type: "blank", seq: e.seq, at: e.at, runId: e.runId } as unknown as SessionEvent : e));
 	const state = project(past as SessionEvent[]);
 	const task = past.filter((e) => e.type === "user.input").map((e) => (e as { text: string }).text).join("\n");
-	const base = projectFor(task, loadProjectRepo(), projects);
+	const base = arg("project") ?? projectFor(task, loadProjectRepo(), projects);
 	if (!base) return undefined;
 	const root = workspaceCopy(base);
 	try {
@@ -181,7 +182,7 @@ async function main(): Promise<void> {
 	}
 	if (part !== undefined) { console.log(JSON.stringify(files.filter((_, i) => i % PARTS === Number(part)).flatMap((f) => { try { return stuckTurns(f); } catch (x) { console.error(`${f}: ${(x as Error).message}`); return []; } }))); return; }
 	const all = (await Promise.all(Array.from({ length: PARTS }, (_, i) => new Promise<Turn[]>((done, fail) => {
-		const c = spawn(process.execPath, [process.argv[1]!, `--runs=${filter}`, `--part=${i}`, ...(live ? ["--today", `--every=${every}`, ...(arg("turns") ? [`--turns=${arg("turns")}`] : [])] : [])], { stdio: ["ignore", "pipe", "inherit"] });
+		const c = spawn(process.execPath, [process.argv[1]!, `--runs=${filter}`, `--part=${i}`, ...(live ? ["--today", `--every=${every}`, ...["turns", "project"].flatMap((n) => (arg(n) ? [`--${n}=${arg(n)}`] : []))] : [])], { stdio: ["ignore", "pipe", "inherit"] });
 		let text = "";
 		c.stdout.on("data", (d) => (text += d));
 		c.on("close", (code) => (code ? fail(new Error(`part ${i} ended with ${code}`)) : done(JSON.parse(text) as Turn[])));

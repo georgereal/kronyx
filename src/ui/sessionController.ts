@@ -25,9 +25,11 @@ import { parserOf } from "../languages";
 import { FileEventLog } from "../harness/core/eventLog";
 import { StallWatch } from "../harness/core/stall";
 import { shellExec } from "../harness/tools/exec";
+import type { TestResults } from "../languages/testSummary";
 import { createFsReferenceProbe } from "../harness/tools/referenceProbe";
 import { createIdeSymbolProbe } from "./symbolProbe";
 import { createIdeWorkspaceObserver } from "./ideWorkspaceObserver";
+import { createRegistryGet } from "../tools/packageRegistry";
 import { createWebResearchProvider } from "../harness/core/policies/research";
 import { findSpecTestFiles } from "../harness/tools/specFiles";
 import { runHarness } from "../harness/core/runner";
@@ -239,10 +241,17 @@ export class SessionController {
 	private evalRecapEnabled: boolean | undefined;
 	/** Per-run inputTokenCeiling override while an eval job is active. */
 	private evalInputTokenCeiling: number | undefined;
+	/** Files asked for in one reply, while an eval job sets it. */
+	private evalReplyFiles: number | undefined;
 	/** Per-run context-scope override while an eval job is active. */
 	private evalContextScope: "task" | undefined;
 	/** Per-run A/B experiment arm while an eval job is active. */
 	private evalArm: "minimal" | undefined;
+	/** Per-run choice of where test results are read from while an eval job is active; it wins over the setting. */
+	private evalTestResults: TestResults | undefined;
+	private testResults(): TestResults {
+		return this.evalTestResults ?? (vscode.workspace.getConfiguration("kronyx").get<string>("harness.testResults") === "reports" ? "reports" : "text");
+	}
 	/** Per-run provider wire capture override while an eval job is active. */
 	private evalWireCapture = false;
 	/** The Kronyx account key for the rule-set sync while an eval job runs (.env.eval KRONYX_RULES_TOKEN, passed in the job file). */
@@ -685,6 +694,7 @@ export class SessionController {
 							this.onEvent({ type: "file-changed", path: path.relative(root, abs).split(path.sep).join("/"), kind, ...stats } as Parameters<RunViewProvider["post"]>[0]),
 						onBeforeWrite: (abs, before) => this.noteBefore(abs, before),
 						execCommand: (command) => this.execCommand(command),
+						testResults: this.testResults(),
 						planDir: planDir() ? () => planDir()! : undefined,
 						syntax: parserOf,
 						onMemoryFact: (fact) => appendFact(root, fact),
@@ -1088,8 +1098,10 @@ export class SessionController {
 		wireCapture?: boolean;
 		/** Context-scope override for this run ("task"). */
 		contextScope?: "task";
+		replyFiles?: number;
 		/** A/B experiment arm for this run. */
 		arm?: "minimal";
+		testResults?: TestResults;
 		/** The Kronyx account key the rule-set sync uses for this job (the eval driver's .env.eval value). */
 		ruleToken?: string;
 	}): Promise<{ runId: string; status?: string; reason?: string; sessionLog?: string }> {
@@ -1117,7 +1129,9 @@ export class SessionController {
 		this.evalWireCapture = job.wireCapture === true;
 		this.evalRuleToken = job.ruleToken;
 		this.evalContextScope = job.contextScope;
+		this.evalReplyFiles = job.replyFiles;
 		this.evalArm = job.arm;
+		this.evalTestResults = job.testResults;
 		this.lastRunStatus = undefined;
 		this.lastRunReason = undefined;
 		try {
@@ -1130,6 +1144,7 @@ export class SessionController {
 			this.evalRuleToken = undefined;
 			this.evalContextScope = undefined;
 			this.evalArm = undefined;
+			this.evalTestResults = undefined;
 			this.approveAll = prevApproveAll;
 			if (pick && prev && (prev.modelId !== pick.modelId || prev.profile !== pick.profile)) {
 				await pickModel(prev.modelId, prev.profile).catch(() => undefined);
@@ -1365,7 +1380,7 @@ export class SessionController {
 		// (approval cards, recall providers, stores) stay seam-injected here.
 		const openaiConfig = vscode.workspace.getConfiguration("kronyx");
 		const pipeline = assembled?.pipeline;
-		const run = shellExec(root);
+		const run = shellExec(root, undefined, this.testResults());
 		// Steering rule set: the shared SQLite cache, pulled through the web app endpoint the way UsageSync uploads.
 		const ruleSets = ideRuleSetSource(await openStore(root).catch(() => undefined), async () => {
 			const baseUrl = webAppUrl();
@@ -1382,6 +1397,7 @@ export class SessionController {
 				...(neSetting ? { negativeEvidence: neSetting } : {}),
 				...(this.evalWireCapture ? { wireCapture: true } : {}),
 				...(this.evalContextScope ? { contextScope: this.evalContextScope } : {}),
+				...(this.evalReplyFiles !== undefined ? { replyFiles: this.evalReplyFiles } : {}),
 				...(this.evalArm ? { arm: this.evalArm } : {}),
 			};
 			const buildProvenance = await ideBuildProvenance(this.deps.context);
@@ -1496,7 +1512,7 @@ export class SessionController {
 					model,
 					behavior,
 					secretValues: () => this.knownSecrets,
-					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root), ...(workspaceObserver ? { workspaceObserver } : {}), research: createWebResearchProvider({ allowHosts: networkAllowHosts() }) } : {}),
+					...(root ? { referenceProbe: createFsReferenceProbe(root), workspaceRoot: root, symbolProbe: createIdeSymbolProbe(root), ...(workspaceObserver ? { workspaceObserver } : {}), research: createWebResearchProvider({ allowHosts: networkAllowHosts() }), packageRegistry: createRegistryGet(networkAllowHosts()) } : {}),
 					...(specFiles?.length ? { specFiles } : {}),
 					// Opt-in pause between turns so each step can be read in the chat (off by default, eval jobs included when set).
 					...(pauseBetweenTurnsMs() > 0 ? { pace: () => new Promise<void>((resolve) => setTimeout(resolve, pauseBetweenTurnsMs())) } : {}),

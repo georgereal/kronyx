@@ -308,7 +308,7 @@ describe("forcing in the loop", () => {
 		await loop.run(TASK);
 		const events = await log.read();
 		expect(events.some((e) => e.type === "task.created")).toBe(true);
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule === "finish.requirements")).toBe(true);
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule.startsWith("finish.requirements"))).toBe(true);
 	});
 
 	it("a finish is not refused for tests when the plan never had a test step", async () => {
@@ -346,13 +346,16 @@ describe("forcing in the loop", () => {
 		expect(out("r2").output).not.toMatch(/^Refused by/);
 	});
 
-	it.each([["l1-scaffolded", true], ["l2-guided", false]] as const)("%s refuses the revert write: %s", async (tier, refused) => {
+	it.each([["l1-scaffolded", true], ["l2-guided", false]] as const)("%s writes code the request rules out, and says so: %s", async (tier, noted) => {
 		const root = workspace("class Reader { XSSFReader r; }");
 		const revert = [call("w1", "write_file", { path: "src/main/java/x/Reader.java", content: "class Reader { Object w = new XSSFWorkbook(fis); }" })];
 		const { loop, log } = run(root, [revert], tier);
 		await loop.run(TASK);
-		const w = (await log.read()).find((e) => e.type === "tool.finished" && (e as { callId: string }).callId === "w1") as { ok: boolean; output: string };
-		expect(w.output.startsWith("Refused by force.no-revert")).toBe(refused);
+		const events = await log.read();
+		expect(events.find((e) => e.type === "tool.finished" && e.callId === "w1")).toMatchObject({ ok: true });
+		const said = events.flatMap((e) => (e.type === "steer.note" && e.rule === "force.no-revert" ? [e.text] : []));
+		expect(said).toHaveLength(noted ? 1 : 0);
+		if (noted) expect(said[0]).toMatch(/^The edit is written\. It uses `new XSSFWorkbook\(…\)`, and the request says ".*that requirement stays open/);
 	});
 
 	it.each(["l1-scaffolded", "l3-autonomous"] as const)("%s refuses writing the harness's history placeholder into a file", async (tier) => {
@@ -388,21 +391,20 @@ describe("forcing in the loop", () => {
 		expect(step.text).toContain("src/main/java/x/Reader.java");
 	});
 
-	it("repeated revert refusals research the concept once, then pause with a question instead of looping", async () => {
+	it("code the request rules out, written again and again: looked up once, and never a pause of its own", async () => {
 		const root = workspace("class Reader { XSSFReader r; }");
 		const revert = (id: string) => [call(id, "edit_file", { path: "src/main/java/x/Reader.java", edits: [{ old_text: `a${id}`, new_text: `Workbook w = new XSSFWorkbook(fis); // ${id}` }] })];
 		const subjects: string[] = [];
 		const research = { research: async (q: { subject: string }) => (subjects.push(q.subject), { facts: "Use XSSFReader with XSSFSheetXMLHandler and a SheetContentsHandler callback.", citations: ["https://poi.apache.org/"], source: "web" as const }) };
 		const task = "Rework the reader. Use Apache POI streaming/XSSF event reader APIs. Done means the production read path no longer constructs a full XSSFWorkbook.";
-		const { loop, log, requests } = run(root, [1, 2, 3, 4, 5, 6, 7].map((i) => revert(`w${i}`)), "l1-scaffolded", research);
-		const outcome = await loop.run(task);
+		const { loop, log } = run(root, [1, 2, 3, 4, 5, 6, 7].map((i) => revert(`w${i}`)), "l1-scaffolded", research);
+		await loop.run(task);
 		const events = await log.read();
 		expect(subjects).toHaveLength(1);
 		expect(subjects[0]).toMatch(/Apache POI streaming/);
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule === "research.facts")).toBe(true);
-		expect(outcome.status).toBe("paused");
-		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule === "force.requirement-stuck")).toBe(true);
-		expect(requests.length).toBeLessThanOrEqual(7); // loop control may block an identical refusal before the guard counts it
+		expect(events.filter((e) => e.type === "tool.finished" && !e.ok)).toEqual([]);
+		expect(events.some((e) => e.type === "steer.note" && e.rule === "force.requirement-stuck")).toBe(false);
 	});
 
 	it("a task_replace whose tasks string is missing one brace is repaired and accepted", async () => {
@@ -479,10 +481,13 @@ describe("requirements come from the user's own words and real code only", () =>
 		const nudges = events.filter((e) => e.type === "steer.note" && (e as { rule: string }).rule === "force.run-acceptance");
 		expect(nudges).toHaveLength(1);
 		expect((nudges[0] as { text: string }).text).toContain("`mvn test`");
-		// The nudge already fired once; the next identical pass is noted, not paused.
-		expect(outcome.status).not.toBe("paused");
+		// The nudge already fired once; the next identical pass is noted. The run stops because nothing was written for r1,
+		// not because of the repeats.
+		expect(outcome.status).toBe("paused");
+		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule === "force.loop-pause")).toBe(false);
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule: string }).rule === "force.repeat-pass")).toBe(true);
-		expect(requests).toHaveLength(5);
+		// The four compiles, the reply, and the refused stops that ask for the work itself.
+		expect(requests.length).toBeGreaterThanOrEqual(5);
 	});
 
 	it("a green baseline test run before any production write stays green", async () => {

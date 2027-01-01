@@ -8,6 +8,9 @@
  *
  *  vscode-free; pure over (output, readText). */
 
+import { libraryImport, type RuleFile } from "../engine/files";
+import { RULE_FILES } from "./rules";
+import { isTestPath } from "../../harness/tools/requirementCheck";
 import { failureHelp } from "./failureHelp";
 import { edits as levenshtein } from "../engine/near";
 import { excerptsAround } from "../excerpts";
@@ -21,6 +24,7 @@ import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 import { declaredTwice } from "./declaredTwice";
 import { ownTypeHint } from "./ownTypes";
 import type { BuildError, BuildHint, SourceExcerpt, SourcePast } from "../types";
+import { lambdaShapeHint } from "./lambdaShape";
 import { jdkMembers, resolveJdkType } from "./jdkMembers";
 
 /** Maven's form: `/abs/src/x/A.java:[70,45] ';' expected`. */
@@ -188,6 +192,36 @@ function enclosingMethod(text: string, line: number): { name: string; params: st
 	return undefined;
 }
 
+/** Who uses a method besides its own file, said as the end of "which …"; undefined when nobody does. */
+function calledElsewhere(m: { name: string; line: number }, path: string, text: string, ws: Workspace): string | undefined {
+	const lines = blankStringsAndComments(text).split("\n");
+	if (/\bprivate\b/.test(lines[m.line - 1] ?? "")) return undefined;
+	if (/@Override\b/.test(`${lines[m.line - 2] ?? ""} ${lines[m.line - 1] ?? ""}`)) return "overrides one that is declared elsewhere";
+	const own = path.split("/").pop()!.replace(/\.java$/, "");
+	const isOwn = m.name === own;
+	for (const f of ws.files) {
+		if (f.path === path) continue;
+		const code = blankStringsAndComments(f.text);
+		// A method of the same name on something else is no call of this one: the file has to name the class too.
+		if (!new RegExp(`\\b${own}\\b`).test(code)) continue;
+		const at = new RegExp(isOwn ? `\\bnew\\s+${own}\\s*\\(` : `(?:\\.|::)\\s*${m.name}\\b`).exec(code);
+		if (at) return `${f.path.split("/").pop()} calls on line ${code.slice(0, at.index).split("\n").length}`;
+	}
+	return undefined;
+}
+
+/** The lines of a method's `{` and `}`. */
+function bodyOf(text: string, line: number): { open: number; close: number; constructor: boolean } | undefined {
+	const code = blankStringsAndComments(text).split("\n");
+	let depth = 0, open = 0;
+	for (let i = line - 1; i < code.length; i++) for (const c of code[i]!) {
+		if (c === ";" && !open) return undefined;
+		if (c === "{" && ++depth === 1) open = i + 1;
+		else if (c === "}" && --depth === 0) return code[open - 1]!.trimEnd().endsWith("{") && code[i]!.trim() === "}" ? { open, close: i + 1, constructor: /^\s*(?:(?:public|protected)\s+)?\w+\s*\(/.test(code[line - 1]!) } : undefined;
+	}
+	return undefined;
+}
+
 /** The line with its first untyped lambda parameter (`r ->`, or `name` when given) typed by the element type of the
  *  list the line sorts or streams (`allRows.sort(…)` with `List<RowData> allRows`). */
 function typeLambdaParam(src: string, text: string | undefined, name?: string, line?: BuildError[]): string | undefined {
@@ -212,12 +246,21 @@ function typeLambdaParam(src: string, text: string | undefined, name?: string, l
 function methodsOf(text: string): Array<{ name: string; params: string; line: number }> {
 	const out: Array<{ name: string; params: string; line: number }> = [];
 	const code = blankStringsAndComments(text).split("\n");
-	code.forEach((l, i) => {
+	code.forEach((first, i) => {
+		// A header may go on over the next lines.
+		let l = first;
+		for (let n = i + 1; n < code.length && n < i + 10 && /\w\s*\(/.test(first) && !/[;{}=]/.test(l); n++) l += ` ${code[n]!.trim()}`;
 		const m = /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized|native|default)\s+)*(?:<[^>]+>\s+)?([A-Za-z_][\w<>[\],.?]*(?:\s*<[^>]*>)?(?:\[\])*)\s+(\w+)\s*\(([^)]*)\)\s*(?:throws\s+[\w., ]+)?\s*[{;]/.exec(l);
 		if (m && !/^(return|new|else|throw|case)$/.test(m[1]!) && !/^(if|for|while|switch|catch|return|new|else)$/.test(m[2]!)) out.push({ name: m[2]!, params: m[3]!.trim(), line: i + 1 });
 	});
 	return out;
 }
+
+/** The methods of these files that the run wrote, as `file name`. */
+export const writtenMethods = (paths: readonly string[], read: (path: string) => string | undefined, past: SourcePast | undefined): string[] => [...new Set(paths)].flatMap((p) => {
+	const before = new Set(methodsOf(past?.green?.(p) ?? "").map((m) => m.name));
+	return [...new Set(methodsOf(read(p) ?? "").map((m) => m.name))].filter((n) => !before.has(n)).map((n) => `${p} ${n}`);
+});
 
 /** The innermost class whose lines hold a line. */
 function classAt(text: string, line: number): string | undefined {
@@ -916,6 +959,9 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 	if (text2) return `Single quotes hold one character in Java; longer text takes double quotes. ${at(e.line)} becomes \`${text2}\`.`;
 	if (/^unclosed (?:string|character) literal$/.test(msg)) return `${at(e.line)} opens a quote it never closes: ${quote(src)}. Close it on the same line.`;
 
+	const shape = lambdaShapeHint(msg, e.line, src, ws?.files ?? []);
+	if (shape) return shape;
+
 	// Types and values.
 	// A String-returning lambda given to comparingDouble/Long/Int: the key is a String, so it is `Comparator.comparing`.
 	// javac says "bad return type … String cannot be converted to double" or "cannot infer type-variable(s) T" (r16 T5–T10).
@@ -971,6 +1017,11 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const receiver = text && BOXES[box] && !/\(\s*(?:int|long|float|short|byte)\s*\)/.test(src) ? numberTypeHint(box, conv[2]!.replace(/^java\.lang\./, ""), e, text, ws?.files ?? []) : undefined;
 		const number = receiver ?? numberConversion(conv[1]!, conv[2]!, src, at(e.line));
 		if (number) return number;
+		// A cast between two classes that share nothing: the compiler knows the value can never be the other one.
+		const to = conv[2]!.replace(/<.*$/, "").split(".").pop()!;
+		if (/^\w+$/.test(to) && new RegExp(`\\(\\s*(?:[\\w.]+\\.)?${to}\\b[^()]*\\)\\s*[\\w(]`).test(src)) return `${at(e.line)} casts a \`${conv[1]}\` to \`${conv[2]}\`, and no \`${conv[1]}\` can ever be one. The line as it is now fails: ${quote(src)}. Take the value where it is a \`${conv[2]}\`: catch or declare it as that type, or check \`x instanceof ${to}\` on a more general type first.`;
+		const list = /^(?:java\.util\.)?(?:\w*List|\w*Set|Collection|\w*Map|Optional)<(.+)>$|^(.+)\[\]$/.exec(conv[1]!);
+		if (list && !/[<[]/.test(conv[2]!) && !/^(?:java\.lang\.)?(?:Object|Iterable)$/.test(conv[2]!)) return `${at(e.line)} gives a \`${conv[1]}\`, which can hold none, one or several values, where one \`${conv[2]}\` is needed: ${quote(src)}. What the line is to do with several of them is the request's to say: go over them with a loop and do it for each, or work out the one value from all of them.`;
 		return `${at(e.line)} gives a \`${conv[1]}\` where \`${conv[2]}\` is needed. The line as it is now fails: ${quote(src)}. Change the value it passes, or the type it is stored in.`;
 	}
 	if (msg === "missing return statement") return `The method ending at ${at(e.line)} can reach its end without returning a value. Add a \`return …;\` before that \`}\`, or throw on the path that has no value.`;
@@ -991,13 +1042,28 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		const calls = [...new Set(thrown.map((t) => t.line))];
 		const simple = names.map(short).join(", ");
 		const who = calls.length > 1 ? `The calls on lines ${calls.join(", ")} can throw ${names.join(", ")}, and they sit` : `The call on ${at(e.line)} can throw ${names.join(", ")}, and it sits`;
-		if (encl && declLine && names.length && /\)\s*\{\s*$/.test(declLine) && !/\bthrows\b/.test(declLine)) {
-			const fixed = declLine.replace(/\)\s*\{\s*$/, `) throws ${simple} {`);
-			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${encl.line} becomes ${quote(fixed, 400)} (change only that line; the method it calls keeps its own \`throws\`).${calls.length === 1 && names.length === 1 ? ` Or wrap line ${e.line} in \`try { … } catch (${simple} e) { … }\`.` : ""}`;
+		// Others call it: a declaration that throws more breaks them, and it may be one the request wants kept (nemotron
+		// excel-focus-r3: the harness added two exceptions to the project's public `read()`, and six turns went on the rest).
+		const used = encl && text && ws ? calledElsewhere(encl, e.path, text, ws) : undefined;
+		if (used && encl) {
+			const body = bodyOf(text!, encl.line);
+			const declared = /\bthrows\s+([\w.]+)/.exec(lines!.slice(encl.line - 1, body?.open ?? encl.line).join(" "))?.[1];
+			const wrap = declared && !/^(?:RuntimeException|Exception|Throwable)$/.test(declared) ? `throw e instanceof ${declared} ? (${declared}) e : new ${declared}(e);` : "throw new RuntimeException(e);";
+			const start = `${who} in \`${encl.name}\` (line ${encl.line}), which ${used}. Its declaration stays as it is, so that this still compiles: handle the exception inside.`;
+			return body && body.close > body.open + 1 && !body.constructor
+				? `${start} Put \`try {\` below line ${body.open} and \`} catch (RuntimeException e) { throw e; } catch (Exception e) { ${wrap} }\` above line ${body.close}, the end of the method.`
+				: `${start} Wrap the call in \`try { … } catch (Exception e) { ${wrap} }\`.`;
 		}
-		if (encl && declLine && names.length && /\bthrows\b/.test(declLine) && /\{\s*$/.test(declLine)) {
-			const fixed = declLine.replace(/\s*\{\s*$/, `, ${simple} {`);
-			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${encl.line} becomes ${quote(fixed, 400)}.`;
+		// A header over several lines takes its `throws` on the last one (solar excel-solar-r7: the one error left had no line).
+		const opens = encl ? (/\{\s*$/.test(declLine ?? "") ? encl.line : bodyOf(text!, encl.line)?.open ?? encl.line) : 0;
+		const header = lines?.[opens - 1];
+		if (encl && header && names.length && /\)\s*\{\s*$/.test(header) && !/\bthrows\b/.test(header)) {
+			const fixed = header.replace(/\)\s*\{\s*$/, `) throws ${simple} {`);
+			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${opens} becomes ${quote(fixed, 400)} (change only that line; the method it calls keeps its own \`throws\`).${calls.length === 1 && names.length === 1 ? ` Or wrap line ${e.line} in \`try { … } catch (${simple} e) { … }\`.` : ""}`;
+		}
+		if (encl && header && names.length && /\bthrows\b/.test(header) && /\{\s*$/.test(header)) {
+			const fixed = header.replace(/\s*\{\s*$/, `, ${simple} {`);
+			return `${who} in \`${encl.name}\` (line ${encl.line}), which does not declare ${names.length > 1 ? "them" : "it"}. Line ${opens} becomes ${quote(fixed, 400)}.`;
 		}
 		return `The call on ${at(e.line)} can throw ${ex}: add \`throws ${ex}\` to the enclosing method's signature, or wrap the call in \`try { … } catch (${ex} e) { … }\`.`;
 	}
@@ -1064,6 +1130,13 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 	if (applied && (e.detail.required || e.detail.found)) return `\`${applied[2]}.${applied[1]}\` takes (${e.detail.required ?? "?"}) but ${at(e.line)} passes (${e.detail.found ?? "?"}). ${/^(?:java|javax|org|com\.(?:sun|google|fasterxml))\./.test(applied[2]!) || !ws?.files.some((f) => classRange(f.text, applied[2]!.replace(/<.*/, "").split(".").pop()!)) ? "Match the call to the declared parameters." : "Make the two agree: the declaration is this project's own, so change it if the call has what is needed, else correct the call."}`;
 
 	// `Owner::name` where `name` is a field of Owner, not a method (r16 T5: `RowData::filesize`).
+	const plain = /^incompatible types: ([\w.$<>?, ]+) is not a functional interface/.exec(msg);
+	if (plain) {
+		const type = simpleType(plain[1]!);
+		const call = text ? [...src.slice(0, Math.max(0, (e.column ?? src.length) - 1)).matchAll(/([\w.]*?)(\w+)\s*\(/g)].map((m) => m[2]!).reverse() : [];
+		const own = text ? methodsOf(text).find((m) => call.includes(m.name) && new RegExp(`\\b${type}\\b`).test(m.params)) : undefined;
+		return `${at(e.line)} passes a piece of code (a lambda or a \`Type::method\`) where a plain \`${type}\` is taken. Only a parameter whose type is an interface with one method, such as \`Function\`, takes code.${own ? ` The method called there is this file's own \`${own.name}(${own.params})\` (line ${own.line}).` : ""} Pass a \`${type}\` value, or call the method that takes code.`;
+	}
 	if (/^invalid method reference$/.test(msg) && text) {
 		const ref = /^method (\w+)\(\)$/.exec(e.detail.symbol ?? "");
 		const owner = /^class\s+([\w.$]+)/.exec(e.detail.location ?? "")?.[1]?.split(/[.$]/).pop();
@@ -1080,6 +1153,17 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 		if (imp) return imp;
 	}
 	const noPkg = /^package ([\w.]+) does not exist$/.exec(msg);
+	// `Map.Entry` without the import: javac takes the class's name for a package (nemotron tiers-r10-java-billing: "No
+	// dependency of this build provides `Map`").
+	const asPackage = noPkg && /^[A-Z]\w*$/.test(noPkg[1]!) ? noPkg[1]! : undefined;
+	if (asPackage) {
+		const own = ws?.files.find((f) => new RegExp(`\\b(?:class|interface|record|enum)\\s+${asPackage}\\b`).test(blankStringsAndComments(f.text)));
+		const jdk = jdkClassFq(asPackage);
+		const library = libraryClasses(ws, asPackage);
+		const pack = own ? /^\s*package\s+([\w.]+)\s*;/m.exec(own.text)?.[1] : undefined;
+		const fq = own ? pack && `${pack}.${asPackage}` : jdk ?? (library.length === 1 ? library[0] : undefined);
+		return `\`${asPackage}\` is a class this file does not import, so javac reads it as a package: ${fq ? `add \`import ${fq};\` with the other imports` : library.length ? `import the one that is meant: ${listFq(library)}` : "import it, or correct its name"}.`;
+	}
 	if (noPkg) return (/^org\.(?:junit|mockito)\b/.test(noPkg[1]!) ? failureHelp(msg) : undefined) ?? `No dependency of this build provides \`${noPkg[1]}\`: write ${at(e.line)} with the JDK or a dependency the project already has. A new dependency would have to be downloaded into the build first.`;
 	const never = /^exception ([\w.]+) is never thrown in body of corresponding try statement$/.exec(msg);
 	if (never) {
@@ -1173,6 +1257,9 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 				if (other) return `\`${cls[1]}\` is not imported in this file; ${other.file}.java imports it as \`${other.name}\`: add \`import ${other.name};\` with the other imports.`;
 				const lib = libraryClasses(ws, cls[1]!);
 				if (lib.length === 1) return `\`${cls[1]}\` is not imported in this file; the dependency has it as \`${lib[0]}\`: add \`import ${lib[0]};\` with the other imports.`;
+				// One of them stands inside a class this file already works with.
+				const inside = lib.filter((fq) => { const owner = /\.([A-Z]\w*)\.\w+$/.exec(fq)?.[1]; return owner && new RegExp(`(?<![\\w.])${owner}\\b`).test(text ?? ""); });
+				if (inside.length === 1) { const name = inside[0]!.split(".").slice(-2).join("."); const fixed = src.replace(new RegExp(`(?<![\\w.])${escapeRe(cls[1]!)}\\b`, "g"), name); if (fixed !== src) return `\`${cls[1]}\` is a class inside \`${name.split(".")[0]}\`, which this file uses: its name is \`${name}\`. ${at(e.line)} becomes ${quote(fixed, 200)}.`; }
 				if (lib.length > 1) return `\`${cls[1]}\` is not imported in this file; the dependencies have ${listFq(lib)}: import the one you mean.`;
 				if (ws?.libraryComplete && !declaredType(ws, cls[1]!)) return `No dependency of this build and no file of this project declares a class \`${cls[1]}\`. If it is a JDK class, import it; otherwise ${at(e.line)} needs a type that exists.`;
 			} else if (inPkg && ws?.libraryComplete && !libraryClasses(ws, cls[1]!).length && /^(?:org|com|net|io)\./.test(inPkg)) {
@@ -1248,6 +1335,11 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 				: !there.isStatic
 					? `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}) as an instance method: call it on a \`${there.cls}\` object. Do not declare a copy here.`
 					: `\`${there.cls}\` declares \`${there.decl}\` (${there.file} line ${there.line}): call it as \`${there.cls}.${method[1]}(…)\`${src ? `; ${at(e.line)} becomes ${quote(src.trim().replace(new RegExp(`(^|[^\\w.])${method[1]}\\s*\\(`, "g"), `$1${there.cls}.${method[1]}(`), 200)}` : ""}. Do not declare a copy here: it would be checked instead of ${there.cls}'s.`;
+			// A library's method called by its name alone: it needs its import, never a copy (nemotron tiers-r1 java-slug: "declare
+			// it as `private static … assertTrue(boolean)`").
+			const brought = libraryImport(Object.values(RULE_FILES) as unknown as RuleFile[], method[1]!, text);
+			if (brought) return `\`${method[1]}\` is a library's method, and this file does not import it: add \`${brought}\` with the other imports.`;
+			if (brought === false && isTestPath(e.path)) return `\`${method[1]}\` is a test library's method, and this file does not import it. Import it as the project's other tests do; do not declare it here.`;
 			const fit = own.filter((m) => (m.params ? m.params.split(",").length : 0) === arity && m.name !== "main");
 			// The declaration as the call uses it: `!m(…)` or `if (m(…))` wants a boolean, `T v = m(…)` a T; the class's
 			// closing `}` is where it goes (nemotron adv-v10-plan-r22: "declare it (`private static … m(String)`)" left the
@@ -1255,9 +1347,13 @@ function hintFor(e: BuildError, text: string | undefined, all: BuildError[], ws?
 			const returns = returnTypeAt(src, method[1]!);
 			const params = method[2]!.trim() ? method[2]!.split(",").map((t, i) => `${t.trim().replace(/^java\.lang\./, "")} ${["value", "second", "third", "fourth"][i] ?? `p${i + 1}`}`).join(", ") : "";
 			const close = classCloseLine(text, e.path);
+			// A lambda, a method reference or a type javac is still working out tells nothing about the parameters: a declaration
+			// made from them is a made-up one (nemotron tiers-r10-java-billing wrote `groupingBy(Invoice invoice, Long aLong)`
+			// after eleven such hints).
+			if (/::|->|#|\?|-\[/.test(method[2]!)) return `Nothing this file can call by its bare name is called \`${method[1]}\`. A library's method needs its class in front (\`Class.${method[1]}(…)\`) and that class's import.${fit.length ? ` This file's own with ${arity} parameter${arity === 1 ? "" : "s"}: ${fit.slice(0, 5).map((m) => `\`${m.name}(${m.params})\` (line ${m.line})`).join(", ")}.` : ""}`;
 			const decl = `private static ${returns ?? "…"} ${method[1]}(${params}) { … }`;
 			const place = close ? ` Put it before the class's closing \`}\` at line ${close} (replace_lines ${close}-${close} with the method followed by \`}\`).` : "";
-			return `This file declares no method \`${method[1]}\`: declare it as \`${decl}\`${returns ? "" : " with the type line " + e.line + " needs"}.${place} Or call one that exists${fit.length ? ` — with ${arity} parameter${arity === 1 ? "" : "s"}: ${fit.slice(0, 5).map((m) => `\`${m.name}(${m.params})\` (line ${m.line})`).join(", ")}` : ""}.`;
+			return `This file declares no method \`${method[1]}\`, and neither does another class of the project. If the program needs it as a method of its own, declare it as \`${decl}\`${returns ? "" : " with the type line " + e.line + " needs"}.${place} Or call one that exists${fit.length ? ` — with ${arity} parameter${arity === 1 ? "" : "s"}: ${fit.slice(0, 5).map((m) => `\`${m.name}(${m.params})\` (line ${m.line})`).join(", ")}` : ""}.`;
 		}
 		// A method a JDK class does not have (review of r39: `pb.args(args)`, `proc.exitCode()`): name the real ones.
 		const jdkCall = /^method (\w+)\((.*)\)$/.exec(sym);

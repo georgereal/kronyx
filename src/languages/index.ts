@@ -2,6 +2,8 @@
  * The languages the harness has a module for. Adding one: a folder here with an index.ts that fills `Language`, one line
  * in `LANGUAGES`, and its samples in test/languages/contract.test.ts. Shared code imports this file and nothing below it.
  */
+import { withDoubled } from "./engine/doubles";
+import { settle, type Settled } from "./engine/settle";
 import { java } from "./java";
 import { node } from "./node";
 import { python } from "./python";
@@ -10,12 +12,18 @@ import { readText } from "./engine/read";
 import { TOOLS } from "./tools";
 import type { BuildError, BuildHint, Language, ReadText, SourceExcerpt, SourcePast, SyntaxCheck } from "./types";
 
-export type { BuildError, BuildHint, CodeFinding, EmptyOrigin, FixPart, Language, LineFix, SourceExcerpt, SourcePast, StartedProgram, SyntaxCheck, SyntaxResult, TestLaunch } from "./types";
+export type { BuildError, BuildHint, CodeFinding, EmptyOrigin, FixPart, Language, LineFix, SourceExcerpt, SourcePast, StartedProgram, SyntaxCheck, SyntaxResult, TestLaunch, Together } from "./types";
+export { sayTogether, withBasis } from "./engine/settle";
 
 export const LANGUAGES: readonly Language[] = [java, python, node];
 
 /** The language of a source file, by its extension. */
 export const languageOf = (path: string): Language | undefined => LANGUAGES.find((l) => l.extensions.some((e) => path.endsWith(e)));
+
+/** What a command in this project runs with: the project's own environment is active, as it is in the user's terminal. */
+export function commandEnv(root: string): NodeJS.ProcessEnv {
+	return Object.assign({ ...process.env }, ...LANGUAGES.map((l) => l.commandEnv?.(root) ?? {}));
+}
 
 /** The name a source file's program goes by: its base name without the extension. */
 export function sourceName(path: string): string | undefined {
@@ -98,9 +106,28 @@ export const buildHints = (output: string, readText: ReadText, max?: number): Bu
 
 /** The same, with the project's other sources and libraries looked up. */
 export const buildHintsIn = async (root: string, output: string, readText: ReadText, max: number, sources: readonly string[], keep: readonly string[] = [], past?: SourcePast): Promise<BuildHint[]> =>
-	(await Promise.all(builds().map((b) => b.hintsIn(root, output, readText, max, sources, keep, past)))).flat().slice(0, max);
+	withDoubled((await Promise.all(builds().map((b) => b.hintsIn(root, output, readText, max, sources, keep, past)))).flat(), buildErrors(output), (p) => languageOf(p)?.declares, readText, past, max);
 
-export const buildExcerpts = (output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[] => builds().flatMap((b) => b.excerpts(output, readText, extra));
+/** The hints with their exact edits made together in a copy and followed to their end (engine/settle.ts). Whatever goes wrong,
+ *  the hints stay as they were. */
+export async function settledHints(root: string, output: string, hints: readonly BuildHint[], read: ReadText, sources: readonly string[], keep: readonly string[] = [], past?: SourcePast): Promise<Settled> {
+	const as: Settled = { hints: [...hints] };
+	for (const l of LANGUAGES) {
+		const b = l.build;
+		const errors = b?.session ? b.errors(output) : [];
+		const mine = hints.filter((h) => languageOf(h.path) === l);
+		if (!errors.length || !mine.length) continue;
+		const session = await b!.session!(root, sources, past).catch(() => undefined);
+		if (!session) return as;
+		try {
+			const made = await settle(mine, errors, read, session, (out) => b!.errors(out), keep);
+			return { ...made, hints: [...hints.filter((h) => !mine.includes(h)), ...made.hints] };
+		} catch { return as; } finally { session.close(); }
+	}
+	return as;
+}
+
+export const buildExcerpts = (output: string, readText: ReadText, extra?: Readonly<Record<string, readonly number[]>>): SourceExcerpt[] => LANGUAGES.flatMap((l) => l.build?.excerpts(output, readText, extra && Object.fromEntries(Object.entries(extra).filter(([p]) => languageOf(p) === l))) ?? []);
 
 export const missingImports = (output: string): string[] => builds().flatMap((b) => b.missingImports(output));
 
@@ -119,9 +146,9 @@ export function testRunDied(output: string): string | undefined {
 /** What a failed command's own message means and what mends it: an exception, a test library's complaint, a build tool's or
  *  the runtime's. Undefined for text no language knows. `"command"`: only when the command itself was wrong, so nothing was
  *  built or run. */
-export function explainFailure(output: string, only?: "command"): string | undefined {
+export function explainFailure(output: string, only?: "command" | "beside", context?: string): string | undefined {
 	for (const l of LANGUAGES) {
-		const said = l.explain?.(output, only);
+		const said = l.explain?.(output, only, context);
 		if (said) return said;
 	}
 	return undefined;

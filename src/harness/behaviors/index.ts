@@ -34,6 +34,7 @@ function workingFilesFor(budget: false | WorkingFilesBudget, windowTokens: numbe
 }
 import type { RunControl } from "../control/types";
 import { selectBehaviorProfile, type CompiledBehaviorProfile } from "./profileConfig";
+import { replyFilesFor } from "./modelLevels";
 import { SEED_BEHAVIOR_PROFILES } from "./seed";
 
 export type { CompiledBehaviorProfile, BehaviorProfileConfig } from "./profileConfig";
@@ -66,6 +67,8 @@ export interface ModelDescriptor {
 	provenance?: Partial<RunControl["provenance"]>;
 	/** Per-run context-scope override (eval jobs): wins over the matched profile's trait. */
 	contextScope?: "task";
+	/** How many files one reply is asked for, for this run: wins over the measured level. */
+	replyFiles?: number;
 	/** A/B experiment arm; see harness/core/arms.ts. */
 	arm?: "minimal";
 	/** Explicit planning/steering mode override (PLAN-025) — wins over whatever
@@ -129,7 +132,7 @@ export function resolveBehaviorProfile(descriptor: ModelDescriptor): HarnessBeha
 		...(profile?.autonomy ? { measuredAutonomy: profile.autonomy } : {}),
 		...(descriptor.provenance ? { provenance: descriptor.provenance } : {}),
 	});
-	resolved.control = profile ? { ...control, behaviorProfile: profile.id } : control;
+	resolved.control = { ...control, ...(profile ? { behaviorProfile: profile.id } : {}), reply: replyFilesFor(descriptor.modelId, descriptor.replyFiles) };
 
 	if (control.autonomy === "l3-autonomous") {
 		resolved.planner = autonomousPlanningPolicy;

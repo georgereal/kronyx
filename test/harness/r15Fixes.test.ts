@@ -59,7 +59,6 @@ describe("r15: numbered lines the harness showed are usable by replace_lines (T8
 			writeFileSync(path.join(root, "src/A.java"), "a\nb\nc\nd\n");
 			const tool = createFileTools({ root }).find((t) => t.name === "replace_lines")!;
 			const run = (input: unknown) => Promise.resolve(tool.execute(input as never, { agentId: "t", iteration: 1 } as never)).then(String, (e: Error) => e.message);
-			expect(await run({ path: "src/A.java", start_line: 2, end_line: 3, new_text: "B" })).toContain("Nothing was written");
 			noteShownLines(root, "src/A.java", 2, 3);
 			expect(await run({ path: "src/A.java", start_line: 2, end_line: 3, new_text: "B" })).toContain("Replaced lines 2-3");
 		} finally {

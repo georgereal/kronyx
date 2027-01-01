@@ -104,7 +104,7 @@ describe("a step naming a class resolves to its file", () => {
 });
 
 describe("the plan note is short and true", () => {
-	it("tasks relying only on the baseline check share one line; no sketch note about a real plan", async () => {
+	it("tasks with only the baseline check are held to the project's tests, in one line; no sketch note about a real plan", async () => {
 		const plan: ToolCall = { callId: "p1", name: "task_replace", input: { tasks: [
 			{ id: "1", title: "CLI args", covers: ["r1"], acceptance: { kind: "command", command: "mvn -q compile && mvn -q test" }, steps: [{ id: "s1", text: "Parse CLI args" }] },
 			{ id: "2", title: "Sorting", covers: ["r2"], acceptance: { kind: "command", command: "mvn -q compile && mvn -q test" }, steps: [{ id: "s1", text: "Sort rows" }] },
@@ -116,8 +116,8 @@ describe("the plan note is short and true", () => {
 		const notes = events.filter((e): e is Extract<SessionEvent, { type: "steer.note" }> => e.type === "steer.note");
 		expect(notes.some((n) => n.text.includes("investigation sketch"))).toBe(false);
 		const planNote = notes.find((n) => n.rule === "plan.checks");
-		expect(planNote!.text.match(/already passed before any change/g)!.length).toBe(1);
-		expect(planNote!.text).toContain("The check of 1, 2");
+		expect(planNote!.text.match(/so the project's tests do/g)!.length).toBe(1);
+		expect(planNote!.text).not.toContain("already passed before any change");
 	});
 });
 

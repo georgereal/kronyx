@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "java",
+ "stack": "spring",
+ "tier": "simple",
+ "task": "Add GET /rooms/{name} to this Spring Boot service.\n1. It returns the room with that name, upper and lower case alike, in the same form as in the list.\n2. For a name no room has, the answer is a 404.\nGET /rooms stays as it is. Add a test for both points.\nDone means: `mvn test` passes."
+}

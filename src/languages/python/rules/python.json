@@ -1,10 +1,51 @@
 {
 	"$schema": "../../rules.schema.json",
 	"about": "Python itself: its exceptions, its parser's messages, the python3 command and unittest.",
-	"frame": {
-		"at": "(?m)^\\s*File \"(?<path>[^\"]+\\.py)\", line (?<line>\\d+), in (?<name>\\S+)",
-		"last": true
-	},
+	"changesInPlace": ["sort", "reverse", "append", "extend", "insert", "pop", "remove", "clear", "update", "setdefault", "popitem"],
+	"commonMethods": [
+		"add",
+		"append",
+		"clear",
+		"close",
+		"copy",
+		"count",
+		"date",
+		"decode",
+		"encode",
+		"end",
+		"extend",
+		"find",
+		"format",
+		"get",
+		"group",
+		"index",
+		"insert",
+		"items",
+		"join",
+		"keys",
+		"lower",
+		"match",
+		"name",
+		"open",
+		"pop",
+		"read",
+		"remove",
+		"replace",
+		"reverse",
+		"run",
+		"search",
+		"set",
+		"sort",
+		"split",
+		"start",
+		"strip",
+		"time",
+		"total_seconds",
+		"update",
+		"upper",
+		"values",
+		"write"
+	],
 	"tool": {
 		"id": "python",
 		"name": "Python",
@@ -54,7 +95,9 @@
 			"pyproject.toml",
 			"setup.py",
 			"requirements.txt",
-			"*.py"
+			"*.py",
+			"tests/*.py",
+			"*/__init__.py"
 		],
 		"compile": "PYTHONPYCACHEPREFIX=\"${TMPDIR:-/tmp}/kronyx-pyc\" python3 -m compileall -q -x '/(\\.?venv|node_modules|\\.git)/' .",
 		"compiles": [
@@ -83,7 +126,12 @@
 				"start": "(?m)^(?:FAIL|ERROR): (?<name>[\\w.]+) \\((?:unittest\\.loader\\._FailedTest\\.\\S+|(?<cls>[\\w.]+))\\)",
 				"stop": "\\n-{20,}\\nRan |\\n={20,}\\n",
 				"place": "(?m)^ +File \"(?<path>[^\"]+)\", line (?<line>\\d+)",
-				"message": "^[^]*\\n(?<message>(?:[a-z_]\\w*\\.)*[A-Z]\\w*(?:Error|Exception|Exit|Expired|Iteration|Operation|Interrupt)(?::[^]*)?)$",
+				"raised": {
+					"at": "(?m)^ +File \"(?<path>[^\"]+)\", line (?<line>\\d+)",
+					"last": true
+				},
+				"also": "(?m)^(?<message>First differing (?:element|character)[^\\n]*(?:\\n(?!\\n).+){0,2}|(?:First|Second) .+ contains .+|[-+] .*\\w.*)$",
+				"message": "^[^]*\\n {2}File \"[^\"]+\", line \\d+[^\\n]*\\n(?:(?: {4}| {2}\\[Previous)[^\\n]*\\n)*(?<message>(?:[A-Za-z_]\\w*\\.)*[A-Z]\\w*(?::[^]*)?)$",
 				"counts": {
 					"ran": "(?m)^Ran (\\d+) tests? in ",
 					"failed": "(?m)^FAILED \\(.*?\\bfailures=(\\d+)",
@@ -92,11 +140,29 @@
 				}
 			}
 		},
-		"filter": "-m\\s+unittest\\s+(?!discover)(?:-\\S+\\s+)*([\\w.]+)"
+		"filter": "-m\\s+unittest\\s+(?!discover)(?:-\\S+\\s+)*([A-Za-z_][\\w.]*)"
 	},
 	"server": [
 		{
 			"starts": "\\b(?:serve_forever|run_forever)\\(|\\b(?:uvicorn|waitress|hypercorn)\\.(?:run|serve)\\(|\\bapp\\.run\\(|\\bweb\\.run_app\\(|execute_from_command_line\\("
+		}
+	],
+	"frame": {
+		"at": "(?m)^\\s*File \"(?<path>[^\"]+\\.py)\", line (?<line>\\d+), in (?<name>\\S+)",
+		"last": true
+	},
+	"alphabets": [
+		{
+			"when": "(\\.(?:isalnum|isalpha|isdigit|isnumeric|isdecimal)\\(\\))",
+			"unless": "\\.isascii\\(\\)",
+			"say": "`{1}` is true for every alphabet (`é`, `ß`, `٣`). For a to z and 0 to 9 only, test `c.isascii()` too, or `c in string.ascii_lowercase + string.digits`",
+			"example": "if c.isalnum():"
+		},
+		{
+			"when": "\\bre\\.\\w+\\(.*(\\\\[wWdD])",
+			"unless": "\\bre\\.A(?:SCII)?\\b",
+			"say": "`{1}` in `re` takes every alphabet (`é`, `ß`, `٣`), and `\\w` the `_` as well. For a to z and 0 to 9 only, write `[a-z0-9]`",
+			"example": "re.sub(r\"[^\\w]+\", \"-\", text)"
 		}
 	],
 	"command": [
@@ -128,6 +194,12 @@
 	],
 	"failure": [
 		{
+			"name": "Type",
+			"when": "(?:got|not|and|of type|:) ['\"]?(?:builtin_function_or_method|method|function)\\b['\"]?(?! object is not (?:callable|subscriptable))|'(?:builtin_function_or_method|method|function)' object is not iterable",
+			"say": "A function was handed over in place of its result: the `()` after its name is missing where this value is made.",
+			"example": "expected string or bytes-like object, got 'builtin_function_or_method'"
+		},
+		{
 			"name": "Name",
 			"when": "name '(\\w+)' is not defined\\. Did you mean: '(self\\.\\w+)'",
 			"say": "{1|code} is an attribute of the object: inside a method it is written {2|code}."
@@ -147,6 +219,36 @@
 			"name": "Name",
 			"when": "name '(\\w+)' is not defined",
 			"say": [
+				{
+					"if": {
+						"1": "^(?:patch|Mock|MagicMock|mock_open|call)$"
+					},
+					"say": "{1|code} is `unittest.mock`'s. Add `from unittest.mock import {1}` at the top of the file."
+				},
+				{
+					"if": {
+						"1": "^(?:TestCase|skip|skipIf|expectedFailure)$"
+					},
+					"say": "{1|code} is `unittest`'s. Add `from unittest import {1}`, or write `unittest.{1}`."
+				},
+				{
+					"if": {
+						"1": "^(?:Path|PurePath)$"
+					},
+					"say": "{1|code} is Python's own and was not imported. Add `from pathlib import {1}`."
+				},
+				{
+					"if": {
+						"1": "^(?:defaultdict|Counter|deque|OrderedDict|namedtuple)$"
+					},
+					"say": "{1|code} is Python's own and was not imported. Add `from collections import {1}`."
+				},
+				{
+					"if": {
+						"1": "^(?:dataclass|field)$"
+					},
+					"say": "{1|code} is Python's own and was not imported. Add `from dataclasses import {1}`."
+				},
 				{
 					"if": {
 						"1": "^(?:null|nil|undefined)$"
@@ -245,7 +347,7 @@
 		{
 			"name": "Type",
 			"when": "([\\w.<>]+)\\(\\) takes (?:from \\d+ to )?(\\d+) positional arguments? but (\\d+) (?:was|were) given",
-			"say": "The call passes {3} values and the function takes {2}. For a method the object itself counts as the first one."
+			"say": "The call passes {3} values and the function takes {2}. For a method the object itself counts as the first one: when the `def` of {1|code} inside its class does not start with `self`, that is what is missing. Otherwise the call has one value too many, or the `def` lacks a parameter."
 		},
 		{
 			"name": "Type",
@@ -257,6 +359,22 @@
 			"when": "got multiple values for argument '(\\w+)'",
 			"say": "{1|code} is given twice: once by its position and once by name. In a method this also happens when `self` is missing from its `def` line.",
 			"example": "f() got multiple values for argument 'a'"
+		},
+		{
+			"name": "UnsupportedOperation",
+			"when": "not (writable|readable)",
+			"say": [
+				{
+					"if": {
+						"1": "writable"
+					},
+					"say": "The file was opened for reading, and this line writes to it. Open it with `\"w\"` (replaces what it holds), `\"a\"` (adds to it) or `\"r+\"` (reads and writes)."
+				},
+				{
+					"say": "The file was opened for writing, and this line reads from it. Open it with `\"r\"`, or `\"r+\"` for both."
+				}
+			],
+			"example": "not writable"
 		},
 		{
 			"name": "Type",
@@ -431,7 +549,7 @@
 		{
 			"name": "Value",
 			"when": "too many values to unpack \\(expected (\\d+)",
-			"say": "The value has more than {1} parts. Looping over a dict's pairs needs `.items()`; when a line is split, limit it: `split(sep, {1} - 1)`, or take the rest with `*rest`."
+			"say": "The value has more than {1} parts. Looping over a dict's pairs needs `.items()`; when a line is split, limit it with the second argument of `split`, or take the rest with `*rest`."
 		},
 		{
 			"name": "Value",
@@ -482,12 +600,12 @@
 		{
 			"name": "Key",
 			"when": "^(['\"])(.*)\\1$",
-			"say": "The dict has no key {2|code}. Print its keys: the name may be spelled or capitalised otherwise, or hold blanks. Where the key may be missing use `.get({1}{2}{1})`."
+			"say": "There is no key {2|code}. Print its keys: the name may be spelled or capitalised otherwise, or hold blanks. Where the key may be missing use `.get({1}{2}{1})`."
 		},
 		{
 			"name": "Key",
 			"when": "^(\\S.*)$",
-			"say": "The dict has no key {1|code}. A number and its text are different keys. Where the key may be missing use `.get(…)`.",
+			"say": "There is no key {1|code}. A number and its text are different keys. Where the key may be missing use `.get(…)`.",
 			"example": "3"
 		},
 		{
@@ -518,7 +636,17 @@
 		{
 			"name": "Attribute",
 			"when": "'(\\w+)' object has no attribute '(\\w+)'\\. Did you mean: '(\\w+)'",
-			"say": "{1|An} has no {2|code}: the name is {3|code}."
+			"say": [
+				{
+					"if": {
+						"1": "^(?:str|int|float|list|dict|set|tuple|bytes|bool|module|function|type)$"
+					},
+					"say": "{1|An} has no {2|code}: the name is {3|code}."
+				},
+				{
+					"say": "{1|An} has no {2|code}, but it has {3|code}. Where the project declares it, one of the two is misspelled: use the same name where it is set and where it is read."
+				}
+			]
 		},
 		{
 			"name": "Attribute",
@@ -630,7 +758,7 @@
 		{
 			"name": "Import",
 			"when": "cannot import name '(\\w+)' from '([\\w.]+)'.*Did you mean: '(\\w+)'",
-			"say": "{2|code} has no {1|code}: the name is {3|code}."
+			"say": "{2|code} has no {1|code}, but it has {3|code}. If {2|code} is the project's own, either of the two can be the misspelled one: use one name in both places."
 		},
 		{
 			"name": "Import",
@@ -915,6 +1043,63 @@
 		{
 			"when": "\\bNO TESTS RAN\\b",
 			"say": "`unittest` found no test. It reads files named `test*.py` in folders with an `__init__.py`, and there methods whose names begin with `test` in a class that extends `unittest.TestCase`."
+		}
+	],
+	"looks": [
+		{
+			"when": "module '(?<module>[\\w.]+)' has no attribute '(?<name>\\w+)'",
+			"use": "pythonNames",
+			"say": "What the module holds.",
+			"example": "AttributeError: module 'rows' has no attribute 'sise'"
+		},
+		{
+			"when": "cannot import name '(?<name>\\w+)' from (?:partially initialized module )?'(?<module>[\\w.]+)'",
+			"use": "pythonNames",
+			"say": "What the module holds.",
+			"example": "ImportError: cannot import name 'sise' from 'rows' (/work/rows.py)"
+		},
+		{
+			"when": "No module named '?(?<module>[A-Za-z_][\\w.]*)'?",
+			"use": "pythonNames",
+			"say": "Where the module is.",
+			"example": "ModuleNotFoundError: No module named 'rwos'"
+		},
+		{
+			"when": "FileNotFoundError: \\[Errno 2\\] No such file or directory: '(?<file>[^'\\n]+)'",
+			"run": [
+				"find",
+				".",
+				"-maxdepth",
+				"9",
+				"-type",
+				"f",
+				"-name",
+				"{file|base}",
+				"-not",
+				"-path",
+				"*/node_modules/*",
+				"-not",
+				"-path",
+				"*/.git/*",
+				"-not",
+				"-path",
+				"*/target/*",
+				"-not",
+				"-path",
+				"*/build/*",
+				"-not",
+				"-path",
+				"*/.venv/*"
+			],
+			"say": "Files called {file|base|code} in the project, from its top folder:",
+			"max": 6,
+			"example": "FileNotFoundError: [Errno 2] No such file or directory: 'repos.csv'"
+		},
+		{
+			"when": "(?:File \"(?<from>[^\"\\n]+)\", line \\d+[^\\n]*\\n(?:(?![^\\n]*File \")[^\\n]*\\n){1,3}?)?\\s*(?:\\S+\\s+)?NameError: name '(?<name>\\w+)' is not defined",
+			"use": "pythonHome",
+			"say": "Where the name belongs.",
+			"example": "  File \"/work/app.py\", line 3, in <module>\n    sleep(1)\nNameError: name 'sleep' is not defined"
 		}
 	]
 }

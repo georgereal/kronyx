@@ -1,0 +1,127 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "React and Testing Library: what they say about a component or its test.",
+	"failure": [
+		{
+			"name": "Type",
+			"when": "Cannot read properties of null \\(reading '(use[A-Z]\\w*)'\\)",
+			"say": "`{1}` was called while React was not rendering a component."
+		},
+		{
+			"when": "Objects are not valid as a React child \\(found: object with keys \\{([^}]*)\\}\\)",
+			"say": "JSX shows text, numbers and elements, and this is an object with {1}. Show one of its fields, or map a list to elements."
+		},
+		{
+			"when": "Objects are not valid as a React child \\(found: \\[object Date\\]\\)",
+			"say": "JSX does not show a `Date`. Turn it into text first (`toLocaleDateString()`, `toISOString()`)."
+		},
+		{
+			"when": "Objects are not valid as a React child \\(found: \\[object Promise\\]\\)",
+			"say": "JSX got a promise. A component that runs in the browser is not `async`: load the data in an effect or outside, keep it in state, and show that.",
+			"example": "Objects are not valid as a React child (found: [object Promise]). If you meant to render a collection of children, use an array instead."
+		},
+		{
+			"when": "Too many re-renders",
+			"say": "State is set while the component renders, which renders it again, without end. Set it in an event handler or an effect. `onClick={f()}` is such a call too: write `onClick={() => f()}`."
+		},
+		{
+			"when": "Maximum update depth exceeded",
+			"say": "An effect sets state that makes the effect run again. Give it a dependency list without that state, or without an object, array or function that is new in every render."
+		},
+		{
+			"when": "Rendered more hooks than during the previous render",
+			"say": "A hook runs in some renders only. Every hook of a component runs in every render, in the same order: move it above conditions, loops and early returns."
+		},
+		{
+			"when": "Rendered fewer hooks than expected",
+			"say": "The component returns before one of its hooks. Move all hooks above the first `return`."
+		},
+		{
+			"when": "Element type is invalid: expected a string .* but got: (\\w+)",
+			"say": "What is used as a component here is {1|code}. Compare the import with the export: a default export is imported without braces, a named one with them, and the names have to match."
+		},
+		{
+			"when": "(\\w+) is a void element tag and must neither have `children`",
+			"say": "`<{1}>` holds nothing. An input's text goes into `value` or `defaultValue`."
+		},
+		{
+			"when": "The `style` prop expects a mapping",
+			"say": "`style` takes an object in JSX: `style={{ color: \"red\" }}`, with names like `marginTop`."
+		},
+		{
+			"name": "TestingLibraryElement",
+			"when": "Found multiple elements with (?:the )?([^\\n]+)",
+			"say": "More than one element fits ({1}). When the page should show it once, look for what shows it twice. Else use the `…AllBy…` form, or look inside one part with `within(part)`."
+		},
+		{
+			"name": "TestingLibraryElement",
+			"when": "Found a label with the text of: ([^\\n,]+), however no form control",
+			"say": "The label {1|code} belongs to no field. Put the field inside the `<label>`, or give the field an `id` and the label the same `htmlFor`."
+		},
+		{
+			"name": "TestingLibraryElement",
+			"when": "Unable to find (?:an accessible element|an element|a label) with ([^\\n]+?)(?:\\. This could be[^\\n]*)?(?:\\n|$)",
+			"say": "At that moment the page had no element with {1}. What it had is printed below the message: compare the two. `getBy…` looks once, `await screen.findBy…` waits for it."
+		},
+		{
+			"when": "Invalid Chai property: (toBe\\w+|toHave\\w+)",
+			"say": "{1|code} comes from `@testing-library/jest-dom`, which is not loaded. Where the project does not have it: `getBy…` fails by itself when nothing is there, `queryBy…` gives null, and `textContent` or `value` can be compared."
+		},
+		{
+			"name": "Reference",
+			"when": "(document|window|localStorage|navigator) is not defined",
+			"say": "The test runs without a page, so there is no {1|code}. Put `// @vitest-environment jsdom` in the file's first line, or set `environment: \"jsdom\"` in Vitest's configuration (Jest: `@jest-environment jsdom`)."
+		},
+		{
+			"name": "Reference",
+			"when": "^React is not defined",
+			"say": "JSX is compiled to `React.createElement` here. Set `\"jsx\": \"react-jsx\"` in `tsconfig.json`, or import React in this file as the project's other files do.",
+			"example": "React is not defined"
+		},
+		{
+			"beside": true,
+			"when": "Invalid hook call",
+			"say": "React also says that a hook was called outside a component. Hooks run in a component's body or in a function `use…` that a component calls: not in a handler, a loop, a class or at the top of a file."
+		},
+		{
+			"beside": true,
+			"when": "change in the order of Hooks called by (\\w+)",
+			"say": "React also says that {1|code} calls its hooks in another order than before: one stands in a condition, in a loop or below a `return`."
+		},
+		{
+			"beside": true,
+			"when": "Encountered two children with the same key, `([^`]*)`",
+			"say": "React also says that two elements of a list have the key {1|code}. It may then show one of them twice or leave it out. Use something that differs for each entry."
+		},
+		{
+			"beside": true,
+			"when": "Functions are not valid as a React child",
+			"say": "React also says that a function stands where text or an element is needed, and shows nothing for it. Call it, or write `<Name />` for a component."
+		},
+		{
+			"beside": true,
+			"when": "Expected `(\\w+)` listener to be a function, instead got a value of `(\\w+)` type",
+			"say": "React also says that {1|code} got {2|an} and not a function, so nothing happens on that event."
+		},
+		{
+			"beside": true,
+			"when": "You provided a `(\\w+)` prop to a form field without an `onChange` handler",
+			"say": "React also says that a field has {1|code} and no `onChange`: what is typed into it does not stay."
+		},
+		{
+			"beside": true,
+			"when": "changing an uncontrolled input to be controlled",
+			"say": "React also says that a field's value began as undefined. Give its state a first value, such as `\"\"`."
+		},
+		{
+			"beside": true,
+			"when": "Cannot update a component \\(`(\\w+)`\\) while rendering a different component \\(`(\\w+)`\\)",
+			"say": "React also says that {2|code} sets state of {1|code} while it renders. Do that in an event handler or an effect of {2|code}."
+		},
+		{
+			"beside": true,
+			"when": "An update to (\\w+) inside a test was not wrapped in act",
+			"say": "React also says that {1|code} changed after the test had looked. Wait for the change: `await screen.findBy…` or `await waitFor(…)`."
+		}
+	]
+}

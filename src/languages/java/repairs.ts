@@ -4,11 +4,42 @@
  * code leaves a choice.
  */
 import type { BuildHint, FileRepair, ReadText } from "../types";
+import { lastBrace } from "../engine/compile";
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 
 /** `files`: the sources a repair may touch. */
 export function repairOf(hint: BuildHint, read: ReadText, files: readonly string[]): FileRepair | undefined {
-	return openPrivateMethod(hint, read, files) ?? dropUnneededCatch(hint, read, files) ?? narrowCatchFirst(hint, read, files) ?? textBlockLine(hint, read, files);
+	return ownedName(hint, read, files) ?? openPrivateMethod(hint, read, files) ?? dropUnneededCatch(hint, read, files) ?? narrowCatchFirst(hint, read, files) ?? textBlockLine(hint, read, files) ?? handleInside(hint, read, files) ?? lastBrace(hint, read, files);
+}
+
+/** A library's static member called by its name alone, where one class has it: the class goes in front, and its import in. */
+function ownedName(hint: BuildHint, read: ReadText, files: readonly string[]): FileRepair | undefined {
+	const named = /^`(\w+)` is a static member of `([\w.]+)`/.exec(hint.fix);
+	const parts = hint.parts ?? [];
+	const lines = named && parts.length && parts.every((p) => p.path === hint.path) && files.includes(hint.path) ? read(hint.path)?.split("\n") : undefined;
+	if (!named || !lines) return undefined;
+	for (const p of [...parts].sort((a, b) => b.line - a.line)) {
+		const now = lines[p.line - 1];
+		if (now === undefined || (!p.before && now.trim() !== p.was)) return undefined;
+		if (p.before) lines.splice(p.line - 1, 0, ...p.now.replace(/\n$/, "").split("\n"));
+		else lines[p.line - 1] = /^\s*/.exec(now)![0] + p.now;
+	}
+	return { path: hint.path, text: lines.join("\n"), said: `\`${named[1]}\` is \`${named[2]}\`'s, so the class now stands in front of it: ${parts.map((p) => (p.before ? `\`${p.now.trim()}\` was added` : `line ${p.line} is now \`${p.now.slice(0, 160)}\``)).join(", ")}` };
+}
+
+/** A checked exception in a method others call: caught in the method, whose declaration stays. The hint says between which lines. */
+function handleInside(hint: BuildHint, read: ReadText, files: readonly string[]): FileRepair | undefined {
+	const m = /Put `try \{` below line (\d+) and `(\} catch [^`]+)` above line (\d+)/.exec(hint.fix);
+	const lines = m && /^unreported exception/.test(hint.error) && files.includes(hint.path) ? read(hint.path)?.split("\n") : undefined;
+	if (!m || !lines) return undefined;
+	const open = Number(m[1]), close = Number(m[3]);
+	const pad = /^\s*/.exec(lines[close - 1] ?? "")![0];
+	const unit = /^\s*/.exec(lines.slice(open, close - 1).find((l) => l.trim()) ?? "")![0].slice(pad.length) || "\t";
+	const text = lines.slice(open, close - 1);
+	// A text block's own lines are its text: moving them would change it.
+	const body = text.some((l) => l.includes('"""')) ? text : text.map((l) => (l.trim() ? unit + l : l));
+	const caught = m[2]!.split(/(?<=\}) (?=catch)/);
+	return { path: hint.path, text: [...lines.slice(0, open), `${pad}${unit}try {`, ...body, `${pad}${unit}${caught.join(" ")}`, ...lines.slice(close - 1)].join("\n"), said: `the body of the method that ends on line ${close} now stands in a \`try\`, and the exceptions its declaration does not name are passed on as one it may throw. Its declaration is as it was, since other code calls it` };
 }
 
 /** A catch that can never run because one above it takes a wider type: the narrow one goes first. */

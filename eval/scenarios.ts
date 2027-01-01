@@ -11,7 +11,9 @@ import { workspaceCopy } from "./engine";
 import { javaProgram, methodsOf, scratchFile, stripComments } from "./javaProgram";
 
 import { sharedGates, harnessGate, modelGate, fmtVal, type Gate } from "../src/harness/report/gates";
-import { PROJECTS, projectGates, projectWorkspace } from "./projects";
+import { EXCEL_STREAM_TASK, excelStream } from "./excelStream";
+import { loadProjectRepo } from "./projectRepo";
+import { maxTurnsOf, PROJECTS, projectGates, projectWorkspace } from "./projects";
 import { unmetRequirements } from "../src/harness/report/deliverables";
 import { excelStreamingOracle } from "../src/harness/report/excelStreamingOracle";
 import { modelShapeErrors, shapeRefusals } from "../src/harness/report/fidelity";
@@ -150,15 +152,7 @@ const failingTests = (root: string): Set<string> => {
 	return new Set([...(r.stdout + r.stderr).matchAll(/ERROR\]\s+(\w+)\.(\w+):\d+/g)].map((m) => `${m[1]}.${m[2]}`));
 };
 
-/** A key from the gitignored .env.eval, read directly so it never enters the process env. */
-const envEval = (key: string): string | undefined => {
-	try {
-		return new RegExp(`^${key}\\s*=\\s*(.+?)\\s*$`, "m").exec(fs.readFileSync(path.join(process.cwd(), ".env.eval"), "utf8"))?.[1]?.replace(/^["']|["']$/g, "");
-	} catch {
-		return undefined;
-	}
-};
-export const loadProjectRepo = (): string | undefined => envEval("KRONYX_EVAL_PROJECT_REPO");
+export { loadProjectRepo };
 
 export const SCENARIOS: Scenario[] = [
 	{
@@ -576,7 +570,7 @@ export const SCENARIOS: Scenario[] = [
 			id: "threadestimator-excel-streaming",
 			mode: "code" as const,
 			maxTurns: 150,
-			task: "Improve the Excel reader capability in this project. Rework xlsx reading so rows are streamed or processed iteratively for large sheets instead of loading the whole workbook into memory. Formula cells must be read as cached/evaluated values rather than formula text or blanks, preserving numeric and string behavior. Preserve the existing output format, the public read API, and position-independent githuburl, reponame, and filesize header handling. Use Apache POI streaming/XSSF event reader APIs or an equivalent row-event implementation. Add or update tests covering multi-row input and numeric/string formula results. Done means the production read path no longer constructs a full XSSFWorkbook, formula handling is correct, mvn compile succeeds, and mvn test passes.",
+			task: EXCEL_STREAM_TASK,
 			prepare: () => {
 				const copy = workspaceCopy(loadProjectRepo()!);
 				excelStreamingBaseline = { testFiles: testFiles(copy) };
@@ -593,7 +587,9 @@ export const SCENARIOS: Scenario[] = [
 					compiles,
 					testsPass,
 				});
-				for (const c of checks) gates.push(modelGate(c.name, c.pass, c.detail));
+				// What the program does counts; the searches in its source stay beside it, to compare with the earlier runs.
+				gates.push(...projectGates(excelStream()!, run.root, modelGate));
+				for (const c of checks) gates.push(modelGate(`source: ${c.name}`, c.pass, c.detail));
 				return gates;
 			},
 		}]
@@ -721,7 +717,7 @@ Done means: running the program on repos.csv, repos_dupes.csv and repos_more.csv
 		: []),
 	// The projects in eval/projects/, one folder each: their tests judge the run.
 	...PROJECTS.map((p): Scenario => ({
-		id: p.id, mode: "code", task: p.task, maxTurns: 60,
+		id: p.id, mode: "code", task: p.task, maxTurns: maxTurnsOf(p),
 		prepare: () => projectWorkspace(p),
 		gates: (run, a) => [...sharedGates(a), ...projectGates(p, run.root, modelGate)],
 	})),

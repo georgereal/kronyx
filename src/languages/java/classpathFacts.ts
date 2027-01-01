@@ -11,7 +11,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { gradleClasspath, isGradle } from "./gradle";
@@ -40,7 +40,9 @@ const exec = async (cmd: string, args: string[], opts: { cwd?: string; timeout: 
 	return stdout;
 };
 
-const indexCache = new Map<string, Promise<ClasspathIndex | undefined>>();
+interface CachedIndex { stamp: string; index: Promise<ClasspathIndex | undefined>; failedAt?: number }
+const indexCache = new Map<string, CachedIndex>();
+const RETRY_MS = 30_000;
 
 /** Pure: class-file entries of a jar listing → binary class names. Named nested classes are kept
  *  (Outer$Inner — measured 2026-12-16: XSSFSheetXMLHandler$SheetContentsHandler was exactly the missing
@@ -95,14 +97,24 @@ async function resolveClasspath(root: string): Promise<string | undefined> {
 	}
 }
 
-/** Index the project's classpath (cached per root, one in-flight build shared by concurrent callers). Undefined when the project has neither build tool or resolution fails. */
+/** Index the project's classpath (cached per root until its build files change, one in-flight build shared by concurrent callers). Undefined when the project has neither build tool or resolution fails. */
 export function classpathIndex(root: string): Promise<ClasspathIndex | undefined> {
-	let pending = indexCache.get(root);
-	if (!pending) {
-		pending = buildIndex(root);
-		indexCache.set(root, pending);
-	}
-	return pending;
+	const stamp = buildStamp(root);
+	const known = indexCache.get(root);
+	if (known && known.stamp === stamp && !(known.failedAt && Date.now() - known.failedAt > RETRY_MS)) return known.index;
+	const entry: CachedIndex = { stamp, index: buildIndex(root) };
+	indexCache.set(root, entry);
+	// A dependency added a moment ago is not downloaded yet: a failure is asked again.
+	void entry.index.then((i) => { if (!i) entry.failedAt = Date.now(); }, () => { entry.failedAt = Date.now(); });
+	return entry.index;
+}
+
+/** When the files that name the dependencies were last changed: an index from before a change does not have what was added. */
+export function buildStamp(root: string): string {
+	const names = ["pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradle/libs.versions.toml", "gradle.lockfile"];
+	let dirs: string[] = [];
+	try { dirs = readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".") && !/^(?:node_modules|target|build|src)$/.test(d.name)).map((d) => d.name); } catch { /* no such folder */ }
+	return ["", ...dirs].flatMap((d) => (d ? names.slice(0, 3) : names).map((n) => path.join(d, n))).flatMap((f) => { try { return [`${f}:${statSync(path.join(root, f)).mtimeMs}`]; } catch { return []; } }).join(" ");
 }
 
 async function buildIndex(root: string): Promise<ClasspathIndex | undefined> {
@@ -149,7 +161,7 @@ export function memberName(line: string): string {
 	return last.slice(last.lastIndexOf(".") + 1);
 }
 
-const camelTokens = (name: string): string[] =>
+export const camelTokens = (name: string): string[] =>
 	name
 		.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_/)
 		.map((t) => t.toLowerCase().replace(/s$/, ""))

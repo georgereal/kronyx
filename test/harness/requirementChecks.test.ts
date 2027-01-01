@@ -70,7 +70,7 @@ const TASK = `Add CSV input. Requirements:
 2. mvn -q compile succeeds and mvn test passes.`;
 const RUN_CHECK = "java -cp target/classes x.Main bad.csv";
 
-function run(script: ToolCall[][], programOutput: () => string, extra: Partial<ConstructorParameters<typeof HarnessLoop>[0]> = {}) {
+function run(script: ToolCall[][], programOutput: () => string, extra: Partial<ConstructorParameters<typeof HarnessLoop>[0]> = {}, closing = "Done: malformed rows are skipped and reported on stderr.") {
 	const root = mkdtempSync(path.join(tmpdir(), "reqchecks-"));
 	mkdirSync(path.join(root, "src/main/java/x"), { recursive: true });
 	writeFileSync(path.join(root, MAIN), "class Main {}\n");
@@ -79,7 +79,7 @@ function run(script: ToolCall[][], programOutput: () => string, extra: Partial<C
 		async complete(req): Promise<ModelResponse> {
 			requests.push(JSON.stringify(req));
 			const calls = script.shift();
-			return { text: calls ? "" : "Done: malformed rows are skipped and reported on stderr.", toolCalls: calls ?? [], usage: { inputTokens: 100, outputTokens: 10, cachedTokens: 0 } };
+			return { text: calls ? "" : closing, toolCalls: calls ?? [], usage: { inputTokens: 100, outputTokens: 10, cachedTokens: 0 } };
 		},
 	};
 	const tools: ToolPort = {
@@ -115,20 +115,26 @@ const notes = (events: SessionEvent[], rule: string) => events.filter((e) => e.t
 const lastStatus = (events: SessionEvent[]) => [...events].reverse().find((e) => e.type === "run.status");
 
 describe("requirement-keyed completion in a run", () => {
-	it("a plan that shows no requirement is repaired with a task for it, and that task holds the stop", async () => {
-		const { loop, log } = run([plan([{ id: "t1", title: "CSV input", acceptance: { kind: "none" }, steps }]), write("w1", "class Main { int a; }\n"), shell("c1", "mvn test")], () => "");
+	const uncovered = [{ id: "t1", title: "CSV input", acceptance: { kind: "none" }, steps }];
+
+	it("a plan that shows no requirement is repaired with a task for it; the project's tests on code written for it show it", async () => {
+		const { loop, log } = run([plan(uncovered), write("w1", "class Main { int a; }\n"), shell("c1", "mvn test")], () => "");
 		await loop.run(TASK);
 		const events = await log.read();
-		// The plan is accepted with the gap repaired: a task is added for r1, and the stop gate holds until it has a check.
 		expect(events.some((e) => e.type === "tool.finished" && e.callId === "plan" && e.ok)).toBe(true);
-		expect(events.some((e) => e.type === "task.created")).toBe(true);
 		expect(notes(events, "plan.checks")).toHaveLength(1);
-		// The task the harness added for r1 stays on the board as open work (it is never retired as investigation),
-		// so the stop is held there, naming the requirement in the request's words.
+		// Never retired as investigation, and closed as done, not as no longer needed.
 		expect(events.some((e) => e.type === "task.updated" && e.id === "reqr1" && e.to === "stale")).toBe(false);
-		const status = lastStatus(events);
-		expect(status).toMatchObject({ status: "paused" });
-		expect(status?.type === "run.status" && status.reason).toContain('reqr1 "A row whose size cannot be parsed is skipped');
+		expect(events.some((e) => e.type === "task.updated" && e.id === "reqr1" && e.to === "done")).toBe(true);
+		expect(lastStatus(events)).toMatchObject({ status: "completed" });
+	});
+
+	it("a repaired plan's task holds the stop while no code was written", async () => {
+		const { loop, log } = run([plan(uncovered)], () => "");
+		await loop.run(TASK);
+		const events = await log.read();
+		expect(events.some((e) => e.type === "task.updated" && e.id === "reqr1" && e.to === "done")).toBe(false);
+		expect(lastStatus(events)).not.toMatchObject({ status: "completed" });
 	});
 
 	it("covers and checks carry the plan: the harness runs the run check after the last edit and the run completes", async () => {
@@ -165,8 +171,38 @@ describe("requirement-keyed completion in a run", () => {
 		const status = (id: string) => [...events].reverse().find((e) => e.type === "requirement.status" && e.id === id);
 		expect(status("r1")).toMatchObject({ status: "unmet" });
 		expect(status("r2")).toMatchObject({ status: "met" });
-		expect(notes(events, "acceptance.harness-check").some((t) => t.includes("t1 stays open") && t.includes('output lacks "bad.csv", "not-a-size"'))).toBe(true);
+		expect(notes(events, "acceptance.harness-check").some((t) => t.includes("t1 stays open") && t.includes('output lacks "bad.csv"; your plan also expected "not-a-size"'))).toBe(true);
 		expect(lastStatus(events)?.type === "run.status" && lastStatus(events)).not.toMatchObject({ status: "completed" });
+	});
+
+	/** The plan's expected text is its own: the request says nothing about it. */
+	const guessed = [{ id: "t1", title: "CSV input", acceptance: { kind: "none" }, steps, covers: ["r1", "r2"], checks: [{ kind: "run", command: RUN_CHECK, expect: ["Goodbye"] }, { kind: "build", command: "mvn test" }] }];
+	const code = write("w1", "class Main { int a; }\n");
+
+	it("a text only the plan expected is shown beside what was printed, as a comparison and not as a failure", async () => {
+		const { loop, log, requests } = run([plan(guessed), code, shell("c1", "mvn test")], () => "skipped bad.csv: not-a-size");
+		await loop.run(TASK);
+		const events = await log.read();
+		expect(events.find((e) => e.type === "check.result")).toMatchObject({ ok: false, guess: true });
+		expect(events.some((e) => e.type === "requirement.status" && e.status === "unmet")).toBe(false);
+		const asked = requests.find((r) => r.includes("Next: compare."))!;
+		expect(asked).toContain("skipped bad.csv: not-a-size");
+		expect(asked).toContain("either one may be wrong");
+		for (const r of requests) expect(r).not.toMatch(/r1 is not met|r1 \[NOT MET\]|failed the same way/);
+		// "Done" says nothing about the comparison: it is asked for, and without an answer the user decides.
+		const note = notes(events, "finish.requirements-unmet")[0]!;
+		expect(note).toMatch(/^You said the work is done, but what the program printed is not what your plan expected:\n- r1 /);
+		expect(note).not.toContain("The work is not done");
+		expect(requests.at(-1)).toContain('Next: check. You said the work is done, but your plan expected \\"Goodbye\\"');
+		expect(lastStatus(events)).toMatchObject({ status: "paused" });
+	});
+
+	it("an answer that names the requirement is enough", async () => {
+		const { loop, log } = run([plan(guessed), code, shell("c1", "mvn test")], () => "skipped bad.csv: not-a-size", {}, "r1 is right: the message names the file and the value.");
+		await loop.run(TASK);
+		const events = await log.read();
+		expect(notes(events, "finish.requirements-unmet")).toEqual([]);
+		expect(lastStatus(events)).toMatchObject({ status: "completed" });
 	});
 
 	it("the requirement list, with ids and status, is in front of the model from the first request", async () => {

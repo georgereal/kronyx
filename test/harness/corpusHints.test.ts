@@ -78,7 +78,7 @@ describe("hint corpus rules", () => {
 		const file = (extra = "") => ["package x;", "class Main {", "  static class Rows {", "    void add(String s) {", "      double n = parseSize(s);", "    }", "  }", "  static class Sizes {", `    ${extra}`, "  }", "}"].join("\n");
 		const err = mvn("Main.java", 5, 18, "cannot find symbol", "symbol:   method parseSize(java.lang.String)", "location: class x.Main.Rows");
 		const [missing] = hintsOf(err, { "Main.java": file() });
-		expect(missing!.fix).toContain("This file declares no method `parseSize`: declare it as `private static double parseSize(String value) { … }`");
+		expect(missing!.fix).toContain("declare it as `private static double parseSize(String value) { … }`");
 		expect(missing!.fix).toContain("at line 11");
 		const [elsewhere] = hintsOf(err, { "Main.java": file("static double parseSize(String s) { return 0; }") });
 		expect(elsewhere!.fix).toContain("is declared in class `Sizes` (line 9)");

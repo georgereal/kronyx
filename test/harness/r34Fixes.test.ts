@@ -6,7 +6,7 @@ import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/har
 import type { ModelPort, SessionEvent, ToolPort } from "../../src/harness/core/contracts";
 import { defaultBehavior } from "../../src/harness/core/behavior";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
-import { CACHED_TOKEN_RATE, HarnessLoop } from "../../src/harness/core/loop";
+import { HarnessLoop } from "../../src/harness/core/loop";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import { neededType } from "../../src/harness/tools/neededType";
 import { compileFixHints } from "../../src/languages/java/compileHints";
@@ -234,7 +234,7 @@ describe("what is asked for is what is missing", () => {
 	});
 });
 
-describe("cached tokens count a fifth toward the budget", () => {
+describe("the budget counts every token that is sent", () => {
 	const run = async (cachedTokens: number) => {
 		let n = 0;
 		const model: ModelPort = { complete: async () => ({ text: "", toolCalls: [{ callId: `w${++n}`, name: "write_file", input: { path: `src/${n}.ts`, content: "x" } }], usage: { inputTokens: 1000, outputTokens: 1, cachedTokens } }) };
@@ -244,12 +244,11 @@ describe("cached tokens count a fifth toward the budget", () => {
 		const events = await log.read();
 		return { turns: events.filter((e) => e.type === "model.response").length, question: JSON.stringify(events.filter((e) => e.type === "user.question").at(-1)) };
 	};
-	it("the same budget lasts longer when the start of the request is reused, and the question says so", async () => {
-		expect(CACHED_TOKEN_RATE).toBe(0.2);
+	it("a request reused from the cache counts like a new one, and the question says how much was reused", async () => {
 		const [none, most] = await Promise.all([run(0), run(750)]);
-		expect(most.turns).toBeGreaterThan(none.turns * 2);
-		expect(most.question).toContain("counted at a fifth");
-		expect(none.question).not.toContain("counted at a fifth");
+		expect(most.turns).toBe(none.turns);
+		expect(most.question).toContain("reused from the provider's cache");
+		expect(none.question).not.toContain("reused");
 	});
 });
 

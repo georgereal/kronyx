@@ -8,3 +8,6 @@ export const readText = (root: string, rel: string): string | undefined => {
 		return statSync(abs).size > 400_000 ? undefined : readFileSync(abs, "utf8");
 	} catch { return undefined; }
 };
+
+/** When these files were last changed, as one text that differs when any of them does. */
+export const changed = (root: string, files: readonly string[]): string => files.flatMap((f) => { try { return [`${f}:${statSync(path.join(root, f)).mtimeMs}`]; } catch { return []; } }).join(" ");

@@ -83,7 +83,10 @@ describe("edits that say clearly what they mean", () => {
 		noteShownLines(root, "src/T.java", 1, TESTS.split("\n").length);
 		const tool = createFileTools({ root }).find((t) => t.name === "replace_lines")!;
 		const send = (text: string) => (tool as unknown as { execute(i: unknown, c: unknown): Promise<string> }).execute({ path: "src/T.java", start_line: 103, end_line: 112, new_text: text }, {});
-		await expect(send(FIXED.replace("Path path, String... headerAndRows", "Path path"))).rejects.toThrow(/Nothing was written|balance|brace/i);
+		// Another signature is another method: written where it was sent, and the file no longer reads.
+		expect(await send(FIXED.replace("Path path, String... headerAndRows", "Path path"))).toMatch(/The edit is written, and .*undo_edit/);
+		await (createFileTools({ root }).find((t) => t.name === "undo_edit") as unknown as { execute(i: unknown, c: unknown): Promise<string> }).execute({ path: "src/T.java" }, {});
+		expect(readFileSync(path.join(root, "src/T.java"), "utf8")).toBe(TESTS);
 		expect(await send(COMMENT + FIXED)).toMatch(/whole of `writeCsv`/);
 		const now = readFileSync(path.join(root, "src/T.java"), "utf8");
 		expect(now.match(/void writeCsv\(/g)).toHaveLength(1);

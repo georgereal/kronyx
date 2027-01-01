@@ -15,6 +15,7 @@ import * as path from "node:path";
 import { extractForbiddenIds } from "../defaults/doneCriteria";
 import { isProductionPath } from "./finishGates";
 import { skipsDir } from "../../tools/buildDirs";
+import { CAPABILITY_TABLE } from "./capabilities";
 
 export interface UnmetRequirement {
 	requirement: string;
@@ -25,6 +26,10 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "target", "build", "dist", "o
 const MAX_FILES = 4000;
 const MAX_FILE_BYTES = 1_000_000;
 
+/** Test commands whose goal is an option (`python3 -m unittest`, `node --test`), from the languages' rule files. */
+const OPTION_GOALS = CAPABILITY_TABLE.filter((e) => e.scope === "tests" && e.goal.startsWith("-")).map((e) => new RegExp(`(?<![\\w-])${literal(e.executable)}\\s[^;&]*?(?<![\\w-])${literal(e.goal)}(?![\\w-])`));
+function literal(s: string): string { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
 /** The command runs the test suite — not just a compile. Requirements are judged only against a
  *  test run: measured 2026-12-16 (qwen, l1), checking on `mvn compile` turned every green compile
  *  red, so the model never saw its build succeed and repair-gates refused its reads and reruns. */
@@ -32,7 +37,7 @@ export function runsTests(command: string): boolean {
 	const c = command.replace(/^\s*cd\s+\S+\s*&&\s*/, "").split("|")[0]!;
 	// A whole goal, not part of one: `test-compile` compiles the tests and runs none (nemotron adv-v10-plan-r8: the
 	// harness's `mvn -q test-compile` pass met r7's "mvn test passes").
-	return /\b(mvnw?|gradlew?)\b[^;&]*(?<![\w-])(test|verify|install|check)(?![\w-])/.test(c) || /\b(npm|yarn|pnpm|bun|go|cargo|dotnet)\s+(?:run\s+)?test\b/.test(c) || /\b(pytest|jest|vitest|rspec|phpunit)\b/.test(c);
+	return /\b(mvnw?|gradlew?)\b[^;&]*(?<![\w-])(test|verify|install|check)(?![\w-])/.test(c) || /\b(npm|yarn|pnpm|bun|go|cargo|dotnet)\s+(?:run\s+)?test\b/.test(c) || /\b(pytest|jest|vitest|rspec|phpunit)\b/.test(c) || OPTION_GOALS.some((g) => g.test(c));
 }
 
 /** The test command the user's request names as its done-check ("… and mvn test passes" → "mvn test"),
@@ -50,6 +55,10 @@ export function asksForTests(task: string): boolean {
 		!/\b(?:not|never|without|don't)\b/i.test(clause) &&
 		/\b(?:add|write|create|update|extend)(?:\s+or\s+(?:add|update|extend))?\s+(?:(?:new|the|existing|regression|unit|integration|additional|automated|parameterized|end-to-end|e2e|smoke|junit(?:\s*[345])?|testng|jest|vitest|mocha|pytest|a|an)\s+)*(?:tests?\b|test coverage\b|coverage\b)/i.test(clause));
 }
+
+/** The sentences of a requirement that say what the code does, without those that ask for its tests: "The last page is
+ *  counted. Add a test." is about the last page. Empty when it asks for tests only. */
+export const besidesTests = (text: string): string => (text.match(/(?:`[^`]*`|[^.!?\n]|[.!?](?!\s|$))+[.!?]*\s*/g) ?? []).filter((s) => /\w/.test(s) && !asksForTests(s)).join("").trim();
 
 /** A path that is a test file (any common layout). */
 export function isTestPath(rel: string): boolean {
@@ -136,7 +145,7 @@ export function forbiddenIntroducedBy(task: string, rel: string, added: string, 
 /** A write that would put back a construct the task forbids, into a production file that is currently
  *  free of it. Measured 2026-12-16 (qwen, l1): the model removed `new XSSFWorkbook`, failed to compile
  *  the streaming rewrite, and wrote the whole file back with XSSFWorkbook to get a green build. */
-export function reintroducedForbidden(root: string, task: string, input: unknown): { requirement: string; construct: string } | undefined {
+export function reintroducedForbidden(root: string, task: string, input: unknown): { requirement: string; construct: string; name: string } | undefined {
 	const i = (input ?? {}) as Record<string, unknown>;
 	const rel = typeof i.path === "string" ? i.path.replace(/^\.\//, "") : "";
 	if (!rel || !isProductionPath(rel) || isTestPath(rel)) return undefined;
@@ -152,7 +161,7 @@ export function reintroducedForbidden(root: string, task: string, input: unknown
 	for (const c of criteria) {
 		const re = criterionPattern(c);
 		const added = codeHits(incoming, re);
-		if (added.length && codeHits(current, re).length === 0) return { requirement: c.phrase.trim(), construct: added[0]!.text };
+		if (added.length && codeHits(current, re).length === 0) return { requirement: c.phrase.trim(), construct: added[0]!.text, name: forbiddenName(c.id, added[0]!.text) };
 	}
 	return undefined;
 }
@@ -208,4 +217,10 @@ export function unmetRequirements(root: string, task: string, testWrites: number
 export function requirementFailure(unmet: readonly UnmetRequirement[], originalOutput: string): string {
 	const lines = unmet.map((u) => `- "${u.requirement}" — ${u.detail}`).join("\n");
 	return `exit 1\nREQUIREMENT NOT MET — the build and existing tests pass, but the task is not done:\n${lines}\nFix these in the code, then rerun the same verification. Re-running without a change will give the same result.\n\n[original command output follows]\n${originalOutput}`;
+}
+
+/** What the request rules out, in the words a message uses: the constructor when the line calls it, else the name. */
+export function forbiddenName(id: string, line: string): string {
+	const bare = id.replace(/\(\)$/, "");
+	return id !== bare || new RegExp(`\\bnew\\s+(?:\\w+\\.)*${bare.replace(/[^\w.]/g, "")}\\s*\\(`).test(line) ? `new ${bare}(…)` : bare;
 }

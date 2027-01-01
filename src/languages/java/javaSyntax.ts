@@ -3,11 +3,11 @@
  * types are resolved and no project code runs. Without a JDK the answer is undefined, never an error.
  */
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { helperClasses } from "./helperClasses";
 import type { SyntaxCheck } from "../types";
 
 const SOURCE = String.raw`import com.sun.source.util.JavacTask;
@@ -36,22 +36,8 @@ public class KronyxJavaSyntax {
 `;
 
 const run = promisify(execFile);
-let compiled: Promise<string | undefined> | undefined;
-
-/** The parser's class folder, compiled once per version of its source: a class starts in a third of the time. */
-const classes = (): Promise<string | undefined> => (compiled ??= (async () => {
-	const dir = path.join(tmpdir(), `kronyx-java-syntax-${createHash("sha256").update(SOURCE).digest("hex").slice(0, 12)}`);
-	if (existsSync(path.join(dir, "KronyxJavaSyntax.class"))) return dir;
-	try {
-		mkdirSync(dir, { recursive: true });
-		const file = path.join(dir, "KronyxJavaSyntax.java");
-		writeFileSync(file, SOURCE);
-		await run("javac", ["-nowarn", "-d", dir, file], { timeout: 30_000 });
-		return dir;
-	} catch {
-		return undefined;
-	}
-})());
+/** The parser's classes: a class starts in a third of the time. */
+const classes = helperClasses("syntax", { "KronyxJavaSyntax.java": SOURCE }, ["KronyxJavaSyntax.class"]);
 
 export const javaSyntax: SyntaxCheck = async (texts) => {
 	if (!texts.length) return [];

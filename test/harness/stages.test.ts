@@ -67,7 +67,8 @@ describe("the board, one task per requirement", () => {
 	it("a code step only a write can finish", () => {
 		const b = stage([task("t1", ["r1"], [], { steps: [{ id: "s1", text: "Return 0", status: "pending", callIds: [] }] }), task("t2", ["r4"]), task("t3", ["r6"], [], { steps: [{ id: "s1", text: "Add tests", status: "pending", callIds: [] }] })])!;
 		expect(b[0]!.steps[0]!.signal).toEqual({ tool: "edit_file" });
-		expect(b[2]!.steps[0]!.signal).toBeUndefined();
+		// Tests are written too: reading a test file closed the step.
+		expect(b[2]!.steps[0]!.signal).toEqual({ tool: "edit_file" });
 	});
 	it("leaves a request with one thing to build as it is", () => expect(stage([task("t1", ["r1", "r5"])])).toBeUndefined());
 });

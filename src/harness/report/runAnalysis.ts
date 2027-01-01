@@ -118,7 +118,7 @@ export function analyze(run: AnalyzeInput): Analysis {
 			const calls = (e as { toolCalls?: { name: string }[] }).toolCalls ?? [];
 			for (const c of calls) {
 				toolCalls[c.name] = (toolCalls[c.name] ?? 0) + 1;
-				if (["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "file_editor"].includes(c.name)) writeToolsRun.push(c.name);
+				if (["write_file", "edit_file", "append_file", "insert_lines", "replace_lines", "undo_edit", "file_editor"].includes(c.name)) writeToolsRun.push(c.name);
 				if (c.name === "save_plan") savePlanCalled = true;
 			}
 			const text = (e as { text?: string }).text;
@@ -255,7 +255,7 @@ export function analyze(run: AnalyzeInput): Analysis {
 	for (const e of events) {
 		if (e.type === "tool.finished") callTool.set((e as { callId?: string }).callId ?? "", (e as { name?: string }).name ?? "");
 	}
-	const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "apply_patch"]);
+	const WRITE_TOOLS = new Set(["write_file", "edit_file", "file_editor", "append_file", "insert_lines", "replace_lines", "undo_edit", "apply_patch"]);
 	const READ_TOOLS = new Set(["read_file", "read_files"]);
 	const signalMatch = (sig: string, tool: string): boolean =>
 		tool === sig || (WRITE_TOOLS.has(sig) && WRITE_TOOLS.has(tool)) || (READ_TOOLS.has(sig) && READ_TOOLS.has(tool));
@@ -381,7 +381,7 @@ export function analyze(run: AnalyzeInput): Analysis {
 	let firstTextToolSeq = Infinity;
 	for (const e of events) {
 		if (e.type !== "model.response") continue;
-		if (TEXT_TOOL_RE.test((e as { text?: string }).text ?? "")) firstTextToolSeq = Math.min(firstTextToolSeq, e.seq);
+		if (TEXT_TOOL_RE.test(((e as { text?: string }).text ?? "").replace(/```suggestions\s*\n[\s\S]*?(?:```|$)/g, ""))) firstTextToolSeq = Math.min(firstTextToolSeq, e.seq);
 	}
 	const textToolCallSteered = firstTextToolSeq === Infinity
 		|| events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "tool.text" && e.seq > firstTextToolSeq);

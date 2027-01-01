@@ -8,8 +8,6 @@ export type EditBase = { path: string; hash: string; content?: string; retry?: {
 export const editHash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 interface Capture {
-	expectedHash?: string;
-	suggest?: (start: number, end: number) => void;
 	secrets?: () => Iterable<string>;
 	record: (base: EditBase) => void;
 }

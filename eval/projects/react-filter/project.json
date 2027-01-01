@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "typescript",
+ "stack": "react",
+ "tier": "advanced",
+ "task": "`ProductList` shows a shop's products. Extend it.\n1. A search field with the label `Search` leaves only the products whose name contains the text, in any case. Blanks at the ends of the text do not count.\n2. Each category of the given products has a checkbox with the category as its label, in the order in which they first come up. With some ticked only products of those categories are shown, with none ticked all are.\n3. A select with the label `Sort by` has the options `Given order` (at the start), `Name`, `Price` and `Price, highest first`. Products of the same price come by name.\n4. Above the list stands `2 of 5 products` (shown and all) in an element with the role `status`. When nothing fits, the text `No products found` stands in place of the list, with a button `Reset` that empties the search and the categories and leaves the sorting.\n5. The `products` that are passed in are never changed. When other products are passed in, the list shows those, and a ticked category that they do not have no longer counts.\nKeep what the existing tests check, and add tests for the five points.\nDone means: `npm test` passes and the five points hold."
+}

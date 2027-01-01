@@ -158,12 +158,12 @@ export function callerBrokenRules(): RegisteredRule[] {
 					const simple = thrown.split(".").pop()!;
 					return {
 						kind: "note",
-						text: `Your edit to ${edited} made a public method throw ${simple}, and ${caller} — code you did not change — does not handle it: ${line.trim()}. Callers define the public API, including its checked exceptions: handle ${simple} inside ${basename(edited)} (catch it there, or wrap it in an exception the callers already handle) rather than editing ${caller}, unless the request asks for an API change. Original public declarations of ${edited}: ${decls}`,
+						text: `Your edit to ${edited} made a public method throw ${simple}, and ${caller} — code you did not change — does not handle it: ${line.trim()}. Callers count on its checked exceptions too. If the request does not ask for that change, handle ${simple} inside ${basename(edited)} (catch it there, or wrap it in an exception the callers already handle). Original public declarations of ${edited}: ${decls}`,
 					};
 				}
 				return {
 					kind: "note",
-					text: `Your edit to ${edited} broke existing code you did not change: ${caller} — ${line.trim()}. Callers define the public API: restore the original signature instead of changing callers, unless the request explicitly asks for an API change. Original public declarations of ${edited}: ${decls}`,
+					text: `Your edit to ${edited} broke existing code you did not change: ${caller} — ${line.trim()}. If the request asks for the new form, change the callers to it. If it does not, give the code its old form back. Original public declarations of ${edited}: ${decls}`,
 				};
 			}
 			return { kind: "allow" };

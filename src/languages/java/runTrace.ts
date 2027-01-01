@@ -4,12 +4,11 @@
  * back from a wrong or missing line of output to the lines that made it so. One mechanism for every kind of wrong output,
  * in place of a rule for each shape of source code (PLAN-029: the rules named the wrong place in 24 of 43 known faults).
  */
-import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { promisify } from "node:util";
+import { helperClasses } from "./helperClasses";
 
 const SOURCE = String.raw`import com.sun.jdi.*;
 import com.sun.jdi.connect.*;
@@ -144,11 +143,17 @@ public class KronyxTrace {
 
     static final List<String> LIBRARIES = List.of("java.*", "javax.*", "jdk.*", "sun.*", "com.sun.*", "org.apache.*", "org.junit.*", "org.xml.*", "org.w3c.*", "org.slf4j.*", "com.fasterxml.*", "com.google.*");
 
+    static boolean foreign(String type) {
+        if (type.startsWith("Kronyx")) return true;
+        for (String k : LIBRARIES) if (type.startsWith(k.substring(0, k.length() - 1))) return true;
+        return false;
+    }
+
     /** cp, main class, file to write, then the program's own arguments, each in base64. Stepping goes through every
      *  library the program calls, which a large one makes too slow (POI: over 10 s for one small workbook, nemotron
      *  adv-focus-r42). The second way stops at the project's own lines and nowhere else. */
     public static void main(String[] a) throws Exception {
-        if (!trace(a, true)) trace(a, false);
+        if (Boolean.getBoolean("kronyx.lines") || !trace(a, true)) trace(a, false);
         System.exit(0);
     }
 
@@ -163,11 +168,13 @@ public class KronyxTrace {
         VirtualMachine vm = c.launch(env);
         Process p = vm.process();
         // Stepping that shows nothing of the project for three seconds is inside a library.
+        // A busy machine needs longer: the second try has more of both limits.
+        final long room = Integer.getInteger("kronyx.room", 1);
         final long begun = System.nanoTime();
         final long[] last = { begun };
         final boolean[] late = { false };
         Thread stop = new Thread(() -> { try {
-            while (p.isAlive() && (System.nanoTime() - begun) / 1000000 < 10000 && (!stepping || (System.nanoTime() - last[0]) / 1000000 < 3000)) Thread.sleep(50);
+            while (p.isAlive() && (System.nanoTime() - begun) / 1000000 < 10000 * room && (!stepping || (System.nanoTime() - last[0]) / 1000000 < 3000 * room)) Thread.sleep(50);
             if (p.isAlive()) { late[0] = true; p.destroyForcibly(); }
         } catch (Exception e) { } });
         stop.setDaemon(true); stop.start();
@@ -175,6 +182,12 @@ public class KronyxTrace {
         ClassPrepareRequest r = m.createClassPrepareRequest();
         if (stepping) r.addClassFilter(a[1]); else for (String f : LIBRARIES) r.addClassExclusionFilter(f);
         r.enable();
+        // What the project's code catches: a handler that says nothing leaves no other sign of the error.
+        ExceptionRequest thrown = m.createExceptionRequest(null, true, false);
+        thrown.enable();
+        // A line inside a long loop says no more the thousandth time.
+        final int few = Integer.getInteger("kronyx.few", 0);
+        Map<Location, Integer> hits = new HashMap<>();
         Location before = null;
         int beforeDepth = 0;
         InputStream so = p.getInputStream(), se = p.getErrorStream();
@@ -187,15 +200,24 @@ public class KronyxTrace {
             try {
                 for (boolean on = true; on; ) {
                     EventSet set = vm.eventQueue().remove();
-                    last[0] = System.nanoTime();
+                    boolean only = true;
+                    for (Event e : set) if (!(e instanceof ExceptionEvent)) only = false;
+                    if (!only) last[0] = System.nanoTime();
                     for (Event e : set) {
                         ThreadReference t = null;
+                        if (e instanceof ExceptionEvent x) {
+                            Location by = x.catchLocation();
+                            if (by == null || !x.thread().name().equals("main") || foreign(by.declaringType().name())) continue;
+                            try { w.println("{\"d\":0,\"l\":" + by.lineNumber() + ",\"f\":" + q(by.sourcePath()) + ",\"m\":" + q(by.method().name()) + ",\"x\":" + q(show(x.exception(), 0)) + ",\"v\":{}}"); } catch (AbsentInformationException ex) { }
+                            continue;
+                        }
                         if (!stepping && e instanceof ClassPrepareEvent x) {
                             for (Method k : x.referenceType().methods()) if (!k.isAbstract() && !k.isNative() && (!k.isSynthetic() || k.name().startsWith("lambda$"))) {
                                 try { for (Location l : k.allLineLocations()) m.createBreakpointRequest(l).enable(); } catch (AbsentInformationException ex) { }
                             }
                         } else if (!stepping && e instanceof BreakpointEvent b) {
                             if (!b.thread().name().equals("main")) continue;
+                            if (few > 0 && hits.merge(b.location(), 1, Integer::sum) >= few) b.request().disable();
                             // One line can have several places to stop: the first says it.
                             int d = b.thread().frameCount();
                             Location at = b.location();
@@ -235,7 +257,7 @@ public class KronyxTrace {
                             else if (f.thisObject() != null) now.put("." + g.name(), show(f.thisObject().getValue(g), 0));
                         }
                         Map<String, String> was = seen.get(depth - 1);
-                        StringBuilder s = new StringBuilder("{\"d\":" + depth + ",\"l\":" + l.lineNumber() + ",\"f\":" + q(file) + ",\"m\":" + q(l.method().name()) + (fresh ? ",\"n\":1" : ""));
+                        StringBuilder s = new StringBuilder("{\"d\":" + depth + ",\"l\":" + l.lineNumber() + ",\"f\":" + q(file) + ",\"m\":" + q(l.method().name()) + (fresh ? ",\"n\":1" : "") + (l.method().isConstructor() && l.declaringType().name().indexOf('$') > 0 ? ",\"c\":" + q(l.declaringType().name().replaceAll(".*[$]", "")) : ""));
                         if (!out.isEmpty()) s.append(",\"o\":").append(q(out));
                         if (!err.isEmpty()) s.append(",\"e\":").append(q(err));
                         s.append(",\"v\":{");
@@ -256,25 +278,73 @@ public class KronyxTrace {
 }
 `;
 
+/** Runs one test method the way JUnit does, and nothing else of its class: set-up, the test, clean-up. It gives up on what
+ *  needs JUnit itself (extensions, parameters other than a temporary folder). */
+const RUNNER = String.raw`import java.lang.annotation.Annotation;
+import java.lang.reflect.*;
+import java.nio.file.*;
+import java.util.*;
+
+public class KronyxTest {
+    static boolean has(AnnotatedElement e, String... names) {
+        for (Annotation a : e.getAnnotations()) for (String n : names) if (a.annotationType().getSimpleName().equals(n)) return true;
+        return false;
+    }
+    static Object folder(Class<?> type) throws Exception {
+        Path p = Files.createTempDirectory("kronyx-test-");
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { try (var all = Files.walk(p)) { all.sorted(Comparator.reverseOrder()).forEach(f -> f.toFile().delete()); } catch (Exception e) { } }));
+        return type == java.io.File.class ? p.toFile() : p;
+    }
+    static Object[] given(Executable m) throws Exception {
+        Object[] out = new Object[m.getParameterCount()];
+        for (int i = 0; i < out.length; i++) {
+            Parameter p = m.getParameters()[i];
+            if (!has(p, "TempDir")) throw new UnsupportedOperationException("parameter " + p);
+            out[i] = folder(p.getType());
+        }
+        return out;
+    }
+    static void call(List<Class<?>> all, Object on, String... names) throws Exception {
+        for (Class<?> c : all) for (Method m : c.getDeclaredMethods()) if (has(m, names)) { m.setAccessible(true); m.invoke(Modifier.isStatic(m.getModifiers()) ? null : on, given(m)); }
+    }
+    public static void main(String[] a) throws Exception {
+        java.io.PrintStream err = System.err;
+        try {
+            Class<?> k = Class.forName(a[0]);
+            List<Class<?>> up = new ArrayList<>();
+            for (Class<?> c = k; c != null && c != Object.class; c = c.getSuperclass()) up.add(0, c);
+            for (Class<?> c : up) for (Annotation n : c.getAnnotations()) if (!n.annotationType().getSimpleName().matches("DisplayName[A-Za-z]*|Tags?|Timeout|TestMethodOrder|TestInstance|Execution|Suppress[A-Za-z]*")) throw new UnsupportedOperationException(n.toString());
+            Method test = null;
+            for (Class<?> c : up) for (Method m : c.getDeclaredMethods()) if (m.getName().equals(a[1]) && has(m, "Test")) test = m;
+            if (test == null) throw new UnsupportedOperationException(a[1]);
+            Constructor<?> made = k.getDeclaredConstructor();
+            made.setAccessible(true);
+            test.setAccessible(true);
+            Object on = made.newInstance();
+            for (Class<?> c : up) for (Field f : c.getDeclaredFields()) if (has(f, "TempDir")) { f.setAccessible(true); f.set(on, folder(f.getType())); }
+            call(up, on, "BeforeAll", "BeforeClass");
+            call(up, on, "BeforeEach", "Before");
+            try { test.invoke(on, given(test)); } finally { call(up, on, "AfterEach", "After"); }
+        } catch (InvocationTargetException e) {
+            e.getCause().printStackTrace(err);
+        }
+    }
+}
+`;
+
 /** One line that ran: its place, how deep, whether the method was just entered, the variables it found changed, and what
  *  had been printed since the line before. */
-export interface TraceStep { d: number; l: number; f: string; m: string; n?: 1; o?: string; e?: string; v: Record<string, string> }
-export interface RunTrace { steps: TraceStep[]; exit: number; out: string; err: string }
+export interface TraceStep { d: number; l: number; f: string; m: string; n?: 1; /** The nested class, in its constructor. */ c?: string; o?: string; e?: string; v: Record<string, string> }
+/** An error the project's code caught; `at` is the step that ran next. */
+export interface CaughtError { f: string; l: number; m: string; error: string; at: number }
+/** How often a line of a followed test is recorded. */
+export const LINE_HITS = 60;
+export interface RunTrace { steps: TraceStep[]; exit: number; out: string; err: string; caught?: CaughtError[] }
 
-let compiled: Promise<string | undefined> | undefined;
-const classes = (): Promise<string | undefined> => (compiled ??= (async () => {
-	const dir = path.join(tmpdir(), `kronyx-java-trace-${createHash("sha256").update(SOURCE).digest("hex").slice(0, 12)}`);
-	if (existsSync(path.join(dir, "KronyxTrace.class"))) return dir;
-	try {
-		mkdirSync(dir, { recursive: true });
-		const file = path.join(dir, "KronyxTrace.java");
-		writeFileSync(file, SOURCE);
-		await promisify(execFile)("javac", ["-nowarn", "-d", dir, file], { timeout: 30_000 });
-		return dir;
-	} catch {
-		return undefined;
-	}
-})());
+const classes = helperClasses("trace", { "KronyxTest.java": RUNNER, "KronyxTrace.java": SOURCE }, ["KronyxTrace.class", "KronyxTest.class"]);
+
+/** The tracer's limits on the second try: a minute instead of ten seconds. */
+const roomFor = (patient: boolean) => (patient ? "-Dkronyx.room=6 " : "");
 
 /** The words of a shell command, or undefined when it does more than start one program with written-out arguments. */
 export function shellWords(command: string): string[] | undefined {
@@ -298,7 +368,7 @@ export function shellWords(command: string): string[] | undefined {
 }
 
 /** The command that runs `java -cp … Main args` under the tracer, and the file its record goes to. */
-export async function tracePlan(command: string): Promise<{ command: string; file: string } | undefined> {
+export async function tracePlan(command: string, patient = false): Promise<{ command: string; file: string } | undefined> {
 	const last = command.split(/\s+&&\s+/).at(-1)!.replace(/\s+2>&1\s*$/, "").trim();
 	const run = /^java\s+-(?:cp|classpath)\s+("[^"]+"|\S+)\s+([A-Za-z_][\w.]*)(.*)$/.exec(last);
 	const args = run && shellWords(run[3]!);
@@ -306,12 +376,25 @@ export async function tracePlan(command: string): Promise<{ command: string; fil
 	const dir = await classes();
 	if (!dir) return undefined;
 	const file = path.join(tmpdir(), `kronyx-trace-${randomUUID()}.jsonl`);
-	return { file, command: `java -cp "${dir}" KronyxTrace ${run[1]} ${run[2]} "${file}" ${args.map((a) => `'${Buffer.from(a).toString("base64")}'`).join(" ")}`.trim() };
+	return { file, command: `java ${roomFor(patient)}-cp "${dir}" KronyxTrace ${run[1]} ${run[2]} "${file}" ${args.map((a) => `'${Buffer.from(a).toString("base64")}'`).join(" ")}`.trim() };
+}
+
+/** The command that runs one test method under the tracer. It ends as failed whatever the test does: `readTrace` says. */
+export async function testTracePlan(classpath: string, cls: string, test: string, patient = false): Promise<{ command: string; file: string } | undefined> {
+	const dir = await classes();
+	if (!dir) return undefined;
+	const file = path.join(tmpdir(), `kronyx-trace-${randomUUID()}.jsonl`);
+	return { file, command: `java ${roomFor(patient)}-Dkronyx.lines=true -Dkronyx.few=${LINE_HITS} -cp "${dir}" KronyxTrace "${dir}${path.delimiter}${classpath}" KronyxTest "${file}" ${[cls, test].map((a) => `'${Buffer.from(a).toString("base64")}'`).join(" ")}; false` };
 }
 
 export function readTrace(file: string): RunTrace | undefined {
 	try {
-		const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as TraceStep & { end?: boolean; exit?: number });
+		const caught: CaughtError[] = [];
+		const rows: Array<TraceStep & { end?: boolean; exit?: number }> = [];
+		for (const l of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
+			const r = JSON.parse(l) as TraceStep & { end?: boolean; exit?: number; x?: string };
+			if (r.x === undefined) rows.push(r); else caught.push({ f: r.f, l: r.l, m: r.m, error: r.x, at: rows.length });
+		}
 		const end = rows.pop();
 		if (!end || end.end !== true || !rows.length) return undefined;
 		// What was printed belongs to the line before the stop that saw it.
@@ -326,7 +409,7 @@ export function readTrace(file: string): RunTrace | undefined {
 			x.n = 1;
 			first = x;
 		});
-		return { steps, exit: end.exit ?? 0, out: steps.map((s) => s.o ?? "").join(""), err: steps.map((s) => s.e ?? "").join("") };
+		return { steps, exit: end.exit ?? 0, out: steps.map((s) => s.o ?? "").join(""), err: steps.map((s) => s.e ?? "").join(""), ...(caught.length ? { caught } : {}) };
 	} catch {
 		return undefined;
 	} finally {

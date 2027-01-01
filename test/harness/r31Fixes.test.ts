@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { messageShown, runCheckOutcome } from "../../src/harness/tools/completionChecks";
-import { lineRangeDamage, rangeFor } from "../../src/tools/matching";
+import { lineRangeDamage, rangeFor, type FixTrial } from "../../src/tools/matching";
 import { regressionMove, sameFailureMove, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
 import { initialState, reduce } from "../../src/harness/core/projections";
 import type { SessionEvent } from "../../src/harness/core/contracts";
@@ -81,9 +81,10 @@ describe("r31: a refused replace_lines suggests only a range that keeps every bl
 	it("a new_text ending with the method's own `}` gets the wider range that holds it (T32–T34: 97-103 was offered)", () => {
 		expect(rangeFor(file, newText, 4, 12)).toEqual({ s: 4, e: 18 });
 		const after = [...file.slice(0, 3), ...newText.split("\n"), ...file.slice(12)].join("\n");
-		const msg = lineRangeDamage("T.java", file.join("\n"), after, file.slice(3, 12).join("\n"), newText, 4, 12)!;
-		expect(msg).toContain("Send the same new_text with start_line 4 and end_line 18 instead");
-		expect(msg).not.toContain("start_line 6");
+		const trial: FixTrial = {};
+		const msg = lineRangeDamage("T.java", file.join("\n"), after, file.slice(3, 12).join("\n"), newText, 4, 12, trial)!;
+		expect(msg).toContain("1 `{` is extra");
+		expect(trial.range).toEqual({ s: 4, e: 18 });
 	});
 
 	it("never a range that keeps `if (…) {` and drops its body", () => {

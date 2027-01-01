@@ -1,0 +1,76 @@
+{
+	"language": "python",
+	"kind": "files",
+	"pieces": [
+		{
+			"file": "stock.py",
+			"ask": "In stock.py, `low(items, limit)`: the names of the items with fewer than `limit` left, in alphabetical order. An item is a dict with `name` and `count`.",
+			"checks": [
+				{
+					"run": "python3 code.py"
+				}
+			]
+		},
+		{
+			"file": "test_stock.py",
+			"ask": "In test_stock.py, test `low` with unittest: what is below the limit, that an item exactly at the limit is not low, and the order.",
+			"checks": [
+				{
+					"run": "python3 -m unittest test_stock"
+				},
+				{
+					"run": "python3 -m unittest test_stock",
+					"replace": "stock.py",
+					"with": "broken.txt",
+					"fails": true
+				}
+			]
+		},
+		{
+			"file": "report.py",
+			"ask": "In report.py, `report(items, limit)` returns `LOW (2): bolt, washer` with the number and the names from `low`, or `Nothing is low` when there are none.",
+			"checks": [
+				{
+					"run": "python3 -c \"from report import report as r; print(r([{'name':'nut','count':1},{'name':'bolt','count':2}],3)+'|'+r([],3))\"",
+					"expect": "LOW (2): bolt, nut|Nothing is low"
+				}
+			]
+		},
+		{
+			"file": "cli.py",
+			"ask": "In cli.py, a program: `python3 cli.py <file> --limit=N` prints the report for that stock file.",
+			"checks": [
+				{
+					"run": "python3 cli.py shelf.json --limit=5",
+					"expect": "LOW (2): bolt, washer"
+				},
+				{
+					"run": "python3 cli.py shelf.json --limit=1",
+					"expect": "Nothing is low"
+				},
+				{
+					"run": "python3 cli.py shelf.json",
+					"expect": "LOW (2): bolt, washer",
+					"from": 5
+				},
+				{
+					"run": "python3 cli.py shelf.json",
+					"replace": "limits.json",
+					"with": "other-limit.json",
+					"expect": "LOW (3): bolt, nut, washer",
+					"from": 5
+				}
+			]
+		},
+		{
+			"file": "limits.json",
+			"ask": "Add limits.json in the project folder with `{ \"limit\": 4 }`. Without --limit, the program takes the limit from it.",
+			"checks": [
+				{
+					"run": "python3 cli.py shelf.json",
+					"expect": "LOW (2): bolt, washer"
+				}
+			]
+		}
+	]
+}

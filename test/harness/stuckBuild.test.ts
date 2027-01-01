@@ -51,7 +51,7 @@ describe("tries and turns on one build error", () => {
 		expect(state([{ build: ABSTRACT }, "refused", { build: "" }]).stuck).toBeUndefined();
 	});
 	it("a build with fewer errors is progress; the same number is not", () => {
-		expect(state([{ build: `${ABSTRACT}\n${TYPED}` }, "talk", { build: ABSTRACT }, "talk"]).stuck).toMatchObject({ attempts: 2, turns: 1 });
+		expect(state([{ build: `${ABSTRACT}\n${TYPED}` }, "talk", { build: ABSTRACT }, "talk"]).stuck).toMatchObject({ attempts: 1, turns: 1 });
 		expect(state([{ build: ABSTRACT }, "talk", { build: ABSTRACT }, "talk"]).stuck).toMatchObject({ attempts: 2, turns: 3 });
 	});
 	it("the error that has lasted is the one it is about, wherever it is in the list", () => {
@@ -77,6 +77,16 @@ describe("what Next says then", () => {
 		const r = state([{ build: err(9, "cannot find symbol", "class Row"), fixes: f }, "refused", "refused", "refused"]).next;
 		expect(r).toContain("add `import java.util.Row;`");
 		expect(r).not.toContain("rewrite the whole block");
+	});
+	it("the missing type is what it is about, not the @Override that only follows from it (nemotron excel-focus-r1)", () => {
+		const gone = { line: 6, error: "cannot find symbol", fix: "There is no class `SizeOrder` in this project or its libraries. The nearest the libraries have is `lib.RowOrder`." };
+		const after = { line: 7, error: "method does not override or implement a method from a supertype", fix: "This follows from line 6: `SizeOrder` does not exist, so nothing can be said about its methods. Name a real type there first." };
+		const build = (name: string) => `${err(7, after.error)}\n${err(6, "cannot find symbol", `class ${name}`)}`;
+		const renamed = { ...gone, fix: gone.fix.replace("SizeOrder", "SizeSorter") };
+		const r = state([{ build: build("SizeSorter"), fixes: [renamed, after] }, { build: build("SizeOrder"), fixes: [gone, after] }, { build: build("SizeOrder"), fixes: [gone, after] }, { build: build("SizeOrder"), fixes: [gone, after] }]);
+		expect(r.stuck).toMatchObject({ error: { line: 6 } });
+		expect(r.next).toContain("The nearest the libraries have is `lib.RowOrder`");
+		expect(r.next).not.toMatch(/line 7 .* has stayed through|make the change given for it above/);
 	});
 	it("no message asks for one line only", () => {
 		for (const n of [2, 3, 4, 5, 6]) expect(state(Array.from({ length: n }, () => ({ build: ABSTRACT }))).next).not.toMatch(/replace only line|Replace only the line|for one line/);
@@ -132,12 +142,17 @@ describe("in the loop", () => {
 		// Three failed tries (turns 2-4) come first.
 		expect(effort.findIndex(([e]) => e === "low")).toBe(4);
 		expect(effort.slice(0, 4).every(([e]) => e === "none")).toBe(true);
+		// The harness adds the imports after the first edit, and builds after each: those builds are no tries of the model's.
+		const second = r.events.filter((e) => e.type === "model.response").map((e) => e.seq!)[2]!;
+		expect(r.events.filter((e) => e.type === "harness.check" && e.seq! < second).length).toBeGreaterThan(2);
+		expect(r.events.some((e) => e.type === "steer.note" && e.rule === "implementation.stuck-error")).toBe(false);
 		expect((await go(8, { stuck: "none" })).requests.some((q) => q.reasoningEffort === "low")).toBe(false);
 	});
-	it("stops to ask after eight tries with no progress, not at the budget", async () => {
-		const r = await go(30);
+	it("asks for the file another way before it stops to ask the user, and still stops well before the budget (solar excel-solar-r7)", async () => {
+		const r = await go(39);
 		expect(r.outcome.status).toBe("paused");
-		expect(r.requests.length).toBe(9);
+		expect(r.events.filter((e) => e.type === "steer.note" && e.rule === "task.approach")).toHaveLength(2);
+		expect(r.requests.length).toBeLessThan(30);
 		expect(JSON.stringify(r.events.filter((e) => e.type === "steer.note" && e.rule === "task.stuck"))).toMatch(/stuck on one build error for \d+ turns: Main\.java line 5/);
 	});
 	it("a run told to go on gets six more turns before it asks again", async () => {

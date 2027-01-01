@@ -101,13 +101,23 @@ function parseArgs(argv) {
 		else if (k === "token-ceiling") args.tokenCeiling = Number(val);
 		else if (k === "max-turns") args.maxTurns = Number(val);
 		else if (k === "context-scope") args.contextScope = val;
+		else if (k === "reply-files") args.replyFiles = val;
+		else if (k === "untested") args.untested = true;
 		else if (k === "arm") args.arm = val;
+		else if (k === "test-results") args.testResults = val;
 	}
 	return args;
 }
 
 const args = parseArgs(process.argv.slice(2));
 const cells = args.cells ?? (args.round === "5" ? round5Cells() : args.round === "4" ? round4Cells() : args.round === "3" ? round3Cells() : args.round === "2" ? round2Cells() : round1Cells());
+// How much a reply is asked for depends on the model, so a new one is measured before its first run.
+const { unmeasured } = await import("./modelLevels.mjs");
+const fresh = args.untested ? [] : unmeasured(cells.map((c) => c.model));
+if (fresh.length) {
+	console.error(`[matrix] not measured yet: ${fresh.join(", ")}. Run first, once for each:\n${fresh.map((m) => `  npm run eval:stress -- --model=${m} --save`).join("\n")}\nor pass --untested to run with one file a reply.`);
+	process.exit(5);
+}
 const matrixId = args.matrix ?? `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "")}-${args.scenario}`;
 const matrixDir = path.join("results", "ide-matrix", matrixId);
 mkdirSync(matrixDir, { recursive: true });
@@ -200,7 +210,9 @@ for (const cell of cells) {
 	// scenarios a 5min budget and probe the file the task actually reworks.
 	const scenarioFlags = args.scenario.startsWith("threadestimator")
 		? ["--ls-wait=300000", "--probe=src/main/java/com/threadestimator/ExcelReader.java"]
-		: [];
+		: existsSync(path.join("eval/projects", args.scenario, "project.json")) && JSON.parse(readFileSync(path.join("eval/projects", args.scenario, "project.json"), "utf8")).language === "java"
+			? ["--ls-wait=300000"]
+			: [];
 	const run = spawnSync("node", [
 		"scripts/eval-ide-job.mjs",
 		`--scenario=${args.scenario}`,
@@ -214,7 +226,9 @@ for (const cell of cells) {
 		...(args.tokenCeiling ? [`--token-ceiling=${args.tokenCeiling}`] : []),
 		...(args.maxTurns ? [`--max-turns=${args.maxTurns}`] : []),
 		...(args.contextScope ? [`--context-scope=${args.contextScope}`] : []),
+		...(args.replyFiles ? [`--reply-files=${args.replyFiles}`] : []),
 		...(args.arm ? [`--arm=${args.arm}`] : []),
+		...(args.testResults ? [`--test-results=${args.testResults}`] : []),
 	], { stdio: "inherit", env: { ...process.env, KRONYX_EVAL_EXTENSIONS: process.env.KRONYX_EVAL_EXTENSIONS ?? "redhat.java" } });
 	const durationMs = Date.now() - startedAt;
 

@@ -3,6 +3,7 @@
  * nemotron adv-focus-r43 T14: an edit took the program's own `Row` out, the harness imported the library's `Row` in its
  * place, and for six turns every message was about what that other class lacks. The class itself was in the edit before.
  */
+import { whereIs } from "../engine/doubles";
 import type { BuildError, SourcePast } from "../types";
 import { blankStringsAndComments } from "../../harness/tools/requirementCheck";
 
@@ -82,8 +83,41 @@ export function ownTypeHint(e: BuildError, text: string | undefined, all: readon
 		const inside = lost.path === e.path;
 		const where = inside && outer >= 0 && lost.nested ? `below line ${outer + 1} (\`${lines[outer]!.trim()}\`)` : `in ${lost.path}`;
 		const rows = lost.source.split("\n");
+		// Only its first line is gone: the body still stands, so the line goes back above it and nothing is written twice.
+		const top = rows.findIndex((l) => /\{\s*$/.test(l));
+		const body = !foreign && inside && top >= 0 ? whereIs(text, rows.slice(top + 1, rows.map((l) => l.trim()).lastIndexOf("}")).join("\n")) : undefined;
+		if (body) {
+			const code = blankStringsAndComments(text);
+			const closed = (code.match(/\{/g) ?? []).length < (code.match(/\}/g) ?? []).length;
+			return `The body of \`${name}\` still stands on lines ${body.from}-${body.to}, without its first line. Put \`${rows.slice(0, top + 1).map((l) => l.trim()).join(" ")}\` above line ${body.from}${closed ? "" : ` and a \`}\` below line ${body.to}, in one edit`}.`;
+		}
 		return `${start}The project's own \`${name}\` was taken out of ${inside ? file : lost.path} by an earlier edit, and no file declares it now. ${up(`put it back ${where}:`)}\n${rows.slice(0, MAX_SHOWN).join("\n")}${rows.length > MAX_SHOWN ? `\n… (${rows.length - MAX_SHOWN} more lines)` : ""}`;
 	}
 	const calls = made(text, name);
 	return `${start || `No file of the project declares \`${name}\`, and the library's \`${refused}\` is another class: ${says}. `}${up(`declare it in ${file}${reads.length ? `, with the fields ${reads.slice(0, 8).map((f) => `\`${f}\``).join(", ")}` : ""}`)}${calls.length ? `; the code makes one with ${calls.join(" and ")}` : ""}.`;
+}
+
+/** The file's own outer class lost its first line to an edit that began too early: what stands inside it is left without
+ *  one, and its last `}` reads as one too many (solar excel-solar-r7 T15: the harness took that `}` out). Says which lines
+ *  are missing and where they go. */
+export function headerGone(path: string, text: string | undefined, past: SourcePast | undefined): { line: number; fix: string } | undefined {
+	const lost = past?.types.find((t) => t.path === path && !t.nested);
+	if (!lost || !text) return undefined;
+	const lines = text.replace(/\r\n/g, "\n").split("\n");
+	const code = blankStringsAndComments(lines.join("\n")).split("\n");
+	let at = code.reduce((last, l, i) => (/^\s*(?:import|package)\s[\w.*\s]+;/.test(l) ? i + 1 : last), 0);
+	while (at < lines.length && !lines[at]!.trim()) at++;
+	const first = code.findIndex((l, i) => i >= at && l.trim() !== "");
+	// What comes next is only allowed inside a class.
+	if (first < 0 || !/^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:final|abstract)\s+)*(?:private|protected|static|public\s+static)\b/.test(code[first]!)) return undefined;
+	const rows = lost.source.split("\n");
+	const top = rows.findIndex((l) => /\{\s*$/.test(l));
+	if (top < 0) return undefined;
+	// Members stood between the class's first line and what the file still has: they went with it.
+	const standing = new Set(lines.map((l) => l.trim()));
+	const next = rows.findIndex((r, i) => i > top && /\w/.test(r) && standing.has(r.trim()));
+	const gone = rows.slice(0, next < 0 ? top + 1 : next);
+	while (gone.length > top + 1 && !gone.at(-1)!.trim()) gone.pop();
+	if (gone.length > MAX_SHOWN) gone.length = top + 1;
+	return { line: at + 1, fix: `An earlier edit took the first line${gone.length > 1 ? "s" : ""} of class \`${lost.name}\` out, so nothing below stands in a class and the last \`}\` of the file looks like one too many. Leave that \`}\` and put back above line ${at + 1}:\n${gone.join("\n")}` };
 }

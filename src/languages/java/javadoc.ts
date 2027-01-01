@@ -198,7 +198,7 @@ export function cleanJavadoc(raw: string): { summary: string; text: string } {
 		.map((l) => l.replace(/^\s*\*?\s?/, ""))
 		.join("\n")
 		.replace(/\{@(?:code|literal)\s+([^}]*)\}/g, "$1")
-		.replace(/\{@(?:link|linkplain)\s+([^}\s]+)(?:\s+([^}]*))?\}/g, (_m, target: string, label?: string) => label?.trim() || target.replace(/^#/, "").replace(/#/, "."))
+		.replace(/\{@(?:link|linkplain)\s+([^}\s(]+(?:\([^)}]*\))?)(?:\s+([^}]*))?\}/g, (_m, target: string, label?: string) => label?.trim() || target.replace(/^#/, "").replace(/#/, "."))
 		.replace(/\{@inheritDoc\}/g, "")
 		.replace(/\{@\w+\s*([^}]*)\}/g, "$1")
 		.replace(/<\/?(?:code|b|i|em|strong|tt|var|a)\b[^>]*>/gi, "")
@@ -211,6 +211,15 @@ export function cleanJavadoc(raw: string): { summary: string; text: string } {
 	const kept = [...tags.matchAll(/@(return|throws|exception)\s+([\s\S]*?)(?=\n\s*@\w+|$)/g)].map((m) => `@${m[1]} ${m[2]!.replace(/\s+/g, " ").trim()}`);
 	const firstSentence = /^(.*?[.!?])(?:\s|$)/.exec(description)?.[1] ?? description;
 	return { summary: firstSentence, text: [description, ...kept].filter(Boolean).join(" ") };
+}
+
+/** The whole comment as text, what tells most first: what it says, its parameters, what it gives, what it throws. */
+export function wholeJavadoc(raw: string): string {
+	const params = [...raw.replace(/^\s*\*/gm, "").matchAll(/@param\s+([\w$]+)\s+([^]*?)(?=\n\s*@\w+|$)/g)].map((m) => `${m[1]}: ${cleanJavadoc(m[2]!).text}`).filter((p) => !/:\s*$/.test(p));
+	const { text } = cleanJavadoc(raw);
+	const [says, ...tags] = text.split(/\s*(?=@(?:return|throws|exception)\b)/);
+	const end = (t: string) => (/[.!?;:]$/.test(t.trim()) ? t.trim() : `${t.trim()}.`);
+	return [says, params.length ? `Parameters: ${params.join("; ")}` : "", ...tags.sort((a, b) => Number(b.startsWith("@return")) - Number(a.startsWith("@return")))].filter((t): t is string => !!t?.trim()).map(end).join(" ");
 }
 
 /** The source member a javap line declares: same name, same erased parameter types (or the only overload of that arity). */

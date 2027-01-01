@@ -60,8 +60,12 @@ interface Args {
 	maxTurns?: number;
 	noCompaction?: boolean;
 	contextScope?: "task";
+	/** Files asked for in one reply (--reply-files=N); absent: the model's measured level. */
+	replyFiles?: number;
 	/** A/B experiment arm: "minimal" switches off the steering notes and gates named in src/harness/core/arms.ts. */
 	arm?: "minimal";
+	/** Where test results are read from (--test-results=text|reports). */
+	testResults?: "text" | "reports";
 	results?: string;
 	extensions: string[];
 	executionMode?: "scaffolded" | "continuous" | "full-continuous";
@@ -110,7 +114,15 @@ function parseArgs(argv: string[]): Args {
 		else if (k === "max-turns") args.maxTurns = Number(val);
 		else if (k === "no-compaction") args.noCompaction = true;
 		else if (k === "context-scope" && val === "task") args.contextScope = "task";
+		else if (k === "reply-files") {
+			if (!/^[1-5]$/.test(val ?? "")) throw new Error(`--reply-files is 1 to 5, not ${val}`);
+			args.replyFiles = Number(val);
+		}
 		else if (k === "arm" && val === "minimal") args.arm = "minimal";
+		else if (k === "test-results") {
+			if (val !== "text" && val !== "reports") throw new Error(`--test-results is text or reports, not ${val}`);
+			args.testResults = val;
+		}
 		else if (k === "close") args.close = true;
 		else if (k === "execution-mode") {
 			if (val !== "scaffolded" && val !== "continuous" && val !== "full-continuous") {
@@ -333,7 +345,9 @@ async function main(): Promise<void> {
 		...(args.tokenCeiling ? { inputTokenCeiling: args.tokenCeiling } : {}),
 		...(args.noCompaction ? { compaction: false } : {}),
 		...(args.contextScope ? { contextScope: args.contextScope } : {}),
+		...(args.replyFiles !== undefined ? { replyFiles: args.replyFiles } : {}),
 		...(args.arm ? { arm: args.arm } : {}),
+		...(args.testResults ? { testResults: args.testResults } : {}),
 		wireCapture: true,
 		scenarioId: sc.id,
 		build: driverBuildProvenance(),

@@ -4,7 +4,7 @@ import type { ModelPort, ToolPort } from "../../src/harness/core/contracts";
 import { MemoryEventLog } from "../../src/harness/core/eventLog";
 import { HarnessLoop } from "../../src/harness/core/loop";
 import type { Message } from "../../src/harness/core/projections";
-import { lineRangeDamage } from "../../src/tools/matching";
+import { lineRangeDamage, type FixTrial } from "../../src/tools/matching";
 
 const FILE = `class A {
     void run(List<String> in) {
@@ -39,10 +39,13 @@ describe("a range edit that starts with the end of another block", () => {
         }`;
 		const lines = FILE.split("\n");
 		const after = [...lines.slice(0, 8), text, ...lines.slice(11)].join("\n");
-		const said = lineRangeDamage("A.java", FILE, after, lines.slice(8, 11).join("\n"), text, 9, 11)!;
+		const trial: FixTrial = {};
+		const said = lineRangeDamage("A.java", FILE, after, lines.slice(8, 11).join("\n"), text, 9, 11, trial)!;
 		expect(said).toContain("The first 4 lines of your new_text, `} else {` to `}`");
-		expect(said).toContain("leave them out");
-		expect(said).toContain("start_line 3 and end_line 11");
+		expect(said).toContain("take them out");
+		// The harness leaves them out itself, and puts the rest where it fits.
+		expect(trial.range).toEqual({ s: 3, e: 11 });
+		expect(trial.done).toContain("so the harness left them out");
 	});
 });
 

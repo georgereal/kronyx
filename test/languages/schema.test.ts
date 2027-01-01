@@ -25,7 +25,7 @@ describe.each(FILES)("%s", (name) => {
 			for (const e of t.reads?.error ?? []) needed.push([e, ["path", "line", "message"]]);
 			for (const e of t.reads?.failure ?? []) needed.push([e, ["name", "message"]]);
 			const r = t.reads?.tests;
-			needed.push([r?.place, ["path", "line"]], [r?.values, ["expected", "was"]], [r?.kind, ["kind"]], [r?.file, ["path"]], [r?.lines, ["message"]]);
+			needed.push(...[r?.place ?? []].flat().map((p): [string, string[]] => [p, ["path", "line"]]), [r?.also, ["message"]], [r?.values, ["expected", "was"]], [r?.kind, ["kind"]], [r?.file, ["path"]], [r?.lines, ["message"]]);
 		}
 		const missing = needed.flatMap(([p, groups]) => (p ? groups.filter((g) => !pattern(p).source.includes(`(?<${g}>`)).map((g) => `${g} in ${p}`) : []));
 		expect(missing).toEqual([]);

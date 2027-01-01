@@ -27281,7 +27281,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
   // web/components/Timeline.tsx
   var import_jsx_runtime7 = __toESM(require_jsx_runtime());
   var BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
-  var EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+  var EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|undo_edit|file_editor|create_file|delete_file)$/;
   var isBuildTestCall = (ev, started) => {
     const input = ev.input ?? started?.get(ev.id) ?? {};
     return (ev.name === "run_command" || ev.name === "bash" || ev.name === "shell") && BUILD_TEST_RE.test(String(input.command ?? ""));
@@ -27821,7 +27821,7 @@ Please report this to https://github.com/markedjs/marked.`, e) {
       }
     );
   }
-  var outcomeMark = (s) => s === "met" || s === "done" ? "\u2713" : s === "unmet" || s === "blocked" || s === "failed" ? "\u2717" : s === "in_progress" ? "\u25B8" : "\u25CB";
+  var outcomeMark = (s) => s === "met" || s === "done" ? "\u2713" : s === "unmet" || s === "blocked" || s === "failed" ? "\u2717" : s === "unconfirmed" ? "?" : s === "in_progress" ? "\u25B8" : "\u25CB";
   function OutcomeList({ outcome }) {
     const reqs = outcome.requirements ?? [];
     const tasks = outcome.tasks ?? [];
@@ -27833,12 +27833,13 @@ Please report this to https://github.com/markedjs/marked.`, e) {
           reqs.filter((r) => r.status === "met").length,
           " of ",
           reqs.length,
-          " met"
+          " met",
+          reqs.some((r) => r.status === "unconfirmed") ? `, ${reqs.filter((r) => r.status === "unconfirmed").length} not confirmed` : ""
         ] }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("ul", { style: { listStyle: "none", margin: 0, padding: 0 }, children: reqs.map((r) => /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("li", { style: { padding: "1px 0" }, children: [
           /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("span", { style: mark, children: outcomeMark(r.status) }),
           r.text,
-          r.status !== "met" && r.reason && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "muted", style: { marginLeft: "1.4em", fontSize: 12 }, children: r.reason.length > 220 ? `${r.reason.slice(0, 220)}\u2026` : r.reason })
+          (r.status !== "met" || r.ownWord) && r.reason && /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "muted", style: { marginLeft: "1.4em", fontSize: 12 }, children: r.reason.length > 220 ? `${r.reason.slice(0, 220)}\u2026` : r.reason })
         ] }, r.id)) })
       ] }),
       tasks.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)(import_jsx_runtime7.Fragment, { children: [

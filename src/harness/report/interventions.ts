@@ -56,7 +56,7 @@ export function interventions(events: readonly SessionEvent[]): Interventions {
 				if (before !== undefined) out.returned.push({ error: h.error, path: h.path, solvedAt: before, backAt: turn });
 				open.set(key, { turn, help: /\bbecomes `|\bdelete lines? \d/i.test(h.fix) ? "exact-line" : "explained" });
 			}
-		} else if (e.type === "check.result") {
+		} else if (e.type === "check.result" && !e.guess) {
 			const c = checks.get(e.command) ?? { failed: false, ok: false };
 			checks.set(e.command, { failed: c.failed || !e.ok, ok: e.ok });
 		} else if (e.type === "task.updated") {

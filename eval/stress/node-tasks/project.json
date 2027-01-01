@@ -1,0 +1,56 @@
+{
+	"language": "node",
+	"kind": "tasks",
+	"pieces": [
+		{
+			"file": "src/names.js",
+			"ask": "`initials(\"Ada Lovelace\")` gives `al`. Initials should be capital letters: `AL`.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/names.js').then((m)=>console.log(m.initials('ada lovelace')+' '+m.initials('Alan Mathison Turing')))\"",
+					"expect": "AL AMT"
+				}
+			]
+		},
+		{
+			"file": "src/cart.js",
+			"ask": "The cart total is too low: the last item is never counted.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/cart.js').then((m)=>console.log(m.total([{price:5,count:2},{price:7,count:3}])+' '+m.total([{price:4,count:1}])+' '+m.total([])))\"",
+					"expect": "31 4 0"
+				}
+			]
+		},
+		{
+			"file": "src/clock.js",
+			"ask": "65 minutes shows as `1:5`. It should be `1:05`.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/clock.js').then((m)=>console.log(m.clock(65)+' '+m.clock(130)+' '+m.clock(60)))\"",
+					"expect": "1:05 2:10 1:00"
+				}
+			]
+		},
+		{
+			"file": "src/temperature.js",
+			"ask": "We need the way back too: add `toFahrenheit(celsius)` next to `toCelsius`.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/temperature.js').then((m)=>console.log(Math.round(m.toFahrenheit(100))+' '+Math.round(m.toFahrenheit(-40))+' '+Math.round(m.toCelsius(212))))\"",
+					"expect": "212 -40 100"
+				}
+			]
+		},
+		{
+			"file": "src/greeting.js",
+			"ask": "The greeting should read `Hello, Ada!` and no longer `Hi, Ada`. With an empty name it is just `Hello!`.",
+			"checks": [
+				{
+					"run": "node -e \"import('./src/greeting.js').then((m)=>console.log(m.greeting('Ada')+'|'+m.greeting('')))\"",
+					"expect": "Hello, Ada!|Hello!"
+				}
+			]
+		}
+	]
+}

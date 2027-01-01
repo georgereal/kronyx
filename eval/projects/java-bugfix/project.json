@@ -1,5 +1,7 @@
 {
  "kind": "bugfix",
  "language": "java",
+ "stack": "maven",
+ "tier": "advanced",
  "task": "The library's late-fee report is wrong. Readers report three things:\n1. A book returned on its due date is charged a fee. Returning on the due date is on time: the first fee is for the day after.\n2. A member with several late books pays more than the monthly limit. The limit is per member and calendar month of the return date, over all their loans together. Fees over the limit are not carried into the next month.\n3. In the report, members with the same total appear in a different order from one run to the next. They should be listed by member name, ignoring case. The highest total still comes first.\nFind the causes and fix them. Keep the public methods as they are, and keep the existing tests. Add a JUnit test for each of the three.\nDone means: `mvn test` passes and the three problems are gone."
 }

@@ -345,7 +345,9 @@ export function checkExample(root: string, files: readonly string[], request: st
 	const run = runProgramCommand(root, files);
 	const bad = scanData(root, files, request).malformed;
 	const program = run ? entryFile(root, files) : undefined;
-	const testFile = testFileFor(program) ?? files.find((f) => isTestPath(f) && languageOf(f)) ?? "<test file>";
+	const placed = testFileFor(program, files);
+	// The example is about the program when its data has a bad row; else a test file the project has says more than one it would get.
+	const testFile = (placed && (bad || files.includes(placed)) ? placed : files.find((f) => isTestPath(f) && !!languageOf(f)?.tests)) ?? placed ?? "<test file>";
 	const name = program && sourceName(program);
 	const runCheck = run && bad
 		? { kind: "run", command: `${run} ${bad.file}`, expect: [bad.value] }

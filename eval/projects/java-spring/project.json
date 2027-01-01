@@ -1,5 +1,7 @@
 {
  "kind": "feature",
  "language": "java",
+ "stack": "spring",
+ "tier": "advanced",
  "task": "Extend this Spring Boot task API.\n1. PATCH /tasks/{id} changes the fields that are in the body (\"title\", \"done\", \"due\") and leaves the others as they are. It returns 200 with the whole task. \"due\" set to null takes the date away.\n2. A task that does not exist is a 404 with the body {\"error\":\"task <id> not found\"}, for GET and PATCH alike.\n3. A title that is blank or longer than 80 characters is a 400 with the body {\"error\":\"<message>\"}, for POST and PATCH alike, and the message holds the word title. Nothing is stored or changed then.\n4. GET /tasks takes the optional parameters done (true or false) and dueBefore (a date such as 2026-05-01; tasks without a date are left out). Together both must hold. The order stays by id.\n5. Put the rules in TaskService, not in the controller. Keep the existing tests, and add tests for the new behaviour.\nDone means: `mvn test` passes and the four points above work over HTTP."
 }

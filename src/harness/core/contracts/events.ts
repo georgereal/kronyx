@@ -4,6 +4,7 @@
  * persistence, replay and resume across every provider.
  */
 
+import type { ApiChange } from "../../../languages/engine/callers";
 import type { EditBase } from "../../../tools/editCapture";
 import { expectArray, expectBoolean, expectInteger, expectObject, expectOneOf, expectString, expectStringArray, SchemaError } from "./parse";
 import { parseStep, parseTask, STEP_STATUSES, TASK_STATUSES } from "./tasks";
@@ -11,7 +12,14 @@ import type { Step, StepStatus, Task, TaskStatus } from "./tasks";
 import type { LoopDetectorConfig } from "./ports";
 import type { CompactionRecord, ContextManifest, TaskCloseoutRecord, ToolResultEnvelope } from "../../../context";
 import { parseRunControl, type RunControl } from "../../control/types";
-import type { CodeFinding, EmptyOrigin, FixPart, StartedProgram } from "../../../languages";
+import type { CodeFinding, EmptyOrigin, FixPart, StartedProgram, Together } from "../../../languages";
+import type { FollowedCall } from "../../../languages/engine/follow";
+
+const togetherOf = (o: Record<string, unknown>): Together => ({
+	builds: o.builds === true,
+	...(Array.isArray(o.left) ? { left: (o.left as Array<Record<string, unknown>>).map((e) => ({ path: String(e?.path ?? ""), line: Number(e?.line) || 0, message: String(e?.message ?? "") })) } : {}),
+	...(typeof o.elsewhere === "number" ? { elsewhere: o.elsewhere } : {}),
+});
 
 /** Where a failed example printed its first message, and where the value it rejected came from (`printSiteOf`). */
 /** A failing check's row-drop site and the harness's call of its gating method on the real rows (tools/rowDrop.ts). */
@@ -76,6 +84,9 @@ export interface Usage {
 }
 
 export const RUN_STATUSES = ["running", "completed", "paused", "failed"] as const;
+export const LIBRARY_STATUS = ["asked", "needed", "declined", "unknown", "added", "left"] as const;
+export interface LibraryStep { name: string; registry: string; status: (typeof LIBRARY_STATUS)[number]; version?: string; about?: string; needs?: string; add?: string; why?: string; near?: string[] }
+
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
 export const LOOP_LEVELS = ["none", "warn", "block", "strip", "pause"] as const;
@@ -97,7 +108,7 @@ const stoppedRun = (v: unknown): { stopped: StoppedRun } | undefined => {
 
 /** Durable facts about a session. Everything else the harness knows is a projection of these. */
 export type EventBody =
-	| { type: "user.input"; text: string; prompt?: string; images?: ImageInput[] }
+	| { type: "user.input"; text: string; prompt?: string; images?: ImageInput[]; /** Nobody decided anything with it: an unattended host's standing answer, or the Continue button. */ auto?: boolean }
 	| { type: "run.system"; text: string }
 	/** Earlier runs in this workspace, pushed at run start as a compact index —
 	 *  the prompt stays primary; history is awareness with drill-down tools.
@@ -123,7 +134,7 @@ export type EventBody =
 	| { type: "test.rechecked"; command: string; failedSeq: number; writeSeq: number; ok: boolean; detail: string }
 	| { type: "stop.refused"; openTaskIds: string[] }
 	| { type: "budget.warning"; kind: "input_tokens"; used: number; limit: number }
-	| { type: "steer.note"; rule: string; text: string; latencyMs?: number }
+	| { type: "steer.note"; rule: string; text: string; latencyMs?: number; /** What to do about it, for the Next line: until something is built, or a file changes. */ move?: string }
 	/** `about: "continue"` marks a harness decision point (budget, turn limit, no progress) — not a question about the work. */
 	| { type: "user.question"; questions: Array<{ question: string; options?: string[] }>; about?: "continue" }
 	| { type: "context.recap"; covers: number; text: string; usage?: Usage; scope?: "interaction_history" | "task_closeout" }
@@ -161,10 +172,21 @@ export type EventBody =
 	/** A requirement's status changed, judged from evidence (check results after the latest source edit,
 	 *  protected-file hashes). `reason` says what decided it, in user language. */
 	| ({ type: "verification.observed" } & import("../../verification/independent").Observation)
-	| { type: "requirement.status"; id: string; status: "open" | "met" | "unmet"; reason: string }
+	/** The tests a test file held before the run first wrote it; none when the run made the file. What fails later is then
+	 *  known to be the run's own test or one that was there. */
+	/** What the model said in its plan that a requirement comes down to, for a request in plain sentences. */
+	| { type: "requirements.points"; points: Record<string, string[]> }
+	| { type: "tests.before"; path: string; names: string[] }
+	/** A library the plan needs and the project does not have. asked: the user decides; needed: to be added now; declined: the
+	 *  user said no; unknown: its registry has no such name; added: the project names it; left: not added, and not asked for
+	 *  any longer. `add` is the instruction for it. */
+	| ({ type: "library.step" } & LibraryStep)
+	/** What the plan says only the user can give. */
+	| { type: "user.owes"; items: string[] }
+	| { type: "requirement.status"; id: string; status: "open" | "met" | "unmet" | "unconfirmed"; reason: string }
 	/** The harness ran a task's `run` completion check (PLAN-026): `ok` is whether its output and exit met the
 	 *  check's expectation, `detail` the output it judged. `check` is the check's index in the task's checks. */
-	| { type: "check.result"; exitCode?: number; taskId: string; check: number; command: string; ok: boolean; detail: string; /** The part of the output that came on stderr, when the host tells. */ stderr?: string; /** Where the run gave up, and what its variables held (a failed check of the program). */ stopped?: StoppedRun; /** The lines that led to the wrong output, with their values, from a recorded run. */ traced?: string }
+	| { type: "check.result"; exitCode?: number; taskId: string; check: number; command: string; ok: boolean; /** Only what the plan itself made up is missing: no verdict, the model compares. */ guess?: true; detail: string; /** The part of the output that came on stderr, when the host tells. */ stderr?: string; /** Where the run gave up, and what its variables held (a failed check of the program). */ stopped?: StoppedRun; /** The lines that led to the wrong output, with their values, from a recorded run. */ traced?: string }
 	/** Where a failing run check's rows were dropped (tools/rowDrop.ts): the loop over the printed rows, the method
 	 *  called on each, the condition deciding `.add(`, and what the harness got calling that method on the real rows
 	 *  (nemotron adv-v10-plan-r29: every row dropped by `parseFormattedSizeBack(line) >= 0`, and nothing said so). */
@@ -182,6 +204,18 @@ export type EventBody =
 	| { type: "test.probe"; path: string; test: string; command: string; args: string[]; exitCode?: number; output: string; nameless?: { method: string; line: number; add: string; own: boolean }; wants: string[] }
 	/** A failing test run once more by the harness, with what the program it starts was given and printed each time. */
 	| { type: "test.record"; path: string; cls: string; test: string; command: string; runs: StartedProgram[] }
+	/** A failing test run once more by the harness, which followed it through the project's code: the lines that ran and what
+	 *  their variables held (languages/engine/follow.ts). */
+	/** What the project's own tests saw before the run's edits and see on the code now, where the two differ; empty: they do not. */
+	/** Lines that still use what the run took away or changed, as the code is now; empty when none is left. */
+	| { type: "callers.left"; changes: ApiChange[] }
+	| { type: "behavior.compared"; text: string; /** Lines of the old code with no counterpart in the new (engine/dropped.ts). */ lost?: string }
+	| { type: "test.followed"; path: string; cls: string; test: string; command: string; text: string; /** The whole record the text was chosen from. */ calls?: FollowedCall[]; /** The same command on the same code passed this time. */ passed?: true; /** It passed alone, and the whole command failed for it again. */ alone?: true }
+	/** What the harness looked up after a failed command, with a command that only reads or from the files (languages/looks.ts).
+	 *  `after`: the command that failed; `command`: the one that answered, empty when files were read. */
+	/** The `Next:` the model was given (its key: the text without numbers), how often in a row, and how often without an edit. */
+	| { type: "next.said"; key: string; times: number; idle: number }
+	| { type: "look.result"; after: string; command: string; text: string }
 	/** Where the method the plan's later tasks build on stands, judged when the first task's checks pass and after each edit
 	 *  while it is owed. `waived`: the harness stopped waiting for it. */
 	| { type: "design.shared"; taskId: string; signature: string; status: "missing" | "private" | "unused" | "ok" | "waived"; name?: string; path?: string; line?: number }
@@ -191,7 +225,7 @@ export type EventBody =
 	| { type: "example.result"; command: string; exitCode?: number; ok: boolean; output: string; stderr?: string; site?: ExampleSite }
 	/** What a failed build's compile errors mean, read from the source (languages/java/compileHints.ts). `forSeq` is the failing
 	 *  build: the model's tool.finished or the harness's harness.check. */
-	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[] }>; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
+	| { type: "compile.hints"; forSeq: number; hints: Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[]; basis?: "compiled" | "read"; behind?: true }>; together?: Together; excerpts?: Array<{ path: string; from: number; lines: string[] }> }
 	/** What the JDK's compiler API says about the run's Java files after an edit (languages/java/javaCheck.ts): methods a type does
 	 *  not have, and variables filled or updated and never read. Each event replaces the one before it; `files` is what was read. */
 	| { type: "java.findings"; files: string[]; findings: CodeFinding[]; durationMs?: number }
@@ -231,6 +265,9 @@ export interface RequirementRecord {
 	text: string;
 	checks: string[];
 	protects: Array<{ name: string; path: string; hash: string; textHash?: string }>;
+	/** The names and examples it states that no file had when the run began: only these can be missing later. One the
+	 *  project had is there to be used, renamed or taken out. */
+	brings?: string[];
 }
 
 export interface WorkspaceChange {
@@ -312,6 +349,10 @@ const EVENT_TYPES: readonly EventType[] = [
 	"progress.checked",
 	"requirements.set",
 	"verification.observed",
+	"requirements.points",
+	"tests.before",
+	"library.step",
+	"user.owes",
 	"requirement.status",
 	"check.result",
 	"probe.result",
@@ -319,6 +360,11 @@ const EVENT_TYPES: readonly EventType[] = [
 	"options.probe",
 	"test.probe",
 	"test.record",
+	"test.followed",
+	"callers.left",
+	"behavior.compared",
+	"next.said",
+	"look.result",
 	"example.result",
 	"design.shared",
 	"compile.hints",
@@ -564,7 +610,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 		case "user.input": {
 			const images = o.images === undefined ? undefined : parseImages(o.images);
 			const prompt = o.prompt === undefined ? undefined : expectString(o.prompt, "event.prompt", { allowEmpty: true });
-			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }), ...(prompt !== undefined ? { prompt } : {}), ...(images ? { images } : {}) };
+			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }), ...(prompt !== undefined ? { prompt } : {}), ...(images ? { images } : {}), ...(o.auto === true ? { auto: true } : {}) };
 		}
 		case "model.response": {
 			const usage = o.usage === undefined ? undefined : parseUsage(o.usage, "event.usage");
@@ -675,7 +721,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 			if (o.kind !== "input_tokens") throw new SchemaError("event.kind: expected input_tokens");
 			return { type, kind: "input_tokens", used: expectInteger(o.used, "event.used"), limit: expectInteger(o.limit, "event.limit", 1) };
 		case "steer.note":
-			return { type, rule: expectString(o.rule, "event.rule"), text: expectString(o.text, "event.text"), ...(o.latencyMs === undefined ? {} : { latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0) }) };
+			return { type, rule: expectString(o.rule, "event.rule"), text: expectString(o.text, "event.text"), ...(o.latencyMs === undefined ? {} : { latencyMs: expectInteger(o.latencyMs, "event.latencyMs", 0) }), ...(o.move === undefined ? {} : { move: expectString(o.move, "event.move") }) };
 		case "user.question": {
 			if (!Array.isArray(o.questions)) throw new SchemaError("event.questions: expected an array");
 			const questions = o.questions.map((q: unknown, i: number) => {
@@ -790,6 +836,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 					const strings = (x: unknown, k: string): string[] => expectArray(x, `event.requirements[${i}].${k}`).map((s: unknown, j: number) => expectString(s, `event.requirements[${i}].${k}[${j}]`));
 					return {
 						id: expectString(r.id, `event.requirements[${i}].id`),
+						...(r.brings === undefined ? {} : { brings: strings(r.brings, "brings") }),
 						text: expectString(r.text, `event.requirements[${i}].text`, { allowEmpty: true }),
 						checks: strings(r.checks, "checks"),
 						protects: expectArray(r.protects, `event.requirements[${i}].protects`).map((f: unknown, j: number) => {
@@ -807,9 +854,19 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				domain: expectOneOf(o.domain, ["values", "api", "browser", "database"] as const, "event.domain"),
 				status: expectOneOf(o.status, ["open", "met", "unmet"] as const, "event.status"), reason: expectString(o.reason, "event.reason"),
 			};
+		case "requirements.points":
+			return { type, points: Object.fromEntries(Object.entries(expectObject(o.points, "event.points")).map(([id, list]) => [id, expectStringArray(list, `event.points.${id}`)])) };
+		case "library.step": {
+			const opt = (k: "version" | "about" | "needs" | "add" | "why") => (o[k] === undefined ? {} : { [k]: expectString(o[k], `event.${k}`) });
+			return { type, name: expectString(o.name, "event.name"), registry: expectString(o.registry, "event.registry"), status: expectOneOf(o.status, LIBRARY_STATUS, "event.status"), ...opt("version"), ...opt("about"), ...opt("needs"), ...opt("add"), ...opt("why"), ...(o.near === undefined ? {} : { near: expectStringArray(o.near, "event.near") }) };
+		}
+		case "user.owes":
+			return { type, items: expectStringArray(o.items, "event.items") };
+		case "tests.before":
+			return { type, path: expectString(o.path, "event.path"), names: expectStringArray(o.names, "event.names") };
 		case "requirement.status": {
 			const status = expectString(o.status, "event.status");
-			if (status !== "open" && status !== "met" && status !== "unmet") throw new SchemaError("event.status: expected open, met or unmet");
+			if (status !== "open" && status !== "met" && status !== "unmet" && status !== "unconfirmed") throw new SchemaError("event.status: expected open, met, unmet or unconfirmed");
 			return { type, id: expectString(o.id, "event.id"), status, reason: expectString(o.reason, "event.reason", { allowEmpty: true }) };
 		}
 		case "compile.hints":
@@ -818,8 +875,9 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				forSeq: expectInteger(o.forSeq, "event.forSeq", 0),
 				hints: (Array.isArray(o.hints) ? (o.hints as unknown[]) : []).map((h, i) => {
 					const x = (h ?? {}) as Record<string, unknown>;
-					return { path: expectString(x.path, `event.hints[${i}].path`), line: expectInteger(x.line, `event.hints[${i}].line`, 0), error: expectString(x.error, `event.hints[${i}].error`, { allowEmpty: true }), fix: expectString(x.fix, `event.hints[${i}].fix`), ...(typeof x.source === "string" ? { source: x.source } : {}), ...(Array.isArray(x.also) && x.also.every((n) => Number.isInteger(n)) ? { also: x.also as number[] } : {}), ...(Array.isArray(x.parts) ? { parts: (x.parts as unknown[]).map((q) => { const y = (q ?? {}) as Record<string, unknown>; return { path: expectString(y.path, `event.hints[${i}].parts.path`), line: expectInteger(y.line, `event.hints[${i}].parts.line`, 1), was: String(y.was ?? ""), now: String(y.now ?? ""), ...(y.before === true ? { before: true as const } : {}) }; }) } : {}) };
+					return { path: expectString(x.path, `event.hints[${i}].path`), line: expectInteger(x.line, `event.hints[${i}].line`, 0), error: expectString(x.error, `event.hints[${i}].error`, { allowEmpty: true }), fix: expectString(x.fix, `event.hints[${i}].fix`), ...(typeof x.source === "string" ? { source: x.source } : {}), ...(Array.isArray(x.also) && x.also.every((n) => Number.isInteger(n)) ? { also: x.also as number[] } : {}), ...(Array.isArray(x.parts) ? { parts: (x.parts as unknown[]).map((q) => { const y = (q ?? {}) as Record<string, unknown>; return { path: expectString(y.path, `event.hints[${i}].parts.path`), line: expectInteger(y.line, `event.hints[${i}].parts.line`, 1), was: String(y.was ?? ""), now: String(y.now ?? ""), ...(y.before === true ? { before: true as const } : {}) }; }) } : {}), ...(x.basis === "compiled" || x.basis === "read" ? { basis: x.basis as "compiled" | "read" } : {}), ...(x.behind === true ? { behind: true as const } : {}) };
 				}),
+				...(o.together && typeof o.together === "object" ? { together: togetherOf(o.together as Record<string, unknown>) } : {}),
 				...(Array.isArray(o.excerpts)
 					? {
 							excerpts: (o.excerpts as unknown[]).map((x, i) => {
@@ -888,6 +946,7 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				...(o.exitCode === undefined ? {} : { exitCode: expectInteger(o.exitCode, "event.exitCode") }),
 				command: expectString(o.command, "event.command"),
 				ok: o.ok === true,
+				...(o.guess === true ? { guess: true as const } : {}),
 				detail: expectString(o.detail, "event.detail", { allowEmpty: true }),
 				...(typeof o.stderr === "string" ? { stderr: o.stderr } : {}),
 				...(stoppedRun(o.stopped) ?? {}),
@@ -907,6 +966,23 @@ function parseBody(o: Record<string, unknown>, type: EventType): EventBody {
 				wants: Array.isArray(o.wants) ? o.wants.map(String) : [],
 			};
 		}
+		case "callers.left":
+			return { type, changes: (Array.isArray(o.changes) ? o.changes : []).map((x) => {
+				const c = x as Record<string, unknown>;
+				return {
+					path: expectString(c.path, "event.path"), name: expectString(c.name, "event.name"), what: c.what === "parameters" || c.what === "returns" ? c.what : "gone" as const, was: expectString(c.was, "event.was"),
+					...(typeof c.owner === "string" ? { owner: c.owner } : {}), ...(typeof c.now === "string" ? { now: c.now } : {}),
+					calls: (Array.isArray(c.calls) ? c.calls : []).map((y) => { const p = y as Record<string, unknown>; return { path: expectString(p.path, "event.path"), line: expectInteger(p.line, "event.line"), text: String(p.text ?? "") }; }),
+				};
+			}) };
+		case "behavior.compared":
+			return { type, text: expectString(o.text, "event.text", { allowEmpty: true }), ...(typeof o.lost === "string" && o.lost ? { lost: o.lost } : {}) };
+		case "test.followed":
+			return { type, path: expectString(o.path, "event.path"), cls: expectString(o.cls, "event.cls"), test: expectString(o.test, "event.test"), command: expectString(o.command, "event.command"), text: expectString(o.text, "event.text", { allowEmpty: true }), ...(Array.isArray(o.calls) ? { calls: o.calls as FollowedCall[] } : {}), ...(o.passed === true ? { passed: true as const } : {}), ...(o.alone === true ? { alone: true as const } : {}) };
+		case "next.said":
+			return { type, key: expectString(o.key, "event.key"), times: expectInteger(o.times, "event.times", 1), idle: expectInteger(o.idle, "event.idle", 0) };
+		case "look.result":
+			return { type, after: expectString(o.after, "event.after", { allowEmpty: true }), command: expectString(o.command, "event.command", { allowEmpty: true }), text: expectString(o.text, "event.text") };
 		case "test.record":
 			return {
 				type,

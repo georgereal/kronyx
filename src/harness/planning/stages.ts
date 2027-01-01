@@ -6,6 +6,7 @@
 
 import type { CompletionCheck, Task } from "../core/contracts";
 import { RUNS_ONLY } from "../core/taskLedger";
+import { ANY_TEST } from "../tools/completionChecks";
 
 export interface StageOptions {
 	requirements: ReadonlyArray<{ id: string; text: string }>;
@@ -35,7 +36,15 @@ export function stagePlan(tasks: readonly Task[], o: StageOptions): Task[] | und
 	const work = tasks.filter((t) => !RUNS_ONLY.test(t.id) && t.status !== "stale");
 	const last = tasks.filter((t) => RUNS_ONLY.test(t.id));
 	const owner = new Map<string, Task>();
-	for (const r of reqs) { const t = work.filter((x) => x.covers?.includes(r.id)).at(-1); if (t) owner.set(r.id, t); }
+	// A task that only writes tests does not own what the program has to do, though it names the requirement it tests (nemotron
+	// tiers-r1 java-slug: "Add tests" named r1 too, and the task that wrote the code was dropped).
+	const onlyTests = (t: Task) => o.isTests(t.title) || (t.steps.length > 0 && t.steps.every((s) => o.isTests(s.text)));
+	for (const r of reqs) {
+		const all = work.filter((x) => x.covers?.includes(r.id));
+		const tests = o.isTests(r.text);
+		const t = all.filter((x) => onlyTests(x) === tests).at(-1) ?? (tests ? work.filter(onlyTests).at(-1) : undefined) ?? all.at(-1);
+		if (t) owner.set(r.id, t);
+	}
 	if (reqs.filter((r) => owner.has(r.id) && !o.isBuildOnly(r)).length < 2) return undefined;
 	const rank = (r: { id: string; text: string }) => (o.isTests(r.text) ? 3 : o.isBuildOnly(r) ? 4 : 1);
 	const first = reqs.find((r) => owner.has(r.id) && rank(r) === 1);
@@ -43,6 +52,7 @@ export function stagePlan(tasks: readonly Task[], o: StageOptions): Task[] | und
 
 	const checks = new Map<string, CompletionCheck[]>();
 	for (const t of work) for (const c of t.checks ?? []) {
+		if (c.kind === "test" && c.file === ANY_TEST) continue;
 		const covered = reqs.filter((r) => t.covers?.includes(r.id));
 		const id = (c.kind === "run" ? c.for : undefined) ?? (covered.length === 1 ? covered[0]!.id : o.judge(c, covered) ?? covered.find((r) => (c.kind === "test") === o.isTests(r.text))?.id ?? covered[0]?.id);
 		if (!id || !owner.has(id)) continue;
@@ -82,7 +92,7 @@ export function stagePlan(tasks: readonly Task[], o: StageOptions): Task[] | und
 		const mine = checks.get(r.id);
 		const { checks: _c, needs, ...rest } = own;
 		// A code task is done by a write: a step no write proves was ticked by the first read (r24 T3).
-		const steps = rest.steps.map((s, i, all) => (code && !s.signal && !all.some(writes) && i === all.length - 1 ? { ...s, signal: { tool: "edit_file" } } : s));
+		const steps = rest.steps.map((s, i, all) => ((code || rank(r) === 3) && !s.signal && !all.some(writes) && i === all.length - 1 ? { ...s, signal: { tool: "edit_file" } } : s));
 		const shared = opens ? base.steps.map((s) => { const file = s.signal?.path ?? o.fileIn?.(s.text); return writes(s) || !file ? s : { ...s, signal: { tool: "write_file", path: file } }; }) : [];
 		out.push({ ...rest, ...(out.length ? { needs: alone && needs ? needs : `the program as ${out.at(-1)!.id} leaves it` } : {}), id, covers: [r.id], steps: [...shared, ...steps].map((s, i) => (shared.length ? { ...s, id: `s${i + 1}` } : s)), dependsOn: out.length && !o.isBuildOnly(r) ? [out.at(-1)!.id] : out.filter((t) => t.id !== id).slice(-1).map((t) => t.id), ...(mine?.length ? { checks: mine } : {}) });
 	}

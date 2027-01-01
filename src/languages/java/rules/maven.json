@@ -158,6 +158,21 @@
 		"state": [
 			"target/maven-status"
 		],
+		"fetch": {
+			"failed": [
+				"Could not transfer (?:artifact|metadata) (?<what>\\S+)[^\\n]{0,600}?(?:timed out|timeout|Connection refused|Connection reset|No route to host|Network is unreachable|Unknown ?[Hh]ost|nodename nor servname|Temporary failure in name resolution|status code:? 50[234])"
+			],
+			"running": "Downloading from \\S+: \\S+\\s*$",
+			"version": {
+				"file": ".mvn/wrapper/maven-wrapper.properties",
+				"has": "distributionUrl=\\S*?apache-maven-(\\d[\\w.-]*?)-bin\\.zip",
+				"kept": {
+					"dir": "~/.m2/wrapper/dists",
+					"name": "^apache-maven-(\\d.*?)(?:-bin)?$",
+					"ready": "^(?:bin|apache-maven-.*)$"
+				}
+			}
+		},
 		"noise": [
 			"^\\[(?:INFO|ERROR|WARNING)\\]\\s*$",
 			"^\\[INFO\\] (?:Scanning for projects|-{3,}|-*< .* >-*$|-*\\[ \\w[\\w-]* \\]-*$|--- .* @ .* ---$|\\s+from pom\\.xml$|Building \\S+ \\S+$|skip non existing resourceDirectory|Copying \\d+ resources?|Using '[\\w-]+' encoding|Using auto detected provider|Compiling \\d+ source files?|Recompiling the module|Changes detected|Total time:|Finished at:|\\s*T E S T S\\s*$|Results:\\s*$)",
@@ -365,6 +380,33 @@
 		{
 			"when": "([\\w .'-]+?) (?:is|are) not supported in -source (\\d+)[\\s\\S]*?use -source (\\d+)",
 			"say": "{1|trim} need Java {3}, and `pom.xml` compiles for Java {2}. Write it without them, or set `<maven.compiler.release>{3}</maven.compiler.release>` when the project may ask for that."
+		}
+	],
+	"looks": [
+		{
+			"when": "(?:NoSuchMethodError|NoSuchFieldError|AbstractMethodError|IncompatibleClassChangeError)\\b",
+			"run": [
+				"mvn",
+				"-o",
+				"-B",
+				"dependency:tree",
+				"-Dverbose"
+			],
+			"keep": "omitted for conflict",
+			"max": 8,
+			"say": "Libraries that are asked for in two versions, from `mvn dependency:tree`. The version after \"conflict with\" is the one in use:",
+			"example": "java.lang.NoSuchMethodError: 'void org.x.Y.z()'"
+		},
+		{
+			"when": "Could not find artifact (?<group>[\\w.-]+):(?<artifact>[\\w.-]+):\\w+:[\\w.-]+",
+			"run": [
+				"ls",
+				"-1",
+				"~/.m2/repository/{group|slashes}/{artifact}"
+			],
+			"keep": "^\\d[\\w.-]*$",
+			"say": "Versions of `{group}:{artifact}` that are on this machine:",
+			"example": "Could not find artifact org.junit.jupiter:junit-jupiter:jar:5.99.0 in central"
 		}
 	]
 }

@@ -5,7 +5,8 @@ import { computeHunks, formatHunks } from "../diff/hunks";
 import { isVerificationCommand } from "../harness/tools/verification";
 import { languageOf, parserOf } from "../languages";
 import { testSummary } from "../languages/testSummary";
-import { damageOf } from "./settleEdit";
+import { finishEdit } from "./settleEdit";
+import { EditHistory, UNDO_SPEC } from "./undoEdits";
 import { bracketDamage, checkCutAtQuote, findMatches, identicalEditMessage, labelledNewTexts, missingReplacement, repairContext, replacementFor } from "./matching";
 import { ignoreIndexLoader, isSensitivePath, secretFileStub } from "./workspace";
 import { ambiguousMessage, NO_CONTENT, noMatchMessage } from "./fileTools";
@@ -118,10 +119,12 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 		return content.replace(/\r\n/g, "\n");
 	};
 
-	const writeText = async (rel: string, text: string): Promise<boolean> => {
+	const history = new EditHistory();
+	const writeText = async (rel: string, text: string, undoing = false): Promise<boolean> => {
 		const existed = await exists(rel);
-		const before = existed && opts.onFileChanged ? await sandbox.readFile(abs(rel)).catch(() => null) : null;
+		const before = existed ? await sandbox.readFile(abs(rel)).catch(() => null) : null;
 		await sandbox.writeFile(abs(rel), text);
+		if (!undoing && (before !== null || !existed)) history.wrote(rel, before, text);
 		if (opts.onFileChanged) {
 			let added = 0, removed = 0;
 			const hunks = computeHunks((before ?? "").replace(/\r\n/g, "\n"), text);
@@ -282,13 +285,12 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 			if (report.length === 0) throw new Error(skipped.join("\n"));
 			const edited = text;
 			const was = original.replace(/\r\n/g, "\n");
+			if (edited === was) throw new Error(`Nothing changed: with ${input.edits.length === 1 ? "this edit" : "these edits"} ${input.path} reads exactly as it did.`);
 			const language = languageOf(input.path);
-			const damage = await damageOf(input.path, was, edited, language && parserOf(language), (trial) => bracketDamage(input.path, was, edited, labelledNewTexts(input.edits), trial));
-			if (damage?.refusal) throw new Error(damage.refusal);
-			if (damage?.text !== undefined) {
-				text = damage.text;
-				report.push(damage.note);
-			}
+			const settled = await finishEdit(input.path, was, edited, language && parserOf(language), (trial) => bracketDamage(input.path, was, edited, labelledNewTexts(input.edits), trial));
+			if (settled.unchanged) throw new Error(settled.unchanged);
+			text = settled.text;
+			report.push(...settled.notes);
 			await writeText(input.path, eol === "\n" ? text : text.replace(/\n/g, "\r\n"));
 			const tail = skipped.length ? `\n${skipped.join("\n")}\nRe-issue only the edits that were not applied, copying old_text from the current text above.` : "";
 			return withCurrentContent(
@@ -298,6 +300,22 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 				Math.min(...editedLines),
 				Math.max(...editedLines),
 			);
+		},
+	};
+
+	const undoEdit: AgentTool<{ path: string }, string> = {
+		...UNDO_SPEC,
+		async execute(input) {
+			guardWrite(input.path);
+			const undone = history.undo(input.path, (await exists(input.path)) ? await readText(input.path) : null);
+			if ("problem" in undone) throw new Error(undone.problem);
+			if (undone.text === null) {
+				const r = await run(`rm -f -- ${q(abs(input.path))}`);
+				if (r.exitCode !== 0) throw new Error(`${input.path} could not be removed: ${r.stderr.trim()}`);
+				return undone.note;
+			}
+			await writeText(input.path, undone.text, true);
+			return withCurrentContent(undone.note, input.path, undone.text.replace(/\r\n/g, "\n"));
 		},
 	};
 
@@ -649,5 +667,5 @@ export function createRemoteFileTools(sandbox: SandboxHandle, workdir: string, o
 		},
 	};
 
-	return [readFile, writeFile, editFile, appendFile, insertLines, listFiles, searchFiles, runCommand, savePlan, listPlansTool, readPlan];
+	return [readFile, writeFile, editFile, undoEdit, appendFile, insertLines, listFiles, searchFiles, runCommand, savePlan, listPlansTool, readPlan];
 }

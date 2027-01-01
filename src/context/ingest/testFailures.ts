@@ -26,12 +26,13 @@ export function failedTests(output: string): FailedTest[] {
 		const m = /^\[ERROR\]\s{2,}(?:([\w$-]+(?:\.[\w$-]+)*\.(?:test|spec))|(?:[\w$]+\.)*([\w$]+))\.([\w$]+):(\d+)(->\S+)?\s*(.*)$/.exec(lines[i]!);
 		if (!m) continue;
 		const cls = (m[1] ?? m[2])!;
-		const body = [m[6]!];
+		// A name that is a sentence stands in front of the message, whole.
+		const body = [m[6]!.replace(/^"[^"]*":\s*/, "")];
 		while (i + 1 < lines.length && !/^\[(?:ERROR|INFO|WARNING)\]/.test(lines[i + 1]!)) body.push(lines[++i]!);
 		const text = body.join("\n");
 		const end = /\s*(?:==>\s*)?expected: <([\s\S]*?)> but was: <([\s\S]*?)>\s*$/.exec(text);
 		const message = (end ? text.slice(0, end.index) : text).split("\n").map((l) => l.trimEnd()).filter((l) => l.trim());
-		out.set(`${cls}.${m[3]}`, { cls, name: m[3]!, line: Number(m[4]), message, ...(end ? { expected: end[1]!, was: end[2]! } : {}), ...(m[5] || /^»/.test(m[6]!) ? { threw: true } : {}) });
+		out.set(`${cls}.${m[3]}`, { cls, name: m[3]!, line: Number(m[4]), message, ...(end ? { expected: end[1]!, was: end[2]! } : {}), ...(m[5] || /^»/.test(body[0]!) ? { threw: true } : {}) });
 	}
 	return [...out.values()];
 }
@@ -57,10 +58,25 @@ export function likeliest(text: string, printed: readonly string[]): string | un
 	return best && best.s >= 0.5 ? best.l : undefined;
 }
 
+/** Two texts of several lines: where they part, and both whole. The digest holds the first line of the first one only
+ *  (nemotron tiers-r9-java-billing-2: "expected: <Invoices of 2024-03", and the line that differed stood nowhere in Next). */
+function wholeTexts(f: FailedTest): string | undefined {
+	if (!f.expected?.trimEnd().includes("\n") && !f.was?.trimEnd().includes("\n")) return undefined;
+	const [want, got] = [(f.expected ?? "").split("\n"), (f.was ?? "").split("\n")];
+	const at = want.findIndex((l, i) => l !== got[i]);
+	const i = at < 0 ? want.length : at;
+	const line = (l: string | undefined) => (l === undefined ? "no such line" : l === "" ? "an empty line" : `\`${l.slice(0, 240)}\``);
+	const all = (ls: readonly string[]) => (ls.length > 1 && ls.at(-1) === "" ? ls.slice(0, -1) : ls).slice(0, 30).map((l, n) => `    ${n + 1}. ${l.slice(0, 200)}`).join("\n") + (ls.length > 31 ? `\n    … ${ls.length - 30} more lines` : "");
+	return `line ${f.line} compares whole texts, and they part at line ${i + 1}: expected ${line(want[i])}, but the code gave ${line(got[i])}.\n  Expected:\n${all(want)}\n  Given by the code:\n${all(got)}`;
+}
+
 /** What is wrong, where message and assertion show it for certain. `asks` names the requirement a printed line comes from;
  *  `right`: the program's own checks pass, so the test is what to correct. */
 export function failureFinding(f: FailedTest, a: TestAssertion | undefined, o: { right: boolean; asks(line: string): string | undefined; /** The stream the assertion looks at, recorded by the harness: used when the message holds no output. */ recorded?: { stream: string; lines: readonly string[] } }): string | undefined {
-	if (!a || f.threw) return undefined;
+	if (f.threw) return undefined;
+	const texts = wholeTexts(f);
+	if (texts) return texts;
+	if (!a) return undefined;
 	const said = printedIn(f, a.said);
 	const own = !said.length && o.recorded;
 	const printed = own ? [...own.lines] : said;

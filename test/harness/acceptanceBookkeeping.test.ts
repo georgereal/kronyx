@@ -305,7 +305,7 @@ describe("projection: stale facts and build memory", () => {
 });
 
 describe("verification re-runs with no change", () => {
-	it("an identical check with no edit since its last run returns the held result without executing", async () => {
+	it("an identical check with no edit since its last run runs, and says the result is the same", async () => {
 		const executed: string[] = [];
 		const log = new MemoryEventLog(() => 1);
 		const loop = new HarnessLoop({
@@ -327,10 +327,11 @@ describe("verification re-runs with no change", () => {
 			workspaceRoot: "/ws",
 		} as never);
 		await loop.run("add A").catch(() => undefined);
-		// c1 and c3 execute (c3 follows a write); c2 is answered from the held result.
-		expect(executed).toEqual(["mvn compile", "mvn compile"]);
+		expect(executed).toEqual(["mvn compile", "mvn compile", "mvn compile"]);
 		const events = await log.read();
 		const held = events.find((e) => e.type === "tool.finished" && (e as { callId?: string }).callId === "c2") as { output?: string } | undefined;
-		expect(held?.output).toContain("Not re-run");
+		expect(held?.output).toContain("It ran again, with the same result as before");
+		const after = events.find((e) => e.type === "tool.finished" && e.callId === "c3") as { output?: string } | undefined;
+		expect(after?.output).not.toContain("same result as before");
 	});
 });

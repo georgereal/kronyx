@@ -29,8 +29,8 @@ describe("extracting requirements", () => {
 		expect(reqs[3]!.protects).toEqual([]);
 	});
 
-	it("a request without a list has no requirements", () => {
-		expect(extractRequirements("Fix the failing test in A.java")).toEqual([]);
+	it("a request without a list has them too (proseRequest.test.ts)", () => {
+		expect(extractRequirements("Fix the failing test in A.java").map((r) => r.text)).toEqual(["Fix the failing test in A.java"]);
 	});
 
 	it("names checks backticked or plain, and protected names only in keep-as-is clauses", () => {

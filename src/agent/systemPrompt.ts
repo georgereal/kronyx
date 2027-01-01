@@ -22,7 +22,7 @@ export function buildSystemPrompt(
 	const editing = has("file_editor")
 		? "Prefer the file_editor tool for edits (str_replace for exact changes, replace_function for rewrites); write_file for new files and full rewrites. "
 		: has("edit_file")
-			? `Change files with edit_file${has("replace_lines") ? " (or replace_lines, by line number)" : ""}; write_file for new files and full rewrites. `
+			? `Change files with edit_file${has("replace_lines") ? " (or replace_lines, by line number)" : ""}; write_file for new files and full rewrites. ${has("undo_edit") ? "undo_edit takes back your last change to a file. " : ""}`
 			: "";
 	const verify = has("browser_use")
 		? "call browser_use with the local URL and what to check, or curl if it is unavailable."

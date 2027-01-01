@@ -1,9 +1,71 @@
 {
 	"$schema": "../../rules.schema.json",
 	"about": "Node.js itself: JavaScript's exceptions, module loading, and the messages of Node's own functions.",
-	"frame": {
-		"at": "(?m)^\\s*at\\s+(?:async\\s+)?(?:(?<name>[\\w$.<> ]+?)\\s+(?:\\[as \\w+\\]\\s+)?\\()?(?:file://)?(?<path>[^\\s():]+\\.[cm]?[jt]sx?):(?<line>\\d+):\\d+\\)?$"
-	},
+	"changesInPlace": ["sort", "reverse", "splice", "push", "pop", "shift", "unshift", "fill", "copyWithin"],
+	"commonMethods": [
+		"add",
+		"all",
+		"apply",
+		"at",
+		"bind",
+		"call",
+		"catch",
+		"clear",
+		"close",
+		"concat",
+		"delete",
+		"end",
+		"entries",
+		"every",
+		"exec",
+		"filter",
+		"finally",
+		"find",
+		"flat",
+		"forEach",
+		"format",
+		"from",
+		"get",
+		"has",
+		"includes",
+		"indexOf",
+		"join",
+		"keys",
+		"length",
+		"log",
+		"map",
+		"match",
+		"name",
+		"next",
+		"of",
+		"on",
+		"parse",
+		"pop",
+		"push",
+		"read",
+		"reduce",
+		"replace",
+		"resolve",
+		"reverse",
+		"run",
+		"set",
+		"shift",
+		"size",
+		"slice",
+		"some",
+		"sort",
+		"splice",
+		"split",
+		"start",
+		"test",
+		"then",
+		"toString",
+		"trim",
+		"update",
+		"value",
+		"values",
+		"write"
+	],
 	"tool": {
 		"id": "node",
 		"name": "Node.js",
@@ -41,14 +103,37 @@
 				"start": "(?m)^ *not ok \\d+ - (?<name>.+)$",
 				"stop": "(?m)^ *\\.\\.\\.$",
 				"skip": "failureType: 'subtestsFailed'",
-				"place": "(?m)(?:^ *TestContext\\.<anonymous> \\((?:file:\\/\\/)?|location: ')(?<path>\\/[^:']+):(?<line>\\d+):",
+				"place": [
+					"(?m)^ *(?:async )?(?:TestContext|SuiteContext)\\.<anonymous> \\((?:file:\\/\\/)?(?<path>\\/[^:']+):(?<line>\\d+):",
+					"location: '(?<path>\\/[^:']+):(?<line>\\d+):"
+				],
+				"raised": {
+					"at": "(?m)^ +(?:at )?(?:[^\\s/][^\\n]*? \\()?(?:file:\\/\\/)?(?<path>\\/[^:'\\s()]+):(?<line>\\d+):\\d+\\)?$"
+				},
 				"message": "(?m)^ *error: (?:\\|-\\n(?<message>(?: +.*\\n|\\n)+?)(?= *\\w+: )|[\"'](?<said>.*)[\"']$)",
 				"kind": "(?m)^ *name: '(?<kind>\\w+)'",
-				"values": "(?m)^ *expected: (?<expected>\\S.*)\\n *actual: (?<was>\\S.*)$",
+				"values": "(?m)^(?<by> *)expected:(?: (?=\\S))?(?<expected>[^]*?)\\n\\k<by>actual:(?: (?=\\S))?(?<was>[^]*?)\\n\\k<by>(?=\\w+:)",
 				"counts": {
 					"ran": "(?m)^# tests (\\d+)$",
 					"failed": "(?m)^# fail (\\d+)$",
+					"errors": "(?m)^# cancelled (\\d+)$",
 					"skipped": "(?m)^# skipped (\\d+)$"
+				},
+				"report": {
+					"form": "events",
+					"env": {
+						"NODE_OPTIONS": "--test-reporter={answer} --test-reporter-destination=stdout --test-reporter={helper} --test-reporter-destination={file}"
+					},
+					"unless": "--test-reporter",
+					"reads": [
+						"package.json"
+					],
+					"ask": [
+						"node",
+						"-p",
+						"!process.allowedNodeEnvironmentFlags.has('--test-reporter') ? '' : parseInt(process.versions.node) >= 23 ? 'spec' : 'tap'"
+					],
+					"helper": "nodeReporter"
 				}
 			}
 		},
@@ -57,6 +142,16 @@
 	"server": [
 		{
 			"starts": "\\.listen\\(\\s*(?:\\w|process\\.env|\\{|\\))"
+		}
+	],
+	"frame": {
+		"at": "(?m)^\\s*at\\s+(?:async\\s+)?(?:(?<name>[\\w$.<> ]+?)\\s+(?:\\[as \\w+\\]\\s+)?\\()?(?:file://)?(?<path>[^\\s():]+\\.[cm]?[jt]sx?):(?<line>\\d+):\\d+\\)?$"
+	},
+	"alphabets": [
+		{
+			"when": "(\\\\[pP]\\{(?:L|Ll|Lu|N|Nd|Alphabetic|Letter)\\})",
+			"say": "`{1}` is every alphabet's (`é`, `ß`, `٣`). For a to z and 0 to 9 only, write `[a-z0-9]`",
+			"example": "text.replace(/[^\\p{L}]+/gu, \"-\")"
 		}
 	],
 	"command": [
@@ -100,7 +195,23 @@
 		{
 			"name": "Reference",
 			"when": "(\\w+) is not defined",
-			"say": "Nothing called {1|code} exists at that line. It is misspelled, not imported, or declared inside another block or function."
+			"say": [
+				{
+					"if": {
+						"1": "^(?:describe|it|test|beforeEach|afterEach|before|after|beforeAll|afterAll|expect|vi|jest)$"
+					},
+					"say": "{1|code} is the test tool's and has to be imported, as the project's other tests do (`import { {1} } from \"node:test\"` or `\"vitest\"`)."
+				},
+				{
+					"if": {
+						"1": "^assert$"
+					},
+					"say": "{1|code} was not imported. Add `import assert from \"node:assert/strict\";` (or `const assert = require(\"node:assert/strict\");` in a CommonJS file)."
+				},
+				{
+					"say": "Nothing called {1|code} exists at that line. It is misspelled, not imported, or declared inside another block or function."
+				}
+			]
 		},
 		{
 			"name": "Type",
@@ -457,6 +568,75 @@
 			"name": "Assertion",
 			"when": "Missing expected (?:exception|rejection)",
 			"say": "The code was to fail and ended without an error. Either it has to throw for this input, or the input is a good one."
+		}
+	],
+	"looks": [
+		{
+			"when": "(?:(?<from>file://\\S+?):\\d+\\n[^]{0,600}?)?The requested module '(?<module>[^']+)' does not provide an export named '(?<name>[\\w$]+)'",
+			"use": "nodeNames",
+			"say": "What the module exports.",
+			"example": "file:///work/app.js:1\nimport { sise } from './rows.js';\n         ^^^^\nSyntaxError: The requested module './rows.js' does not provide an export named 'sise'"
+		},
+		{
+			"when": "ERR_MODULE_NOT_FOUND\\]: Cannot find (?:module|package) '(?<module>[^']+)' imported from (?<from>\\S+)",
+			"use": "nodeNames",
+			"say": "Where the module is.",
+			"example": "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/work/rwos.js' imported from /work/app.js"
+		},
+		{
+			"when": "Error: Cannot find module '(?<module>[^']+)'\\nRequire stack:\\n- (?<from>\\S+)",
+			"use": "nodeNames",
+			"say": "Where the module is.",
+			"example": "Error: Cannot find module 'express'\nRequire stack:\n- /work/app.js"
+		},
+		{
+			"when": "Package subpath '\\./(?<sub>[^']+)' is not defined by \\\"exports\\\" in \\S*?node_modules/(?<pack>(?:@[\\w.-]+/)?[\\w.-]+)/package\\.json",
+			"use": "nodeNames",
+			"say": "What the package gives out.",
+			"example": "Error [ERR_PACKAGE_PATH_NOT_EXPORTED]: Package subpath './lib/x' is not defined by \"exports\" in /work/node_modules/shapes/package.json"
+		},
+		{
+			"when": "ENOENT: no such file or directory, open '(?<file>[^'\\n]+)'",
+			"run": [
+				"find",
+				".",
+				"-maxdepth",
+				"9",
+				"-type",
+				"f",
+				"-name",
+				"{file|base}",
+				"-not",
+				"-path",
+				"*/node_modules/*",
+				"-not",
+				"-path",
+				"*/.git/*",
+				"-not",
+				"-path",
+				"*/target/*",
+				"-not",
+				"-path",
+				"*/build/*",
+				"-not",
+				"-path",
+				"*/.venv/*"
+			],
+			"say": "Files called {file|base|code} in the project, from its top folder:",
+			"max": 6,
+			"example": "Error: ENOENT: no such file or directory, open 'repos.csv'"
+		},
+		{
+			"when": "ReferenceError: (?<name>[\\w$]+) is not defined(?:[^\\n]*\\n(?:[^\\n]*\\n){0,2}?#?\\s*at [^\\n]*?(?<from>(?:file://)?/[^\\s:()]+):\\d+)?",
+			"use": "nodeHome",
+			"say": "Where the name belongs.",
+			"example": "ReferenceError: readFile is not defined\n    at file:///work/app.js:3:1"
+		},
+		{
+			"when": "error: '(?<name>[\\w$]+) is not defined'\\n(?:[^\\n]*\\n){0,8}?[^\\n]*?stack: \\|-\\n[^\\n]*?(?<from>(?:file://)?/[^\\s:()]+):\\d+",
+			"use": "nodeHome",
+			"say": "Where the name belongs.",
+			"example": "  error: 'receipt is not defined'\n  code: 'ERR_TEST_FAILURE'\n  stack: |-\n    TestContext.<anonymous> (file:///work/a.test.js:3:16)"
 		}
 	]
 }

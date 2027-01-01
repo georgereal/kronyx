@@ -29,7 +29,7 @@ import { agentVitals, sliceIcon, sliceStatus, sliceSummary, sliceTitle, type Age
  *  a failure awaiting one. New events carry the structured marker; legacy ones
  *  are recognized by the harness-authored output prefix. */
 const BUILD_TEST_RE = /\b(mvn|gradle|gradlew|pytest|go\s+test|cargo|make|javac|tsc|jest|vitest|junit|npm\s+(run\s+)?(test|build|lint)|pnpm\s+(run\s+)?(test|build)|yarn\s+(test|build))\b/;
-const EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor|create_file|delete_file)$/;
+const EDIT_TOOL_RE = /^(write_file|edit_file|append_file|insert_lines|replace_lines|undo_edit|file_editor|create_file|delete_file)$/;
 /** A build or test command. */
 const isBuildTestCall = (ev: Record<string, unknown>, started?: Map<unknown, unknown>): boolean => {
 	const input = (ev.input ?? started?.get(ev.id) ?? {}) as { command?: unknown };
@@ -664,10 +664,10 @@ type PlanTableTask = { id: string; title: string; status: string; by: string; co
 /** The whole plan, each time it changes: one row per live task. */
 interface RunOutcome {
 	tasks?: Array<{ id: string; title: string; status: string; by?: string }>;
-	requirements?: Array<{ id: string; text: string; status: string; reason?: string }>;
+	requirements?: Array<{ id: string; text: string; status: string; reason?: string; ownWord?: boolean }>;
 }
 
-const outcomeMark = (s: string) => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "in_progress" ? "▸" : "○");
+const outcomeMark = (s: string) => (s === "met" || s === "done" ? "✓" : s === "unmet" || s === "blocked" || s === "failed" ? "✗" : s === "unconfirmed" ? "?" : s === "in_progress" ? "▸" : "○");
 
 /** What the run accomplished, from the harness: each requirement with its verdict, then the plan's tasks. */
 function OutcomeList({ outcome }: { outcome: RunOutcome }) {
@@ -678,13 +678,13 @@ function OutcomeList({ outcome }: { outcome: RunOutcome }) {
 		<div className="result-summary" style={{ fontSize: 13 }}>
 			{reqs.length > 0 && (
 				<>
-					<div style={{ fontWeight: 600, margin: "6px 0 3px" }}>Requirements — {reqs.filter((r) => r.status === "met").length} of {reqs.length} met</div>
+					<div style={{ fontWeight: 600, margin: "6px 0 3px" }}>Requirements — {reqs.filter((r) => r.status === "met").length} of {reqs.length} met{reqs.some((r) => r.status === "unconfirmed") ? `, ${reqs.filter((r) => r.status === "unconfirmed").length} not confirmed` : ""}</div>
 					<ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
 						{reqs.map((r) => (
 							<li key={r.id} style={{ padding: "1px 0" }}>
 								<span style={mark}>{outcomeMark(r.status)}</span>
 								{r.text}
-								{r.status !== "met" && r.reason && <div className="muted" style={{ marginLeft: "1.4em", fontSize: 12 }}>{r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason}</div>}
+								{(r.status !== "met" || r.ownWord) && r.reason && <div className="muted" style={{ marginLeft: "1.4em", fontSize: 12 }}>{r.reason.length > 220 ? `${r.reason.slice(0, 220)}…` : r.reason}</div>}
 							</li>
 						))}
 					</ul>

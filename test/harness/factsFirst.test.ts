@@ -102,14 +102,17 @@ describe("facts-first start", () => {
 		const write: ToolCall[] = [{ callId: "w1", name: "write_file", input: { path: MAIN, content: "package x;\npublic class Main { /* new */ }\n" } }];
 		const { loop, log } = run([PLAN, write]);
 		await loop.run(TASK, undefined, undefined, { plan: true });
-		const state = project(await log.read());
+		// As the run stood after the write: it completes, and the closing recap then stands for all of it.
+		const events = await log.read();
+		expect(events.findLast((e) => e.type === "run.status")).toMatchObject({ status: "completed" });
+		const state = project(events.slice(0, events.findIndex((e) => e.type === "tool.finished" && e.callId === "w1") + 1));
 		const projected = JSON.stringify(buildHarnessContextProjection(state, [], "sys", "r").messages);
 		expect(projected).toContain(`${MAIN}: changed since run start — this copy was removed`);
 		expect(projected).not.toContain("new Reader().read();");
 		expect(projected).toContain("public void read() {}");
 	});
 
-	it("a gapped plan's note shows one task in task_replace's JSON with this project's values; the plan request shows a whole plan", async () => {
+	it("a plan without checks is held to the project's tests, and the note says so; the plan request shows a whole plan", async () => {
 		const gap: ToolCall[] = [{ callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "All", covers: ["r1", "r2"], acceptance: { kind: "command", command: "mvn -q test" }, steps: [{ id: "s1", text: "Edit Main.java" }] }] } }];
 		const { loop, log } = run([gap], "l1-scaffolded", { behavior: jsonPlans() });
 		await loop.run(TASK, undefined, undefined, { plan: true });
@@ -128,7 +131,10 @@ describe("facts-first start", () => {
 		expect(task.checks[1]).toMatchObject({ kind: "test", file: "src/test/java/x/MainTest.java" });
 		const result = events.find((e) => e.type === "tool.finished" && e.callId === "p1");
 		expect(result).toMatchObject({ ok: true });
-		expect(notes(events, "plan.checks").map((e) => (e.type === "steer.note" ? e.text : "")).join("\n")).toContain(example);
+		// No check is asked for: the plan stands, and the model has no call to change it with.
+		const note = notes(events, "plan.checks").map((e) => (e.type === "steer.note" ? e.text : "")).join("\n");
+		expect(note).toContain("r1: the plan has no run or test that shows it, so the project's tests do.");
+		expect(note).not.toContain("task_replace");
 	});
 
 	it("a facts copy gives way to the model's own whole read of the same file", async () => {
@@ -227,13 +233,13 @@ describe("facts-first start", () => {
 		expect([...events].reverse().find((e) => e.type === "run.status")).not.toMatchObject({ status: "completed" });
 	});
 
-	it("a repaired plan keeps the open requirement and its example in the next request", async () => {
+	it("a repaired plan is not asked for again: the next request goes on with the work", async () => {
 		const gap: ToolCall[] = [{ callId: "p1", name: "task_replace", input: { tasks: [{ id: "t1", title: "All", acceptance: { kind: "command", command: "mvn -q test" }, steps: [{ id: "s1", text: "Edit Main.java" }] }] } }];
 		const { loop, requests } = run([gap]);
 		await loop.run(TASK, undefined, undefined, { plan: true });
 		const second = text(requests[1]);
-		expect(second).toContain("Still open, and the run cannot finish until these have a check");
-		expect(second).toContain("One task with this project's values");
+		expect(second).not.toContain("Still open, and the run cannot finish");
+		expect(second).toContain("A row in repos.csv whose size cannot be parsed is skipped");
 		expect(second).not.toContain("Refused by plan.checks");
 	});
 

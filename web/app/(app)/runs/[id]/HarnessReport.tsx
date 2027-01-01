@@ -115,6 +115,7 @@ export interface HarnessReport {
 		steps: { total: number; completed: number; skipped: number; replaced: number };
 		toolRuns: { total: number; succeeded: number; retried: number };
 		divergences: { total: number; taskAdded: number; stepReplaced: number; unplanned: number };
+		drift?: { failedVerifications: number; repairNotes: number; checkpointNotes: number; ignoredSteering: number };
 		durationMs?: number;
 	};
 	interventions: Intervention[];

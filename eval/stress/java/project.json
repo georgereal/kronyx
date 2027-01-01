@@ -1,0 +1,78 @@
+{
+	"language": "java",
+	"kind": "files",
+	"about": "This project has no build tool: `javac -d out src/*.java test/*.java`, then `java -cp out <class>`. A test is a class with a main method that throws when something is wrong. Classes are in the default package.",
+	"build": "javac -d out $(ls src/*.java test/*.java 2>/dev/null)",
+	"pieces": [
+		{
+			"file": "src/Stock.java",
+			"ask": "In src/Stock.java, `static List<String> low(List<Item> items, int limit)`: the names of the items with fewer than `limit` left, in alphabetical order.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java Hidden.java && java -cp out Hidden code"
+				}
+			]
+		},
+		{
+			"file": "test/StockTest.java",
+			"ask": "In test/StockTest.java, test `Stock.low`: what is below the limit, that an item exactly at the limit is not low, and the order. It throws an AssertionError when something is wrong.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java test/*.java && java -ea -cp out StockTest"
+				},
+				{
+					"run": "javac -d out2 src/*.java test/*.java && java -ea -cp out2 StockTest",
+					"replace": "src/Stock.java",
+					"with": "broken.txt",
+					"fails": true
+				}
+			]
+		},
+		{
+			"file": "src/Report.java",
+			"ask": "In src/Report.java, `static String of(List<Item> items, int limit)` returns `LOW (2): bolt, washer` with the number and the names from `Stock.low`, or `Nothing is low` when there are none.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java HiddenReport.java && java -cp out HiddenReport",
+					"expect": "LOW (2): bolt, nut|Nothing is low"
+				}
+			]
+		},
+		{
+			"file": "src/Cli.java",
+			"ask": "In src/Cli.java, a program: `java -cp out Cli <file> --limit=N` prints the report for that stock file.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java && java -cp out Cli shelf.csv --limit=5",
+					"expect": "LOW (2): bolt, washer"
+				},
+				{
+					"run": "java -cp out Cli shelf.csv --limit=1",
+					"expect": "Nothing is low"
+				},
+				{
+					"run": "javac -d out src/*.java && java -cp out Cli shelf.csv",
+					"expect": "LOW (2): bolt, washer",
+					"from": 5
+				},
+				{
+					"run": "javac -d out src/*.java && java -cp out Cli shelf.csv",
+					"replace": "stock.properties",
+					"with": "other.properties",
+					"expect": "LOW (3): bolt, nut, washer",
+					"from": 5
+				}
+			]
+		},
+		{
+			"file": "stock.properties",
+			"ask": "Add stock.properties in the project folder with `limit=4`. Without --limit, the program takes the limit from it.",
+			"checks": [
+				{
+					"run": "javac -d out src/*.java && java -cp out Cli shelf.csv",
+					"expect": "LOW (2): bolt, washer"
+				}
+			]
+		}
+	]
+}

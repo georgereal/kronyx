@@ -3,8 +3,10 @@
  * `npm run eval:projects [-- --only=<id>,<id>]`. Run it after any change to a project or to the runner.
  */
 import * as fs from "node:fs";
-import { PROJECTS, projectChecks, projectWorkspace } from "./projects";
+import { excelStream } from "./excelStream";
+import { PROJECTS as TIERED, projectChecks, projectWorkspace } from "./projects";
 
+const PROJECTS = [...TIERED, ...[excelStream()].flatMap((p) => p ?? [])];
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",");
 let bad = 0;
 for (const p of PROJECTS.filter((x) => !only || only.includes(x.id))) {

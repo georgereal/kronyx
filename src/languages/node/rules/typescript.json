@@ -116,13 +116,25 @@
 		},
 		{
 			"name": "TS1192",
-			"when": "Module '\"([^']+)\"' has no default export",
-			"say": "{1|code} has no default export. Import by name: `import { … } from \"…\"`."
+			"when": "Module '\"(?:[^'\"]*/)?([^'\"/]+)\"' has no default export",
+			"say": "{1|code} has no default export. Import by name, with braces: `import { … } from \"…\"`."
 		},
 		{
 			"name": "TS2613",
-			"when": "Module '\"([^']+)\"' has no default export",
-			"say": "{1|code} has no default export. Import by name: `import { … } from \"…\"`."
+			"when": "Module '\"(?:[^'\"]*/)?([^'\"/]+)\"' has no default export\\. Did you mean to use 'import \\{ ([^}]+?) \\}",
+			"say": "{1|code} has no default export and exports {2|code} by name. Write the import with braces, `import { {2} } from …`, and leave its path as it is."
+		},
+		{
+			"name": "TS2345",
+			"when": "Argument of type '\\(\\) => ([^']+)' is not assignable to parameter of type '\\1'",
+			"say": "The function itself is given where its result is needed: call it, with `()` behind its name.",
+			"example": "Argument of type '() => number' is not assignable to parameter of type 'number'."
+		},
+		{
+			"name": "TS2322",
+			"when": "Type '\\(\\) => ([^']+)' is not assignable to type '\\1'",
+			"say": "The function itself is given where its result is needed: call it, with `()` behind its name.",
+			"example": "Type '() => number' is not assignable to type 'number'."
 		},
 		{
 			"name": "TS2322",
@@ -171,9 +183,21 @@
 		},
 		{
 			"name": "TS2322",
+			"when": "Type '(?:readonly )?([\\w.]+)\\[\\]' is not assignable to type '([\\w.]+)'",
+			"say": "The value is a list of {1|code}, which can hold none, one or several, and one {2|code} is needed. What is to be done with several of them is the request's to say: go over them and do it for each, or work out the one value from all of them.",
+			"example": "Type 'Money[]' is not assignable to type 'number'."
+		},
+		{
+			"name": "TS2322",
 			"when": "Type '([^']+)' is not assignable to type '([^']+)'",
 			"say": "The value is of type {1|code} and {2|code} is needed. Convert the value, or correct the declared type if that is the wrong one.",
 			"example": "Type 'number' is not assignable to type 'string'."
+		},
+		{
+			"name": "TS2345",
+			"when": "Argument of type '(?:readonly )?([\\w.]+)\\[\\]' is not assignable to parameter of type '([\\w.]+)'",
+			"say": "The value is a list of {1|code}, which can hold none, one or several, and one {2|code} is needed. What is to be done with several of them is the request's to say: go over them and do it for each, or work out the one value from all of them.",
+			"example": "Argument of type 'Money[]' is not assignable to parameter of type 'number'."
 		},
 		{
 			"name": "TS2345",
@@ -183,7 +207,7 @@
 		{
 			"name": "TS2551",
 			"when": "Property '([^']+)' does not exist on type '([^']+)'\\. Did you mean '([^']+)'",
-			"say": "The type has no {1|code}; the closest name is {3|code}."
+			"say": "{2|code} has no {1|code}; the closest name it has is {3|code}. If the project declares the type, either of the two can be the misspelled one."
 		},
 		{
 			"name": "TS2339",
@@ -204,6 +228,7 @@
 		{
 			"name": "TS2339",
 			"when": "Property '([^']+)' does not exist on type '([^']+)'",
+			"type": 2,
 			"say": "The type {2|code} has no {1|code}. Correct the name, or add it to the type's declaration."
 		},
 		{
@@ -530,7 +555,7 @@
 		{
 			"name": "TS1005",
 			"when": "'(.+)' expected",
-			"say": "The compiler expected {1|code} at this place. It is missing here or just before; when the line looks right, the one above is not finished."
+			"say": "The compiler stopped at this place, where it could only go on with {1|code}. Something is missing or too much here or just before, often a bracket, a comma or a quote, and not always {1|code} itself. When the line looks right, look at the one above."
 		},
 		{
 			"name": "TS1002",
@@ -651,7 +676,18 @@
 		{
 			"name": "TS2352",
 			"when": "Conversion of type '([^']+)' to type '([^']+)' may be a mistake",
-			"say": "`as` changes no value. Turn {1|code} into {2|code} with code (`Number(x)`, `String(x)`)."
+			"say": [
+				{
+					"if": {
+						"1": "^(?:string|number|boolean|bigint)$",
+						"2": "^(?:string|number|boolean|bigint)$"
+					},
+					"say": "`as` changes no value. Turn {1|code} into {2|code} with code (`Number(x)`, `String(x)`)."
+				},
+				{
+					"say": "{1|code} and {2|code} have too little in common for `as`. If the value is of a class that has what is needed here, check for that class (`if (x instanceof ThatClass)`) and leave the cast out; after the check the compiler knows its fields."
+				}
+			]
 		},
 		{
 			"name": "TS1117",
@@ -700,6 +736,26 @@
 			"name": "TS2590",
 			"say": "The type is too large to work out. Declare the value's type yourself.",
 			"example": "Expression produces a union type that is too complex to represent."
+		}
+	],
+	"looks": [
+		{
+			"when": "(?m)^(?<from>[^\\s(:]+)(?:\\(\\d+,\\d+\\):|:\\d+:\\d+ -) error TS(?:2305|2614): Module '\\\"(?<module>[^'\\\"]+)\\\"' has no exported member '(?<name>[\\w$]+)'",
+			"use": "nodeNames",
+			"say": "What the module exports.",
+			"example": "app.ts(1,10): error TS2305: Module '\"./rows\"' has no exported member 'sise'."
+		},
+		{
+			"when": "(?m)^(?<from>[^\\s(:]+)(?:\\(\\d+,\\d+\\):|:\\d+:\\d+ -) error TS(?:2307|2792): Cannot find module '(?<module>[^']+)'",
+			"use": "nodeNames",
+			"say": "Where the module is.",
+			"example": "app.ts(1,22): error TS2307: Cannot find module './rwos' or its corresponding type declarations."
+		},
+		{
+			"when": "(?m)^(?<from>[^\\s(:]+)(?:\\(\\d+,\\d+\\):|:\\d+:\\d+ -) error TS(?:2304|2552|2503|2663|2662|18004): (?:Cannot find (?:name|namespace)|No value exists in scope for the shorthand property) '(?<name>[\\w$]+)'",
+			"use": "nodeHome",
+			"say": "Where the name belongs.",
+			"example": "app.ts(3,1): error TS2304: Cannot find name 'readFile'."
 		}
 	]
 }

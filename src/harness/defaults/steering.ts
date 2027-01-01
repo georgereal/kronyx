@@ -1,4 +1,3 @@
-import { buildHints } from "../../languages";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodePath from "node:path";
@@ -164,8 +163,8 @@ const listRepeat = (): HookRule<SteerContext["beforeTool"]> => {
 				return { kind: "allow" };
 			}
 			return {
-				kind: "deny",
-				reason: "You already listed this folder with these options — the result is unchanged. For more: pass recursive: true for the full tree, or a different path to drill into a folder. Otherwise move on to reading files.",
+				kind: "note",
+				text: "You already listed this folder with these options — the result is unchanged. For more: pass recursive: true for the full tree, or a different path to drill into a folder. Otherwise move on to reading files.",
 			};
 		},
 	};
@@ -311,7 +310,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			const step = task?.steps?.find((s) => s.id === String(input.stepId));
 			if (!step) return { kind: "allow" };
 			const signalTool = (step as { signal?: { tool?: string } }).signal?.tool ?? "";
-			const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|replace_lines|file_editor)$/;
+			const WRITE_TOOLS = /^(write_file|edit_file|append_file|insert_lines|replace_lines|undo_edit|file_editor)$/;
 			const text = (step as { text?: string }).text ?? "";
 			const implementationVerbs = /\b(implement|add|create|write|fix|build|modify|refactor|wire|scaffold|extend|introduce)\b/i;
 			const needsWrite = WRITE_TOOLS.test(signalTool);
@@ -454,14 +453,10 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 					// The observer's hash includes unsaved editor buffers; disk is the fallback when it has not seen the file.
 					const observed = observedHash?.(path);
 					const currentHash = observed !== undefined ? observed ?? undefined : (() => { const t = readWorkspaceFile(workspaceRoot, path); return t === undefined ? undefined : stateHash(t); })();
-					if (currentHash !== undefined && currentHash === nextHash) {
-						// Say what the change is when the build's error tells it (r14 T14-T15: the same no-op edit twice,
-						// while the line had one `)` too many).
-						const hint = buildHints(unrepairedFailure, (p) => readWorkspaceFile(workspaceRoot, p)).find((h) => h.path === path || path.endsWith(h.path) || h.path.endsWith(path));
-						return { kind: "deny", reason: `This edit leaves ${path} unchanged, so the failing verification would run the same code again. Change the code before rerunning it.${hint ? ` The error: ${hint.fix}` : ""}` };
-					}
+					// No change: the edit tool says so itself, with the build's fix.
+					if (currentHash !== undefined && currentHash === nextHash) return { kind: "allow" };
 					if (failedStates.get(failureKey)?.has(nextHash)) {
-						return { kind: "deny", reason: `This edit reproduces a state of ${path} that already failed with the same error (${failureKey}). Make a different change: the earlier version failed the same way.` };
+						return { kind: "note", text: `This edit puts ${path} back to a state that already failed with the same error (${failureKey}). The next one has to be a different change.` };
 					}
 					return { kind: "allow" };
 				}
@@ -481,12 +476,9 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				if (isShell(call) && isCheckCommand(shellCommand(call), opts.workspaceRoot)) {
 					// Verification with a masked exit gives no verdict; say why, instead of the generic mutation refusal
 					// (csv-solar v17 seq 511 was refused for a pipe while being told to run the acceptance command).
-					return { kind: "deny", reason: `This check's exit status is hidden by the pipe or separator in its command, so it cannot show whether the work passes. Run the acceptance command without a pipe: ${starvingAcceptance}.` };
+					return { kind: "note", text: `This check's exit status is hidden by the pipe or separator in its command, so its exit code cannot show whether the work passes. The acceptance command is ${starvingAcceptance}.` };
 				}
-				return {
-					kind: "deny",
-					reason: `${ops} changes have run while ${starving.join(", ")} still has no acceptance verdict. Run the acceptance command (${starving.map((id) => ledger.tasks[id]?.acceptance.kind === "command" ? `\`${(ledger.tasks[id]!.acceptance as { command: string }).command}\`` : id).join(", ")}) — when it passes the harness verifies and closes the task itself — or close the task with task_update. If it fails, repair from that output — do not keep mutating unverified.`,
-				};
+				return { kind: "note", text: `${ops} changes have run while ${starving.join(", ")} still has no acceptance verdict. The acceptance command is ${starvingAcceptance}; when it passes the harness closes the task itself.` };
 			},
 		};
 		const after: HookRule<SteerContext["afterTool"]> = {
@@ -652,6 +644,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 		 *  v8 endgame: 3 reads spent, edit refused blind, verification rerun refused
 		 *  without an edit — a perfect standoff while the failure detail sat elided). */
 		let lastFailureSpec = "";
+		/** The failed check's output went through a filter (`| tail -5`): the same check without it shows what was cut. */
 		/** Line counts per file, from write contents and read/edit headers — large files stay readable. */
 		const knownLines = new Map<string, number>();
 		const shellCommand = (call: ToolCall): string => String(((call.input ?? {}) as { command?: unknown }).command ?? "");
@@ -767,7 +760,7 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				const input = (call.input ?? {}) as Record<string, unknown>;
 				const emptyWholeFile = call.name === "write_file" && typeof input.content === "string" && input.content.trim().length === 0;
 				if (emptyWholeFile && implementationFile(sourcePath(call))) {
-					return { kind: "deny", reason: `An empty ${sourcePath(call)} source file is not implementation progress. Write the smallest real compiling skeleton or make a targeted edit instead — do not use placeholder files to satisfy the implementation gate.` };
+					return { kind: "note", text: `${sourcePath(call)} was written empty: an empty source file does none of the work.` };
 				}
 				if (requireBoardTarget && !integrationStarted && classifyCallShape(call.name, call.input) === "write") {
 					const targets = openWriteTargets(ledger).filter((target) => target.path);
@@ -784,10 +777,6 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 				const reconstruction = callIsReadOnly(call.name, call.input) || call.name === "recall_context";
 				if (lastFailureBehavior && isShell(call) && isSingleTestCommand(command) && (turn ?? 0) !== repairSinceTurn) return { kind: "allow" };
 				if (lastFailureBehavior && reconstruction && readsSurefireReport(call)) return { kind: "allow" };
-				if (verification && repairSinceTurn !== undefined && (turn ?? 0) !== repairSinceTurn) {
-					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
-					return { kind: "deny", reason: `This verification already failed and no successful edit has landed since. Do not rerun it unchanged: make the smallest edits against the named compiler/test errors first (several in one edit_file call), then rerun the same command.${spec}` };
-				}
 				if (!verification && repairSinceTurn !== undefined && reconstruction && (turn ?? 0) !== repairSinceTurn && repairReads >= MAX_REPAIR_READS) {
 					const spec = lastFailureSpec ? ` The failure you are repairing: ${lastFailureSpec}` : "";
 					const guided = readGuidance(`repair:${repairSinceTurn}`, `The failed compile/test output is the edit specification, and you have re-read context ${MAX_REPAIR_READS} times since it failed. Consider making the smallest edits against the named errors now (several in one edit_file call)${spec}, then rerun the same verification.`);
@@ -1019,8 +1008,8 @@ export function builtinRules(opts: { writable?: boolean; runId?: string; referen
 			const path = String(((call.input ?? {}) as { path?: unknown }).path ?? "");
 			if (!/\.(xlsx|xlsm|xlsb|xls|docx|doc|pptx|pdf|png|jpe?g|gif|bmp|zip|jar|class|war|gz)$/i.test(path)) return { kind: "allow" };
 			return {
-				kind: "deny",
-				reason: `${path} is a binary format and cannot be written as text — a text placeholder is not a valid fixture. Build it in the test itself (e.g. create the workbook programmatically in test setup and write it to a temp file), or use an existing fixture.`,
+				kind: "note",
+				text: `${path} is a binary format, and it was written as text: nothing that reads the format can open it. Build it in the test itself (e.g. create the workbook programmatically in test setup and write it to a temp file), or use an existing fixture.`,
 			};
 		},
 	};

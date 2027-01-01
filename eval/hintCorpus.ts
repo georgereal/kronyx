@@ -32,7 +32,7 @@ import { BASELINE, CASES, CLASSPATH, CORPUS_DIR, blob, loadCases, loadFixes, put
 
 // ── Harvest ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "insert_lines", "append_file", "file_editor"]);
+const WRITE_TOOLS = new Set(["write_file", "edit_file", "replace_lines", "undo_edit", "insert_lines", "append_file", "file_editor"]);
 const BUILD_CMD = /\bmvn\b|\bgradlew?\b|\bjavac\b/;
 
 /** Workspace-relative form of a path a call or a build output used: eval workspaces are temp dirs, in-place runs
@@ -336,6 +336,7 @@ async function compileCheck(cases: CorpusCase[], scores: ErrorScore[], jobs: num
 		const root = workspaceCopy(repo);
 		try {
 			const texts = new Map(Object.entries(c.files).map(([p, h]) => [p, blob(h)]));
+			const made = new Set<string>();
 			for (const s of mine) {
 				const base = s.error.split(":")[0]!;
 				// Each line where the hint puts it: a declaration's line written over the failing one hides the error.
@@ -343,7 +344,11 @@ async function compileCheck(cases: CorpusCase[], scores: ErrorScore[], jobs: num
 					const p = [...texts.keys()].find((x) => x.split("/").pop() === (edit.file ?? base));
 					if (!p) continue;
 					const ls = texts.get(p)!.split("\n");
-					ls[edit.line - 1] = /^\s*/.exec(ls[edit.line - 1] ?? "")![0] + edit.text;
+					const was = ls[edit.line - 1] ?? "";
+					// Two errors in one method have the one `try`.
+					if (edit.add && made.has(`${p}:${edit.line}:${edit.text}`)) continue;
+					made.add(`${p}:${edit.line}:${edit.text}`);
+					ls[edit.line - 1] = edit.add === "end" ? `${was} ${edit.text}` : edit.add === "start" ? `${edit.text} ${was}` : /^\s*/.exec(was)![0] + edit.text;
 					texts.set(p, ls.join("\n"));
 				}
 			}

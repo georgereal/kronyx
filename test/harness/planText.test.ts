@@ -124,7 +124,7 @@ describe("a plan in plain text", () => {
 		const asked = JSON.stringify(requests[0]!.messages);
 		expect(asked).toContain("write your plan, in the form shown above");
 		// The note filter reads "TASK 2: Read …" as an order: the form has to arrive as it was written.
-		expect(asked).toContain(JSON.stringify(planTextRequest(true)).slice(1, -1));
+		expect(asked).toContain(JSON.stringify(planTextRequest(true, undefined, "group:artifact")).slice(1, -1));
 		expect(asked).not.toContain("task_replace");
 		expect(plans.map((r) => r.ok)).toEqual([true]);
 		const tasks = project(events).ledger.tasks;
@@ -247,5 +247,15 @@ describe("a remark after a check's arguments is not an argument", () => {
 	it("for arguments and for whole commands", () => {
 		const cmds = (withRunCommands({ tasks: [{ checks: [{ kind: "run", args: "a.csv with no options" }, { kind: "run", command: "java x.Main a.csv (default)" }, { kind: "run", command: "mvn test (all)" }] }] }, "java x.Main") as { tasks: Array<{ checks: Array<{ command: string }> }> }).tasks[0]!.checks.map((c) => c.command);
 		expect(cmds).toEqual(["java x.Main a.csv", "java x.Main a.csv", "mvn test (all)"]);
+	});
+});
+
+describe("a command with a remark around it", () => {
+	const checks = (line: string) => parsePlanText(`REUSE: a\nSHARED: b\nRISK: c\n\nTASK 1: Add slug\nCOVERS: r1\nNEEDS: nothing\nDO: Add it.\nCHECK: ${line}\n`, { args: false })!.tasks[0]!.checks;
+	it("only what stands in code marks is the command", () => {
+		expect(checks('`mvn test` passes (existing tests keep working) -> "BUILD SUCCESS"')).toMatchObject([{ command: "mvn test", expect: ["BUILD SUCCESS"] }]);
+		expect(checks('Run `node a.js x.txt` -> "3"')).toMatchObject([{ command: "node a.js x.txt" }]);
+		expect(checks('`node a.js x.txt` -> "3"')).toMatchObject([{ command: "node a.js x.txt" }]);
+		expect(checks('node a.js x.txt -> "3"')).toMatchObject([{ command: "node a.js x.txt" }]);
 	});
 });

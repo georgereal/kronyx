@@ -24,4 +24,6 @@ export interface WorkspaceObserver {
 	/** Optional discovery: workspace-relative paths the VCS reports modified, added, deleted or
 	 *  untracked. Lets the harness see files a command created that it never named. */
 	dirty?(): Promise<string[]>;
+	/** Whether a path of the last `dirty()` is new to the project, or was there and changed; undefined when not known. */
+	isNew?(path: string): boolean | undefined;
 }

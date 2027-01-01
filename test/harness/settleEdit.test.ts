@@ -3,7 +3,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { failedEditMove } from "../../src/context/adapters/harnessProjection";
+import { nextMoveLine, toolInputsByCallId } from "../../src/context/adapters/harnessProjection";
+import { initialState, reduce } from "../../src/harness/core/projections";
+import type { SessionEvent } from "../../src/harness/core/contracts";
 import { createFileTools } from "../../src/tools/fileTools";
 import { parserOf } from "../../src/languages";
 import { javaSyntax } from "../../src/languages/java/javaSyntax";
@@ -76,24 +78,25 @@ describe("a regex escape Java does not have is corrected", () => {
 		expect(w.text()).toContain('replaceAll("\\\\[x\\\\]", "")');
 		expect(r.out).toContain("the harness wrote it as");
 	});
-	it("elsewhere the edit is held back: two readings are possible", async () => {
+	it("elsewhere the edit is written and the line named: two readings are possible", async () => {
 		const w = workspace();
 		const r = await w.call("edit_file", edit('"file " + arg', '"\\[file\\] " + arg'));
 		expect(r.out).toContain("illegal escape character");
-		expect(w.text()).toBe(SRC);
+		expect(r.out).toContain("undo_edit");
+		expect(w.text()).toContain('"\\[file\\] " + arg');
 	});
 });
 
-describe("an edit that stops the file from parsing is held back", () => {
+describe("an edit that stops the file from parsing is written, and the model corrects it or takes it back", () => {
 	const BAD = edit("continue;", "continue 5 now;");
-	it("names the line, and the third try goes through", async () => {
+	it("names the line and the two ways on", async () => {
 		const w = workspace();
-		const first = await w.call("edit_file", BAD);
-		expect(first.ok).toBe(false);
-		expect(first.out).toMatch(/T\.java would no longer parse, and it does now\. Line 6 would be `continue 5 now;`/);
+		const r = await w.call("edit_file", BAD);
+		expect(r.ok).toBe(true);
+		expect(r.out).toMatch(/The edit is written, and T\.java no longer parses \(it did before it\)\. Line 6 is `continue 5 now;`: .*Correct it with another edit, or take this edit back with undo_edit \(path "T\.java"\)/);
+		expect(w.text()).toContain("continue 5 now;");
+		expect((await w.call("undo_edit", {})).ok).toBe(true);
 		expect(w.text()).toBe(SRC);
-		expect((await w.call("edit_file", BAD)).ok).toBe(false);
-		expect((await w.call("edit_file", BAD)).ok).toBe(true);
 	});
 	it("a file that is already broken takes any edit", async () => {
 		const w = workspace(SRC.replace("continue;", "continue 5 now;"));
@@ -104,13 +107,14 @@ describe("an edit that stops the file from parsing is held back", () => {
 		expect(await settleEdit("T.java", SRC, after, async () => undefined)).toEqual({ text: after, notes: [] });
 		expect(await settleEdit("t.py", "a = 1", "a = = 1", javaSyntax)).toEqual({ text: "a = = 1", notes: [] });
 	});
-	it("Next names that line and not a wrong old_text", async () => {
+	it("Next names the line and offers both, until the file changes", async () => {
 		const w = workspace();
-		const output = `tool error: ${(await w.call("edit_file", BAD)).out}`;
-		const state = { messages: [{ kind: "assistant", seq: 1, text: "", toolCalls: [] }, { kind: "tool", seq: 2, callId: "e", name: "edit_file", ok: false, output }], ledger: { tasks: {}, order: [] } } as never;
-		const next = failedEditMove(state, new Map<string, unknown>([["e", { path: "T.java", ...BAD }]])) ?? "";
-		expect(next).toContain("your edit to T.java was not written, and the file is unchanged");
-		expect(next).toContain("Line 6 would be `continue 5 now;`");
-		expect(next).not.toContain("old_text");
+		const output = (await w.call("edit_file", BAD)).out;
+		const call = (seq: number, callId: string, name: string, input: object, out: string) => [{ type: "model.response", runId: "r", at: 1, seq, turn: seq, text: "", toolCalls: [{ callId, name, input }] }, { type: "tool.finished", runId: "r", at: 1, seq: seq + 1, callId, name, ok: true, output: out }];
+		const next = (...events: object[]) => { const st = ([{ type: "run.facts", runId: "r", at: 1, seq: 1, text: "Project facts\nT.java", files: [] }, ...events] as SessionEvent[]).reduce(reduce, initialState()); return nextMoveLine(st, toolInputsByCallId(st)) ?? ""; };
+		const broken = call(2, "e", "edit_file", { path: "T.java", ...BAD }, output);
+		expect(next(...broken)).toMatch(/^Next: your last edit of T\.java is written, and T\.java no longer parses.*`continue 5 now;`.*Correct that with another edit\.\nOr take your last edit of T\.java back with undo_edit \(path "T\.java"\)/);
+		expect(next(...broken, ...call(4, "u", "undo_edit", { path: "T.java" }, "Undone"))).not.toContain("undo_edit");
 	});
+
 });

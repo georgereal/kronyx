@@ -1,0 +1,55 @@
+[
+	{ "project": "java-billing", "leaves": "r4", "why": "One place of a wide change is forgotten: the export has no new column", "names": "CsvExport",
+		"edits": [
+			{ "file": "src/main/java/com/example/billing/CsvExport.java", "from": "total,currency\\n", "to": "total\\n" },
+			{ "file": "src/main/java/com/example/billing/CsvExport.java", "from": ".append(i.total().cents()).append(',').append(i.currency())", "to": ".append(i.total().cents())" },
+			{ "file": "src/test/java/com/example/billing/BillingTest.java", "from": "total,currency\\n4,Ann,2024-03-20,1000,190,1190,CHF\\n", "to": "total\\n4,Ann,2024-03-20,1000,190,1190\\n" }
+		] },
+	{ "project": "java-billing", "leaves": "r3", "why": "A value is fixed in the code where the request wants it taken from the data",
+		"edits": [{ "file": "src/main/java/com/example/billing/Reminder.java", "from": "Cents.format(due)", "to": "Cents.format(new Money(due.cents(), \"EUR\"))" }] },
+	{ "project": "java-refactor", "leaves": "r4", "why": "The old name stays beside the new one", "names": "getCust",
+		"edits": [{ "file": "src/main/java/com/example/orders/Order.java", "from": "    public boolean isMember() {", "to": "    public String getCust() {\n        return cust;\n    }\n\n    public boolean isMember() {" }] },
+	{ "project": "java-refactor", "leaves": "r2", "why": "One of three classes does not use the shared code", "names": "TextExport",
+		"start": ["src/main/java/com/example/orders/TextExport.java"],
+		"edits": [{ "file": "src/main/java/com/example/orders/TextExport.java", "from": "order.getCust()", "to": "order.customer()" }] },
+	{ "project": "java-spring", "leaves": "r4", "why": "An optional parameter is missing", "names": "dueBefore",
+		"edits": [
+			{ "file": "src/main/java/com/example/tasks/TaskController.java", "from": " Boolean done,\n            @RequestParam(name = \"dueBefore\", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dueBefore) {\n        return service.list(done, dueBefore);", "to": " Boolean done) {\n        return service.list(done);" },
+			{ "file": "src/main/java/com/example/tasks/TaskService.java", "from": "list(Boolean done, LocalDate dueBefore)", "to": "list(Boolean done)" },
+			{ "file": "src/main/java/com/example/tasks/TaskService.java", "from": "                .filter(t -> dueBefore == null || (t.due() != null && t.due().isBefore(dueBefore)))\n", "to": "" },
+			{ "file": "src/test/java/com/example/tasks/TaskChangesTest.java", "from": "        http.perform(get(\"/tasks\").param(\"dueBefore\", \"2026-05-01\")).andExpect(jsonPath(\"$[*].title\", contains(\"a\", \"d\")));\n        http.perform(get(\"/tasks\").param(\"dueBefore\", \"2026-05-01\").param(\"done\", \"true\")).andExpect(jsonPath(\"$[*].title\", contains(\"a\")));\n", "to": "" }
+		] },
+	{ "project": "node-settings", "leaves": "r4", "why": "An option is declared and nothing reads it", "names": "secret",
+		"edits": [{ "file": "src/settings.ts", "from": "${setting.secret ? \"\" : `: ${JSON.stringify(given)}`}", "to": ": ${JSON.stringify(given)}" }],
+		"without": ["never shows a secret"] },
+	{ "project": "node-settings", "leaves": "r3", "why": "One of three cases in one sentence is not handled",
+		"edits": [
+			{ "file": "src/settings.ts", "from": "\tfor (const key of Object.keys(file)) if (!Object.hasOwn(schema, key)) problems.push(`${key} is not a setting`);\n", "to": "" },
+			{ "file": "src/sources.test.ts", "from": "[\"a\", \"b\", \"c\"]", "to": "[\"a\", \"b\"]" }
+		] },
+	{ "project": "node-queue", "leaves": "r5", "why": "A method with a plain name was never written", "names": "idle",
+		"edits": [
+			{ "file": "src/queue.ts", "from": "  idle(): Promise<void> {\n    return new Promise((resolve) => {\n      this.idlers.push(resolve);\n      this.checkIdle();\n    });\n  }\n", "to": "" },
+			{ "file": "src/options.test.ts", "from": "  await queue.idle();\n", "to": "  await new Promise((r) => setTimeout(r, 20));\n" }
+		] },
+	{ "project": "python-bookings", "leaves": "r4", "why": "The last half of a sentence is forgotten: the exit code",
+		"edits": [
+			{ "file": "rooms/cli.py", "from": "return 1 if skipped else 0", "to": "return 0" },
+			{ "file": "tests/test_reported.py", "from": "(1, \"added 1\\n\")", "to": "(0, \"added 1\\n\")" }
+		] },
+	{"project":"gradle-planner","leaves":"r4","why":"A method was never written, and the request names it with its return type","names":"longestChain",
+		"edits": [
+			{"file":"src/main/java/com/example/planner/Plan.java","from":"    /** The names of the chain that takes the most minutes. */\n    public List<String> longestChain() {\n        List<String> chain = new ArrayList<>();\n        List<Step> next = steps;\n        while (!next.isEmpty()) {\n            Step step = next.stream().min(Comparator.comparingInt(this::toTheEnd).reversed().thenComparing(Step::name)).orElseThrow();\n            chain.add(step.name());\n            next = waiting.get(step.name());\n        }\n        return chain;\n    }\n}\n","to":"}\n"},
+			{"file":"src/test/java/com/example/planner/ScheduleTest.java","from":"        assertEquals(List.of(\"sand\", \"paint\"), plan.longestChain());\n","to":""}
+		]},
+	{ "project": "java-gradle", "leaves": "r3", "why": "The class is there and tested, and the program never uses it", "names": "Main",
+		"start": ["src/main/java/com/example/alerts/Main.java"], "edits": [] },
+	{"project":"java-warehouse","leaves":"r7","why":"The last point, about a class that otherwise stays as it is, is forgotten","names":"StockReport","start":["src/main/java/com/example/warehouse/StockReport.java"],
+		"edits": [
+			{"file":"src/test/java/com/example/warehouse/LotsAndOrdersTest.java","from":"        assertEquals(\"bolt          15 (12 reserved)\\n\", StockReport.render(warehouse));\n","to":""}
+		]},
+	{"project":"python-sheet","leaves":"r5","why":"Half of a method: the cells move and the formulas do not","without":["test_insert_row"],
+		"edits": [
+			{"file":"sheet.py","from":"REFERENCE.sub(moved, t) if t.startswith(\"=\") else t for (r, c)","to":"t for (r, c)"}
+		]}
+]

@@ -45,8 +45,10 @@ describe("edits with one reading are made", () => {
 		expect(r.said).toMatch(/the whole line was replaced/);
 		expect(r.text).toContain('            System.out.println(r.url() + "," + r.name() + "," + (long) r.size());\n');
 	});
-	it("not when new_text is no whole statement", async () => {
-		expect((await edit("System.out.println(r.url() + ", 'System.out.println(r.url() + ";" + ')).said).toMatch(/^refused/);
+	it("what follows the quote is kept when new_text is no whole statement", async () => {
+		const r = await edit("System.out.println(r.url() + ", 'System.out.println(r.url() + ";" + ');
+		expect(r.said).toContain("was kept after your new_text");
+		expect(r.text).toContain('System.out.println(r.url() + ";" + "," + r.name()');
 	});
 	it("a closing brace the new_text left out is kept", async () => {
 		const old = "// Summary line\n        if (!csv) {\n            double total = sum();\n            print(total);\n        }\n            print(total);\n        }";

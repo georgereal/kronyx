@@ -1,6 +1,26 @@
 {
 	"$schema": "../../rules.schema.json",
 	"about": "JUnit 5 and its assertions.",
+	"imports": [
+		{
+			"names": "assert(?:True|False|Equals|NotEquals|Null|NotNull|Same|NotSame|Throws|ThrowsExactly|DoesNotThrow|ArrayEquals|IterableEquals|LinesMatch|All|Timeout|TimeoutPreemptively|InstanceOf)|fail",
+			"uses": "\\borg\\.junit\\.jupiter\\b",
+			"import": "import static org.junit.jupiter.api.Assertions.{name};",
+			"example": "assertTrue"
+		},
+		{
+			"names": "assert(?:True|False|Equals|NotEquals|Null|NotNull|Same|NotSame|Throws|ArrayEquals)|fail",
+			"uses": "\\borg\\.junit\\.(?!jupiter)",
+			"import": "import static org.junit.Assert.{name};",
+			"example": "assertEquals"
+		},
+		{
+			"names": "assertThat|assertThatThrownBy|assertThatCode|assertThatExceptionOfType",
+			"uses": "\\borg\\.(?:assertj|springframework)\\b",
+			"import": "import static org.assertj.core.api.Assertions.{name};",
+			"example": "assertThat"
+		}
+	],
 	"command": [
 		{
 			"when": "TestEngine with ID '([^']+)' failed to discover tests",

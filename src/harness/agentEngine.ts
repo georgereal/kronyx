@@ -16,6 +16,7 @@ import type { ExecutionStateStore } from "../context/contracts/ports";
 import type { EmbeddingProvider, KnowledgeRecord, KnowledgeStore } from "../context/knowledge/record";
 import type { HarnessLoop, RunOutcome } from "./core/loop";
 import { createWebResearchProvider } from "./core/policies/research";
+import { createRegistryGet } from "../tools/packageRegistry";
 import { findSpecTestFiles } from "./tools/specFiles";
 import { runHarness } from "./core/runner";
 import { assembleHarnessRun } from "./assemble";
@@ -391,6 +392,7 @@ export class HarnessAgentEngine implements AgentEngine {
 				...(this.opts.host.workspaceObserver ? { workspaceObserver: this.opts.host.workspaceObserver } : {}),
 				...(specFiles?.length ? { specFiles } : {}),
 				research: this.opts.host.research ?? createWebResearchProvider(),
+				packageRegistry: createRegistryGet(),
 				workspaceRoot: this.opts.host.workspaceRoot,
 				secretValues: this.opts.host.secretValues,
 				tools: assembly.toolPort,

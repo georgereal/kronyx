@@ -7,16 +7,19 @@
  * Statuses: `met` (every check proved after the latest edit), `unmet` (a check proved a failure after it),
  * `open` (not proven either way: no check, not run since the edit, or a test not written yet).
  */
+import { asksOnlyForBuild } from "./proseRequest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CompletionCheck, Task } from "../core/contracts";
-import { checksStatus, type CheckRun, provesFail, provesPass } from "./requirements";
-import { asksForTests, runsTests } from "./requirementCheck";
+import { checksStatus, isSettled, latestTelling, provesFail, provesPass, type CheckRun, type RequirementStatus } from "./requirements";
+import { asksForTests, besidesTests, runsTests } from "./requirementCheck";
 import { testFilter } from "./testScope";
+import { COMPARE_FIRST, NOT_THERE } from "./requestNames";
+import { stepScore } from "../planning/planChecks";
 import { outputMatcher } from "../verification/output";
 import { languageOf } from "../../languages";
 
-export type CheckStatus = "met" | "unmet" | "open";
+export type CheckStatus = RequirementStatus;
 
 export interface CheckVerdict {
 	status: CheckStatus;
@@ -33,13 +36,34 @@ export interface CheckContext {
 	lastEditSeq: number;
 	/** A workspace file's text, or undefined when it does not exist. */
 	readFile(rel: string): string | undefined;
+	/** What a requirement states of the code and the code contradicts: a type nobody declares, another signature. */
+	notThere?(req: { id: string; text?: string }): string | undefined;
+	/** What a requirement names and the project does not have, once the comparison let it go. */
+	leftOut?(req: { id: string; text?: string; checks: readonly string[] }): string;
+	/** The model said of this task that the code does it all, and changed nothing since. */
+	saidInPlace?(taskId: string): boolean;
 	/** Whether this run wrote any test file; undefined when the caller cannot say. */
 	testsWritten?: boolean;
 	/** Tests this run wrote that start the program and assert an exact exit code, for the requirement they are about.
 	 *  Absent when the language cannot tell, or when only independent evidence counts. */
 	exitTests?(requirement: string): { file: string; name: string; code: number }[];
+	/** The test files this run wrote; undefined when the caller cannot say. */
+	writtenTests?: readonly string[];
+	/** The request asks for tests, so what has no check of its own needs one written in this run. */
+	testsAsked?: boolean;
+	/** The project has a command that runs its tests. */
+	hasTestCommand?: boolean;
+	/** Whether code was written for a task since it came up, or the model has said, asked about it, that it is in place. */
+	workedOn?(taskId: string): boolean;
+	/** For a requirement that only a green run of the project's tests shows: why it stays open for the model to compare
+	 *  once, undefined when it has. */
+	toCompare?(requirement: { id: string; text?: string; checks: readonly string[] }, taskIds: readonly string[]): string | undefined;
 	/** The harness's latest result for a task's `run` check. */
-	runResult(taskId: string, index: number): { seq: number; ok: boolean; detail: string; exitCode?: number } | undefined;
+	runResult(taskId: string, index: number): { seq: number; ok: boolean; detail: string; exitCode?: number; guess?: boolean } | undefined;
+	/** Whether the model, having seen that result, stands by its code, naming the requirement or the text. "text": it did so
+	 *  for another task whose check expects the same text from the same command. The text is out of the way then, and the
+	 *  requirement itself still has to be compared. */
+	saidRight?(seq: number, taskId: string, check: { command: string; expect: readonly string[] }): "requirement" | "text" | undefined;
 }
 
 /** A requirement whose text names a check command (r7 "mvn -q compile succeeds and mvn test passes") is about
@@ -91,29 +115,44 @@ export function describeMessage(m: { has: string[]; number: number; count?: bool
 
 export function describeCheck(check: CompletionCheck): string {
 	if (check.kind === "build") return `\`${check.command}\` passes`;
+	if (isSuiteCheck(check)) return "the project's tests pass, with one for this";
 	if (check.kind === "test") return check.name === "*" ? `the tests in ${check.file} pass` : `test ${check.name} in ${check.file} passes`;
 	if (check.any) return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} with a clear error`;
 	return `\`${check.command}\` ${check.exit === "nonzero" ? "fails" : "succeeds"} showing ${[...check.expect.map((e) => `"${e}"`), ...(check.message ? [describeMessage(check.message)] : [])].join(", ")}`;
 }
 
+/** How a reason begins when all that is missing is what the plan itself made up. The model can be wrong about what its
+ *  program prints, so this is no verdict: it is told what was expected and what was printed, and compares both with the
+ *  request (nemotron tiers-r1 java-slug: fourteen turns of "r1 is not met" on a text nothing could print). */
+export const PLAN_GUESS = "your plan expected ";
+
 /** Whether a run of a `run` check met its expectation: the exit it asked for, and every expected piece of
  *  output (text ignores case and spacing, complete JSON documents preserve values and array order). */
-export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>, ok: boolean, output: string, exitCode?: number, stderr?: string): { ok: boolean; reason: string } {
+export function runCheckOutcome(check: Extract<CompletionCheck, { kind: "run" }>, ok: boolean, output: string, exitCode?: number, stderr?: string): { ok: boolean; reason: string; guess?: true } {
 	const observed = Number.isInteger(exitCode) && exitCode! >= 0 && ok === (exitCode === 0);
 	const exitOk = check.exitCode !== undefined ? observed && check.exitCode === exitCode
 		: check.exit === "nonzero" ? observed && !ok : ok && (exitCode === undefined || exitCode === 0);
 	const found = check.expect.filter(outputMatcher(output));
-	const missing = check.any ? [] : check.expect.filter((e) => !found.includes(e));
+	const absent = check.any ? [] : check.expect.filter((e) => !found.includes(e));
+	const guessed = check.sources ? absent.filter((e) => check.sources![check.expect.indexOf(e)] === "proposal") : [];
+	const missing = absent.filter((e) => !guessed.includes(e));
+	const exitGuessed = !exitOk && !!check.exitGuess && ok;
+	// The run itself is the plan's idea: that it fails says nothing certain about the program.
+	const argsGuessed = !exitOk && !!check.argsGuess && !ok;
 	const unclear = !!check.any && !found.length;
 	const noMessage = check.message && !messageShown(check.message, output) ? describeMessage(check.message) : "";
 	const exact = [...(check.lines?.length ? linesOutcome(check.lines, check.rows ?? [], output) : []), ...optionsReadAsInput(check.command, output), ...wrongStream(check, output, stderr)];
-	if (exitOk && !missing.length && !noMessage && !unclear && !exact.length) return { ok: true, reason: "output and exit as expected" };
+	const own = [guessed.map((e) => `"${e}"`).join(", "), exitGuessed ? "a failure exit" : argsGuessed ? "a clean exit with these arguments" : ""].filter(Boolean).join(" and ");
+	if ((exitOk || exitGuessed || argsGuessed) && !missing.length && !noMessage && !unclear && !exact.length) return own
+		? { ok: false, guess: true, reason: `${PLAN_GUESS}${own}, which the request does not state; ${[guessed.length ? "the program did not print it" : "", exitGuessed ? "it exited 0" : argsGuessed ? "it failed" : ""].filter(Boolean).join(" and ")}` }
+		: { ok: true, reason: "output and exit as expected" };
 	const parts = [
-		exitOk ? "" : check.exitCode !== undefined ? `expected exit ${check.exitCode}, got ${observed ? exitCode : "no verified exit status"}`
+		exitOk || exitGuessed ? "" : check.exitCode !== undefined ? `expected exit ${check.exitCode}, got ${observed ? exitCode : "no verified exit status"}`
 			: check.exit === "nonzero" && !observed && !ok ? "no verified program exit status" : check.exit === "nonzero" ? "it exited 0, expected a failure exit" : "it failed (non-zero exit)",
 		missing.length || noMessage ? `output lacks ${[missing.map((m) => `"${m}"`).join(", "), noMessage].filter(Boolean).join(", and ")}` : "",
 		unclear ? "it prints no error saying what is wrong with the file (its name, its extension or the supported ones; any wording)" : "",
 		...exact,
+		own ? `${PLAN_GUESS.replace("your plan", "your plan also")}${own}, which the request does not state` : "",
 	].filter(Boolean);
 	return { ok: false, reason: parts.join("; ") };
 }
@@ -209,7 +248,7 @@ export function linesOutcome(lines: readonly string[], rows: readonly string[], 
 
 /** The quoted texts a reason says the output lacks, without what the same reason goes on to say was printed. */
 export function lackedIn(reason: string): string {
-	return /(?:^|; )output lacks (.*?)(?=; (?:printed |lines out of order|it (?:read|prints|exited|failed) |"(?:[^"\\]|\\.)*" printed \d)|$)/.exec(reason)?.[1] ?? "";
+	return /(?:^|; )output lacks (.*?)(?=; (?:printed |lines out of order|it (?:read|prints|exited|failed) |your plan also expected |"(?:[^"\\]|\\.)*" printed \d)|$)/.exec(reason)?.[1] ?? "";
 }
 
 const wordsOf = (name: string): string[] => name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[\s_]+/).filter((w) => w && !/^(?:test|tests|should)$/.test(w));
@@ -238,7 +277,40 @@ export function hasTest(file: string, source: string, name: string): boolean {
 	return new RegExp(`\\b${bare.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(source);
 }
 
-export function judgeCheck(task: Pick<Task, "id">, index: number, check: CompletionCheck, ctx: CheckContext): CheckVerdict {
+/** `file` and `name` of the check for a requirement nothing else can show: the project's own tests, with one written in this
+ *  run when the request asks for tests. A library prints nothing, so no run of a program shows what it does. */
+export const ANY_TEST = "*";
+export const isSuiteCheck = (c: CompletionCheck): boolean => c.kind === "test" && c.file === ANY_TEST;
+
+/** Reasons of an open suite check, read again by Next. */
+export const NOT_WORKED_ON = "no code was written for it since its task came up";
+export { COMPARE_FIRST };
+/** Only the model's reading of its own code can settle these. */
+export const isWordOnly = (reason: string | undefined): boolean => reason === NOT_WORKED_ON || !!reason?.startsWith(COMPARE_FIRST);
+export const NO_TEST_SHOWS = "no test written in this run shows it yet";
+
+function judgeSuite(task: Pick<Task, "id">, ctx: CheckContext, aboutTests: boolean): CheckVerdict {
+	if (!aboutTests && ctx.workedOn && !ctx.workedOn(task.id)) return { status: "open", reason: NOT_WORKED_ON };
+	const own = (ctx.writtenTests ?? []).filter((f) => { const source = ctx.readFile(f); return source !== undefined && hasTest(f, source, ANY_TEST); });
+	if ((ctx.testsAsked || aboutTests) && !own.length) return { status: "open", reason: NO_TEST_SHOWS };
+	const latest = latestTelling(ctx.runs.filter((r) => r.seq > ctx.lastEditSeq && runsTests(r.command) && !testFilter(r.command)));
+	if (!latest) return ctx.hasTestCommand === false ? { status: "met", reason: "the code was changed for it; the project has no tests to run" } : { status: "open", reason: "the project's tests have not run since the latest edit" };
+	if (provesPass(latest)) return { status: "met", reason: `the project's tests${own.length ? ", with those written in this run," : ""} pass on the current code` };
+	return { status: "open", reason: provesFail(latest) ? `\`${latest.command}\` fails` : `\`${latest.command}\` did not show whether the tests pass` };
+}
+
+/** A plan names its tests before they are written, and the name is its own invention unless the request states it. Tests that
+ *  this run wrote for the same thing count for it: all of them where the request asks for tests, one whose name is about the
+ *  requirement, or any once the model stands by its work (nemotron tiers-r4-spring-rooms: `listingTheRooms`, which nobody
+ *  was going to write, held the task that only asked for tests). */
+function otherTestsCount(task: Pick<Task, "id">, check: Extract<CompletionCheck, { kind: "test" }>, tests: readonly string[], ctx: CheckContext, aboutTests: boolean, text?: string): boolean {
+	if (!tests.length || !ctx.writtenTests?.includes(check.file)) return false;
+	const bare = check.name.replace(/^.*[#.]/, "").replace(/\(\)$/, "");
+	if (text?.includes(bare)) return false;
+	return aboutTests || !!ctx.saidInPlace?.(task.id) || (!!text && tests.some((t) => stepScore(text, wordsOf(t).join(" ")).shared >= 2));
+}
+
+export function judgeCheck(task: Pick<Task, "id">, index: number, check: CompletionCheck, ctx: CheckContext, aboutTests = false, text?: string): CheckVerdict {
 	if (check.kind === "build") {
 		const c = checksStatus([check.command], ctx.runs, ctx.lastEditSeq);
 		if (c.status === "met") return { status: "met", reason: `\`${check.command}\` passed after the latest edit` };
@@ -247,14 +319,33 @@ export function judgeCheck(task: Pick<Task, "id">, index: number, check: Complet
 	if (check.kind === "run") {
 		const r = ctx.runResult(task.id, index);
 		if (!r || r.seq < ctx.lastEditSeq) return { status: "open", reason: `\`${check.command}\` not run by the harness since the latest edit` };
+		// Only the plan's own guess is missing: no verdict. Once the model has compared and stands by its code, the project's
+		// tests are the evidence.
+		if (!r.ok && r.guess) {
+			const said = ctx.saidRight?.(r.seq, task.id, check);
+			if (!said) return { status: "open", reason: `\`${check.command}\`: ${r.detail.split("\n")[0]!.slice(0, 240)}` };
+			const v = judgeSuite(task, said === "requirement" ? { ...ctx, workedOn: () => true } : ctx, aboutTests);
+			return v.status === "met" ? { ...v, reason: `${v.reason}; the program does not print what the plan expected, and the model found the program right` } : v;
+		}
 		return r.ok ? { status: "met", reason: `\`${check.command}\` showed what it should` } : { status: "unmet", reason: `\`${check.command}\`: ${r.detail.split("\n")[0]!.slice(0, 240)}` };
 	}
+	if (isSuiteCheck(check)) return judgeSuite(task, ctx, aboutTests);
 	const source = ctx.readFile(check.file);
+	// The plan, or the harness, named the file before it was written; the tests may stand in another one.
+	const elsewhere = source === undefined ? (ctx.writtenTests ?? []).filter((f) => f !== check.file && ctx.readFile(f) !== undefined) : [];
+	if (elsewhere.length && check.name === ANY_TEST) return judgeSuite(task, ctx, true);
+	const holds = elsewhere.find((f) => testNamed(f, ctx.readFile(f)!, check.name));
+	if (holds) return judgeCheck(task, index, { ...check, file: holds }, ctx);
 	if (source === undefined) return { status: "open", reason: `${check.file} does not exist yet` };
 	const any = check.name === "*";
 	const found = any ? undefined : testNamed(check.file, source, check.name);
 	if (any ? !hasTest(check.file, source, check.name) : !found) {
 		const has = any ? [] : (languageOf(check.file)?.tests?.names(source) ?? []);
+		if (!any && otherTestsCount(task, check, has, ctx, aboutTests, text)) return judgeCheck(task, index, { ...check, name: "*" }, ctx, aboutTests, text);
+		// The run's new tests went into another file than the one the plan made the name up for (walk java-refactor random:1:
+		// Pricing's tests stand in PricingTest, and the plan had named one in ExportTest).
+		const elsewhere = ctx.writtenTests?.length && !ctx.writtenTests.includes(check.file) && !text?.includes(check.name.replace(/^.*[#.]/, "").replace(/\(\)$/, ""));
+		if (!any && elsewhere && (aboutTests || ctx.saidInPlace?.(task.id))) return judgeCheck(task, index, { ...check, file: "*", name: "*" }, ctx, aboutTests, text);
 		return { status: "open", reason: any ? `${check.file} has no tests yet` : `${check.file} has no test named ${check.name.replace(/^.*[#.]/, "")}${has.length ? ` (its tests: ${has.slice(0, 8).join(", ")}${has.length > 8 ? ", …" : ""})` : ""}` };
 	}
 	const stem = check.file.replace(/^.*\//, "").replace(/\.\w+$/, "");
@@ -264,7 +355,7 @@ export function judgeCheck(task: Pick<Task, "id">, index: number, check: Complet
 		// `FooTest#sorts` ran one test of the file, not the others in it.
 		return !f || f.split(",").some((p) => p.includes(bare) || (p.includes(stem) && (any || !new RegExp(`${stem}[#.]\\w`).test(p))));
 	})());
-	const latest = covering.at(-1);
+	const latest = latestTelling(covering);
 	const label = any ? `the tests in ${check.file}` : found!;
 	if (!latest) return { status: "open", reason: `${label} not run since the latest edit` };
 	const named = latest.output.split("\n").find((l) => l.includes(bare) && /FAIL|ERROR|✕|×|AssertionFailed|expected/i.test(l));
@@ -294,6 +385,16 @@ export function conditionalExits(text: string): number[] {
 /** A requirement's status from the checks of the live tasks that cover it, plus the check commands its own
  *  text names. A behavior requirement needs at least one run or test check. `done` is met when every other
  *  requirement is. */
+/** "Make the build pass" is shown by the build on the current code, and needs no written code: it may pass already. */
+function judgeBuild(text: string, ctx: CheckContext): CheckVerdict {
+	const runs = ctx.runs.filter((r) => r.seq > ctx.lastEditSeq && !testFilter(r.command));
+	const tests = latestTelling(runs.filter((r) => runsTests(r.command)));
+	const latest = tests ?? (/\b(?:tests?|suite)\b/i.test(text) ? undefined : latestTelling(runs));
+	if (latest && provesPass(latest)) return { status: "met", reason: `\`${latest.command}\` passed on the current code` };
+	if (latest && provesFail(latest)) return { status: "unmet", reason: `\`${latest.command}\` failed after the latest edit` };
+	return { status: "open", reason: "the project was not built and tested since the latest edit" };
+}
+
 export function judgeRequirement(
 	req: { id: string; checks: readonly string[]; text?: string },
 	tasks: readonly Pick<Task, "id" | "covers" | "checks" | "status" | "origin">[],
@@ -301,6 +402,7 @@ export function judgeRequirement(
 	others?: ReadonlyMap<string, CheckStatus>,
 ): RequirementVerdict {
 	const checks: RequirementVerdict["checks"] = [];
+	if (req.text && !req.checks.length && asksOnlyForBuild(req.text)) return { ...judgeBuild(req.text, ctx), checks };
 	// Tests that were there before show nothing about tests the request asks to add (csv-focus-r1: r6 "Add JUnit tests
 	// covering the CSV path" was met by the old ExcelReaderTest, and the run ended with no new test).
 	if (req.text && ctx.testsWritten === false && asksForTests(req.text)) return { status: "open", reason: "no test was added or changed in this run yet", checks };
@@ -322,7 +424,7 @@ export function judgeRequirement(
 		if (check.kind === "build" && checks.some((c) => c.check.kind === "build" && c.check.command === check.command)) return;
 		// A run check that never uses this requirement's flags or quoted output does not show it.
 		if (behavior && req.text && !exercisesRequirement(check, req.text)) return;
-		const verdict = judgeCheck(t, i, check, ctx);
+		const verdict = judgeCheck(t, i, check, ctx, asksForTests(req.text ?? ""), req.text);
 		if (missingExits.size && check.kind === "run" && verdict.status === "met") {
 			const observed = ctx.runResult(t.id, i)?.exitCode;
 			if (observed !== undefined && observed === (check.exitCode ?? (check.exit !== "nonzero" ? 0 : undefined))) missingExits.delete(observed);
@@ -330,10 +432,12 @@ export function judgeRequirement(
 		checks.push({ taskId: t.id, check, verdict });
 	});
 	if (req.id === "done") {
-		const waiting = [...(others ?? new Map()).entries()].filter(([id, s]) => id !== "done" && s !== "met").map(([id]) => id);
-		const own = checks.filter((c) => c.verdict.status !== "met");
+		const waiting = [...(others ?? new Map()).entries()].filter(([id, s]) => id !== "done" && !isSettled(s)).map(([id]) => id);
+		const unsure = [...(others ?? new Map()).entries()].filter(([id, s]) => id !== "done" && s === "unconfirmed").map(([id]) => id);
+		const own = checks.filter((c) => !isSettled(c.verdict.status));
 		if (waiting.length) return { status: "open", reason: `waits on ${waiting.join(", ")}`, checks };
 		if (own.length) return { status: own.some((c) => c.verdict.status === "unmet") ? "unmet" : "open", reason: own.map((c) => c.verdict.reason).join("; "), checks };
+		if (unsure.length) return { status: "unconfirmed", reason: `its own checks pass, and ${unsure.join(", ")} ${unsure.length > 1 ? "are" : "is"} not confirmed`, checks };
 		return { status: "met", reason: "every requirement is met", checks };
 	}
 	if (behavior && req.text && !checks.some((c) => c.check.kind !== "build") && covering.some((t) => (t.checks ?? []).some((c) => c.kind === "run" && !exercisesRequirement(c, req.text!)))) {
@@ -350,8 +454,14 @@ export function judgeRequirement(
 	if (isBehaviorRequirement(req) && !checks.some((c) => c.check.kind !== "build")) {
 		return { status: "open", reason: "only a build check covers it, and a passing build does not show this behavior: add a run or test check", checks };
 	}
+	// Shown by a check of its own already: what the plan guessed beside it holds nothing open.
+	const isGuess = (c: (typeof checks)[number]) => c.check.kind === "run" && c.verdict.status === "open" && c.verdict.reason.includes(PLAN_GUESS);
+	const shown = checks.some((c) => c.verdict.status === "met" && (c.check.kind === "run" || (c.check.kind === "test" && !isSuiteCheck(c.check))));
+	if (shown) checks.splice(0, checks.length, ...checks.filter((c) => !isGuess(c)));
 	const unmet = checks.filter((c) => c.verdict.status === "unmet");
 	if (unmet.length) return { status: "unmet", reason: unmet.map((c) => c.verdict.reason).join("; "), checks };
+	const lacks = behavior ? ctx.notThere?.(req) : undefined;
+	if (lacks) return { status: "open", reason: `${NOT_THERE}${lacks}`, checks };
 	const open = checks.filter((c) => c.verdict.status === "open");
 	if (open.length) return { status: "open", reason: open.map((c) => c.verdict.reason).join("; "), checks };
 	// No project input may reach a branch at all. A test the run wrote that makes such an input, starts the program and
@@ -384,6 +494,18 @@ export function judgeRequirement(
 			? ctx.trustedTest!(req.id, check.file, check.name)
 			: check.kind === "run" && check.sources?.includes("derived") && !check.any);
 		if (!trusted) return { status: "open", reason: "Missing independent evidence. A matching proposed or quoted value alone cannot verify this behavior.", checks };
+	}
+	// Green tests show what they look at, not that they look at all of it (nemotron tiers-r7-node-settings T29: one green run
+	// closed four requirements, and three parts of them were never written).
+	if (behavior && besidesTests(req.text ?? "") && !byTest.length && !independent.length) {
+		const shows = checks.filter((c) => c.check.kind !== "build");
+		if (shows.length && shows.every((c) => isSuiteCheck(c.check) || (c.check.kind === "test" && c.check.name === "*"))) {
+			const left = ctx.toCompare?.(req, covering.map((t) => t.id));
+			if (left) return { status: "open", reason: left, checks };
+			// The model stands by its work, or gave no answer: the run goes on, and the user reads what stayed open.
+			const without = ctx.leftOut?.(req);
+			if (without) return { status: "unconfirmed", reason: `${checks[0]!.verdict.reason}, but ${without}`, checks };
+		}
 	}
 	if (byTest.length) return { status: "met", reason: `the checks passed after the latest edit, ${byTest.join(", ")}`, checks };
 	return { status: "met", reason: checks.length === 1 ? checks[0]!.verdict.reason : `all ${checks.length} checks passed after the latest edit`, checks };

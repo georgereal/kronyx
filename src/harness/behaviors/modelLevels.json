@@ -1,0 +1,19 @@
+{
+	"about": "What each model was measured at by `npm run eval:stress -- --model=<id> --save`. replyFiles: how many files it writes in one reply, as well as it writes one. replyTasks: how many separate requests in one message it acts on in one reply. A model that is not listed works on one file a reply.",
+	"models": {
+		"nvidia/nemotron-3.5-lightning": {
+			"replyFiles": 1,
+			"replyTasks": 1,
+			"measured": "2026-12-31",
+			"files": "1: whole 6/6, right 4/6; 2: whole 0/6, right 2/12; 3: whole 1/6, right 2/18",
+			"tasks": "2: whole 3/6, right 8/12; 3: whole 2/6, right 7/18"
+		},
+		"upstage/solar-mini-4-5": {
+			"replyFiles": 1,
+			"replyTasks": 2,
+			"measured": "2026-12-31",
+			"files": "1: whole 6/6, right 6/6; 2: whole 6/6, right 9/12; 3: whole 6/6, right 15/18",
+			"tasks": "2: whole 6/6, right 12/12; 3: whole 4/6, right 14/18"
+		}
+	}
+}

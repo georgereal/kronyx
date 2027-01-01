@@ -8,7 +8,8 @@
  * only when one file is meant. The list of ways is eval/faults/edits.ts (`npm run edit-score`): 40 of 121 were made as meant before.
  */
 import { isReadOnlyCommand } from "../harness/tools/shellReadOnly";
-import { findMatches, lineLikeness } from "./matching";
+import { languageOf } from "../languages";
+import { findMatches, lineLikeness, rejoinLiterals } from "./matching";
 
 export interface CallForm { name: string; input: Record<string, unknown>; notes: string[] }
 /** The workspace as the call sees it. Without it only names and shapes are put right. */
@@ -37,7 +38,7 @@ const whole = (v: unknown): boolean => filled(v) && Number.isInteger(Number(v)) 
 
 const FIELD = new RegExp(`(?<=^|[{\\[,]\\s*)"(${["old_text", "new_text", "replace_all", "path", "file_path", ...OLD, ...NEW].join("|")})"\\s*:\\s*`, "g");
 /** What a JSON text says, read three ways. A model that forgets one escape forgets it in a pattern: quotes only, backslashes
- *  too, or the `\\n` of a string in the code as well. The file decides which one was meant. */
+ *  too, or the `\n` of a string in the code as well. The file decides which one was meant. */
 const READINGS: ReadonlyArray<(t: string) => string> = [
 	(t) => t.replace(/\\(u[0-9a-fA-F]{4}|[\s\S])/g, (_, c: string) => (c.length > 1 ? String.fromCharCode(parseInt(c.slice(1), 16)) : c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c === "b" || c === "f" ? `\\${c}` : /["\\/]/.test(c) ? c : `\\${c}`)),
 	(t) => t.replace(/\\([\s\S])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c === '"' ? '"' : `\\${c}`)),
@@ -199,6 +200,10 @@ const FENCE = /^\s*(```|~~~)[\w+#.-]*[ \t]*\n([\s\S]*?)\n?\1\s*$/;
 const unfenced = (t: string): string => { const m = FENCE.exec(t); return m && !m[2]!.includes(m[1]!) ? m[2]! : t; };
 const ENTITY: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&", "#39": "'", "#34": '"', nbsp: " " };
 const unescaped = (t: string): string => t.replace(/\\(n|t|r|"|')/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c));
+/** `\\n` outside quotes made line ends; one between quotes is the code's own (nemotron tiers-r9-java-billing run 2 T13:
+ *  `.append('\\n');` was written with a line end between the quotes). Where the quotes are escaped too, all of it was. */
+const QUOTED = /"(?:[^"\\]|\\.)*"|(?<!\w)'(?:[^'\\]|\\.)*'|(?<=(?<!\w)[fFrRbBuU]{1,2})'(?:[^'\\]|\\.)*'/;
+const lineEnds = (t: string): string => (/\\["']/.test(t.replace(new RegExp(QUOTED, "g"), "")) ? unescaped(t) : t.replace(new RegExp(`${QUOTED.source}|\\\\[ntr]`, "g"), (x) => (x === "\\n" ? "\n" : x === "\\t" ? "\t" : x === "\\r" ? "" : x)));
 const strip = (mark: string) => (t: string): string => t.split("\n").map((l) => (l.startsWith(mark) ? l.slice(mark.length) : l)).join("\n");
 const allStart = (t: string, marks: RegExp): boolean => nonBlank(t).length > 0 && nonBlank(t).every((l) => marks.test(l));
 
@@ -213,7 +218,8 @@ const REWRITES: ReadonlyArray<{ what: string; old: (t: string) => string; now?: 
 	{ what: "`&lt;`, `&gt;` or `&quot;` in place of the signs", old: (t) => t.replace(/&(lt|gt|quot|apos|amp|nbsp|#39|#34);/g, (_, n: string) => ENTITY[n]!) },
 	{ what: "curly quotes in place of plain ones", old: (t) => t.replace(/[“”„]/g, '"').replace(/[‘’]/g, "'") },
 	{ what: "special blanks in place of plain ones", old: (t) => t.replace(/[\u00a0\u2007\u202f]/g, " ") },
-	{ what: "`\\n` written out in place of line ends", old: (t) => (t.includes("\n") ? t : unescaped(t)), now: (t) => (t.includes("\n") ? t : unescaped(t)) },
+	{ what: "`\\n` written out in place of line ends", old: (t) => (t.includes("\n") ? t : lineEnds(t)), now: (t) => (t.includes("\n") ? t : lineEnds(t)) },
+	{ what: "`\\n` written out in place of line ends, inside its strings too", old: (t) => (t.includes("\n") ? t : unescaped(t)), now: (t) => (t.includes("\n") ? t : unescaped(t)) },
 ];
 
 const ELIDED = /^\s*(?:\/\/|\/\*|#|--|<!--)?\s*(?:\.{3}|…)\s*(?:\(?(?:the )?(?:existing|rest|remaining|other|previous|unchanged|same|more)\b.*)?(?:\.{3}|…)?\s*\)?\s*(?:\*\/|-->)?\s*$|^\s*(?:\/\/|\/\*|#|<!--)\s*(?:the )?(?:rest of|remaining|existing|previous|other)\b.*\b(?:unchanged|same|as before|as is|here|code)\b.*$/i;
@@ -249,9 +255,13 @@ function textsOf(name: string, rec: Rec, content: string | undefined, notes: str
 		// Written out `\n` where no text literal can hold it: outside every pair of quotes.
 		const s = t as string;
 		if (!s.trimEnd().includes("\n") && /\\n/.test(s)) {
-			const back = unescaped(s.replace(/\\\\/g, "\u0001")).replace(/\u0001/g, "\\");
-			const outside = /^\s*[^"'\\]*\\n/.test(s) || s.split("\\n").length > 3 || s.replace(/\\.|"(?:[^"\\]|\\.)*"/g, (x) => (x === "\\n" ? x : "")).includes("\\n");
-			if (outside && back.split("\n").length > 1) { notes.push("The text was sent with `\\n` written out in place of line ends; they were made line ends."); t = back; }
+			const back = lineEnds(s.replace(/\\\\/g, "\u0001")).replace(/\u0001/g, "\\");
+			if (back.trimEnd().includes("\n")) { notes.push("The text was sent with `\\n` written out in place of line ends; they were made line ends."); t = back; }
+		}
+		// The other way round: a line end between two quotes was the code's `\n`.
+		if (languageOf(String(rec.path ?? ""))) {
+			const whole = rejoinLiterals(t as string);
+			if (whole !== t) { notes.push("A text in quotes ran over a line end, which no string here can: it was written as `\\n`."); t = whole; }
 		}
 		rec[key] = t;
 	};
@@ -272,6 +282,8 @@ function textsOf(name: string, rec: Rec, content: string | undefined, notes: str
 			}
 			// The numbers and blanks old_text is forgiven are never written into the file.
 			for (const r of REWRITES.filter((x) => /fence|numbers|special/.test(x.what))) { const to = r.old(now); if (to !== now && !(/special/.test(r.what) && file.includes("\u00a0"))) { notes.push(`new_text was sent with ${r.what}; that was left out.`); now = to; } }
+			const whole = languageOf(String(rec.path ?? "")) ? rejoinLiterals(now) : now;
+			if (whole !== now) { notes.push("A text in quotes ran over a line end in new_text, which no string here can: it was written as `\\n`."); now = whole; }
 			return [now === e.new_text ? e : { ...e, new_text: now }];
 		}
 		for (const r of REWRITES) {

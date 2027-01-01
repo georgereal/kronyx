@@ -7,11 +7,10 @@
  * meaning alone (PLAN-029 step 3). Nothing on disk is touched.
  */
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { helperClasses } from "./helperClasses";
 import type { BuildHint, FixPart } from "../types";
 
 const SOURCE = String.raw`import com.sun.source.tree.*;
@@ -192,6 +191,8 @@ public class KronyxFix {
     static void add(List<Way> out, String kind, int cost, String what, Edit... edits) { for (Edit e : edits) if (e == null || keep.contains(e.file)) return; out.add(new Way(kind, cost, what, List.of(edits))); }
 
     /** An expression of the wrong type: written otherwise, converted, or what holds or takes it declared otherwise. */
+    /** The needed type with its package, as javac names it: the parameter has the short name. */
+    static String wantFull;
     static void convert(List<Way> out, String f, CompilationUnitTree u, TreePath p, String found, String required) {
         if (p == null || !(p.getLeaf() instanceof ExpressionTree x)) return;
         int a = start(u, x), b = end(u, x);
@@ -216,6 +217,16 @@ public class KronyxFix {
         Element self = x instanceof IdentifierTree || x instanceof MemberSelectTree ? trees.getElement(p) : x instanceof MethodInvocationTree c ? trees.getElement(new TreePath(p, c.getMethodSelect())) : null;
         if (self != null && required != null) add(out, self instanceof VariableElement ? "declare" : "returns", 2, required, retype(self, required));
         if (required != null) atHand(out, f, u, p, required);
+        // A class with a method that makes one from what is at hand, as OPCPackage.open(stream) does.
+        TypeElement made = wantFull == null || wantFull.startsWith("java.lang.") ? null : tree.getElements().getTypeElement(wantFull.replaceAll("<.*", ""));
+        TypeMirror given = type(p);
+        TypeElement want = wantFull == null ? null : tree.getElements().getTypeElement(wantFull.replaceAll("<.*", ""));
+        // javac leaves an expression it rejects without a type: what it names has one.
+        TypeMirror gives = given != null && given.getKind() != TypeKind.ERROR ? given : declared(self);
+        if (want != null && gives != null && wider(gives, want.asType())) { Element to = into(p); List<Edit> w = to == null ? null : widen(to, gives, want.asType()); if (w != null && !w.isEmpty()) add(out, "wider", 1, simple(gives) + " " + simple(want.asType()), w.toArray(new Edit[0])); }
+        if (made != null && given != null && given.getKind() != TypeKind.ERROR) for (Element k : made.getEnclosedElements())
+            if (k instanceof ExecutableElement e && e.getKind() == ElementKind.METHOD && e.getModifiers().contains(Modifier.STATIC) && e.getModifiers().contains(Modifier.PUBLIC) && e.getParameters().size() == 1 && tree.getTypes().isSameType(tree.getTypes().erasure(e.getReturnType()), tree.getTypes().erasure(made.asType())) && tree.getTypes().isAssignable(given, e.getParameters().get(0).asType()))
+                for (String n : List.of(made.getSimpleName().toString(), made.getQualifiedName().toString())) add(out, "convert", n.contains(".") ? 4 : 3, n, new Edit(f, a, b, n + "." + e.getSimpleName() + "(" + t + ")"));
         // What takes it as an argument.
         List<? extends ExpressionTree> args = parent instanceof MethodInvocationTree c ? c.getArguments() : parent instanceof NewClassTree n ? n.getArguments() : List.of();
         int k = args.indexOf(x);
@@ -227,9 +238,13 @@ public class KronyxFix {
         boolean simple = x instanceof IdentifierTree || x instanceof MemberSelectTree || x instanceof MethodInvocationTree || x instanceof ArrayAccessTree || x instanceof LiteralTree;
         String in = simple || x instanceof NewClassTree ? t : "(" + t + ")";
         // Reading a text as a number, or a number as text. A cast is left out: it can cut the value.
+        // How many there are is seldom what was meant where a sum or an element is needed: only for a receiver called so.
+        String around = texts.get(f).substring(Math.max(0, texts.get(f).lastIndexOf('\n', a) + 1), a);
+        boolean counted = Pattern.compile("(?i)(?:count|size|length|len|number)\\w*\\W*$|(?i)(?:count|size|length|number)\\w*\\s*=").matcher(around).find();
         for (String w : List.of("Integer.parseInt($)", "Long.parseLong($)", "Double.parseDouble($)", "new java.math.BigDecimal($)", "String.valueOf($)", "@.toString()", "@.length()", "@.size()", "@.length", "@.get()", "@.getMessage()", "java.nio.file.Path.of($)", "java.util.List.of($)", "java.util.Arrays.asList($)", "@.toCharArray()", "@.toList()", "new java.util.ArrayList<>($)", "java.math.BigDecimal.valueOf($)", "java.time.LocalDate.parse($)", "java.util.Optional.of($)", "@.toPath()", "@.toFile()", "@ != null", "!@.isEmpty()", "@ != 0"))
+            if (!w.matches("@\\.(?:length|size).*") || counted)
             // These say something about the value and are not the value: offered only when nothing else compiles.
-            add(out, "convert", w.matches("@\\.(?:length|size).*|.*(?:!=|!@).*") ? 8 : w.matches("(?:Integer|Long|Double)\\.parse.*|String\\.valueOf.*|@\\.get\\(\\)") ? 4 : 6, w, new Edit(f, a, b, w.replace("$", t).replace("@", in)));
+            add(out, "convert", w.matches("@\\.(?:length|size).*") ? 1 : w.matches(".*(?:!=|!@).*") ? 8 : w.matches("(?:Integer|Long|Double)\\.parse.*|String\\.valueOf.*|@\\.get\\(\\)") ? 4 : 6, w, new Edit(f, a, b, w.replace("$", t).replace("@", in)));
     }
     /** What a method does says little about what it is for: \`readCsv\` does not stand in for \`readXlsx\`. */
     static final Set<String> VERBS = Set.of("read", "load", "parse", "print", "write", "make", "create", "build", "format", "find", "compute", "calculate", "convert", "process", "handle", "with", "from", "into", "value", "string", "list");
@@ -367,6 +382,98 @@ public class KronyxFix {
             }
         }
     }
+    /** The name of a type in a file, and the import it takes there when the file has none; null when another class has it. */
+    static String nameIn(String f, TypeMirror t, List<Edit> imports) {
+        CompilationUnitTree u = units.get(f);
+        String src = texts.get(f), pack = u.getPackageName() == null ? "" : u.getPackageName().toString();
+        Matcher m = Pattern.compile("\\b((?:[a-z_]\\w*\\.)+)([A-Z]\\w*)").matcher(t.toString());
+        while (m.find()) {
+            String in = m.group(1).substring(0, m.group(1).length() - 1), top = in + "." + m.group(2);
+            if (in.equals("java.lang") || in.equals(pack)) continue;
+            boolean has = false;
+            int last = -1;
+            for (ImportTree i : u.getImports()) {
+                String q = i.getQualifiedIdentifier().toString();
+                has |= !i.isStatic() && (q.equals(top) || q.equals(in + ".*"));
+                if (!i.isStatic() && !q.equals(top) && q.endsWith("." + m.group(2))) return null;
+                last = end(u, i);
+            }
+            if (has) continue;
+            if (last < 0) { last = src.indexOf(";", start(u, u) < 0 ? 0 : start(u, u)) + 1; if (u.getPackageName() == null) return null; }
+            int at = src.indexOf("\n", last) + 1;
+            Edit add = new Edit(f, at, at, "import " + top + ";\n");
+            if (!imports.contains(add)) imports.add(add);
+        }
+        return simple(t);
+    }
+    /** What a value goes into: the variable, the parameter or the method's result. */
+    static Element into(TreePath p) {
+        Tree x = p.getLeaf();
+        TreePath q = p.getParentPath();
+        while (q != null && q.getLeaf() instanceof ParenthesizedTree) { x = q.getLeaf(); q = q.getParentPath(); }
+        if (q == null) return null;
+        Tree t = q.getLeaf();
+        if (t instanceof VariableTree v && v.getInitializer() == x) return trees.getElement(q);
+        if (t instanceof AssignmentTree a && a.getExpression() == x) return trees.getElement(new TreePath(q, a.getVariable()));
+        if (t instanceof ReturnTree) { TreePath m = up(q, MethodTree.class, LambdaExpressionTree.class); return m != null && m.getLeaf() instanceof MethodTree ? trees.getElement(m) : null; }
+        List<? extends ExpressionTree> args = t instanceof MethodInvocationTree c ? c.getArguments() : t instanceof NewClassTree n ? n.getArguments() : List.of();
+        int k = args.indexOf(x);
+        if (k < 0) return null;
+        if (trees.getElement(q) instanceof ExecutableElement e) return k < e.getParameters().size() ? e.getParameters().get(k) : null;
+        return null;
+    }
+    static TypeMirror declared(Element e) { return e instanceof ExecutableElement m ? m.getReturnType() : e == null ? null : e.asType(); }
+    static boolean same(TypeMirror a, TypeMirror b) { try { return a != null && b != null && tree.getTypes().isSameType(tree.getTypes().erasure(a), tree.getTypes().erasure(b)); } catch (RuntimeException x) { return false; } }
+    /** Every element is one of wide, and wide is not all of Java's. */
+    static boolean wider(TypeMirror wide, TypeMirror narrow) {
+        try { return wide instanceof DeclaredType && narrow instanceof DeclaredType && !same(wide, narrow) && !simple(wide).matches("Object|Comparable.*|Serializable|Closeable|AutoCloseable|Cloneable|Iterable.*") && tree.getTypes().isSubtype(tree.getTypes().erasure(narrow), tree.getTypes().erasure(wide)); } catch (RuntimeException x) { return false; }
+    }
+    /** The project's declarations a value goes through from here on, each with the narrower type, declared with the wider one.
+     *  Changing only the first moves the error to the next (nemotron excel-focus-r2: \`SharedStrings\` for a
+     *  \`SharedStringsTable\` came back at five builds, once at the method's result and once at its caller). */
+    static List<Edit> widen(Element first, TypeMirror wide, TypeMirror narrow) {
+        List<Element> all = new ArrayList<>(List.of(first));
+        for (int i = 0; i < all.size() && all.size() < 9; i++) {
+            Element e = all.get(i);
+            for (CompilationUnitTree u : units.values()) new TreePathScanner<Void, Void>() {
+                void use(TreePath p) { Element to = into(p); if (to != null && !all.contains(to) && same(declared(to), narrow) && trees.getPath(to) != null) all.add(to); }
+                @Override public Void visitIdentifier(IdentifierTree t, Void v) { if (e instanceof VariableElement && e.equals(trees.getElement(getCurrentPath()))) use(getCurrentPath()); return super.visitIdentifier(t, v); }
+                @Override public Void visitMethodInvocation(MethodInvocationTree t, Void v) { if (e.equals(trees.getElement(getCurrentPath()))) use(getCurrentPath()); return super.visitMethodInvocation(t, v); }
+            }.scan(u, null);
+        }
+        List<Edit> out = new ArrayList<>(), imports = new ArrayList<>();
+        for (Element e : all) {
+            TreePath p = same(declared(e), narrow) ? trees.getPath(e) : null;
+            String f = p == null ? null : file(p.getCompilationUnit());
+            String n = f == null ? null : nameIn(f, wide, imports);
+            Edit d = n == null ? null : retype(e, n);
+            if (d == null) return null;
+            if (!out.contains(d)) out.add(d);
+        }
+        out.addAll(imports);
+        return out;
+    }
+    /** What was given to a constructor that does not take it has a method that hands one over ready made. */
+    static void given(List<Way> out, String f, CompilationUnitTree u, TreePath c, TreePath a) {
+        TypeMirror need = type(new TreePath(c, ((NewClassTree) c.getLeaf()).getIdentifier()));
+        List<TreePath> from = new ArrayList<>(List.of(a));
+        if (a.getLeaf() instanceof MethodInvocationTree i && i.getMethodSelect() instanceof MemberSelectTree s) from.add(new TreePath(new TreePath(a, s), s.getExpression()));
+        for (TreePath g : from) {
+            if (!(type(g) instanceof DeclaredType d) || !(g.getLeaf() instanceof IdentifierTree || g.getLeaf() instanceof MemberSelectTree || g.getLeaf() instanceof MethodInvocationTree)) continue;
+            if (trees.getElement(g) instanceof TypeElement) continue;
+            for (Element k : tree.getElements().getAllMembers((TypeElement) d.asElement())) {
+                if (!(k instanceof ExecutableElement e) || e.getKind() != ElementKind.METHOD || !e.getParameters().isEmpty() || e.getModifiers().contains(Modifier.STATIC) || !e.getModifiers().contains(Modifier.PUBLIC)) continue;
+                TypeMirror r = e.getReturnType();
+                boolean wide = wider(r, need);
+                if (!same(r, need) && !(wide && !Collections.disjoint(parts(simple(r)), parts(simple(need))))) continue;
+                List<Edit> all = new ArrayList<>();
+                if (wide) { Element to = into(c); TypeMirror t = declared(to); if (t == null) continue; if (!tree.getTypes().isAssignable(tree.getTypes().erasure(r), tree.getTypes().erasure(t))) { List<Edit> w = widen(to, r, need); if (w == null) continue; all.addAll(w); } }
+                String call = of(f, u, g.getLeaf()) + "." + e.getSimpleName() + "()";
+                all.add(new Edit(f, start(u, c.getLeaf()), end(u, c.getLeaf()), call));
+                add(out, "gives", 1, call, all.toArray(new Edit[0]));
+            }
+        }
+    }
     /** A call whose arguments fit no method. */
     static void call(List<Way> out, String f, CompilationUnitTree u, TreePath p, int pos) {
         TreePath c = up(p, MethodInvocationTree.class, NewClassTree.class);
@@ -393,11 +500,20 @@ public class KronyxFix {
             else for (TreePath q = c; q != null; q = q.getParentPath()) if (q.getLeaf() instanceof ClassTree) owners.add(trees.getElement(q));
             for (Element o : owners) if (o instanceof TypeElement t) for (Element e : tree.getElements().getAllMembers(t)) if (e.getKind() == ElementKind.METHOD && e.getSimpleName().contentEquals(name)) takes.add((ExecutableElement) e);
         }
-        for (int i = 0; i < now.size(); i++) { List<String> x = new ArrayList<>(now); String gone = x.remove(i); add(out, "extra", 2, gone, new Edit(f, from, to, String.join(", ", x))); }
+        if (!made && ((MethodInvocationTree) c.getLeaf()).getMethodSelect() instanceof IdentifierTree i) library(out, f, u, new TreePath(c, i), name, true);
+        // What the run's own stand-in gives does not fit, and the library's method of that name would.
+        for (ExpressionTree x : args) if (x instanceof MethodInvocationTree i && i.getMethodSelect() instanceof IdentifierTree n && fresh.contains(f + " " + n.getName())) library(out, f, u, new TreePath(new TreePath(c, i), n), n.getName().toString(), true);
+        if (made) for (ExpressionTree x : args) given(out, f, u, c, new TreePath(c, x));
+        // An object made without the one thing it was to hold compiles and is empty (nemotron excel-focus-r2: a table of texts
+        // without its texts, said to be the fix, and every row was lost).
+        if (!made || now.size() > 1 || args.stream().allMatch(x -> x instanceof LiteralTree)) for (int i = 0; i < now.size(); i++) { List<String> x = new ArrayList<>(now); String gone = x.remove(i); add(out, "extra", 2, gone, new Edit(f, from, to, String.join(", ", x))); }
         for (int i = 0; i < now.size(); i++) for (int j = i + 1; j < now.size(); j++) { List<String> x = new ArrayList<>(now); Collections.swap(x, i, j); add(out, "order", 2, now.get(i) + " and " + now.get(j), new Edit(f, from, to, String.join(", ", x))); }
         Set<String> wanted = new HashSet<>();
         for (ExecutableElement e : takes) for (VariableElement v : e.getParameters()) wanted.add(simple(v.asType()).replaceAll("<.*", ""));
         for (VariableElement v : inScope(c, pos)) {
+            // A variable whose own type does not exist fits everywhere: javac says nothing about it, and that is no fix
+            // (excel-focus-r1 T9: new XSSFReader(sheetReader, fis2) was said to compile; there is no such constructor).
+            if (v.asType().getKind() == TypeKind.ERROR) continue;
             boolean fits = takes.isEmpty();
             for (ExecutableElement e : takes) for (VariableElement w : e.getParameters()) { try { fits |= tree.getTypes().isAssignable(v.asType(), w.asType()); } catch (RuntimeException x) { fits = true; } }
             if (!fits || now.contains(v.getSimpleName().toString())) continue;
@@ -415,6 +531,148 @@ public class KronyxFix {
                 add(out, "declare", 3, simple(type(a)), retype(e.getParameters().get(i), simple(type(a))));
             }
         }
+    }
+    /** Classes whose static members code uses by name: what every Java program has, and the packages the project's sources
+     *  import from. */
+    static final List<String> HOMES = List.of("java.lang", "java.util", "java.util.stream", "java.util.function", "java.util.concurrent", "java.nio.file", "java.nio.charset", "java.time", "java.time.temporal", "java.time.format", "java.math", "java.text");
+    static Map<String, List<Element>> statics;
+    /** The methods written in this run, as file and name: one that stands in for a library's is not one to build on. */
+    static Set<String> fresh = Set.of();
+    static List<Element> statics(String name) {
+        if (statics == null) {
+            statics = new HashMap<>();
+            Set<String> packs = new LinkedHashSet<>(HOMES);
+            for (CompilationUnitTree c : units.values()) for (ImportTree i : c.getImports()) { String q = i.getQualifiedIdentifier().toString().replaceFirst("\\.[A-Z*].*$", ""); if (q.contains(".")) packs.add(q); }
+            for (String k : packs) for (javax.tools.StandardLocation l : List.of(StandardLocation.PLATFORM_CLASS_PATH, StandardLocation.CLASS_PATH)) try {
+                for (JavaFileObject o : files.list(l, k, EnumSet.of(JavaFileObject.Kind.CLASS), false)) {
+                    String n = files.inferBinaryName(l, o);
+                    if (n == null || n.contains("$") || n.endsWith("-info")) continue;
+                    TypeElement e;
+                    try { e = tree.getElements().getTypeElement(n); } catch (RuntimeException x) { continue; }
+                    if (e == null || !e.getModifiers().contains(Modifier.PUBLIC) || trees.getTree(e) != null) continue;
+                    for (Element m : e.getEnclosedElements()) if (m.getModifiers().contains(Modifier.STATIC) && (m.getModifiers().contains(Modifier.PUBLIC)) && (m.getKind() == ElementKind.METHOD || m.getKind() == ElementKind.FIELD || m.getKind() == ElementKind.ENUM_CONSTANT) && !tree.getElements().isDeprecated(m)) statics.computeIfAbsent(m.getSimpleName().toString(), z -> new ArrayList<>()).add(m);
+                }
+            } catch (java.io.IOException x) { }
+        }
+        return statics.getOrDefault(name, List.of());
+    }
+    /** The classes Java brings along, by their simple name. Listed once, none of them loaded. */
+    static Map<String, List<String>> classes;
+    static List<String> classes(String name) {
+        if (classes == null) {
+            classes = new HashMap<>();
+            Set<String> packs = new LinkedHashSet<>();
+            for (CompilationUnitTree c : units.values()) for (ImportTree i : c.getImports()) { String q = i.getQualifiedIdentifier().toString().replaceFirst("\\.[A-Z*].*$", ""); if (q.contains(".") && !q.startsWith("java.")) packs.add(q); }
+            try {
+                for (String top : List.of("java", "javax")) for (JavaFileObject o : files.list(StandardLocation.PLATFORM_CLASS_PATH, top, EnumSet.of(JavaFileObject.Kind.CLASS), true)) { String n = files.inferBinaryName(StandardLocation.PLATFORM_CLASS_PATH, o); if (n != null && !n.contains("$")) classes.computeIfAbsent(n.substring(n.lastIndexOf('.') + 1), z -> new ArrayList<>()).add(n); }
+                for (String k : packs) for (JavaFileObject o : files.list(StandardLocation.CLASS_PATH, k, EnumSet.of(JavaFileObject.Kind.CLASS), false)) { String n = files.inferBinaryName(StandardLocation.CLASS_PATH, o); if (n != null && !n.contains("$")) classes.computeIfAbsent(n.substring(n.lastIndexOf('.') + 1), z -> new ArrayList<>()).add(n); }
+            } catch (java.io.IOException x) { }
+        }
+        return classes.getOrDefault(name, List.of());
+    }
+    /** A class used without its import. */
+    static void bring(List<Way> out, String f, CompilationUnitTree u, String name) {
+        int last = -1;
+        for (ImportTree i : u.getImports()) { String q = i.getQualifiedIdentifier().toString(); if (!i.isStatic() && q.endsWith("." + name)) return; last = end(u, i); }
+        if (last < 0) last = u.getPackageName() == null ? -1 : texts.get(f).indexOf(";", end(u, u.getPackageName())) + 1;
+        int at = last < 0 ? 0 : texts.get(f).indexOf("\n", last) + 1;
+        for (String n : classes(name)) {
+            String pack = n.substring(0, n.lastIndexOf('.'));
+            TypeElement e = tree.getElements().getTypeElement(n);
+            if (e != null && e.getModifiers().contains(Modifier.PUBLIC)) add(out, "bring", HOMES.contains(pack) || pack.equals("java.io") || !pack.startsWith("java") ? 1 : 3, n, new Edit(f, at, at, "import " + n + ";\n"));
+        }
+    }
+    /** Whether a class of this place has a method of that name itself. */
+    static boolean ownMethod(TreePath p, String name) {
+        for (TreePath q = p; q != null; q = q.getParentPath()) if (q.getLeaf() instanceof ClassTree && trees.getElement(q) instanceof TypeElement t) for (Element e : tree.getElements().getAllMembers(t)) if (e.getKind() == ElementKind.METHOD && e.getSimpleName().contentEquals(name)) return true;
+        return false;
+    }
+    static boolean takes(Element m, int count) { return !(m instanceof ExecutableElement x) || x.getParameters().size() == count || (x.isVarArgs() && count >= x.getParameters().size() - 1); }
+    static String home(Element m) { return ((TypeElement) m.getEnclosingElement()).getQualifiedName().toString(); }
+    /** How near a class is to this file: 0 its members or it are used here, 1 another file of the project imports it, 2 neither. */
+    static int nearHome(CompilationUnitTree u, String f, String home) {
+        String s = home.substring(home.lastIndexOf('.') + 1);
+        if (Pattern.compile("(?<![\\w.])" + s + "\\s*(?:\\.|::)|^import\\s+(?:static\\s+)?" + Pattern.quote(home) + "\\b", Pattern.MULTILINE).matcher(texts.get(f)).find()) return 0;
+        for (String t : texts.values()) if (Pattern.compile("^import\\s+(?:static\\s+)?" + Pattern.quote(home) + "\\b", Pattern.MULTILINE).matcher(t).find()) return 1;
+        return 2;
+    }
+    record Bare(TreePath path, String name, int from, int to, int count) { }
+    /** The edits that say whose member a bare name is: the class in front and its import, or a static import where the file
+     *  takes that class's members so. */
+    static List<Edit> owned(String f, CompilationUnitTree u, String home, List<Bare> of, List<Edit> before) {
+        List<Edit> all = new ArrayList<>(before);
+        int last = -1;
+        boolean direct = false, has = home.startsWith("java.lang.") && home.lastIndexOf('.') == 9;
+        String simple = home.substring(home.lastIndexOf('.') + 1), pack = home.substring(0, home.lastIndexOf('.'));
+        for (ImportTree i : u.getImports()) {
+            String q = i.getQualifiedIdentifier().toString();
+            direct |= i.isStatic() && q.startsWith(home + ".");
+            has |= !i.isStatic() && (q.equals(home) || q.equals(pack + ".*"));
+            if (!i.isStatic() && !q.equals(home) && q.endsWith("." + simple)) return null;
+            last = end(u, i);
+        }
+        if (last < 0) last = u.getPackageName() == null ? -1 : texts.get(f).indexOf(";", end(u, u.getPackageName())) + 1;
+        int at = last < 0 ? 0 : texts.get(f).indexOf("\n", last) + 1;
+        if (direct) for (Bare b : of) { Edit e = new Edit(f, at, at, "import static " + home + "." + b.name + ";\n"); if (!all.contains(e)) all.add(e); }
+        else {
+            if (!has) { Edit e = new Edit(f, at, at, "import " + home + ";\n"); if (!all.contains(e)) all.add(e); }
+            for (Bare b : of) all.add(new Edit(f, b.from, b.from, simple + "."));
+        }
+        return all;
+    }
+    /** A library's static member called by its name alone: the class that has it in front. Calls inside one another are put
+     *  right together, since javac names only the innermost (nemotron tiers-r10-java-billing: "groupingBy", "counting" and
+     *  "toMap" without "Collectors.", answered for 40 turns with "declare it yourself"). */
+    static void library(List<Way> out, String f, CompilationUnitTree u, TreePath p, String was, boolean called) {
+        if (called && ownMethod(p, was) && !fresh.contains(f + " " + was)) return;
+        boolean own = called && ownMethod(p, was);
+        List<Bare> bare = new ArrayList<>();
+        TreePath s = p;
+        while (s.getParentPath() != null && !(s.getLeaf() instanceof StatementTree)) s = s.getParentPath();
+        Tree statement = s.getLeaf();
+        new TreePathScanner<Void, Void>() {
+            @Override public Void visitMethodInvocation(MethodInvocationTree m, Void v) {
+                if (m.getMethodSelect() instanceof IdentifierTree i && start(u, i) >= 0) {
+                    String n = i.getName().toString();
+                    TreePath q = new TreePath(getCurrentPath(), i);
+                    boolean imported = u.getImports().stream().anyMatch(k -> k.isStatic() && k.getQualifiedIdentifier().toString().endsWith("." + n));
+                    if (!n.equals("super") && !n.equals("this") && ((n.equals(was) && called) || (!imported && !ownMethod(q, n)))) bare.add(new Bare(q, n, start(u, i), end(u, i), m.getArguments().size()));
+                }
+                return super.visitMethodInvocation(m, v);
+            }
+        }.scan(u, null);
+        int a = start(u, p.getLeaf());
+        Bare mine = called ? bare.stream().filter(b -> b.from == a).findFirst().orElse(null) : new Bare(p, was, a, end(u, p.getLeaf()), -1);
+        if (mine == null) return;
+        Map<String, Integer> homes = new LinkedHashMap<>();
+        for (Element m : statics(was)) if ((m instanceof ExecutableElement) == called && takes(m, mine.count)) homes.putIfAbsent(home(m), nearHome(u, f, home(m)));
+        // Integer.max is there to be passed on; who calls max(a, b) means Math's.
+        if (homes.containsKey("java.lang.Math")) homes.keySet().removeIf(h -> h.matches("java\\.lang\\.(?:Integer|Long|Double|Float|Short|StrictMath)"));
+        List<String> order = new ArrayList<>(homes.keySet());
+        order.sort(Comparator.comparingInt((String h) -> homes.get(h)).thenComparingInt(h -> h.startsWith("java.") ? 0 : 1));
+        // A name very many classes have says nothing about which one is meant.
+        int near = order.isEmpty() ? 2 : homes.get(order.get(0));
+        if (order.stream().filter(h -> homes.get(h) == near).count() > 12) {
+            if (!own) out.add(new Way("many", 9, was + " " + String.join(" ", order.subList(0, 6)), List.of()));
+            return;
+        }
+        for (String h : order.subList(0, Math.min(order.size(), 12))) {
+            List<Bare> with = new ArrayList<>();
+            for (Bare b : bare) if (b == mine || (!b.name.equals(was) || b.count >= 0) && statics(b.name).stream().anyMatch(m -> m instanceof ExecutableElement && home(m).equals(h) && takes(m, b.count)) && (!own || b.name.equals(was) || !ownMethod(b.path, b.name))) with.add(b);
+            if (!called) with.add(mine);
+            List<Edit> edits = owned(f, u, h, with, List.of());
+            // The other bare names of the same statement, where one class alone has each.
+            if (edits != null) for (Bare b : bare) if (!with.contains(b) && b.from >= start(u, statement) && b.to <= end(u, statement)) {
+                List<String> one = statics(b.name).stream().filter(m -> m instanceof ExecutableElement && takes(m, b.count)).map(KronyxFix::home).distinct().toList();
+                if (one.size() == 1) { List<Edit> more = owned(f, u, one.get(0), List.of(b), edits); if (more != null) edits = more; }
+            }
+            if (edits != null) add(out, own ? "hides" : "library", own ? 0 : 1 + homes.get(h), h + " " + was, edits.toArray(new Edit[0]));
+        }
+    }
+    /** Whether the name at this place is found once the edits are made, whatever else is still wrong around it. */
+    static boolean found(Err e, List<Edit> edits) {
+        for (Err x : compile(with(edits))) if (x.file.equals(e.file) && (x.code.contains("cant.resolve") || x.code.contains("cant.apply")) && Math.abs(back(x, edits) - e.pos) < 1) return false;
+        return true;
     }
     /** A name nothing declares. */
     /** A method another class of the project has: called on that class. One that is not static becomes so, in the same fix; the
@@ -473,9 +731,12 @@ public class KronyxFix {
         if (!(x instanceof IdentifierTree id)) return;
         String was = id.getName().toString();
         int a = start(u, x), b = end(u, x);
+        // A constant: UTF_8, ROUND_UP, PI.
+        if (!called && was.matches("[A-Z][A-Z0-9_]+") && !(p.getParentPath().getLeaf() instanceof CaseTree)) library(out, f, u, p, was, false);
         if (called) {
             add(out, "new", 1, was, new Edit(f, a, a, "new "));
             elsewhere(out, f, p, was, ((MethodInvocationTree) p.getParentPath().getLeaf()).getArguments().size(), a);
+            library(out, f, u, p, was, true);
             for (TreePath q = p; q != null; q = q.getParentPath()) if (q.getLeaf() instanceof ClassTree && trees.getElement(q) instanceof TypeElement e) for (Element k : e.getEnclosedElements()) if (k.getKind() == ElementKind.METHOD && near(was, k.getSimpleName().toString())) add(out, "name", 2, k.getSimpleName().toString(), new Edit(f, a, b, k.getSimpleName().toString()));
             return;
         }
@@ -536,6 +797,16 @@ public class KronyxFix {
         }
         return true;
     }
+    /** Whether a type above the method's class is one javac did not find: what the method overrides cannot be told then. */
+    static boolean unknownAbove(TreePath p) {
+        TreePath c = up(p, ClassTree.class);
+        if (c == null) return false;
+        List<Tree> above = new ArrayList<>(((ClassTree) c.getLeaf()).getImplementsClause());
+        if (((ClassTree) c.getLeaf()).getExtendsClause() != null) above.add(((ClassTree) c.getLeaf()).getExtendsClause());
+        for (Tree t : above) { TypeMirror m = type(new TreePath(c, t)); if (m == null || m.getKind() == TypeKind.ERROR) return true; }
+        if (c.getParentPath() != null && c.getParentPath().getLeaf() instanceof NewClassTree n) { TypeMirror m = type(new TreePath(c.getParentPath(), n.getIdentifier())); return m == null || m.getKind() == TypeKind.ERROR; }
+        return false;
+    }
     static final List<String> MODS = List.of("public", "protected", "private", "static", "final", "abstract", "native", "default");
     /** A declaration with one word in front of it more or less. */
     static void words(List<Way> out, TreePath p, String... more) {
@@ -548,7 +819,7 @@ public class KronyxFix {
         String all = texts.get(f);
         int from = start(u, m), to = end(u, m);
         if (from >= 0 && to > from) {
-            for (AnnotationTree a : m.getAnnotations()) { int e = end(u, a); while (e < all.length() && Character.isWhitespace(all.charAt(e))) e++; if (of(f, u, a).equals("@Override")) add(out, "word-out", 3, "@Override", new Edit(f, start(u, a), e, "")); }
+            for (AnnotationTree a : m.getAnnotations()) { int e = end(u, a); while (e < all.length() && Character.isWhitespace(all.charAt(e))) e++; if (of(f, u, a).equals("@Override") && !unknownAbove(p)) add(out, "word-out", 3, "@Override", new Edit(f, start(u, a), e, "")); }
             Matcher w = Pattern.compile("(?<![\\w@])(\\w+)\\s+").matcher(all).region(from, Math.min(all.length(), to + 1));
             while (w.find()) if (MODS.contains(w.group(1))) {
                 add(out, "word-out", 2, w.group(1), new Edit(f, w.start(), w.end(), ""));
@@ -801,9 +1072,20 @@ public class KronyxFix {
             if (d != null && k != null && d.getLeaf() instanceof VariableTree v && v.getInitializer() instanceof LiteralTree) { String s = of(f, u, v); int a = start(u, k.getLeaf()); String indent = t.substring(t.lastIndexOf('\n', a) + 1, a); if (!s.contains("\n") && indent.isBlank()) add(out, "fix", 1, "", new Edit(f, a, a, s + "\n" + indent), new Edit(f, start(u, v), end(u, v), "")); }
         }
     }
+    /** A lambda or method reference where a plain value is needed: a library's method of that name that does take one, or what
+     *  a lambda without parameters gives, written as the value itself. */
+    static void piece(List<Way> out, String f, CompilationUnitTree u, TreePath p, int pos) {
+        TreePath l = up(p, LambdaExpressionTree.class, MemberReferenceTree.class);
+        if (l == null) return;
+        TreePath c = up(l, MethodInvocationTree.class);
+        if (c != null && ((MethodInvocationTree) c.getLeaf()).getMethodSelect() instanceof IdentifierTree i) library(out, f, u, new TreePath(c, i), i.getName().toString(), true);
+        if (l.getLeaf() instanceof LambdaExpressionTree x && x.getParameters().isEmpty() && x.getBodyKind() == LambdaExpressionTree.BodyKind.EXPRESSION) add(out, "value", 1, "", new Edit(f, start(u, x), end(u, x), of(f, u, x.getBody())));
+    }
     static List<Way> ways(Err e) {
         List<Way> out = new ArrayList<>();
         lines(out, e);
+        Matcher lone = Pattern.compile("symbol:\\s+(?:class|variable) ([A-Z]\\w*)|package ([A-Z]\\w*) does not exist").matcher(e.text);
+        if (!parseOnly && units.get(e.file) != null && lone.find()) bring(out, e.file, units.get(e.file), lone.group(1) == null ? lone.group(2) : lone.group(1));
         if (parseOnly) { syntax(out, e); return out; }
         CompilationUnitTree u = units.get(e.file);
         TreePath p = u == null ? null : node(u, e.pos);
@@ -818,8 +1100,11 @@ public class KronyxFix {
         Matcher m = Pattern.compile("(\\S.*) cannot be converted to (\\S.*?)\\s*$", Pattern.MULTILINE).matcher(e.text);
         if (c.contains("prob.found.req") || c.contains("incompatible") || c.contains("type.found.req")) {
             boolean says = m.find();
+            if (e.text.contains("is not a functional interface")) piece(out, e.file, u, p, e.pos);
             if (e.text.contains("inference variable") || e.text.matches("(?s).*<.*> cannot be converted to .*<.*>.*")) made(out, e.file, u, p);
+            wantFull = says ? m.group(2).trim() : null;
             convert(out, e.file, u, whole, says ? simple(m.group(1).replaceFirst("^.*: ", "")) : null, says ? simple(m.group(2)) : null);
+            wantFull = null;
             Tree q = whole.getParentPath() == null ? null : whole.getParentPath().getLeaf();
             if ((q instanceof MethodInvocationTree i && i.getArguments().contains(whole.getLeaf())) || (q instanceof NewClassTree n && n.getArguments().contains(whole.getLeaf()))) call(out, e.file, u, whole.getParentPath(), e.pos);
         }
@@ -851,7 +1136,8 @@ public class KronyxFix {
         files = JAVAC.getStandardFileManager(d -> { }, Locale.ENGLISH, StandardCharsets.UTF_8);
         options = List.of("-proc:none", "-nowarn", "-Xmaxerrs", "200", "-cp", a[1]);
         keep = new HashSet<>(List.of(a[3].split("\n")));
-        for (int i = 4; i < a.length; i++) texts.put(a[i], Files.readString(Path.of(a[2], a[i])).replace("\r\n", "\n"));
+        fresh = new HashSet<>(List.of(a[4].split("\n")));
+        for (int i = 5; i < a.length; i++) texts.put(a[i], Files.readString(Path.of(a[2], a[i])).replace("\r\n", "\n"));
         StringBuilder out = new StringBuilder();
         List<Err> first = load();
         Map<Err, Way> chosen = round(first, out, "");
@@ -889,10 +1175,27 @@ public class KronyxFix {
             tree.analyze();
             trees = Trees.instance(tree);
             at = trees.getSourcePositions();
+            statics = null; classes = null;
         }
         return base;
     }
     static Map<Err, Way> round(List<Err> base, StringBuilder out, String after) { return round(base, base, out, after); }
+    static void tell(StringBuilder out, Err e, Way w, int n, int of, String after) {
+        Err told = says.getOrDefault(e.file + e.line + e.code, e);
+        out.append(String.join("\t", b64(told.file), "" + told.line, b64(told.text), w.kind, "" + w.cost, "" + n, "" + of, b64(w.what), b64(after)));
+        Map<String, String> now = with(w.edits);
+        for (Edit d : w.edits) {
+            String t = texts.get(d.file), s = now.get(d.file);
+            int line = (int) t.substring(0, d.from).chars().filter(c -> c == '\n').count();
+            // Lines the other edits put in above this one.
+            int down = w.edits.stream().filter(k -> k != d && k.file.equals(d.file) && k.from < d.from).mapToInt(k -> (int) (k.text.chars().filter(c -> c == '\n').count() - t.substring(k.from, k.to).chars().filter(c -> c == '\n').count())).sum();
+            String was = t.split("\n", -1)[line];
+            int col = d.from - (t.substring(0, d.from).lastIndexOf('\n') + 1);
+            String then = w.edits.size() == 1 && t.substring(d.from, d.to).indexOf('\n') < 0 && d.text.indexOf('\n') < 0 ? s.split("\n", -1)[line + down] : w.edits.stream().filter(k -> k.file.equals(d.file) && !k.text.contains("\n") && k.from >= d.from - col && k.from <= d.from - col + was.length()).count() > 1 ? s.split("\n", -1)[line + down] : d.text.contains("\n") ? d.text : was.substring(0, col) + d.text + was.substring(Math.min(was.length(), col + d.to - d.from));
+            out.append("\t").append(b64(d.file)).append("\t").append(line + 1).append("\t").append(b64(was.trim())).append("\t").append(b64(then.trim())).append("\t").append(d.from == d.to && d.text.contains("\n") ? "before" : "line");
+        }
+        out.append("\n");
+    }
     /** The fixes of each error in ask; what is chosen covers every error a fix takes away on its own. */
     static Map<Err, Way> round(List<Err> ask, List<Err> base, StringBuilder out, String after) {
         Map<Err, Way> chosen = new LinkedHashMap<>();
@@ -911,7 +1214,7 @@ public class KronyxFix {
             for (Way w : all) {
                 if (System.currentTimeMillis() > deadline) return chosen;
                 if (w.cost > best + 1 || kept >= 4) break;
-                if (!seen.add(w.edits)) continue;
+                if (w.edits.isEmpty() || !seen.add(w.edits)) continue;
                 int n = tested.computeIfAbsent(w.edits + (parseOnly ? "" : e.key()), k -> cleared(e, base, w.edits));
                 if (n <= 0) continue;
                 best = Math.min(best, w.cost);
@@ -919,18 +1222,15 @@ public class KronyxFix {
                 if (n > 1) good.add(w);
                 Way prior = chosen.get(e);
                 if (prior == null || n > tested.getOrDefault(prior.edits + (parseOnly ? "" : e.key()), 0)) chosen.put(e, w);
-                Err told = says.getOrDefault(e.file + e.line + e.code, e);
-                out.append(String.join("\t", b64(told.file), "" + told.line, b64(told.text), w.kind, "" + w.cost, "" + n, "" + base.size(), b64(w.what), b64(after)));
-                Map<String, String> now = with(w.edits);
-                for (Edit d : w.edits) {
-                    String t = texts.get(d.file), s = now.get(d.file);
-                    int line = (int) t.substring(0, d.from).chars().filter(c -> c == '\n').count();
-                    String was = t.split("\n", -1)[line];
-                    int col = d.from - (t.substring(0, d.from).lastIndexOf('\n') + 1);
-                    String then = w.edits.size() == 1 && t.substring(d.from, d.to).indexOf('\n') < 0 && d.text.indexOf('\n') < 0 ? s.split("\n", -1)[line] : w.edits.stream().filter(k -> k.file.equals(d.file) && !k.text.contains("\n") && k.from >= d.from - col && k.from <= d.from - col + was.length()).count() > 1 ? s.split("\n", -1)[line] : d.text.contains("\n") ? d.text : was.substring(0, col) + d.text + was.substring(Math.min(was.length(), col + d.to - d.from));
-                    out.append("\t").append(b64(d.file)).append("\t").append(line + 1).append("\t").append(b64(was.trim())).append("\t").append(b64(then.trim())).append("\t").append(d.from == d.to && d.text.contains("\n") ? "before" : "line");
-                }
-                out.append("\n");
+                tell(out, e, w, n, base.size(), after);
+            }
+            // The name is found with its class in front, and something else is wrong beside it: the name is still to be put right.
+            if (kept == 0 && !parseOnly) {
+                List<Way> known = all.stream().filter(w -> w.kind.equals("library")).toList();
+                for (Way w : all) if (w.kind.equals("many")) { tell(out, e, w, 0, base.size(), after); break; }
+                int near = known.stream().mapToInt(Way::cost).min().orElse(0);
+                known = known.stream().filter(w -> w.cost == near && found(e, w.edits)).toList();
+                if (known.size() == 1) tell(out, e, new Way("belongs", near, known.get(0).what, known.get(0).edits), 0, base.size(), after);
             }
         }
         return chosen;
@@ -954,30 +1254,17 @@ export interface TriedFix {
 	edits: Array<{ path: string; line: number; was: string; now: string; before: boolean }>;
 }
 
-let compiled: Promise<string | undefined> | undefined;
-const classes = (): Promise<string | undefined> => (compiled ??= (async () => {
-	const dir = path.join(tmpdir(), `kronyx-java-fix-${createHash("sha256").update(SOURCE).digest("hex").slice(0, 12)}`);
-	if (existsSync(path.join(dir, "KronyxFix.class"))) return dir;
-	try {
-		mkdirSync(dir, { recursive: true });
-		const file = path.join(dir, "KronyxFix.java");
-		writeFileSync(file, SOURCE);
-		await promisify(execFile)("javac", ["-nowarn", "-d", dir, file], { timeout: 30_000 });
-		return dir;
-	} catch {
-		return undefined;
-	}
-})());
+const classes = helperClasses("fix", { "KronyxFix.java": SOURCE }, ["KronyxFix.class"]);
 
 const SECONDS = 20;
 
 /** The fixes that compile, for each error of the sources as they are now. */
-export async function tryFixes(root: string, sources: readonly string[], classpath: string, keep: readonly string[] = []): Promise<TriedFix[]> {
+export async function tryFixes(root: string, sources: readonly string[], classpath: string, keep: readonly string[] = [], fresh: readonly string[] = []): Promise<TriedFix[]> {
 	const dir = await classes();
 	const files = [...new Set(sources)].filter((f) => f.endsWith(".java") && !path.isAbsolute(f) && existsSync(path.join(root, f))).slice(0, 200);
 	if (!dir || !files.length) return [];
 	try {
-		const { stdout } = await promisify(execFile)("java", ["-cp", dir, "KronyxFix", String(SECONDS), classpath || ".", root, [...new Set(keep)].join("\n") || "-", ...files], { cwd: root, encoding: "utf8", timeout: (SECONDS + 8) * 1000, maxBuffer: 8 * 1024 * 1024 });
+		const { stdout } = await promisify(execFile)("java", ["-cp", dir, "KronyxFix", String(SECONDS), classpath || ".", root, [...new Set(keep)].join("\n") || "-", fresh.join("\n") || "-", ...files], { cwd: root, encoding: "utf8", timeout: (SECONDS + 8) * 1000, maxBuffer: 8 * 1024 * 1024 });
 		const un = (s: string | undefined) => Buffer.from(s ?? "", "base64").toString("utf8");
 		return stdout.split("\n").filter(Boolean).map((row) => {
 			const c = row.split("\t");
@@ -991,16 +1278,28 @@ export async function tryFixes(root: string, sources: readonly string[], classpa
 }
 
 /** Edits that leave what the program does alone: the harness may make them. */
-const SAFE = new Set(["syntax", "literal", "declare", "returns", "new", "mend"]);
+const SAFE = new Set(["syntax", "literal", "declare", "returns", "new", "mend", "wider", "library", "belongs"]);
+
+/** Taking `final` off a private field: only the class itself can tell, so what the program does stays as it is. */
+const unlocked = (f: TriedFix): boolean => {
+	const e = f.edits[0];
+	return f.kind === "word-out" && f.edits.length === 1 && !!e && !e.before && /^private\s(?!.*\bstatic\b)/.test(e.was.trim()) && e.was.trim().replace(/\bfinal\s+/, "") === e.now.trim() && e.was.trim() !== e.now.trim();
+};
 
 const place = (f: TriedFix, e: TriedFix["edits"][number]) => `${e.path === f.path ? "line" : `${e.path.split("/").pop()} line`} ${e.line}`;
 const spell = (f: TriedFix): string => f.edits.map((e) => (!e.now ? `delete ${place(f, e)} (\`${e.was}\`)${f.kind === "mend" && f.edits.length === 1 && e.path === f.path ? `: delete that line with replace_lines (start_line ${e.line}, end_line ${e.line}, new_text "")` : ""}` : e.before ? `put \`${e.now.split("\n")[0]}\` above ${place(f, e)}` : `change ${place(f, e)} to \`${e.now}\``)).join(" and ");
 const about = (f: TriedFix): string => {
 	switch (f.kind) {
-		case "extra": return `The call has one argument too many: \`${f.what}\`. `;
+		case "extra": return `The call has one argument too many: \`${f.what}\`. What it was to do there is then not done: leave it out only when nothing needs it. `;
+		case "gives": return `\`${f.what}\` gives one ready made. ${f.edits.length > 1 ? "In one edit: " : ""}`;
+		case "wider": { const [wide, narrow] = f.what.split(/ (?=[^ ]+$)/); return `What comes back is a \`${wide}\`, the more general type: every \`${narrow}\` is one, but not the other way round. Declare it as \`${wide}\`${f.edits.length > 1 ? ` everywhere it goes, in one edit: ` : ". "}`; }
 		case "static": return `\`${f.what}\` uses nothing of an object, so it can be static, and its class calls it by name. Make both changes in one edit: `;
 		case "object": return `It is a method of an object, called on one: `;
 		case "elsewhere": return `Another class has it. `;
+		case "library": case "belongs": { const [home, name] = f.what.split(" "); return `\`${name}\` is a static member of \`${home}\`, and its bare name finds nothing here. `; }
+		case "hides": { const [home, name] = f.what.split(" "); return `The file's own \`${name}\`, written in this run, does not fit this call; \`${home}.${name}\` does. If that is the one meant, call it and delete the file's own: `; }
+		case "bring": return `\`${f.what.split(".").pop()}\` is not imported here. `;
+		case "value": return `A \`() -> …\` is a piece of code to run later, and a plain value is needed here: `;
 		case "missing": return `The call leaves out an argument: \`${f.what}\`. `;
 		case "order": return `Two arguments are the wrong way round: \`${f.what.replace(" and ", "` and `")}\`. `;
 		case "field": return `\`${f.what.split(" ").pop()}\` is declared inside another method, so this one cannot see it, and a number passed in would only be a copy. One field both use: `;
@@ -1010,7 +1309,7 @@ const about = (f: TriedFix): string => {
 		case "variable": return `\`${f.what.split(" ")[0]}\` already holds a \`${f.what.split(" ").slice(1).join(" ")}\` here: `;
 		case "import": return `The import brings in another \`${f.what}\` than the project's own, which stands in the same package and needs no import: `;
 		case "copy": return `The code inside the lambda or inner class may only read a variable that never changes after it is set. A copy made just before it holds the value of that moment: `;
-		default: return "";
+		default: return unlocked(f) ? "The field gets a new value here, so it cannot be `final`; without the word the program does the same. " : "";
 	}
 };
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -1045,11 +1344,13 @@ function sayWays(ways: readonly TriedFix[]): string {
 	const gone = (n: number) => (n > 1 ? `this error and ${n - 1} other${n > 2 ? "s" : ""} go away` : "this error goes away");
 	if (take.length === 1) {
 		const f = take[0]!;
+		if (f.kind === "bring") return `\`${f.what.split(".").pop()}\` is \`${f.what}\`, which this file does not import: add \`import ${f.what};\` with the other imports. The harness compiled it this way: ${gone(f.clears)}.`;
+		if (f.kind === "many") { const [name, ...homes] = f.what.split(" "); return `\`${name}\` is a static member of many library classes (${homes.map((h) => `\`${h}\``).join(", ")}, …), and its bare name finds none of them. Put the class that is meant in front, \`Class.${name}(…)\`, and import it when it is not in \`java.lang\`.`; }
 		const e = f.edits[0]!;
-		const said = f.edits.every((x) => x.line === e.line && x.now === e.now) && !e.before && e.now && e.path === f.path && SAFE.has(f.kind) && !f.after ? `Line ${e.line} becomes \`${e.now}\`` : capital(spell(f));
-		return `${about(f)}${about(f).endsWith(": ") ? spell(f) : said}. The harness compiled it this way: ${gone(f.clears)}.`;
+		const said = f.edits.every((x) => x.line === e.line && x.now === e.now) && !e.before && e.now && e.path === f.path && (SAFE.has(f.kind) || unlocked(f)) && !f.after ? `Line ${e.line} becomes \`${e.now}\`` : capital(spell(f));
+		return `${about(f)}${about(f).endsWith(": ") ? spell(f) : said}. ${f.clears ? `The harness compiled it this way: ${gone(f.clears)}.` : "The name is found that way; what else is wrong beside it shows in the next build."}`;
 	}
-	return `Each of these compiles (${gone(most)}); take the one that does what is asked: ${take.map((f, i) => `${i + 1}) ${about(f).replace(/\. $/, ", ").replace(/^The/, "the").replace(/^Two/, "two")}${spell(f)}`).join("; ")}.`;
+	return `Each of these takes the error away (${gone(most)}); take the one that does what is asked: ${take.map((f, i) => `${i + 1}) ${about(f).replace(/\. $/, ", ").replace(/^The/, "the").replace(/^Two/, "two")}${spell(f)}`).join("; ")}.`;
 }
 
 const firstLine = (s: string) => s.split("\n")[0]!.trim();
@@ -1068,7 +1369,7 @@ export function withTried(hints: readonly BuildHint[], tried: readonly TriedFix[
 		const many = Math.max(...ways.map((w) => w.clears)) > 1;
 		const spelled = same && /becomes `|[Rr]eplace the line with|add `import|change line \d+ to `|Delete line|delete (?:that )?line/.test(same.fix);
 		// Taking a word out or putting one in: why comes from the rule, which javac's message alone does not say.
-		const why = same && !spelled && /^word/.test(f.kind) && !/^javac stopped/.test(same.fix) && !same.fix.includes(fix) ? `${same.fix} ` : "";
+		const why = same && !spelled && !ways.some(unlocked) && /^word/.test(f.kind) && !/^javac stopped/.test(same.fix) && !same.fix.includes(fix) ? `${same.fix} ` : "";
 		if (same && why) { same.fix = `${why}${fix}`; Object.assign(same, partsOf(ways)); delete same.general; continue; }
 		if (same) { if (!spelled || (many && ways.some((w) => w.kind === "declare" || w.kind === "returns"))) { same.fix = fix; Object.assign(same, partsOf(ways)); delete same.general; } continue; }
 		// The same edit cures another error: it is named there.

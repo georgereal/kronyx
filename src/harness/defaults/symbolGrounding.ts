@@ -32,6 +32,7 @@ import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/ver
 import { classifyCallShape } from "../core/projections";
 import { LANGUAGE_INTEL_TOOLS } from "../tools/readOnly";
 import { classifyCompileErrors, workspaceDeclarations } from "../tools/compileErrorKind";
+import { languageOf } from "../../languages";
 
 /** Language-intelligence tools whose successful output confirms symbol names
  *  (LANGUAGE_INTEL_TOOLS minus get_call_hierarchy, whose output names callers,
@@ -326,7 +327,7 @@ export function symbolGroundingRules(opts: { workspaceRoot?: string } = {}): Arr
 					groundingNoteEmitted = true;
 					return {
 						kind: "note",
-						text: `Verification failed with unresolved-symbol/API errors.${aim} Before editing, confirm the real API — ${lookupHint(available)} — instead of guessing another shape. First errors: ${spec.slice(0, 400)}`,
+						text: `Verification failed with unresolved-symbol/API errors.${aim}${lookupHint(available) ? ` Before editing, confirm the real API — ${lookupHint(available)} — instead of guessing another shape.` : ""} First errors: ${spec.slice(0, 400)}`,
 					};
 				}
 			}
@@ -342,6 +343,10 @@ export function symbolGroundingRules(opts: { workspaceRoot?: string } = {}): Arr
 			if (classifyCallShape(call.name, call.input) !== "write") return { kind: "allow" };
 			const content = collectWriteContent(call.input);
 			if (!content) return { kind: "allow" };
+			// Only where a build names unknown symbols and there is a tool to look them up with: Python code was told to expect
+			// `cannot find symbol` and to "confirm with , or".
+			const target = (call.input as { path?: unknown } | undefined)?.path;
+			if (!lookupHint(available) || (typeof target === "string" && !languageOf(target)?.types)) return { kind: "allow" };
 			// Types the workspace declares are the project's own code, not an API to confirm (solar adv-v11:
 			// the model's own Repo and CsvReader were flagged as unconfirmed on every write).
 			const own = workspaceDeclarations(opts.workspaceRoot, { fresh: true }).types;

@@ -1,4 +1,4 @@
-export type MatchStrategy = "exact" | "trimmed-lines" | "collapsed-whitespace" | "ignore-blank-lines" | "escaped-backslashes" | "unescaped-backslashes";
+export type MatchStrategy = "exact" | "trimmed-lines" | "collapsed-whitespace" | "ignore-blank-lines" | "escaped-backslashes" | "unescaped-backslashes" | "broken-literals";
 
 export interface TextMatch {
 	start: number;
@@ -31,6 +31,53 @@ const LINE_STRATEGIES: [MatchStrategy, LineNormalizer][] = [
 /** One escape level down: each doubled backslash becomes one. */
 export function unescapeBackslashes(text: string): string {
 	return text.replace(/\\\\/g, "\\");
+}
+
+/** A text in quotes that runs over a line end, put back on one line with `\n`: no plain string of Java, JavaScript or Python
+ *  may hold one, so the line end was an escape that lost its backslash. Template strings and triple quotes may, and are left;
+ *  so is a quote that the next line does not close. */
+export function rejoinLiterals(text: string): string {
+	if (!text.includes("\n") || !/['"]/.test(text)) return text;
+	const lines = text.split("\n");
+	const out: string[] = [];
+	let over: string | undefined;
+	/** The quote still open at the end of the line, or what runs on over lines (a comment, a template, a triple quote). */
+	const scan = (l: string, from: string | undefined): { open?: string; over?: string } => {
+		let q = from;
+		for (let i = 0; i < l.length; i++) {
+			if (q) {
+				if (q !== "*/" && l[i] === "\\") { i++; continue; }
+				if (l.startsWith(q, i)) { i += q.length - 1; q = undefined; }
+				continue;
+			}
+			const c = l[i]!;
+			if (l.startsWith("//", i) || (c === "#" && /^(?:\s|[!:#])/.test(l.slice(i + 1)) && /^$|\s$/.test(l.slice(0, i)))) return {};
+			if (l.startsWith("/*", i)) { q = "*/"; i++; continue; }
+			// A pattern between slashes: its quotes open nothing.
+			const pattern = c === "/" && /(?:^|[(,=:[!&|?{};>]|\breturn)\s*$/.test(l.slice(0, i)) ? /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\//.exec(l.slice(i)) : undefined;
+			if (pattern) { i += pattern[0].length - 1; continue; }
+			if (l.startsWith('"""', i) || l.startsWith("'''", i)) { q = l.slice(i, i + 3); i += 2; continue; }
+			// An apostrophe inside a word (`don't`) opens nothing; a prefix (`f'…'`) does.
+			if (c === "`" || c === '"' || (c === "'" && !/\w$/.test(l.slice(0, i).replace(/(?<!\w)[fFrRbBuU]{1,2}$/, "")))) q = c;
+		}
+		return q === "'" || q === '"' ? { open: q } : { over: q };
+	};
+	for (let i = 0; i < lines.length; i++) {
+		let l = lines[i]!;
+		let s = scan(l, over);
+		// A line that ends in a backslash goes on by itself.
+		while (s.open && i + 1 < lines.length && !/\\$/.test(l)) {
+			const joined = `${l}\\n${lines[i + 1]!}`;
+			const t = scan(joined, over);
+			if (t.open === s.open && !lines[i + 1]!.includes(s.open)) break;
+			l = joined;
+			s = t;
+			i++;
+		}
+		out.push(l);
+		over = s.over;
+	}
+	return out.join("\n");
 }
 
 /**
@@ -71,6 +118,14 @@ export function findMatches(content: string, needle: string): TextMatch[] {
 			const unescaped = findExact(content, halved);
 			if (unescaped.length === 1) return unescaped.map((m) => ({ ...m, strategy: "unescaped-backslashes" as const }));
 		}
+	}
+
+	// `'\n'` sent with one backslash too few arrives as a line end between the quotes (nemotron tiers-r9-java-billing run 2:
+	// one edit sent five times, and the run stopped on it).
+	const rejoined = rejoinLiterals(needle);
+	if (rejoined !== needle) {
+		const whole = findMatches(content, rejoined);
+		if (whole.length > 0) return whole.map((m) => ({ ...m, strategy: "broken-literals" as const }));
 	}
 
 	const needleLines = trimBlankEdges(needle.split("\n"));
@@ -565,6 +620,7 @@ export function missingReplacement(label: string, edit: Record<string, unknown>,
 export function replacementFor(match: TextMatch, matchedText: string, oldText: string, newText: string): string {
 	if (match.strategy === "exact") return newText;
 	if (match.strategy === "unescaped-backslashes") return unescapeBackslashes(newText);
+	if (match.strategy === "broken-literals") return adaptIndentation(matchedText, rejoinLiterals(oldText), rejoinLiterals(newText));
 	// Only when new_text carries the same slip: one with a `\\\\` in it is already written at the file's level
 	// (recorded both ways: 3 calls one level short in new_text too, 1 with new_text right).
 	if (match.strategy === "escaped-backslashes") return newText.includes("\\\\") ? newText : newText.replace(/\\/g, "\\\\");
@@ -593,7 +649,7 @@ export function cutAtQuote(content: string, match: TextMatch, oldText: string, n
 export function cutAtQuoteMessage(label: string, cut: { refuse: boolean; line: number; rest: string }, lineText: string): string {
 	const why = `old_text stops partway through line ${cut.line}, right before a \`"\` (the line goes on with ${JSON.stringify(cut.rest.slice(0, 60))}): a quote inside old_text written without its backslash ends the string there.`;
 	return cut.refuse
-		? `${label}: ${why} Applying it would leave that rest of the line after your new text, so nothing was changed. Line ${cut.line} is: ${lineText.trim()}\nWrite each \`"\` inside old_text and new_text as \`\\"\` and include the whole line, or replace line ${cut.line} by number with replace_lines.`
+		? `${label}: ${why} Neither replacing the whole line with your new_text nor keeping that rest of it gives code that adds up: part of the text did not arrive, so there is nothing whole to write. Line ${cut.line} is: ${lineText.trim()}\nWrite each \`"\` inside old_text and new_text as \`\\"\` and include the whole line, or replace line ${cut.line} by number with replace_lines.`
 		: `${label} ended partway through line ${cut.line}, right before a \`"\`; line ${cut.line} now reads: ${lineText.trim()} — if old_text was cut short there, write the \`"\` inside it as \`\\"\`.`;
 }
 
@@ -608,6 +664,25 @@ export function checkCutAtQuote(text: string, matches: readonly TextMatch[], old
 	const shift = nl(newText) - nl(text.slice(matches[0]!.start, matches[0]!.end));
 	return (after) => ` ${cutAtQuoteMessage(label, cut, lineOf(after, cut.line + shift))}`;
 }
+
+/** The two ways to write an edit whose old_text stopped at a quote inside a line: new_text in place of the whole line, or
+ *  with the rest of the line kept after it. The caller takes the first one that adds up. Undefined when nothing was cut. */
+export function cutChoices(content: string, match: TextMatch, oldText: string, newText: string): Array<{ end: number; text: string; note: string }> | undefined {
+	const cut = cutAtQuote(content, match, oldText, newText);
+	if (!cut?.refuse) return undefined;
+	const put = (end: number) => content.slice(0, match.start) + newText + content.slice(end);
+	const whole = match.end + cut.rest.length;
+	return [
+		{ end: whole, text: put(whole), note: ` old_text stopped at a quote inside line ${cut.line}, so the whole line was replaced with your new_text.` },
+		{ end: match.end, text: put(match.end), note: ` old_text stopped at a quote inside line ${cut.line}; the rest of that line, \`${cut.rest.trim().slice(0, 80)}\`, was kept after your new_text.` },
+	];
+}
+
+/** Whether brackets and strings add up as well as they did: what decides where a language has no parser here. */
+export const addsUp = (before: string, after: string): boolean => {
+	const [a, b] = [bracketBalance(before), bracketBalance(after)];
+	return a.paren === b.paren && a.square === b.square && a.brace === b.brace && a.openStrings === b.openStrings;
+};
 
 /** The whole-line edit behind an old_text cut at a quote: new_text starts with what old_text has and goes on to a complete
  *  line, so it is that line's new text (nemotron adv-focus-r3 T22, T24: `System.out.println(r.githuburl() + ` for line 99,
@@ -671,12 +746,12 @@ export function bracketBalance(text: string): { paren: number; square: number; b
 	return { paren, square, brace, openStrings };
 }
 
-/** The file as a refusal's suggested fix would leave it, so the caller can have the language's parser read it before the fix
- *  is offered. With `skip` the refusal is worded without one. */
-export interface FixTrial { text?: string; skip?: boolean; /** The fix has one possible place, so the tool makes it itself: what to tell the model. */ done?: string }
+/** The fix a check found for an edit whose brackets do not add up: the file with it, what to tell the model once it is made,
+ *  and the lines it was put on when they are not the ones sent. The caller makes it when the language's parser accepts it. */
+export interface FixTrial { text?: string; done?: string; range?: { s: number; e: number } }
 
 /**
- * Refusal text when a call's edits leave a source file's brackets or string literals unbalanced that were balanced
+ * What is wrong when a call's edits leave a source file's brackets or string literals unbalanced that were balanced
  * before: the shape of an old_text or new_text cut off where a `"` should have come (strict decoding ends the JSON
  * string there). nemotron adv-v10-plan-r18 T5: new_text `if (top != null && !top.equals(` replaced two whole lines, and
  * the harness applied it. Judged on the whole file, so an edit that opens a block and another that closes it, in the
@@ -702,7 +777,8 @@ export function bracketDamage(file: string, before: string, after: string, edits
 	// closed" named neither, and the model never re-sent the method). Named with the block it leaves open and, when one
 	// `}` added or removed balances the file, the new_text as it should be.
 	const own = a.paren === 0 && a.square === 0 && a.openStrings === 0 && a.brace !== 0 ? braceFix(before, after, edits, a.brace, trial) : undefined;
-	if (own) return `These edits would leave ${file} with ${wrong.join(", ")} (it was balanced before), so nothing was changed. ${own}`;
+	const now = `The file now has ${wrong.join(", ")}.`;
+	if (own) return `${now} ${own}`;
 	const cut = edits.find((e) => /[(,=+]$/.test(e.newText.trimEnd()) && bracketBalance(e.newText).paren > 0) ?? edits.find((e) => bracketBalance(e.newText).openStrings > 0);
 	const lastLine = (t: string) => { const l = t.trimEnd().split("\n").pop()!.trim(); return JSON.stringify(l.length <= 160 ? l : `…${l.slice(-120)}`); };
 	const count = (t: string, ch: string) => [...t.replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, "")].filter((c) => c === ch).length;
@@ -712,7 +788,7 @@ export function bracketDamage(file: string, before: string, after: string, edits
 		: uneven
 			? ` ${uneven.label}'s new_text ${lastLine(uneven.newText)} has ${count(uneven.newText, "(")} \`(\` and ${count(uneven.newText, ")")} \`)\`${count(uneven.newText, "[") !== count(uneven.newText, "]") ? `, ${count(uneven.newText, "[")} \`[\` and ${count(uneven.newText, "]")} \`]\`` : ""}: count them and close each one.`
 			: "";
-	return `These edits would leave ${file} with ${wrong.join(", ")} (it was balanced before), so nothing was changed.${where} Re-send the edit with whole lines, or replace the lines by number with replace_lines.`;
+	return `${now}${where}`;
 }
 
 /** One edit's `{` count against its own old_text's, and the fix when one `}` added (or a lone `}` line removed) gives
@@ -733,7 +809,6 @@ function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: s
 	if (guilty.length !== 1) return undefined;
 	const e = guilty[0]!;
 	const balanced = (nt: string, done?: string) => {
-		if (trial?.skip) return false;
 		const at = after.indexOf(e.newText);
 		if (at < 0 || after.indexOf(e.newText, at + 1) >= 0) return false;
 		const text = after.slice(0, at) + nt + after.slice(at + e.newText.length);
@@ -742,7 +817,6 @@ function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: s
 		if (adds && trial) { trial.text = text; if (done) trial.done = done; }
 		return adds;
 	};
-	const show = (nt: string) => (nt.length <= 1500 ? `\n${nt}` : "");
 	if (excess > 0) {
 		// The line the edit began at, once more at its end: a type is declared once, so the second one is the copy
 		// (nemotron adv-focus-r43 T17: a class put back rightly, and refused for `public class … {` written after it again).
@@ -759,32 +833,22 @@ function braceFix(before: string, after: string, edits: ReadonlyArray<{ label: s
 		const at = after.indexOf(e.newText);
 		const lead = at >= 0 ? /[ \t]*$/.exec(after.slice(after.lastIndexOf("\n", at - 1) + 1, at))![0].length : 0;
 		const fixed = open !== undefined ? closeBlockAt(e.newText, open, lead) : undefined;
-		// A method holds no other method, so an unclosed one with a body ends before the next declaration. Any other
-		// block could end after any of its lines, and so could one inside a method old_text already had (l1-se-qwen-or-r7: a
-		// `try` put around old lines; a `}` right after it parses and is wrong). A method that is only its header is not written yet.
-		const certain = !!method && !/^(?:if|for|while|switch|catch|synchronized)$/.test(method) && newMethod(e) && !!fixed && e.newText.split("\n").slice(open! + 1).some((l) => l.trim());
-		const shown = fixed && balanced(fixed, certain ? `${e.label}'s new_text left its new \`${method}\` method without the closing \`}\`: the harness added it.` : undefined) ? ` With that \`}\` added, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : ` Add one \`}\` where ${method ? `\`${method}\`` : "that block"} ends.`;
-		return `${e.label}'s new_text opens one \`{\` more than its old_text: ${block} is never closed.${shown}`;
+		// A method holds no other method, so an unclosed one with a body ends before the next declaration. Any other block
+		// ends by its indentation, and the model is told where that is. A block with nothing indented under it has no such
+		// place (l1-se-qwen-or-r7: a `try` put around old lines; a `}` right after it parses and is wrong).
+		const body = fixed ? fixed.split("\n").findIndex((l, i) => l !== e.newText.split("\n")[i]) : -1;
+		const inBlock = body > open! + 1;
+		const above = inBlock ? fixed!.split("\n").slice(open! + 1, body).filter((l) => l.trim()).at(-1)?.trim()
+			// A new method written on one line, its body behind the brace.
+			: fixed && head && newMethod(e) && METHOD.exec(head) && head.slice(METHOD.exec(head)!.index + METHOD.exec(head)![0].length).trim() ? head : undefined;
+		if (above) balanced(fixed!, `${e.label}'s new_text left ${block} without its closing \`}\`: the harness added it after \`${above.length > 100 ? `${above.slice(0, 99)}…` : above}\`.${newMethod(e) ? "" : " If the block ends elsewhere, move it."}`);
+		return `${e.label}'s new_text opens one \`{\` more than its old_text: ${block} is never closed. Add one \`}\` where ${method ? `\`${method}\`` : "that block"} ends.`;
 	}
 	const lines = e.newText.split("\n");
 	const lone = lines.map((l, i) => (l.trim() === "}" ? i : -1)).filter((i) => i >= 0);
 	const fixed = lone.length ? [...lines.slice(0, lone.at(-1)!), ...lines.slice(lone.at(-1)! + 1)].join("\n") : undefined;
-	// The extra one is certain when new_text adds up until its very last line, a lone `}` that closes a block old_text did not.
-	const last = lines.map((l) => !!l.trim()).lastIndexOf(true);
-	const floor = lowestDepth(e.oldText!);
-	const certain = lone.at(-1) === last && lowestDepth(lines.slice(0, last).join("\n")) >= floor && lowestDepth(e.newText) < floor;
-	const shown = fixed && balanced(fixed, certain ? `${e.label}'s new_text ended with one \`}\` too many, which would have closed the block around it: the harness left it out.` : undefined) ? ` Without its line \`}\`, ${e.label}'s new_text is:${show(fixed)}\n${edits.length > 1 ? `Nothing in this call was applied: send all ${edits.length} edits again, with ${e.label}'s new_text exactly as above; change nothing else.` : `Re-send ${e.label} with exactly that new_text; change nothing else.`}` : " Remove the `}` that closes a block the file already closes.";
-	return `${e.label}'s new_text closes one \`}\` more than its old_text: the file already closes that block.${shown}`;
-}
-
-/** How far below its start a text's braces go: -2 when it closes two blocks it did not open. */
-function lowestDepth(text: string): number {
-	let depth = 0, low = 0;
-	for (const c of blankForCount(text)) {
-		if (c === "{") depth++;
-		else if (c === "}") low = Math.min(low, --depth);
-	}
-	return low;
+	if (fixed) balanced(fixed, `${e.label}'s new_text had one \`}\` too many, which would have closed the block around it: the harness left ${lone.at(-1) === lines.map((l) => !!l.trim()).lastIndexOf(true) ? "its last one" : `the one on its line ${lone.at(-1)! + 1}`} out.`);
+	return `${e.label}'s new_text closes one \`}\` more than its old_text: the file already closes that block. Remove one \`}\`.`;
 }
 
 /** Index (in new_text's lines) of the outermost `{` new_text leaves open beyond what old_text left open. */
@@ -852,8 +916,8 @@ export function lineRangeDamage(file: string, before: string, after: string, old
 	for (const [k, open, close] of kinds) {
 		const d = has[k] - had[k];
 		if (!d) continue;
-		const say = (n: number) => n < 0 ? `close ${-n} \`${open}\` opened above them` : n > 0 ? `leave ${n} \`${open}\` open` : `open and close the same number of \`${open}\``;
-		diffs.push(`${range} ${say(had[k])}; your new_text would ${say(has[k]).replace("above them", "above it")}, so ${Math.abs(d)} \`${d > 0 ? close : open}\` would be ${d > 0 ? "missing" : "extra"}`);
+		const say = (n: number, one: boolean) => { const v = one ? "s" : ""; return n < 0 ? `close${v} ${-n} \`${open}\` opened above ${one ? "it" : "them"}` : n > 0 ? `leave${v} ${n} \`${open}\` open` : `open${v} and close${v} the same number of \`${open}\``; };
+		diffs.push(`${range} ${say(had[k], start === end)}; your new_text ${say(has[k], true)}, so ${Math.abs(d)} \`${d > 0 ? close : open}\` ${Math.abs(d) === 1 ? "is" : "are"} ${d > 0 ? "missing" : "extra"}`);
 	}
 	if (has.openStrings !== had.openStrings) diffs.push("your new_text leaves a string literal unclosed");
 	const what = diffs.length ? diffs.join("; ") : `${range} and your new_text open and close different brackets`;
@@ -863,24 +927,28 @@ export function lineRangeDamage(file: string, before: string, after: string, old
 	// (nemotron adv-v10-plan-r31 T32–T34: 95-103 was answered with 97-103, which balanced by keeping `if (duplicateCount
 	// > 0) {` and dropping its body; 95-109 was the range). No anchored range: no suggestion, only the lines.
 	const lines = before.split("\n");
-	const fit = trial?.skip ? undefined : rangeFor(lines, newText, start, end);
-	if (fit && trial) trial.text = [...lines.slice(0, fit.s - 1), ...newText.split("\n"), ...lines.slice(fit.e)].join("\n");
-	let narrower = "";
-	if (fit) {
+	const fit = rangeFor(lines, newText, start, end);
+	const sent = start === end ? `line ${start}` : `lines ${start}-${end}`;
+	if (fit && trial) {
 		const { s, e } = fit;
 		const kept = [start < s ? (s - 1 === start ? `line ${start}` : `lines ${start}-${s - 1}`) : "", e < end ? (e + 1 === end ? `line ${end}` : `lines ${e + 1}-${end}`) : ""].filter(Boolean).join(" and ");
 		const closed = [...Array.from({ length: Math.max(0, s - start) }, (_, j) => start + j), ...Array.from({ length: Math.max(0, end - e) }, (_, j) => e + 1 + j)]
 			.map((n) => closesBlock(lines, n)).filter((x): x is string => !!x);
-		const added = e > end ? ` (line${e - end === 1 ? "" : "s"} ${end + 1}${e - end > 1 ? `-${e}` : ""}, which your new_text already holds)` : s < start ? ` (line${start - s === 1 ? "" : "s"} ${s}${start - s > 1 ? `-${start - 1}` : ""}, which your new_text already holds)` : "";
-		narrower = ` Send the same new_text with start_line ${s} and end_line ${e} instead${kept ? `: that keeps ${kept}${closed.length ? ` (${closed.length === 1 ? "it closes" : "they close"} ${closed.join(" and ")})` : ""}` : `: that also replaces${added}`}, and the file balances with every block where it was.`;
+		trial.text = [...lines.slice(0, s - 1), ...newText.split("\n"), ...lines.slice(e)].join("\n");
+		trial.range = fit;
+		trial.done = `Your new_text fits ${s === e ? `line ${s}` : `lines ${s}-${e}`}, not ${sent}, so the harness replaced ${s === e ? "that" : "those"}${kept ? `: ${kept} stayed${closed.length ? ` (${closed.length === 1 ? "it closes" : "they close"} ${closed.join(" and ")})` : ""}` : ", which your new_text already holds"}.`;
 	}
-	return `${what}. The file would no longer balance (it was balanced before), so nothing was written.${narrower || strayStart(lines, newText, start, end) || " No range of the file fits this new_text with every block kept whole, so none is suggested: every line in start_line..end_line is replaced, so pick the range whose first and last lines your new_text starts and ends with, or change new_text to open and close the same blocks as those lines."}`;
+	if (fit) return `${what}.`;
+	const stray = strayStart(lines, newText, start, end, trial);
+	if (stray) return `${what}.${stray}`;
+	const own = a.paren === 0 && a.square === 0 && a.openStrings === 0 ? braceFix(before, after, [{ label: "replace_lines", newText, oldText: oldLines }], a.brace, trial) : undefined;
+	return `${what}.${own ? "" : " Every line from start_line to end_line was replaced."}`;
 }
 
 /** The first lines of a new_text that close blocks opened above them, when the rest stands on its own: they belong to code
  *  before the range. nemotron adv-focus-r38 sent the same 44 lines five times, the first ten the end of another loop, and
  *  was told only that three `}` were too many. */
-function strayStart(lines: readonly string[], newText: string, start: number, end: number): string {
+function strayStart(lines: readonly string[], newText: string, start: number, end: number, trial?: FixTrial): string {
 	const nl = newText.split("\n");
 	let depth = 0, cut = 0;
 	nl.forEach((l, i) => { for (const c of blankForCount(l)) { if (c === "{") depth++; else if (c === "}" && --depth < 0) { depth = 0; cut = i + 1; } } });
@@ -892,7 +960,13 @@ function strayStart(lines: readonly string[], newText: string, start: number, en
 	const left = nl.slice(0, cut).filter((l) => l.trim());
 	const fit = rangeFor(lines, rest, start, end, true);
 	const from = nl[cut]!.trim().slice(0, 80);
-	return ` The first ${left.length === 1 ? "line" : `${left.length} lines`} of your new_text, \`${left[0]!.trim().slice(0, 60)}\`${left.length > 1 ? ` to \`${left.at(-1)!.trim().slice(0, 60)}\`` : ""}, close${left.length === 1 ? "s" : ""} blocks that ${start === end ? `line ${start} does` : `lines ${start}-${end} do`} not open: leave ${left.length === 1 ? "it" : "them"} out. The rest, from \`${from}\` on, opens and closes its own blocks${fit ? ` and fits lines ${fit.s}-${fit.e}: send it with start_line ${fit.s} and end_line ${fit.e}` : ": send only that"}.`;
+	const which = `the first ${left.length === 1 ? "line" : `${left.length} lines`} of your new_text, \`${left[0]!.trim().slice(0, 60)}\`${left.length > 1 ? ` to \`${left.at(-1)!.trim().slice(0, 60)}\`` : ""}, close${left.length === 1 ? "s" : ""} blocks that ${start === end ? `line ${start} does` : `lines ${start}-${end} do`} not open`;
+	if (fit && trial) {
+		trial.text = [...lines.slice(0, fit.s - 1), ...nl.slice(cut), ...lines.slice(fit.e)].join("\n");
+		trial.range = fit;
+		trial.done = `${which[0]!.toUpperCase()}${which.slice(1)}, so the harness left ${left.length === 1 ? "it" : "them"} out and put the rest, from \`${from}\` on, in place of lines ${fit.s}-${fit.e}.`;
+	}
+	return ` ${which[0]!.toUpperCase()}${which.slice(1)}: take ${left.length === 1 ? "it" : "them"} out.`;
 }
 
 /** A bracket string reduced to what it leaves unmatched: the closes of blocks opened before it and the opens it leaves
@@ -990,7 +1064,7 @@ export function alreadyThere(lines: readonly string[], replacement: readonly str
 
 /** The refusal for it. */
 export function alreadyThereMessage(file: string, at: { from: number; to: number }): string {
-	return `Nothing was written: ${at.from === at.to ? `line ${at.from}` : `lines ${at.from}-${at.to}`} of ${file} already read${at.from === at.to ? "s" : ""} exactly like your new_text, so there is nothing to change there.`;
+	return `Nothing changed: ${at.from === at.to ? `line ${at.from}` : `lines ${at.from}-${at.to}`} of ${file} already read${at.from === at.to ? "s" : ""} exactly like your new_text, so there is nothing to change there.`;
 }
 
 const DECLARES = /^\s*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+[\w<>[\], .?]+\s+(\w+)\s*\(/;

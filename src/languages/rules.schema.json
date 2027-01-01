@@ -101,6 +101,140 @@
 			"items": {
 				"$ref": "#/definitions/rule"
 			}
+		},
+		"imports": {
+			"type": "array",
+			"description": "Methods of a library that code calls by their name alone, and the import that brings them in.",
+			"items": {
+				"type": "object",
+				"required": [
+					"names",
+					"uses",
+					"import",
+					"example"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"names": {
+						"$ref": "#/definitions/pattern",
+						"description": "The whole name of the method."
+					},
+					"uses": {
+						"$ref": "#/definitions/pattern",
+						"description": "Looked for in the file: it shows that the file works with this library."
+					},
+					"import": {
+						"type": "string",
+						"description": "The import line; `{name}` is the method."
+					},
+					"example": {
+						"type": "string",
+						"description": "One such name."
+					}
+				}
+			}
+		},
+		"changesInPlace": {
+			"type": "array",
+			"description": "Methods of the language's own types that change the object they are called on.",
+			"items": { "type": "string" }
+		},
+		"commonMethods": {
+			"type": "array",
+			"description": "Method names the language's own types have. A call of one says nothing about whose method it is, so it is taken for a method of the project only on a value shown to be of that class.",
+			"items": { "type": "string" }
+		},
+		"alphabets": {
+			"type": "array",
+			"description": "Calls that take the letters or digits of every alphabet. Named when the request limits a text to a to z or 0 to 9.",
+			"items": {
+				"type": "object",
+				"required": [
+					"when",
+					"say",
+					"example"
+				],
+				"additionalProperties": false,
+				"properties": {
+					"when": {
+						"$ref": "#/definitions/pattern",
+						"description": "Looked for in each line of code."
+					},
+					"unless": {
+						"$ref": "#/definitions/pattern",
+						"description": "A line that has this too limits the alphabet itself."
+					},
+					"say": {
+						"type": "string",
+						"description": "What the call takes, and what to write; `{1}` is the first group."
+					},
+					"example": {
+						"type": "string",
+						"description": "A line of code this is about."
+					}
+				}
+			}
+		},
+		"looks": {
+			"type": "array",
+			"description": "What the harness looks up by itself after a failed command, to show the model beside the failure. The commands only read: which program may be started, and with which words, stands in src/languages/engine/looks.ts.",
+			"items": {
+				"type": "object",
+				"required": [
+					"when",
+					"say",
+					"example"
+				],
+				"oneOf": [
+					{
+						"required": [
+							"run"
+						]
+					},
+					{
+						"required": [
+							"use"
+						]
+					}
+				],
+				"additionalProperties": false,
+				"properties": {
+					"when": {
+						"$ref": "#/definitions/pattern",
+						"description": "Looked for in the failed output. Named groups go into `run` and `say` as `{name}`; a value that is not a plain name or path is never used."
+					},
+					"run": {
+						"type": "array",
+						"minItems": 2,
+						"items": {
+							"type": "string"
+						},
+						"description": "The command, word by word. No shell reads it. Filters: `{group|slashes}`, `{file|base}`."
+					},
+					"use": {
+						"type": "string",
+						"description": "Instead of a command: a function of src/languages/looks.ts that reads the project's files."
+					},
+					"keep": {
+						"$ref": "#/definitions/pattern",
+						"description": "The lines of the command's output that matter. When none fits, nothing is shown."
+					},
+					"max": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 20,
+						"description": "Lines shown at most; 10 when left out."
+					},
+					"say": {
+						"type": "string",
+						"description": "What the lines are; they follow it."
+					},
+					"example": {
+						"type": "string",
+						"description": "An output this is for."
+					}
+				}
+			}
 		}
 	},
 	"definitions": {
@@ -120,6 +254,14 @@
 				},
 				"when": {
 					"$ref": "#/definitions/pattern"
+				},
+				"seen": {
+					"$ref": "#/definitions/pattern",
+					"description": "What the whole output has to hold as well, such as a trace through the library the rule is about."
+				},
+				"beside": {
+					"type": "boolean",
+					"description": "A warning in the output: said after the failure's own sentence, not in its place."
 				},
 				"near": {
 					"type": "object",
@@ -174,6 +316,11 @@
 							}
 						}
 					]
+				},
+				"type": {
+					"type": "integer",
+					"minimum": 1,
+					"description": "The group that names a type. Where the project declares it is added to the sentence, or that it does not."
 				},
 				"use": {
 					"type": "string",
@@ -463,6 +610,65 @@
 					},
 					"description": "What {#word} in a rule stands for."
 				},
+				"fetch": {
+					"type": "object",
+					"additionalProperties": false,
+					"required": [
+						"failed"
+					],
+					"description": "What it looks like when it could not download something for the network's sake. Such a run is tried again and says nothing about the code.",
+					"properties": {
+						"failed": {
+							"type": "array",
+							"items": {
+								"$ref": "#/definitions/pattern"
+							},
+							"description": "The output of a run that ended for it. Group what: the address or the name. A wrong name or version is none: trying again would not mend it."
+						},
+						"running": {
+							"$ref": "#/definitions/pattern"
+						},
+						"version": {
+							"type": "object",
+							"additionalProperties": false,
+							"required": [
+								"file",
+								"has",
+								"kept"
+							],
+							"description": "Where the project says which version of the tool it wants.",
+							"properties": {
+								"file": {
+									"type": "string"
+								},
+								"has": {
+									"$ref": "#/definitions/pattern"
+								},
+								"kept": {
+									"type": "object",
+									"additionalProperties": false,
+									"required": [
+										"dir",
+										"name",
+										"ready"
+									],
+									"description": "The folder that holds the versions already there, what a folder in it is called (group 1: the version), and the file or folder that is there once one is complete.",
+									"properties": {
+										"dir": {
+											"type": "string"
+										},
+										"name": {
+											"$ref": "#/definitions/pattern"
+										},
+										"ready": {
+											"$ref": "#/definitions/pattern"
+										}
+									}
+								}
+							}
+						}
+					}
+				},
 				"noise": {
 					"type": "array",
 					"description": "Lines it writes about itself.",
@@ -549,12 +755,46 @@
 									"description": "The file the tests stand in, named once above them. Group: path."
 								},
 								"place": {
+									"anyOf": [
+										{
+											"$ref": "#/definitions/pattern"
+										},
+										{
+											"type": "array",
+											"items": {
+												"$ref": "#/definitions/pattern"
+											}
+										}
+									],
+									"description": "The places a part names. Groups: path, line. Of several patterns the first that finds a place counts."
+								},
+								"grouped": {
+									"type": "boolean",
+									"description": "Several tests with one error are named one below the other, and the error once."
+								},
+								"raised": {
+									"type": "object",
+									"required": [
+										"at"
+									],
+									"additionalProperties": false,
+									"properties": {
+										"at": {
+											"$ref": "#/definitions/pattern"
+										},
+										"last": {
+											"type": "boolean"
+										}
+									},
+									"description": "The lines an exception went through. Groups: path, line. `last`: the runner prints the innermost one last."
+								},
+								"also": {
 									"allOf": [
 										{
 											"$ref": "#/definitions/pattern"
 										}
 									],
-									"description": "The places a part names. Groups: path, line."
+									"description": "Lines below the message that say more than it: where a value came from, what differs. Group: message."
 								},
 								"message": {
 									"allOf": [
@@ -615,6 +855,84 @@
 									"type": "string",
 									"minLength": 1,
 									"description": "The runner's report files, for one whose output leaves the messages out."
+								},
+								"report": {
+									"type": "object",
+									"description": "How the runner is asked for a report beside what it prints, for runs that read results from reports (`testResults`: `reports`). `{file}` is where it goes, outside the project.",
+									"required": [
+										"form",
+										"unless"
+									],
+									"anyOf": [
+										{
+											"required": [
+												"env"
+											]
+										},
+										{
+											"required": [
+												"args"
+											]
+										}
+									],
+									"additionalProperties": false,
+									"properties": {
+										"form": {
+											"enum": [
+												"junit",
+												"jest",
+												"events"
+											],
+											"description": "JUnit's XML, Jest's JSON, or the lines of src/languages/node/reporter.ts."
+										},
+										"env": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Asks through the environment; added behind what a variable holds already."
+										},
+										"args": {
+											"type": "string",
+											"minLength": 1,
+											"description": "Asks by arguments, for a runner that has no other way. Only added where the command plainly starts it."
+										},
+										"unless": {
+											"allOf": [
+												{
+													"$ref": "#/definitions/pattern"
+												}
+											],
+											"description": "Not asked for when the command or one of `reads` holds this."
+										},
+										"reads": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Files that may hold the project's own reporting."
+										},
+										"ask": {
+											"type": "array",
+											"minItems": 1,
+											"items": {
+												"type": "string",
+												"minLength": 1
+											},
+											"description": "Asked once per project: what the runner here can do. Its answer is `{answer}`; an empty one means no report."
+										},
+										"helper": {
+											"type": "string",
+											"minLength": 1,
+											"description": "The reporter to write beside the report (`{helper}`), by its name in src/languages/testSummary.ts."
+										},
+										"byFile": {
+											"type": "boolean",
+											"description": "The XML's `classname` is the test's file."
+										}
+									}
 								}
 							}
 						}

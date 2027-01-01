@@ -1,53 +1,36 @@
+/** Next asks whether the code already does it; the answer counts the first time (nemotron tiers-r2-java-slug T9-T16). */
 import { describe, expect, it } from "vitest";
-import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
-import { assertPristine, diffTree, readManifest, restoreTree } from "../../eval/inPlace";
+import replies from "./fixtures/inPlaceReplies.json";
+import { saysInPlace } from "../../src/harness/tools/inPlace";
 
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-
-/** A project with source files, a backup of it, and a manifest in shasum format. */
-function fixture() {
-	const root = mkdtempSync(path.join(os.tmpdir(), "inplace-"));
-	const src = path.join(root, "src/main/java/App.java");
-	mkdirSync(path.dirname(src), { recursive: true });
-	writeFileSync(src, "class App {}\n");
-	mkdirSync(path.join(root, ".kronyx/harness"), { recursive: true });
-	writeFileSync(path.join(root, ".kronyx/harness/Session.jsonl"), "{\"seq\":1}\n");
-	const backupDir = mkdtempSync(path.join(os.tmpdir(), "backup-"));
-	const tar = path.join(backupDir, "tree.tar");
-	execFileSync("tar", ["-cf", tar, "-C", root, "."]);
-	const manifestFile = path.join(backupDir, "manifest.sha256");
-	writeFileSync(manifestFile, `${sha("class App {}\n")}  ./src/main/java/App.java\n${sha("{\"seq\":1}\n")}  ./.kronyx/harness/Session.jsonl\n`);
-	return { root, src, tar, manifest: readManifest(manifestFile) };
-}
-
-describe("in-place evaluation: the contract covers project source, not the IDE's live files", () => {
-	it("an IDE session log and build output that changed do not fail the pristine check", () => {
-		const f = fixture();
-		writeFileSync(path.join(f.root, ".kronyx/harness/Session.jsonl"), "{\"seq\":2}\n");
-		mkdirSync(path.join(f.root, "target"), { recursive: true });
-		writeFileSync(path.join(f.root, "target/inputFiles.lst"), "changed");
-		expect(() => assertPristine(f.root, f.manifest)).not.toThrow();
+describe("a reply that says it is in place", () => {
+	const yes = [
+		"The code already handles both requirements:\n- Null/empty title returns empty string (lines 22-23)\n- Leading/trailing hyphens are removed (lines 37-38)\n\n",
+		"Looking at the current code in `Titles.java`, both requirements are already handled:\n\n- **Null/empty title returns empty**: Lines 22-23 handle this with `if (title == null || title.isEmpty()) return \"\";`\n- **No leading or trailing hyphen**: Lines 37-38 strip them\n\nThe code already implements r2 fully. Let me verify the tests pass:",
+		"r2 is in place.",
+		"The code already does all of this.",
+	];
+	it.each(yes)("%s", (t) => expect(saysInPlace(t, ["r2"])).toBe(true));
+	it("the replies of two live runs, whole", () => {
+		const said = Object.entries(replies).filter(([, t]) => saysInPlace(t, ["r2"])).map(([k]) => k);
+		// r3-T14 only announces: "Let me verify the current implementation handles all r2 requirements …".
+		expect(said).toEqual(Object.keys(replies).filter((k) => k !== "r3-T14"));
 	});
-
-	it("a changed source file still fails the pristine check", () => {
-		const f = fixture();
-		writeFileSync(f.src, "class App { int x; }\n");
-		expect(() => assertPristine(f.root, f.manifest)).toThrow(/changed/);
-	});
-
-	it("restore brings source back and removes extra source files, and never touches the IDE's live log", () => {
-		const f = fixture();
-		writeFileSync(f.src, "class App { broken }\n");
-		writeFileSync(path.join(f.root, "src/main/java/Extra.java"), "class Extra {}\n");
-		writeFileSync(path.join(f.root, ".kronyx/harness/Session.jsonl"), "{\"seq\":999}\n");
-		restoreTree(f.root, f.tar, f.manifest);
-		expect(readFileSync(f.src, "utf8")).toBe("class App {}\n");
-		expect(existsSync(path.join(f.root, "src/main/java/Extra.java"))).toBe(false);
-		expect(readFileSync(path.join(f.root, ".kronyx/harness/Session.jsonl"), "utf8")).toBe("{\"seq\":999}\n");
-		expect(diffTree(f.root, f.manifest)).toEqual({ missing: [], changed: [], extra: [] });
-	});
+	const no = [
+		"Let me verify the current implementation handles all r2 requirements by checking the code.",
+		"The code already handles null but not the dash.",
+		"The code already handles all of r2. I still need to add a test.",
+		"Once the check is added, all of it is covered.",
+		"",
+		"The change is made.",
+		"Let me run the tests.",
+		"The code already handles null, but the trailing dash is missing.",
+		"The code already handles null. The dash at the end is not handled yet.",
+		"Is all of this already done?",
+		"All tests fail, so I will add the null check.",
+		"The code doesn't already do all of this.",
+		"r1 is already fully implemented.",
+		"I need to add what the code does not already cover.",
+	];
+	it.each(no)("not: %s", (t) => expect(saysInPlace(t, ["r2"])).toBe(false));
 });

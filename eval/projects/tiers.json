@@ -1,0 +1,9 @@
+{
+	"about": "The tiers of the projects, in order, with what a run may use.",
+	"tiers": {
+		"simple": { "means": "One file to change, one or two points.", "maxTurns": 20, "tokenCeiling": 300000 },
+		"advanced": { "means": "Three to six points over two to five files, each point on its own.", "maxTurns": 60, "tokenCeiling": 1000000 },
+		"complex": { "means": "Five to seven points that affect each other, over most of the project.", "maxTurns": 100, "tokenCeiling": 2000000 }
+	},
+	"stacks": ["maven", "gradle", "spring", "python", "node", "react"]
+}

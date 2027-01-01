@@ -1,0 +1,7 @@
+{
+ "kind": "feature",
+ "language": "python",
+ "stack": "python",
+ "tier": "simple",
+ "task": "Add `top_words(text, n)` to `wordtool.py`. It returns the n words that occur most often, as a list of pairs (word, how often).\n1. The most frequent word comes first; words that occur equally often are in alphabetical order. Words are found the way `words` finds them.\n2. With fewer than n different words it returns them all, and an n below 1 gives an empty list.\nAdd tests for both points. `words` and `count` stay as they are.\nDone means: `python3 -m unittest discover -s tests` passes."
+}

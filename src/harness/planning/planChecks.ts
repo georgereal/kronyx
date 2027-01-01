@@ -7,10 +7,12 @@
  *
  * Each gap is one sentence the model can act on, naming the requirement in the request's words.
  */
+import { notCommand } from "../tools/notCommand";
 import { shortCommand } from "../tools/commandText";
 import type { CompletionCheck, RequirementRecord, StepSignal } from "../core/contracts";
-import { exercisesRequirement, isBehaviorRequirement, requirementFeatures } from "../tools/completionChecks";
-import { isTestPath } from "../tools/requirementCheck";
+import { exercisesRequirement, isBehaviorRequirement, requirementFeatures, ANY_TEST, isSuiteCheck } from "../tools/completionChecks";
+import { isTestPath, runsTests } from "../tools/requirementCheck";
+import { testFilter } from "../tools/testScope";
 import { COMPILE_ONLY_GOALS, isVerificationCommand, verificationFamily, verificationSegment } from "../tools/verification";
 import { languageOf, programStartedBy, sourceName } from "../../languages";
 import { mavenTestFile } from "../../languages/layouts";
@@ -66,6 +68,90 @@ export function unknownClassGaps(tasks: readonly PlanTask[], declared: ReadonlyS
 	return out;
 }
 
+/** A check whose command only builds or tests starts no program, so its output holds the build tool's words and never the
+ *  program's. What it expected were examples of input and output (nemotron tiers-r1 java-slug: `mvn test` had to print
+ *  "hello-world"; nine turns went on it). The command's own verdict is the check. */
+export function checksThatOnlyBuild<T extends PlanTask>(tasks: readonly T[]): { tasks: T[]; repairs: string[] } {
+	const repairs: string[] = [];
+	const onlyBuilds = (command: string) => { const parts = command.split(/&&|\|\||[;|\n]/).map((s) => s.trim()).filter((s) => s && !/^(?:cd|export|set|tail|head|grep|cat|tee|sed)\b/.test(s)); return parts.length > 0 && parts.every(isVerificationCommand); };
+	const out = tasks.map((t) => {
+		if (!t.checks?.some((c) => c.kind === "run" && onlyBuilds(c.command))) return t;
+		const checks = t.checks.map((c): CompletionCheck => {
+			if (c.kind !== "run" || !onlyBuilds(c.command)) return c;
+			repairs.push(`${t.id}'s check \`${shortCommand(c.command)}\` starts no program, so the text it expected would never be printed: the harness only looks at whether it passes.`);
+			return { kind: "build", command: c.command };
+		});
+		return { ...t, checks: checks.filter((c, i) => checks.findIndex((x) => JSON.stringify(x) === JSON.stringify(c)) === i) };
+	});
+	return { tasks: out, repairs: [...new Set(repairs)] };
+}
+
+/** Words a build tool or test runner prints, and no program of the project. */
+const TOOL_SAYS = /\bBUILD SUCCESS|\bTests? run\b|\btests? pass(?:ed)?\b|\b\d+ pass(?:ed|ing)\b|\bFailures: 0|^(?:success(?:ful(?:ly)?)?|pass(?:ed|es)?|ok|green|compiles?)\.?$/i;
+
+/** What a command that builds or tests is as a check: the named test or all tests. Undefined for one that only builds: the
+ *  harness builds after every change, so there is nothing to check. */
+export function toolCheck(command: string, testFile: (name: string) => string | undefined): CompletionCheck | undefined {
+	const filter = testFilter(command);
+	const one = filter && !/[,*!]/.test(filter) ? /^(?:[\w.]*\.)?([\w$]+)(?:#([\w$]+))?$/.exec(filter) : undefined;
+	const file = one ? testFile(one[1]!) : undefined;
+	if (file) return { kind: "test", file, name: one![2] ? `${one![1]}#${one![2]}` : ANY_TEST };
+	return runsTests(command) ? { kind: "test", file: ANY_TEST, name: ANY_TEST } : undefined;
+}
+
+/** Arguments of the build tool that a plan gave as arguments of the program. `-q test -Dtest=…` with "BUILD SUCCESS" was run
+ *  as `java ThreadEstimator -q test -Dtest=…`, could never pass, and held a finished solution for 16 turns (kimi
+ *  excel-qwen-kimi-r1). Taken for that only when the words are the tool's: by what it should print, or by a test filter. */
+export function checksForBuildTool<T extends PlanTask>(tasks: readonly T[], o: { launcher: string | undefined; tests: string | undefined; files: readonly string[]; request: string }): { tasks: T[]; repairs: string[] } {
+	const repairs: string[] = [];
+	const { launcher, tests } = o;
+	if (!launcher || !tests) return { tasks: [...tasks], repairs };
+	const tool = tests.split(/\s+/)[0]!;
+	const out = tasks.map((t) => {
+		if (!t.checks?.some((c) => c.kind === "run" && c.command.startsWith(`${launcher} `))) return t;
+		const checks = t.checks.flatMap((c): CompletionCheck[] => {
+			if (c.kind !== "run" || c.exit === "nonzero" || !c.command.startsWith(`${launcher} `)) return [c];
+			const args = c.command.slice(launcher.length).trim();
+			// A program given data is the program, whatever its words are called.
+			if (!args || o.request.includes(args) || args.split(/\s+/).some((w) => !/^-/.test(w) && /\w\.[a-z]\w{1,4}$/i.test(w) && !languageOf(w))) return [c];
+			const own = args.startsWith(`${tool} `) ? args : `${tool} ${args}`;
+			const filtered = `${tests} ${args}`;
+			const command = isVerificationCommand(own) ? own : testFilter(filtered) !== undefined ? filtered : undefined;
+			if (!command || (testFilter(command) === undefined && !(c.expect.length && c.expect.every((e) => TOOL_SAYS.test(e.trim()))))) return [c];
+			const check = toolCheck(command, (name) => testFileNamed(name, o.files));
+			repairs.push(`${t.id}'s check \`${args}\` is for \`${tool}\` and not for the program: the harness ${check?.kind !== "test" ? "builds after every change anyway" : check.file === ANY_TEST ? "runs the project's tests for it" : `looks at ${check.name === ANY_TEST ? `the tests in ${check.file}` : `the test ${check.name}`}`}.`);
+			return check ? [check] : [];
+		});
+		return { ...t, checks: checks.filter((c, i) => checks.findIndex((x) => JSON.stringify(x) === JSON.stringify(c)) === i) };
+	});
+	return { tasks: out, repairs };
+}
+
+/** Every behavior requirement gets something that can show it. One with neither a run check nor a named test is shown by
+ *  the project's tests; without that it stayed open for good, whatever the model did (`npm run eval:walk`: 28 of 32
+ *  correct solutions were not let through). */
+export function withSuiteChecks<T extends PlanTask>(requirements: readonly RequirementRecord[], tasks: readonly T[], isTests: (text: string) => boolean): { tasks: T[]; given: string[] } {
+	let out = [...tasks];
+	const given: string[] = [];
+	const suites = new Set<string>();
+	for (const r of requirements) {
+		if (!isBehaviorRequirement(r)) continue;
+		const covering = out.filter((t) => (t as { status?: string }).status !== "stale" && t.covers?.includes(r.id));
+		const shows = (c: CompletionCheck) => c.kind === "test" || (c.kind === "run" && (!c.for || c.for === r.id) && exercisesRequirement(c, r.text));
+		if (!covering.length) continue;
+		if (covering.some((t) => t.checks?.some(shows))) {
+			// Shown by the check just given to its task: the note names it too.
+			if (covering.some((t) => suites.has(t.id)) && !covering.some((t) => t.checks?.some((c) => shows(c) && !isSuiteCheck(c)))) given.push(r.id);
+			continue;
+		}
+		const target = (isTests(r.text) ? undefined : covering.find((t) => !isTests(t.title))) ?? covering.at(-1)!;
+		out = out.map((t) => (t === target ? { ...t, checks: [...(t.checks ?? []), { kind: "test", file: ANY_TEST, name: ANY_TEST }] } : t));
+		suites.add(target.id);
+		given.push(r.id);
+	}
+	return { tasks: out, given };
+}
+
 /** The plan without checks that pass whatever the program does: no expected output, and an exit code thrown away
  *  (`… | grep -i error || true`, nemotron adv-v10-plan-r23). The requirement it stood for then counts as unchecked, so
  *  the harness gives it a real one. */
@@ -73,6 +159,10 @@ export function dropUnfailable<T extends PlanTask>(tasks: readonly T[]): { tasks
 	const repairs: string[] = [];
 	const out = tasks.map((t) => {
 		const checks = t.checks?.filter((c) => {
+			if (c.kind !== "test" && notCommand(c.command)) {
+				repairs.push(`${t.id}'s check \`${c.command.length > 120 ? `${c.command.slice(0, 117)}…` : c.command}\` is not a command that can be run, so the harness removed it. The project's tests are where such a call is checked.`);
+				return false;
+			}
 			const never = c.kind === "build" && /(?:\|\||;)\s*(?:true|:|exit 0)\s*$/.test(c.command);
 			if (never) repairs.push(`${t.id}'s check \`${c.command.length > 120 ? `…${c.command.slice(-117)}` : c.command}\` passes whatever the program does, so the harness removed it.`);
 			return !never;
@@ -143,7 +233,7 @@ export function planGaps(requirements: readonly RequirementRecord[], tasks: read
 	const stepText = tasks.flatMap((t) => t.steps.map((s) => s.text)).join("\n");
 	for (const t of tasks) {
 		for (const c of t.checks ?? []) {
-			if (c.kind === "test" && !fileExists(c.file) && !planned.has(basename(c.file)) && !stepText.includes(basename(c.file))) {
+			if (c.kind === "test" && !isSuiteCheck(c) && !fileExists(c.file) && !planned.has(basename(c.file)) && !stepText.includes(basename(c.file))) {
 				gaps.push(`${t.id}'s test check names ${c.file}, which does not exist and no step writes it: name the test file a step creates, or add that step.`);
 			}
 			if (c.kind === "run" && c.expect.every((e) => c.command.toLowerCase().includes(e.toLowerCase()))) {
@@ -171,12 +261,28 @@ export interface PlanRepair<T extends PlanTask> {
  * requirement no task covers is returned for the caller to add a task for. Gaps that need the model's judgment
  * (a missing check, a run check whose expected output is unknown) are left for planGaps to report.
  */
-/** Where the tests of a production file go, as its language places them; the Maven layout for a language without a
- *  module. Undefined without a production file. */
-export function testFileFor(codePath: string | undefined): string | undefined {
+/** Where the tests of a production file go: the project's own test file for it, else where the project keeps its tests, else
+ *  where the language places them (the Maven layout for a language without a module). Undefined without a production file.
+ *  Recorded: with `test/paginate.test.js` there, the plan said to write `src/paginate.test.js` (nemotron tiers-r6). */
+export function testFileFor(codePath: string | undefined, files: readonly string[] = []): string | undefined {
 	if (!codePath) return undefined;
-	const tests = languageOf(codePath)?.tests;
-	return tests ? tests.fileFor(codePath) : mavenTestFile(codePath);
+	const language = languageOf(codePath);
+	return language?.tests ? language.tests.fileFor(codePath, files.filter((f) => isTestPath(f) && languageOf(f) === language)) : mavenTestFile(codePath);
+}
+
+/** The test file a step writes into, when it says so ("add two lines to DurationsTest: `Durations.format(60)`") and names no
+ *  production file of its own. Such a step was tied to Durations.java, and the model was told to add the test there. */
+export function testFileWritten(text: string, files: readonly string[]): string | undefined {
+	const into = /\b(?:in|into|to|extend|update|edit|modify|change)\s+(?:the\s+)?(?:file\s+|class\s+)?[`"']?([\w./-]*\w)/gi;
+	const file = [...text.matchAll(into)].map((m) => testFileNamed(m[1]!, files)).find(Boolean);
+	const production = text.split(/[\s`"'(),;]+/).some((w) => { const p = w.replace(/[.:]+$/, ""); return !!languageOf(p) && !isTestPath(p); });
+	return production ? undefined : file;
+}
+
+/** The project's test file a text names, by its path, its file name or its class ("add two lines to DurationsTest"). */
+export function testFileNamed(text: string, files: readonly string[]): string | undefined {
+	const words = new Set(text.split(/[\s`"'(),;#]+/).flatMap((w) => { const x = w.replace(/[.:]+$/, ""); return [x, x.split("/").pop()!, x.split(".")[0]!]; }));
+	return files.find((f) => isTestPath(f) && !!languageOf(f)?.tests && (words.has(f) || words.has(f.split("/").pop()!) || (/^[A-Z]/.test(sourceName(f) ?? "") && words.has(sourceName(f)!))));
 }
 
 export function repairPlan<T extends PlanTask>(requirements: readonly RequirementRecord[], tasks: readonly T[], tests?: { isTestsRequirement(text: string): boolean; isTestStep(text: string): boolean }): PlanRepair<T> {
@@ -267,6 +373,25 @@ export function stepScore(requirement: string, step: string): { shared: number; 
 	return { shared, score: shorter ? shared / shorter : 0 };
 }
 
+/** Whether a test's name says that it is for this requirement: it holds words that only this one has, or a number only this
+ *  one names (`returns404ForUnknownRoom` for "the answer is a 404"). */
+export function testIsFor<T extends { id: string; text: string }>(name: string, requirement: T, all: readonly T[]): boolean {
+	const said = name.replace(/([a-z])([A-Z\d])/g, "$1 $2").replace(/(\d)([A-Za-z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/_/g, " ");
+	const numbersOf = (t: string) => new Set(t.match(/\b\d{2,}\b/g) ?? []);
+	const others = all.filter((r) => r.id !== requirement.id);
+	const own = [...numbersOf(requirement.text)].filter((n) => !others.some((o) => numbersOf(o.text).has(n)));
+	return aboutWhich(all, said)?.id === requirement.id || own.some((n) => numbersOf(said).has(n));
+}
+
+/** The words of a requirement that tests which went had in their names and none that is left has. A test that shares one word
+ *  with it is not about it. */
+export function wordsLost(requirement: string, gone: readonly string[], left: readonly string[]): string[] {
+	const split = (n: string) => stems(n.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/_/g, " "));
+	const want = stems(requirement);
+	const has = new Set(left.flatMap((n) => [...split(n)]));
+	return [...new Set(gone.flatMap((n) => { const own = [...split(n)].filter((w) => want.has(w)); return own.length < 2 ? [] : own.filter((w) => !has.has(w) && !/^(?:test|resul|valu|retur|check|shoul)/.test(w)); }))].map((w) => (requirement.toLowerCase().match(/[a-z][a-z0-9_]{2,}/g) ?? []).find((x) => stemOf(x) === w) ?? w).filter((w) => w.length >= 4);
+}
+
 /** Whether a text is about this requirement, going by shared words: no other one shares more. Recorded: a test named
  *  `unsupportedExtensionFailsWithExitCode` asserts 2 and says nothing about "2 if none did" (adv-focus-r15). */
 export function aboutRequirement(text: string, requirement: string, others: readonly string[]): boolean {
@@ -300,6 +425,8 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 	isTestStep: (text: string) => boolean,
 	/** The production file when the task's steps name none (the main class's file). */
 	codeFallback?: string,
+	/** The project's files: its own test files say where tests go. */
+	files: readonly string[] = [],
 ): PlanSplit<T> {
 	const byId = new Map(requirements.map((r) => [r.id, r] as const));
 	const repairs: string[] = [];
@@ -350,7 +477,8 @@ export function splitPlan<T extends PlanTask & { acceptance?: unknown }>(
 			// (whatever tool its signal names: r13 signalled `replace_function`, r18 `task_replace`), else the main class's.
 			const testFile = testChecks.map((c) => (c as { file?: string }).file).find((f): f is string => !!f)
 				?? testIdx.map((i) => task.steps[i]!.signal?.path).find((p): p is string => !!p && isTestPath(p))
-				?? testFileFor(writePaths(task).find((p) => !isTestPath(p)) ?? task.steps.map((st) => st.signal?.path).find((p): p is string => !!p && /\.[a-z0-9]+$/i.test(p) && !isTestPath(p)) ?? codeFallback);
+				?? testFileNamed(testIdx.map((i) => task.steps[i]!.text).join(" "), files)
+				?? testFileFor(writePaths(task).find((p) => !isTestPath(p)) ?? task.steps.map((st) => st.signal?.path).find((p): p is string => !!p && /\.[a-z0-9]+$/i.test(p) && !isTestPath(p)) ?? codeFallback, files);
 			const ownSteps = testIdx.map((i) => task.steps[i]!).map((st) => (st.signal || !testFile ? st : { ...st, signal: { tool: "write_file", path: testFile } }));
 			added.push({ ...task, id: mint(`${task.id}_${testsReq.id}`), title: testsReq.text.length > 90 ? `${testsReq.text.slice(0, 87)}…` : testsReq.text, steps: ownSteps.length ? ownSteps : [testFile ? { text: `Write the tests: ${testsReq.text}`, signal: { tool: "write_file", path: testFile } } : { text: `Write the tests: ${testsReq.text}` }], covers: [testsReq.id], checks: testChecks.length ? testChecks : testFile ? [{ kind: "test", file: testFile, name: "*" }] : [], dependsOn: [], acceptance: { kind: "none" } } as unknown as T);
 		}

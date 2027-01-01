@@ -24,7 +24,7 @@ import { declarationNames } from "./callerBroken";
 import { fullFileBlocks } from "../../context/adapters/harnessProjection";
 import { isVerificationCommand, verificationExitCanBeMasked } from "../tools/verification";
 
-const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|apply_patch)$/;
+const WRITE_TOOL = /^(file_editor|edit_file|write_file|append_file|insert_lines|replace_lines|undo_edit|apply_patch)$/;
 const IMPL_SOURCE = /\.(java|js|jsx|ts|tsx|kt|py|go|rs|c|cc|cpp|h|cs)$/i;
 const READ_OR_VIEW = (name: string, input: { command?: unknown }): boolean =>
 	/^(read_file|read_files|open_file)$/.test(name) || (name === "file_editor" && String(input.command ?? "") === "view");

@@ -71,9 +71,9 @@ describe("r41: oversized replies", () => {
 });
 
 describe("r41: the same build error after failed builds with edits between", () => {
-	it("notes it at 4 and pauses at 6", async () => {
+	it("notes it at 4, asks for the file another way three times, and pauses after that (solar excel-solar-r7)", async () => {
 		const log = new MemoryEventLog(() => 1);
-		const writes = Array.from({ length: 8 }, (_, i) => ({ text: "", calls: [call(`w${i}`, "write_file", { path: "src/main/java/x/T.java", content: `class T { int v${i}; }` })] }));
+		const writes = Array.from({ length: 30 }, (_, i) => ({ text: "", calls: [call(`w${i}`, "write_file", { path: "src/main/java/x/T.java", content: `class T { int v${i}; }` })] }));
 		const failing = "[ERROR] /ws/src/main/java/x/T.java:[10,5] cannot find symbol";
 		const root = workspace();
 		const loop = new HarnessLoop({
@@ -89,7 +89,8 @@ describe("r41: the same build error after failed builds with edits between", () 
 		const events = await log.read();
 		expect(events.some((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "implementation.stuck-error")).toBe(true);
 		const paused = events.find((e) => e.type === "run.status" && (e as { status?: string }).status === "paused") as { reason?: string } | undefined;
-		expect(paused?.reason ?? "").toMatch(/stuck: the same build error after 6 builds/);
+		expect(paused?.reason ?? "").toMatch(/stuck: the same build error after \d+ builds/);
+		expect(events.filter((e) => e.type === "steer.note" && (e as { rule?: string }).rule === "task.approach")).toHaveLength(3);
 	});
 });
 
@@ -139,13 +140,17 @@ it("stops r22's alternating paragraphs mid-stream without executing a partial re
 it("one reply that repeats itself costs a turn, not the run", async () => {
 	const log = new MemoryEventLog(() => 1);
 	let n = 0;
+	const asked: unknown[] = [];
 	const port: ModelPort = { async complete(request) {
+		asked.push(request.toolChoice);
 		if (n++ === 0) { for (;;) { request.onTextDelta?.(SAME); request.signal?.throwIfAborted(); } }
 		return { text: "Nothing to change: the file is right.", toolCalls: [], usage };
 	} };
 	await new HarnessLoop({ runId: "r", log, model: port, tools, writable: true, workspaceRoot: "/ws" } as never).run("fix this");
 	const events = await log.read();
 	expect(n).toBeGreaterThan(1);
+	// The next one has to be a call; after that the model is free again.
+	expect(asked.slice(0, 2)).toEqual([undefined, "required"]);
 	expect(events.filter(e => e.type === "steer.note" && e.rule === "provider.repeated-output")).toHaveLength(1);
 	expect(events.some(e => e.type === "run.status" && e.reason?.includes("repeated text"))).toBe(false);
 });

@@ -53,9 +53,9 @@ describe("messages that sent the model the wrong way", () => {
 		const before = lines.join("\n");
 		const after = [...lines.slice(0, 6), sent, ...lines.slice(9)].join("\n");
 		const said = lineRangeDamage("T.java", before, after, lines.slice(6, 9).join("\n"), sent, 7, 9)!;
-		expect(said).toBe("Nothing was written: line 8 of T.java already reads exactly like your new_text, so there is nothing to change there.");
+		expect(said).toBe("Nothing changed: line 8 of T.java already reads exactly like your new_text, so there is nothing to change there.");
 		// Another text for that line is still told which range is meant.
-		expect(lineRangeDamage("T.java", before, after.replace("size, 0", "size, 1"), lines.slice(6, 9).join("\n"), sent.replace("0", "1"), 7, 9)).toContain("would be missing");
+		expect(lineRangeDamage("T.java", before, after.replace("size, 0", "size, 1"), lines.slice(6, 9).join("\n"), sent.replace("0", "1"), 7, 9)).toContain("is missing");
 	});
 	it("the same from the tool, for the blank line above it", async () => {
 		const root = mkdtempSync(join(tmpdir(), "r31-"));

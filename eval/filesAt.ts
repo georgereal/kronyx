@@ -9,7 +9,7 @@ import type { SessionEvent } from "../src/harness/core/contracts/events";
 import { stripWorkingOutInput } from "../src/harness/tools/leftovers";
 import { createFileTools, noteShownLines } from "../src/tools/fileTools";
 
-const WRITES = /^(?:write_file|edit_file|replace_lines|insert_lines|file_editor)$/;
+const WRITES = /^(?:write_file|edit_file|replace_lines|undo_edit|insert_lines|file_editor)$/;
 
 /** Makes the writes of `events` in `root`. Returns the files written, and those whose text is not known for certain. */
 export async function writeFilesAt(events: readonly SessionEvent[], root: string): Promise<{ wrote: string[]; unknown: string[] }> {

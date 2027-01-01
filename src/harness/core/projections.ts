@@ -3,22 +3,29 @@
  * same events always yields the same state; nothing else is authoritative.
  */
 
+import type { ApiChange } from "../../languages/engine/callers";
 import type { StoppedRun, ImageInput, ProviderItems, RunStatus, SessionEvent, ToolCall } from "./contracts";
-import type { ExampleSite, RowProbe } from "./contracts/events";
+import type { ExampleSite, LibraryStep, RowProbe } from "./contracts/events";
 import { hashText, callFingerprint } from "./canonical";
+import { COMPARE_FIRST } from "../tools/requestNames";
+import { withoutPressure } from "./pressure";
 import { isReadOnlyCommand } from "../tools/shellReadOnly";
 import type { CallRecord } from "../defaults/loopControl";
 import { activeTask, applyLedgerEvent, describeTasks, emptyLedger, openTasks, type Ledger } from "./taskLedger";
-import type { CodeFinding, FixPart } from "../../languages";
+import type { CodeFinding, FixPart, Together } from "../../languages";
+import type { Said } from "../../context/ingest/repeatedNext";
 
 export type Message =
 	/** `factsFiles`: the core-file blocks inside a run.facts message, swapped for pointers once a file changes. */
-	| { kind: "user"; text: string; seq: number; images?: ImageInput[]; factsFiles?: Array<{ path: string; block: string }> }
+	| { kind: "user"; text: string; seq: number; auto?: boolean; images?: ImageInput[]; factsFiles?: Array<{ path: string; block: string }> }
 	| { kind: "assistant"; text: string; toolCalls: ToolCall[]; seq: number; providerItems?: ProviderItems }
 	| { kind: "tool"; callId: string; name: string; ok: boolean; output: string; seq: number; envelope?: import("../../context").ToolResultEnvelope }
 	/** `seq` is set for messages that come from log events; projected context lines (board, recap) have none.
 	 *  `rule` names the harness rule that emitted a steer note, so the projection can decay or aggregate it. */
-	| { kind: "system"; text: string; seq?: number; rule?: string; /** A check the harness ran: this text is its output. */ check?: { command: string; ok: boolean } };
+	| { kind: "system"; text: string; seq?: number; rule?: string; /** A check the harness ran: this text is its output. */ check?: { command: string; ok: boolean }; /** For the Next line (steer.note). */ move?: string };
+
+/** An answer that says no to what was asked, or names something else to use. */
+const REFUSES = /^\s*(?:no\b|nope\b|don'?t\b|do not\b|without\b|skip\b)|\b(?:without (?:it|them|a|any)|instead|rather)\b/i;
 
 /** The server-side conversation this session is bound to. `syncedSeq` is the last event it holds; `inFlight` means a request left the log without a result. */
 export interface ConversationState {
@@ -83,6 +90,12 @@ export interface HarnessState {
 	run: { status: RunStatus | "idle"; reason?: string };
 	/** Whether each finished tool call succeeded, by callId. Used to ground step completion. */
 	outcomes: Record<string, boolean>;
+	/** How many files one reply is asked for (harness.control); absent = one. */
+	replyFiles?: number;
+	/** Libraries the plan needs that the project did not have (library.step), by name. */
+	libraries?: Record<string, LibraryStep & { seq: number }>;
+	/** What only the user can give and has not given yet (user.owes). */
+	userOwes?: string[];
 	history: CallRecord[];
 	/** Consecutive flagged tool calls since the last unflagged one. Drives the loop ladder. */
 	strikes: number;
@@ -123,7 +136,13 @@ export interface HarnessState {
 	/** compile.hints by the failing build's seq (the last 20). */
 	/** The latest java.findings: what the compiler API said about the run's Java files, and when. */
 	javaFindings?: { seq: number; findings: CodeFinding[] };
-	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[] }>>;
+	/** What the harness looked up after a failed command (look.result), latest last. */
+	looks?: Array<{ seq: number; after: string; text: string }>;
+	compileHints?: Record<number, Array<{ path: string; line: number; error: string; fix: string; source?: string; also?: number[]; parts?: FixPart[]; basis?: "compiled" | "read"; behind?: true }>>;
+	/** The `Next:` the model was given last (context/ingest/repeatedNext.ts). */
+	said?: Said;
+	/** What the hints of the latest failing build come to when their edits are made together in a copy. */
+	compileTogether?: { seq: number; together: Together };
 	/** Progress from checks (`progress.checked`), for the run that recorded them. */
 	progress?: ProgressState;
 	/** The request's locked requirements (`requirements.set`) and their latest evidence-judged status. */
@@ -135,7 +154,13 @@ export interface RequirementsState {
 	observations?: Record<string, import("../verification/independent").Observation & { seq: number }>;
 	runId?: string;
 	items: import("./contracts").RequirementRecord[];
-	status: Record<string, { status: "open" | "met" | "unmet"; reason: string; seq: number }>;
+	status: Record<string, { status: "open" | "met" | "unmet" | "unconfirmed"; reason: string; seq: number }>;
+	/** What each requirement comes down to, in the model's own plan (requirements.points). */
+	points?: Record<string, string[]>;
+	/** The tests each test file held before the run first wrote it (tests.before). */
+	testsBefore?: Record<string, string[]>;
+	/** When each requirement was first held for the model to compare with its code and tests (COMPARE_FIRST). */
+	comparedFrom?: Record<string, number>;
 	/** The seq of each requirement's latest "met" status: a requirement met there and unmet now went back. */
 	metAt?: Record<string, number>;
 	/** Judged by covering tasks' checks (PLAN-026): every requirement is shown with its id and status. */
@@ -144,6 +169,9 @@ export interface RequirementsState {
 	focusSince?: number;
 	/** Latest harness result of each task's `run` check, keyed `taskId#index` (PLAN-026). */
 	checks?: Record<string, { seq: number; ok: boolean; exitCode?: number; detail: string; command: string; stderr?: string; stopped?: StoppedRun; traced?: string }>;
+	/** Results where only the plan's own expected text is missing, keyed the same. Kept apart from `checks`, so that nothing
+	 *  which speaks about a failure speaks about these. A later result of the same check replaces it. */
+	guesses?: Record<string, { seq: number; detail: string; command: string; exitCode?: number }>;
 	/** Each run check's last results in order (capped): the same failing output over several edits is the loop Next names. */
 	checkHistory?: Array<{ key?: string; seq: number; exitCode?: number; ok: boolean; detail: string; command: string }>;
 	/** Latest row-drop probe of each failing run check, keyed `taskId#index` (probe.result). */
@@ -154,6 +182,11 @@ export interface RequirementsState {
 	optionProbe?: { seq: number; command: string; options: string[]; first?: { differs: boolean; passes: boolean }; path?: string; from?: number; end?: number; stop?: number };
 	/** What the program prints for the commands failing tests start, latest last (test.probe). */
 	testProbes?: Array<Omit<Extract<SessionEvent, { type: "test.probe" }>, "type" | "at" | "runId">>;
+	/** Failing tests followed through the project's code, latest last (test.followed). */
+	compared?: { seq: number; text: string; lost?: string };
+	/** Lines that still use what the run took away or changed (engine/callers.ts). */
+	callers?: ApiChange[];
+	followedTests?: Array<{ path: string; cls: string; test: string; text: string; seq: number; passed?: true; alone?: true }>;
 	/** What the program was given and printed in failing tests the harness ran again, latest last (test.record). */
 	testRecords?: Array<Omit<Extract<SessionEvent, { type: "test.record" }>, "type" | "at" | "runId">>;
 	/** The method the plan's later tasks build on (design.shared), and how many edits it has been owed for. */
@@ -223,7 +256,7 @@ const markTaskStart = (ledger: Ledger, taskId: string, seq: number): Ledger => {
  *  board is not implementation evidence. Conservative by design: undercounting
  *  costs one extra finish challenge, overcounting would hide hollow completions. */
 export function classifyCallShape(name: string, input: unknown): "write" | "command" | undefined {
-	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines" || name === "replace_lines") return "write";
+	if (name === "write_file" || name === "edit_file" || name === "append_file" || name === "insert_lines" || name === "replace_lines" || name === "undo_edit") return "write";
 	if (name === "file_editor") {
 		const command = (input as { command?: unknown } | undefined)?.command;
 		return typeof command === "string" && !["view", "symbols"].includes(command) ? "write" : undefined;
@@ -271,15 +304,22 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	let fileChanges = state.fileChanges;
 	let harnessBuilds = state.harnessBuilds;
 	let compileHints = state.compileHints;
+	let compileTogether = state.compileTogether;
+	let looks = state.looks;
+	let said = state.said;
 	let javaFindings = state.javaFindings;
 	let compileExcerpts = state.compileExcerpts;
 	let progress = state.progress;
 	let requirements = state.requirements;
+	let replyFiles = state.replyFiles;
+	let libraries = state.libraries;
+	let userOwes = state.userOwes;
 	const push = (message: Message) => {
-		messages = [...messages, message];
+		messages = [...messages, message.kind === "system" ? { ...message, text: withoutPressure(message.text) } : message];
 	};
 	switch (event.type) {
 		case "harness.control": {
+			replyFiles = (event as { control?: { reply?: { files?: number } } }).control?.reply?.files;
 			// The board authority is durable: a model-owned board (l3) relaxes ledger checks for the events
 			// that follow. Derived here, not only in the live loop — re-projecting an l3 log on resume used
 			// to apply strict transitions to moves that were legal when made and throw
@@ -292,11 +332,17 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			break;
 		}
 		case "user.input":
-			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}) });
+			push({ kind: "user", text: event.text, seq: event.seq, ...(event.images ? { images: event.images } : {}), ...(event.auto ? { auto: true } : {}) });
 			// A reply from the user restarts the stall meter; what the checks reached so far still stands.
 			progress = { ...(progress ?? { bests: {}, checksSince: 0 }), sinceTokens: counters.inputTokens, sinceSeq: event.seq, checksSince: 0 };
 			// Another run's request has its own requirements (or none): the last one's list no longer applies.
 			if (requirements && requirements.runId !== event.runId) requirements = undefined;
+			// The answer to "add these libraries?": a no, or another way named, leaves them out; the model reads the words itself.
+			if (libraries && Object.values(libraries).some((l) => l.status === "asked")) {
+				const no = !event.auto && REFUSES.test(event.prompt ?? event.text);
+				libraries = Object.fromEntries(Object.entries(libraries).map(([k, l]) => [k, l.status === "asked" ? { ...l, status: no ? "declined" : "needed", seq: event.seq } : l]));
+			}
+			if (!event.auto) userOwes = undefined;
 			break;
 		case "run.history":
 			push({ kind: "user", text: event.text, seq: event.seq });
@@ -393,13 +439,15 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (event.openTaskIds.length) push({ kind: "system", text: `Open work remains:\n${describeTasks(ledger, event.openTaskIds).join("\n")}\nFinish it or state what blocks it.`, seq: event.seq });
 			break;
 		case "budget.warning":
-			push({ kind: "system", text: `Input token budget at ${event.used} of ${event.limit}.`, seq: event.seq });
+			// Between the harness and the user: a model told that its budget runs out hurries and takes shortcuts.
 			break;
 		case "steer.note":
-			{
+			if (event.rule !== "budget.ceiling") {
 				// Before a stop the harness runs the project's tests: a check like any other, with its output in the note.
 				const ran = event.rule === "acceptance.harness-final" ? /tests `([^`]+)`: (PASSED|FAILED)/.exec(event.text) : undefined;
-				push({ kind: "system", text: event.text, seq: event.seq, rule: event.rule, ...(ran ? { check: { command: ran[1]!, ok: ran[2] === "PASSED" } } : {}) });
+				push({ kind: "system", text: event.text, seq: event.seq, rule: event.rule, ...(event.move ? { move: event.move } : {}), ...(ran ? { check: { command: ran[1]!, ok: ran[2] === "PASSED" } } : {}) });
+				// It is evidence too: "PASSED" stood in one line and "has not passed since the latest edit" in the next.
+				if (ran) verdicts = [...verdicts, { command: ran[1]!, seq: event.seq, ok: ran[2] === "PASSED" }];
 			}
 			break;
 		case "test.rechecked":
@@ -485,7 +533,22 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "verification.observed":
 			if (requirements && event.runId === requirements.runId) requirements = { ...requirements, observations: { ...requirements.observations, [event.id]: event } };
 			break;
+		case "requirements.points":
+			if (requirements) requirements = { ...requirements, points: event.points };
+			break;
+		case "library.step": {
+			const { type: _type, runId: _run, seq, ...step } = event as typeof event & { runId?: string };
+			libraries = { ...libraries, [step.name]: { ...step, seq } };
+			break;
+		}
+		case "user.owes":
+			userOwes = event.items;
+			break;
+		case "tests.before":
+			if (requirements && !requirements.testsBefore?.[event.path]) requirements = { ...requirements, testsBefore: { ...requirements.testsBefore, [event.path]: event.names } };
+			break;
 		case "requirement.status":
+			if (requirements && event.reason.startsWith(COMPARE_FIRST) && requirements.comparedFrom?.[event.id] === undefined) requirements = { ...requirements, comparedFrom: { ...requirements.comparedFrom, [event.id]: event.seq } };
 			if (requirements) requirements = { ...requirements, status: { ...requirements.status, [event.id]: { status: event.status, reason: event.reason, seq: event.seq } }, ...(event.status === "met" ? { metAt: { ...(requirements.metAt ?? {}), [event.id]: event.seq } } : {}) };
 			break;
 		case "java.findings":
@@ -494,6 +557,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 		case "compile.hints": {
 			const kept = Object.entries(compileHints ?? {}).slice(-19);
 			compileHints = { ...Object.fromEntries(kept), [event.forSeq]: event.hints };
+			compileTogether = event.together && { seq: event.forSeq, together: event.together };
 			if (event.excerpts?.length) compileExcerpts = { ...Object.fromEntries(Object.entries(compileExcerpts ?? {}).slice(-19)), [event.forSeq]: event.excerpts };
 			break;
 		}
@@ -505,6 +569,21 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (requirements) requirements = { ...requirements, testProbes: [...(requirements.testProbes ?? []), { path, test, command, args, output, wants, ...(exitCode === undefined ? {} : { exitCode }), ...(nameless ? { nameless } : {}), seq }].slice(-6) };
 			break;
 		}
+		case "next.said":
+			said = { key: event.key, times: event.times, idle: event.idle, seq: event.seq };
+			break;
+		case "look.result":
+			looks = [...(looks ?? []), { seq: event.seq, after: event.after, text: event.text }].slice(-6);
+			break;
+		case "callers.left":
+			if (requirements) requirements = { ...requirements, callers: event.changes };
+			break;
+		case "behavior.compared":
+			if (requirements) requirements = { ...requirements, compared: { seq: event.seq, text: event.text, ...(event.lost ? { lost: event.lost } : {}) } };
+			break;
+		case "test.followed":
+			if (requirements) requirements = { ...requirements, followedTests: [...(requirements.followedTests ?? []), { path: event.path, cls: event.cls, test: event.test, text: event.text, seq: event.seq, ...(event.passed ? { passed: true as const } : {}), ...(event.alone ? { alone: true as const } : {}) }].slice(-4) };
+			break;
 		case "test.record":
 			if (requirements) requirements = { ...requirements, testRecords: [...(requirements.testRecords ?? []), { path: event.path, cls: event.cls, test: event.test, command: event.command, runs: event.runs, seq: event.seq }].slice(-6) };
 			break;
@@ -515,6 +594,16 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			if (requirements) requirements = { ...requirements, example: { seq: event.seq, command: event.command, ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}), ok: event.ok, output: event.output, ...(event.stderr === undefined ? {} : { stderr: event.stderr }), ...(event.site ? { site: event.site } : {}) } };
 			break;
 		case "check.result":
+			if (requirements) {
+				const key = `${event.taskId}#${event.check}`;
+				const { [key]: _guess, ...guesses } = requirements.guesses ?? {};
+				if (event.guess && !event.ok) {
+					const { [key]: _failed, ...checks } = requirements.checks ?? {};
+					requirements = { ...requirements, checks, guesses: { ...guesses, [key]: { seq: event.seq, detail: event.detail, command: event.command, ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }) } } };
+					break;
+				}
+				if (_guess) requirements = { ...requirements, guesses };
+			}
 			if (requirements) requirements = { ...requirements, checks: { ...(requirements.checks ?? {}), [`${event.taskId}#${event.check}`]: { seq: event.seq, ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }), ok: event.ok, detail: event.detail, command: event.command, ...(event.stderr === undefined ? {} : { stderr: event.stderr }), ...(event.stopped ? { stopped: event.stopped } : {}), ...(event.traced ? { traced: event.traced } : {}) } }, checkHistory: withResult(requirements.checkHistory, { key: `${event.taskId}#${event.check}`, seq: event.seq, ...(event.exitCode === undefined ? {} : { exitCode: event.exitCode }), ok: event.ok, detail: event.detail, command: event.command }) };
 			break;
 		case "value.probe":
@@ -542,6 +631,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 			fileChanges = undefined;
 			harnessBuilds = undefined;
 			compileHints = undefined;
+			compileTogether = undefined;
 			javaFindings = undefined;
 			compileExcerpts = undefined;
 			messages = [];
@@ -571,7 +661,7 @@ export function reduce(state: HarnessState, event: SessionEvent): HarnessState {
 	if (ledger !== state.ledger && requirements?.keyed && activeTask(ledger, requirements.runId)?.id !== activeTask(state.ledger, requirements.runId)?.id) {
 		requirements = { ...requirements, focusSince: event.seq };
 	}
-	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(javaFindings ? { javaFindings } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), lastSeq: event.seq };
+	return { messages, ledger, counters, run, outcomes, history, strikes, prevVerdictClean, stripNext, ...(stripTool ? { stripTool } : {}), callShapes, recap, closeoutCovers, compactionFailures, verdicts, contextManifests, compactions, closeouts, conversation, ...(fileChanges ? { fileChanges } : {}), ...(harnessBuilds ? { harnessBuilds } : {}), ...(compileHints ? { compileHints } : {}), ...(compileTogether ? { compileTogether } : {}), ...(looks ? { looks } : {}), ...(said ? { said } : {}), ...(javaFindings ? { javaFindings } : {}), ...(compileExcerpts ? { compileExcerpts } : {}), ...(progress ? { progress } : {}), ...(requirements ? { requirements } : {}), ...(replyFiles !== undefined ? { replyFiles } : {}), ...(libraries ? { libraries } : {}), ...(userOwes?.length ? { userOwes } : {}), lastSeq: event.seq };
 }
 
 /** Paths a call was observed to create or modify on disk (`workspace.changed` attributed to it).

@@ -63,8 +63,12 @@ export interface EvalJob {
 	wireCapture?: boolean;
 	/** Context-scope override for this job's run ("task"); the published rule set is untouched. */
 	contextScope?: "task";
+	/** Files asked for in one reply (--reply-files=N). */
+	replyFiles?: number;
 	/** A/B experiment arm (see harness/core/arms.ts). */
 	arm?: "minimal";
+	/** Where test results are read from: "text" (default) or "reports" (the runner's own report). */
+	testResults?: "text" | "reports";
 	/** Free-form label echoed into eval-done.json (scenario id, matrix cell, …). */
 	scenarioId?: string;
 	/** Close the window when the run finishes. Default true — the window exists only for the job. */
@@ -217,7 +221,9 @@ export async function maybeRunEvalJob(openSession: () => Promise<SessionControll
 			...(job.compaction === false ? { compaction: false } : {}),
 			...(job.wireCapture ? { wireCapture: true } : {}),
 			...(job.contextScope ? { contextScope: job.contextScope } : {}),
+			...(job.replyFiles !== undefined ? { replyFiles: job.replyFiles } : {}),
 			...(job.arm ? { arm: job.arm } : {}),
+			...(job.testResults ? { testResults: job.testResults } : {}),
 			...(job.ruleToken ? { ruleToken: job.ruleToken } : {}),
 		});
 		clearInterval(watchdog);

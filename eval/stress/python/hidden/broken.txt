@@ -1,0 +1,2 @@
+def low(items, limit):
+    return [i["name"] for i in items if i["count"] > limit]

@@ -37,6 +37,7 @@ import { buildSystemPrompt } from "../agent/systemPrompt";
 import { isConversationalTask } from "../agent/taskGuard";
 import { READ_ONLY_HIDDEN, type ToolSet } from "../agent/toolSet";
 import { WRITE_MODES } from "../agent/types";
+import type { TestRun } from "../languages/testSummary";
 import { clampOutputTokens } from "../context/budget/allocate";
 import { DEFAULT_OUTPUT_RESERVE } from "../context/contracts/model";
 import type { AgentMode, ProviderSettings } from "../agent/types";
@@ -53,7 +54,7 @@ export interface AssemblySeams {
 	recallScorer?: RecallScorer;
 	runSearch?: RunSearch;
 	/** Shell execution backing the acceptance verifier. */
-	shellExec: (command: string) => Promise<{ ok: boolean; output: string; exitCode?: number; stderr?: string }>;
+	shellExec: (command: string) => Promise<{ ok: boolean; output: string; exitCode?: number; stderr?: string; tests?: TestRun }>;
 	/** Catalog lookup for models whose settings lack a window — the IDE resolves from
 	 *  the provider profile cache; other hosts may not need it. */
 	contextWindowForModel?: (modelId: string) => number | undefined;
@@ -145,6 +146,7 @@ export async function assembleHarnessRun(args: {
 		capabilities: model.capabilities,
 		...(settings.autonomy ? { autonomy: settings.autonomy } : {}),
 		...(settings.contextScope ? { contextScope: settings.contextScope } : {}),
+		...(settings.replyFiles !== undefined ? { replyFiles: settings.replyFiles } : {}),
 		...(settings.arm ? { arm: settings.arm } : {}),
 		...(settings.autonomySource ? { autonomySource: settings.autonomySource } : {}),
 		executionMode: settings.executionMode,

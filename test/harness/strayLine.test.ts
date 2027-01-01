@@ -116,10 +116,10 @@ describe("in the loop", () => {
 		expect(r.main()).toBe(CLEAN.join("\n"));
 		expect(r.events.some((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toBe(true);
 	});
-	it("a slip written again is corrected again, three times at most (nemotron adv-focus-r44)", async () => {
+	it("a slip written again is corrected again, each time (nemotron adv-focus-r44)", async () => {
 		for (const times of [2, 4]) {
 			const r = await go(FILE.join("\n"), 9, times);
-			expect(r.events.filter((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toHaveLength(Math.min(times, 3));
+			expect(r.events.filter((e) => e.type === "steer.note" && e.rule === "implementation.fixed")).toHaveLength(times);
 			expect(r.main()).toBe(CLEAN.join("\n"));
 		}
 	});

@@ -127,7 +127,7 @@ interface Voiced { kind: string; text?: string; rule?: string; seq?: number; ok?
 
 /** Standing state: it lists facts, and quotes the task, the plan and the compiler in their own words. */
 const STANDING = /^(?:Task board|Current state|Execution state|Signatures in|Working files|Recap of|Build memory|\[earlier |Next\b)/;
-const EDITS = /^(?:edit_file|replace_lines|write_file|insert_lines|append_file|file_editor|apply_patch)$/;
+const EDITS = /^(?:edit_file|replace_lines|undo_edit|write_file|insert_lines|append_file|file_editor|apply_patch)$/;
 
 /** The request for a plan as plain text, and what to put right in one. */
 export const isPlanForm = (m: { rule?: string; text?: string }): boolean => m.rule === "plan.returned" || (m.rule === "plan.first" && !!m.text?.includes("\nTASK 1:"));
@@ -153,7 +153,7 @@ export function oneVoice<M extends object>(messages: readonly M[], next: string 
 		if (m.kind === "tool" && m.ok === false && m.output) {
 			const refusedByGate = m.output.startsWith("Refused by ");
 			// A program's own failing output is not the harness speaking; only its refusals and edit errors are.
-			if (!refusedByGate && !/^(?:Blocked:|Refused:|Not re-run)/.test(m.output) && !EDITS.test(m.name ?? "")) return [m];
+			if (!refusedByGate && !/^(?:Blocked:|Refused:|Not re-run|It ran again, with)/.test(m.output) && !EDITS.test(m.name ?? "")) return [m];
 			const { facts, orders } = splitOrders(m.output, (o) => howTo(o, refusedByGate ? "To get past this" : "To fix this edit"));
 			if (facts === m.output.trim()) return [m];
 			if (i > answered && refusedByGate) gate.push(...orders);
@@ -162,5 +162,7 @@ export function oneVoice<M extends object>(messages: readonly M[], next: string 
 		return [m];
 	});
 	const lead = gate.length ? `Next: your last call was refused. First: ${[...new Set(gate)].join(" ")} What the work needs: ${next.replace(/^Next:\s*/, "")}` : next;
-	return { messages: out, next: form.length ? `${lead}\nHow to send it: ${[...new Set(form)].join(" ")}` : lead };
+	// Asked for a reply without a call, how to send a call is not said ("make the call that Next names", tiers-r7 T30).
+	const noCall = /^Next: the work is done\b/.test(next);
+	return { messages: out, next: form.length && !noCall ? `${lead}\nHow to send it: ${[...new Set(form)].join(" ")}` : lead };
 }

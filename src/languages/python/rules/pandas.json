@@ -1,0 +1,206 @@
+{
+	"$schema": "../../rules.schema.json",
+	"about": "pandas and numpy.",
+	"failure": [
+		{
+			"name": "Key",
+			"when": "^\\\"(\\[.*\\]) not (?:in index|found in axis)\\\"$",
+			"say": "The table has no column {1|code}. Names have to fit exactly, capitals and blanks included: `print(df.columns.tolist())` shows them.",
+			"seen": "[/\\\\]pandas[/\\\\]"
+		},
+		{
+			"name": "Key",
+			"when": "^(['\\\"])(.*)\\1$",
+			"say": "The table has no column or label {2|code}. Names have to fit exactly, capitals and blanks included: `print(df.columns.tolist())` shows them. A column that was made the index, or that `groupby` used, is no column any more: `reset_index()` brings it back.",
+			"seen": "[/\\\\]pandas[/\\\\]"
+		},
+		{
+			"name": "Key",
+			"when": "^(-?\\d+)$",
+			"say": "`.loc` and `[…]` read by label, and no row has the label {1|code}: after a filter or a sort the rows keep their old labels. Use `.iloc[…]` for a position, or `reset_index(drop=True)` first.",
+			"seen": "[/\\\\]pandas[/\\\\]"
+		},
+		{
+			"name": "Type",
+			"when": "can only concatenate str \\(not \"(?:int|float)\"\\) to str|unsupported operand type\\(s\\) for [-+*/]+: '(?:str|int|float)' and '(?:str|int|float)'|'[<>]=?' not supported between instances of '(?:str' and '(?:int|float)|(?:int|float)' and 'str)'",
+			"seen": "[/\\\\]pandas[/\\\\]",
+			"say": "The column holds texts, and the other side is a number. When a column of a file holds one value that is no number, the whole column is read as texts. Find that value, then make numbers of the column: `pd.to_numeric(column, errors=\"coerce\")`."
+		},
+		{
+			"name": "Value",
+			"when": "The truth value of a (?:Series|DataFrame) is ambiguous",
+			"say": "A whole column was used where one yes or no is needed. To choose rows join the conditions with `&`, `|` and `~`, each in brackets: `df[(df.a > 3) & (df.b == \"N\")]`. For one answer say which: `.any()` or `.all()`."
+		},
+		{
+			"name": "Value",
+			"when": "The truth value of an array with more than one element is ambiguous",
+			"say": "A whole array was used where one yes or no is needed. Say which: `.any()`, `.all()`, or `np.array_equal(a, b)` to compare two arrays."
+		},
+		{
+			"name": "Type",
+			"when": "unsupported operand type\\(s\\) for ([&|]): ",
+			"say": "`{1}` binds more tightly than `>` and `==`. Put each condition in brackets: `(df.a > 3) {1} (df.b == \"N\")`.",
+			"seen": "[/\\\\]pandas[/\\\\]"
+		},
+		{
+			"name": "Type",
+			"when": "unsupported Type (?:RangeIndex|Index)|Only valid with DatetimeIndex|index is not a valid DatetimeIndex",
+			"say": "This method works on the index, which holds no dates here. For the dates in a column use `.dt`: `df[\"day\"].dt.to_period(\"M\")`; or make that column the index first with `set_index`.",
+			"seen": "[/\\\\]pandas[/\\\\]",
+			"example": "unsupported Type RangeIndex"
+		},
+		{
+			"name": "IntCastingNaN",
+			"when": "Cannot convert non-finite values",
+			"say": "The column has empty values (`NaN`), and a plain `int` cannot hold them. Decide what they mean: `dropna()`, `fillna(0)`, or the type `\"Int64\"`, which keeps them empty."
+		},
+		{
+			"name": "Value",
+			"when": "cannot convert float NaN to integer",
+			"say": "The value is empty (`NaN`), which no `int` can be. Test it first (`pd.isna(value)` or `math.isnan(value)`) and decide what an empty one means."
+		},
+		{
+			"name": "Value",
+			"when": "Unable to parse string (['\\\"])(.*?)\\1 at position (\\d+)",
+			"say": "Row {3} (counted from 0) holds {2|code}, which is no number. Clean such values first, or turn them into empty ones with `pd.to_numeric(column, errors=\"coerce\")` and decide what happens to those rows."
+		},
+		{
+			"name": "Value",
+			"when": "could not convert string to float: (['\\\"])(.*)\\1$",
+			"say": "The column holds {2|code}, which is no number. Clean such values first, or turn them into empty ones with `pd.to_numeric(column, errors=\"coerce\")` and decide what happens to those rows.",
+			"seen": "[/\\\\]pandas[/\\\\]"
+		},
+		{
+			"name": "Attribute",
+			"when": "Can only use \\.str accessor with string values, not (\\w+)",
+			"say": "The column holds {1} values, not texts, so it has no `.str`. Leave the text step out, or read the column as text: `dtype={\"name\": str}` in `read_csv`."
+		},
+		{
+			"name": "Attribute",
+			"when": "Can only use \\.dt accessor",
+			"say": "The column holds no dates yet. Turn it into dates first: `df[\"day\"] = pd.to_datetime(df[\"day\"], format=\"…\")`."
+		},
+		{
+			"name": "Value",
+			"when": "Length of values \\((\\d+)\\) does not match length of index \\((\\d+)\\)",
+			"say": "The table has {2} rows and the new column {1} values. If the values were worked out after a filter, give them the filter's index, or assign with `df.loc[mask, \"x\"] = …`."
+		},
+		{
+			"name": "Attribute",
+			"when": "'(?:DataFrame|Series)' object has no attribute 'append'",
+			"say": "pandas has no `append` any more: `pd.concat([df, other], ignore_index=True)`. In a loop, collect the rows in a list and make the table once at the end."
+		},
+		{
+			"name": "Attribute",
+			"when": "'(?:DataFrame|Series)' object has no attribute 'iteritems'",
+			"say": "pandas has no `iteritems` any more: it is called `items`."
+		},
+		{
+			"name": "Attribute",
+			"when": "'DataFrame' object has no attribute '(ix|as_matrix|get_value|set_value|applymap|swaplevels)'",
+			"say": "This pandas has no `{1}` any more. Use `.loc`/`.iloc` to read, `.at` for one value, `.to_numpy()` for an array, `.map` for each value.",
+			"example": "'DataFrame' object has no attribute 'applymap'. Did you mean: 'map'?"
+		},
+		{
+			"name": "Attribute",
+			"when": "'DataFrame' object has no attribute '(\\w+)'",
+			"say": "The table has no column and no method {1|code}. Names have to fit exactly: `print(df.columns.tolist())` shows the columns. Read columns as `df[\"{1}\"]`."
+		},
+		{
+			"name": "Value",
+			"when": "trying to merge on (\\w+) and (\\w+) columns for key '([^']+)'",
+			"say": "{3|code} is {1|code} in one table and {2|code} in the other. Give both the same type before the merge; numbers read from a file as text are the usual reason."
+		},
+		{
+			"name": "Merge",
+			"when": "Merge keys are not unique in (\\w+) dataset",
+			"say": "In the {1} table a key comes up more than once, so the merge would repeat rows. Drop or sum up those rows first (`drop_duplicates`, `groupby`), or, when repeating is meant, say so in `validate`."
+		},
+		{
+			"name": "Value",
+			"when": "time data \\\"([^\\\"]*)\\\" doesn't match format \\\"([^\\\"]*)\\\"",
+			"say": "Not all dates are written alike: {1|code} is not {2|code}. Read each form with its own `format`, or `errors=\"coerce\"` to make the others empty. With `format=\"mixed\"` `02.01.` may be read as February 1st: give `dayfirst`."
+		},
+		{
+			"name": "Type",
+			"when": "dtype '(?:str|object)' does not support operation '(\\w+)'|agg function failed \\[how->(\\w+),dtype->\\w+\\]",
+			"say": "`{1/2}` met a column of texts. Choose the columns first (`df.groupby(\"a\")[\"n\"].{1/2}()`), or pass `numeric_only=True`. If the column should be numbers, it was read as text."
+		},
+		{
+			"name": "Index",
+			"when": "single positional indexer is out-of-bounds",
+			"say": "The table has fewer rows than the position asks for; positions begin at 0. After a filter it may be empty: test `df.empty`."
+		},
+		{
+			"name": "Value",
+			"when": "If using all scalar values, you must pass an index",
+			"say": "Each column needs a list of values: `pd.DataFrame([{\"a\": 1, \"b\": 2}])` makes one row."
+		},
+		{
+			"name": "EmptyData",
+			"when": "No columns to parse from file",
+			"say": "The file is empty: it has not even a line of names. Test its size first, or catch `pd.errors.EmptyDataError` and say what an empty file means."
+		},
+		{
+			"name": "Parser",
+			"when": "Expected (\\d+) fields in line (\\d+), saw (\\d+)",
+			"say": "Line {2} of the file has {3} values, and the lines before it have {1}. Look at that line: a comma inside a value needs quotes, or the file uses another separator (`sep=\";\"`). `on_bad_lines=\"skip\"` leaves such lines out without a word."
+		},
+		{
+			"name": "Value",
+			"when": "Usecols do not match columns, columns expected but not found: (\\[.*\\])",
+			"say": "The file has no column {1|code}. Compare with its first line: capitals, blanks, a byte mark at the start (`encoding=\"utf-8-sig\"`), or another separator."
+		},
+		{
+			"name": "Value",
+			"when": "cannot reindex on an axis with duplicate labels",
+			"say": "A label comes up more than once in the index, so it is not clear which row is meant. Use `reset_index(drop=True)`, or drop the double rows first."
+		},
+		{
+			"name": "Value",
+			"when": "Can only compare identically-labeled (\\w+) objects",
+			"say": "The two have different labels or lengths, and `==` compares row by row. Bring them to the same index, compare with `.equals(other)`, or test for values with `isin`."
+		},
+		{
+			"name": "Value",
+			"when": "Cannot mask with non-boolean array containing NA",
+			"say": "The condition is empty for some rows. Say what an empty one counts as: `df[\"x\"].str.contains(\"a\", na=False)`."
+		},
+		{
+			"name": "Value",
+			"when": "The name (\\w+) occurs multiple times, use a level number",
+			"say": "{1|code} stands for the index and for the columns. Use another column for one of them."
+		},
+		{
+			"name": "Value",
+			"when": "Index contains duplicate entries, cannot reshape",
+			"say": "Several rows have the same pair of index and column. `pivot_table(…, aggfunc=\"sum\")` says how they are put together; `pivot` cannot.",
+			"example": "Index contains duplicate entries, cannot reshape"
+		},
+		{
+			"name": "Type",
+			"when": "'(Series|DataFrame)' object is not callable",
+			"say": "A {1} is read with `[…]`, not `(…)`. If a method was meant, a column has the same name and hides it."
+		},
+		{
+			"name": "Value",
+			"when": "operands could not be broadcast together with shapes (\\S+) (\\S+)",
+			"say": "The two arrays have the shapes {1|code} and {2|code}, which do not go together. One of them lost or gained elements earlier, or needs `reshape`."
+		},
+		{
+			"name": "Type",
+			"when": "Object of type (int64|int32|float64|float32|bool_?|ndarray|Timestamp) is not JSON serializable",
+			"say": "The value is numpy's {1|code}, not Python's own. Convert it: `int(x)`, `float(x)`, `.item()`, `.tolist()`, or `.isoformat()` for a date."
+		},
+		{
+			"name": "ModuleNotFound",
+			"when": "No module named '(openpyxl|xlrd|pyarrow|lxml|tabulate)'",
+			"say": "pandas needs the library {1|code} for this file form, and it is not installed. Add it to the project's requirements, or write a form pandas does itself, such as CSV."
+		},
+		{
+			"name": "Type",
+			"when": "concat\\(\\) takes 1 positional argument",
+			"say": "`concat` takes one list: `pd.concat([a, b])`."
+		}
+	]
+}

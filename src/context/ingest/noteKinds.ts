@@ -19,12 +19,17 @@ export type NoteKind = "fact" | "error" | "steer";
 
 const FACT_RULES_LIST = [
 	"classpath.facts",
+	"plan.names",
+	"plan.libraries",
+	"library.guide",
+	"library.beside",
 	"run.classpath",
 	"implementation.symbol-facts",
 	"implementation.unapplied-declaration",
 	"research.facts",
 	"behavior.contracts",
 	"workspace.path-fact",
+	"workspace.version-change",
 	"implementation.existing-contract",
 	"implementation.test-conflict",
 	"implementation.signature-conflict",
@@ -49,6 +54,7 @@ const ERROR_RULES_LIST = [
 	"implementation.rollback",
 	"task.restored",
 	"implementation.fixed",
+	"tool.unavailable",
 ] as const;
 
 const STEER_RULES_LIST = [
@@ -91,6 +97,7 @@ const STEER_RULES_LIST = [
 	"finish.requirements-unmet",
 	"finish.write-evidence",
 	"force.edit-only",
+	"force.no-revert",
 	"force.loop-pause",
 	"force.repeat",
 	"force.repeat-pass",
@@ -135,6 +142,7 @@ const STEER_RULES_LIST = [
 	"progress.idle",
 	"progress.stalled",
 	"task.stuck",
+	"task.approach",
 	"call.not-made",
 	"provider.output-truncated",
 	"provider.oversized-reply",
@@ -158,6 +166,7 @@ const STEER_RULES_LIST = [
 	"tools.search-unavailable",
 	"workspace.external-change",
 	"write.binary-placeholder",
+	"tests.removed",
 ] as const;
 
 export const FACT_RULE_IDS: ReadonlySet<string> = new Set<string>(FACT_RULES_LIST);

@@ -89,7 +89,10 @@ describe("a language the shared code has never heard of", () => {
 		writeFileSync(path.join(root, "main.toy"), src);
 		const edit = createFileTools({ root, syntax: parserOf }).find((t) => t.name === "edit_file") as unknown as { execute(i: unknown, c: unknown): Promise<string> };
 		const send = (old_text: string, new_text: string) => edit.execute({ path: "main.toy", edits: [{ old_text, new_text }] }, {});
-		await expect(send("sum(rows)", "??")).rejects.toThrow("Line 1 would be `let total = ??`: ?? is not Toy.");
+		const broken = await send("sum(rows)", "??");
+		expect(broken).toContain("The edit is written, and");
+		expect(broken).toContain("?? is not Toy.");
+		expect(await send("let total = ??", "let total = sum(rows)")).not.toContain("is not Toy");
 		expect(await send("let total = sum(rows)\n", "let total = add(rows)\nprint the total value\n")).toContain("the harness kept one copy");
 		expect(readFileSync(path.join(root, "main.toy"), "utf8")).toBe(src.replace("sum", "add"));
 
