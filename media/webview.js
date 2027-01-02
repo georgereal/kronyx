@@ -626,6 +626,15 @@
 
 
 	let runningNow = false;
+	/** @type {{id:string, profile:string, contextWindow?:number} | undefined} */
+	let runModel;
+	const displayedModel = () => runningNow && runModel ? runModel : { id: modelId, profile: modelProfile };
+	const catalogModel = () => {
+		const { id, profile } = displayedModel();
+		return groups.length && profile
+			? groups.find((g) => g.profile === profile)?.models.find((m) => m.id === id)
+			: models.find((m) => m.id === id);
+	};
 	/** Idle ms reported by the host's silent-hang watchdog; cleared by the next event. */
 	let stalledIdle = 0;
 	/** True from submit until the first event after run-started — the gap where
@@ -647,6 +656,9 @@
 
 	const setRunning = (/** @type {any} */ running = undefined) => {
 		runningNow = running;
+		modelBtn.disabled = running;
+		if (running && menu.dataset.anchor === "model") closeMenu();
+		refreshChips();
 		sendBtn.hidden = running;
 		stopBtn.hidden = !running;
 		task.disabled = running;
@@ -668,11 +680,7 @@
 
 	/** @type {any} */ const activityFill = document.getElementById("activity-fill");
 	const RING_C = 2 * Math.PI * 6; // r=6 in the 16x16 activity svg
-	const contextWindow = () =>
-		groups.find((g) => g.profile === modelProfile)?.models?.find((m) => m.id === modelId)?.contextWindow ||
-		models.find((m) => m.id === modelId)?.contextWindow ||
-		groups.flatMap((g) => g.models || []).find((m) => m.id === modelId)?.contextWindow ||
-		0;
+	const contextWindow = () => (runningNow && runModel?.contextWindow) || catalogModel()?.contextWindow || 0;
 	const contextUsed = () => usage.requestTokens || usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 
 	const updateActivityRing = () => {
@@ -1401,9 +1409,14 @@
 	// ---------- composer ----------
 
 	const autogrow = () => {
+		if (window.CSS?.supports("field-sizing", "content")) return;
 		task.style.height = "auto";
-		task.style.height = `${Math.min(task.scrollHeight, 160)}px`;
+		task.style.height = `${task.scrollHeight}px`;
 	};
+	window.addEventListener("resize", () => {
+		autogrow();
+		if (!menu.hidden) closeMenu();
+	});
 	// ---------- @ mention typeahead ----------
 	// Typing @<fragment> queries the host for workspace files; the dropdown
 	// completes the path as text (not an attachment). The @ token runs from the
@@ -1570,14 +1583,22 @@
 		menu.innerHTML = "";
 		menu.dataset.anchor = anchor.id;
 		menu.classList.toggle("wide", !!config.wide);
+		const rows = new Map();
 		if (config.search) {
 			const input = el("input", "menu-search");
-			input.placeholder = "Search all models";
+			input.placeholder = "Search models, providers or capabilities";
+			const empty = el("div", "menu-hint", "No matching models");
+			empty.hidden = true;
 			input.addEventListener("input", () => {
-				const q = input.value.toLowerCase();
-				for (const item of menu.querySelectorAll(".menu-item")) {
-					item.classList.toggle("filtered-out", !item.textContent?.toLowerCase().includes(q));
+				const q = input.value.trim().toLowerCase().split(/\s+/);
+				let matches = 0;
+				for (const [row, item] of rows) {
+					const visible = q.every((term) => item.matches?.(term) ?? !term);
+					row.classList.toggle("filtered-out", !visible);
+					if (visible) matches++;
 				}
+				list.scrollTop = 0;
+				empty.hidden = matches > 0;
 				for (const header of menu.querySelectorAll(".menu-header")) {
 					let node = header.nextElementSibling;
 					let visible = false;
@@ -1588,7 +1609,27 @@
 					header.classList.toggle("filtered-out", !visible && input.value.length > 0);
 				}
 			});
-			menu.appendChild(input);
+			const filters = el("div", "menu-chips");
+			for (const label of ["Coding", "Vision", "Tools", "Reasoning", "Audio", "Free"]) {
+				const key = label.toLowerCase();
+				const button = el("button", "menu-chip", label);
+				if (key === "coding") button.title = "Coding mentioned in the model name, tags or description";
+				const terms = () => input.value.toLowerCase().split(/\s+/).filter(Boolean);
+				const sync = () => {
+					const on = terms().includes(key);
+					button.classList.toggle("on", on);
+					button.setAttribute("aria-pressed", String(on));
+				};
+				button.addEventListener("click", () => {
+					const words = terms();
+					input.value = (words.includes(key) ? words.filter((w) => w !== key) : [...words, key]).join(" ");
+					input.dispatchEvent(new Event("input"));
+				});
+				input.addEventListener("input", sync);
+				sync();
+				filters.appendChild(button);
+			}
+			menu.append(input, filters, el("div", "menu-hint", "USD per 1M tokens · Try in<=1 out<5"), empty);
 			setTimeout(() => input.focus(), 0);
 		}
 		if (config.chips) {
@@ -1610,9 +1651,12 @@
 				continue;
 			}
 			const row = el("div", `menu-item${item.disabled ? " disabled" : ""}`);
+			rows.set(row, item);
+			row.classList.toggle("selected", !!item.checked);
 			if (item.icon) row.appendChild(el("span", "menu-icon", item.icon));
 			const col = el("div", "menu-text");
 			col.appendChild(el("div", "menu-label", item.label));
+			if (item.price) col.appendChild(el("div", "menu-price", item.price));
 			if (item.desc) col.appendChild(el("div", "menu-desc", item.desc));
 			row.appendChild(col);
 			if (item.onInfo) {
@@ -1636,9 +1680,13 @@
 		menu.appendChild(list);
 		menu.hidden = false;
 		const rect = anchor.getBoundingClientRect();
-		const menuHeight = menu.offsetHeight;
+		menu.style.maxHeight = config.wide ? `min(480px, 75vh, ${Math.max(100, rect.top - 12)}px)` : "";
 		menu.style.left = `${Math.max(4, rect.left)}px`;
-		if (config.below) {
+		if (config.wide && rect.top < 220) {
+			menu.style.maxHeight = "calc(100vh - 16px)";
+			menu.style.top = "8px";
+			menu.style.bottom = "auto";
+		} else if (config.below) {
 			menu.style.top = `${rect.bottom + 6}px`;
 			menu.style.bottom = "auto";
 		} else {
@@ -1648,7 +1696,7 @@
 		if (menu.offsetWidth + rect.left > document.body.clientWidth) {
 			menu.style.left = `${Math.max(4, document.body.clientWidth - menu.offsetWidth - 4)}px`;
 		}
-		void menuHeight;
+
 	};
 
 	// ---------- chips ----------
@@ -1684,15 +1732,15 @@
 	const refreshChips = () => {
 		modeLabel.textContent = modeLabelFor(mode);
 		/** @type {HTMLElement} */ (document.getElementById("mode-icon")).innerHTML = MODE_SVGS[mode] || MODE_SVGS.code;
-		// Selection identity is the pair profile|modelId — look up the label in
-		// the picked profile's catalog first so a same-id model elsewhere can't win.
-		const found = groups.find((g) => g.profile === modelProfile)?.models?.find((m) => m.id === modelId) ||
-			groups.flatMap((g) => g.models || []).find((m) => m.id === modelId) ||
-			models.find((m) => m.id === modelId);
-		const name = found?.label || modelId || "Model";
-		// Only prefix the picked profile — never guess it from a first-match in
-		// another group (the same model id can exist under multiple providers).
-		modelLabel.textContent = modelProfile ? `${modelProfile} · ${name}` : name;
+		const { id, profile } = displayedModel();
+		const name = runningNow ? id : catalogModel()?.label || id;
+		modelLabel.textContent = name || "Model";
+		const provider = document.getElementById("model-provider");
+		const rate = document.getElementById("model-rate");
+		const pricing = catalogModel()?.pricing;
+		if (provider) provider.textContent = profile || "";
+		if (rate) rate.textContent = id ? priceLabel(pricing, true) : "";
+		modelBtn.title = [runningNow ? "Running" : "Model", profile, id, id && priceLabel(pricing)].filter(Boolean).join(" · ");
 		engineBtn.title = `API shape: ${ENGINE_LABELS[engine] || engine} · ${AUTONOMY_LABELS[autonomy] || autonomy}`;
 		task.placeholder = MODE_PLACEHOLDERS[mode] || "Ask, plan, or describe a change…";
 	};
@@ -1749,26 +1797,39 @@
 	});
 
 	const reopenModelMenu = () => {
+		const query = menu.querySelector("input")?.value;
 		menu.dataset.anchor = "";
 		showModelMenu();
+		const input = menu.querySelector("input");
+		if (input && query) {
+			input.value = query;
+			input.dispatchEvent(new Event("input"));
+		}
 	};
 	const showModelMenu = () => {
-		const pool = groups.length > 0 ? groups : [{ profile: "", active: true, models }];
+		const pool = groups.length > 0 ? groups : [{ profile: modelProfile, active: true, models }];
 		const scoped = pool.filter((g) => !providerFilter || g.profile === providerFilter);
 		const all = scoped.flatMap((g) => g.models.map((m) => ({ m, profile: g.profile })));
 		/** @type {any[]} */ const recent = recentModels
 			// Entries are {id, profile}; legacy persisted entries are bare ids — resolve those against the current profile.
 			.map((r) => all.find((e) => e.m.id === (typeof r === "string" ? r : r.id) && e.profile === (typeof r === "string" ? modelProfile : r.profile)))
-			.filter(Boolean);
+			.filter((e) => e && (e.m.id !== modelId || e.profile !== modelProfile));
 		const items = [];
+		if (modelId && (!providerFilter || providerFilter === modelProfile)) {
+			const selected = catalogModel();
+			items.push({ header: "Selected model" }, modelItem(selected || { id: modelId }, modelProfile));
+		}
 		if (recent.length > 0) {
 			items.push({ header: "Recently used" });
 			for (const e of recent) items.push(modelItem(e.m, e.profile));
 		}
 		for (const g of scoped) {
+			const remaining = g.models.filter((m) => (m.id !== modelId || g.profile !== modelProfile)
+				&& !recent.some((e) => e.profile === g.profile && e.m.id === m.id));
+			if (!remaining.length && g.models.length) continue;
 			items.push({ header: groups.length > 0 ? `${g.profile}${g.active ? " · active" : ""}` : recent.length > 0 ? "All models" : "Models" });
-			if (g.models.length === 0) items.push({ label: modelId || "No models loaded", disabled: true });
-			for (const m of g.models) items.push(modelItem(m, g.profile));
+			if (g.models.length === 0) items.push({ label: "No models loaded", disabled: true });
+			for (const m of remaining) items.push(modelItem(m, g.profile));
 		}
 		const chips =
 			pool.length > 1
@@ -1783,23 +1844,30 @@
 				: undefined;
 		openMenu(modelBtn, { search: true, wide: true, chips, items });
 	};
-	modelBtn.addEventListener("click", showModelMenu);
+	modelBtn.addEventListener("click", () => { providerFilter = ""; showModelMenu(); });
 
 	const fmtToks = (/** @type {any} */ n = undefined) => (n == null ? "" : n >= 1e6 ? `${n / 1e6}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 	const fmtPrice = (/** @type {any} */ v = undefined) => {
 		if (v == null) return "";
-		const perM = v * 1e6;
-		return `$${perM >= 100 ? perM.toFixed(0) : perM >= 1 ? perM.toFixed(2) : perM.toFixed(3)}`;
+		return "$" + Number((v * 1e6).toPrecision(6));
+	};
+	/** @param {{input?:number, output?:number} | undefined} pricing */
+	const priceLabel = (pricing, compact = false) => {
+		const { input, output } = pricing || {};
+		if (input === 0 && output === 0) return compact ? "Free" : "Free · $0 input / $0 output";
+		if (input == null && output == null) return compact ? "—" : "Price unavailable";
+		const i = fmtPrice(input) || "—", o = fmtPrice(output) || "—";
+		return compact ? `${i}/${o} /1M` : `${i} input · ${o} output / 1M tokens`;
 	};
 	const modelDesc = (/** @type {any} */ m = undefined) => {
 		const parts = [];
 		if (m.label && m.label !== m.id) parts.push(m.id);
 		if (m.contextWindow) parts.push(`${fmtToks(m.contextWindow)} ctx`);
 		if (m.maxTokens) parts.push(`${fmtToks(m.maxTokens)} out`);
-		if (m.pricing?.input != null || m.pricing?.output != null)
-			parts.push(`${fmtPrice(m.pricing?.input)}/${fmtPrice(m.pricing?.output)} per Mtok`);
 		const modalities = [m.modalities?.input?.join("+"), m.modalities?.output?.join("+")].filter(Boolean).join("→");
 		if (modalities && modalities !== "text→text") parts.push(modalities);
+		if (m.supportedParameters?.includes("tools")) parts.push("tools");
+		if (m.reasoning?.length || m.supportedParameters?.includes("reasoning")) parts.push("reasoning");
 		if (m.tags?.length) parts.push(m.tags.slice(0, 3).join(", "));
 		return parts.join(" · ");
 	};
@@ -1815,8 +1883,37 @@
 		vscode.postMessage({ type: "setModel", modelId, profile: modelProfile || undefined });
 	};
 
+	/** @param {any} m @param {string} profile */
+	const modelMatcher = (m, profile) => {
+		const parameters = m.supportedParameters || [];
+		const coding = /\b(?:coding|coder|programming|code generation|software (?:engineering|development)|code completion|codex)\b/i.test([m.id, m.label, m.description, ...(m.tags || [])].join(" "));
+		const keywords = [profile, m.id, m.label, modelDesc(m), m.owner, coding && "coding",
+			m.tags?.includes("tool-use") && "tools", ...parameters, ...(m.tags || []),
+			...(m.reasoning || []), m.reasoning?.length && "reasoning",
+			m.modalities?.input?.includes("image") && "vision",
+			parameters.includes("tools") && "function calling",
+			m.pricing?.input === 0 && m.pricing?.output === 0 && "free",
+		].filter(Boolean).join(" ").toLowerCase();
+		return (/** @type {string} */ term) => {
+			const price = /^(in|input|out|output)(<=|>=|=|<|>)\$?(\d*\.?\d+)$/.exec(term);
+			if (!price) return keywords.includes(term);
+			const rate = m.pricing?.[price[1].startsWith("in") ? "input" : "output"];
+			if (rate == null || rate < 0) return false;
+			const value = Number((rate * 1e6).toPrecision(12));
+			const limit = Number(price[3]);
+			switch (price[2]) {
+				case "<": return value < limit;
+				case ">": return value > limit;
+				case "<=": return value <= limit;
+				case ">=": return value >= limit;
+				default: return value === limit;
+			}
+		};
+	};
 	const modelItem = (/** @type {any} */ m = undefined, /** @type {any} */ profile = undefined) => ({
 		label: profile ? `${profile} / ${m.label || m.id}` : m.label || m.id,
+		matches: modelMatcher(m, profile),
+		price: priceLabel(m.pricing),
 		desc: modelDesc(m) || m.description?.slice(0, 120),
 		checked: m.id === modelId && (modelProfile ? profile === modelProfile : !profile),
 		onInfo: () => showModelDetail(m, profile),
@@ -2073,6 +2170,7 @@
 				lastCompactEl = null;
 				break;
 			case "run-started": {
+				runModel = msg.modelId ? { id: msg.modelId, profile: msg.modelProfile || "", contextWindow: msg.contextWindow } : undefined;
 				lastAssistantText = "";
 				timeline.querySelectorAll(".qa-survey").forEach((n) => n.remove());
 				retirePaused();
@@ -2093,6 +2191,7 @@
 				const card = el("div", "step task");
 				const bubble = el("div", "body bubble");
 				bubble.appendChild(el("div", "bubble-label", "You"));
+				if (runModel) bubble.appendChild(el("div", "run-model", [runModel.profile, runModel.id].filter(Boolean).join(" · ")));
 				bubble.appendChild(el("div", "bubble-text", msg.task));
 				card.appendChild(bubble);
 				card.appendChild(

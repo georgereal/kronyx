@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
 
-import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.join(rootDir, "web");
@@ -53,6 +53,13 @@ const shared = {
 	logLevel: "info",
 };
 
+// vsce --no-dependencies skips node_modules. Keep the native loader and
+// its platform binaries together so the installed extension can open its store.
+const sqliteDir = "./vendor/better-sqlite3";
+for (const part of ["package.json", "LICENSE", "lib", "prebuilds"]) {
+	cpSync(path.join("node_modules/better-sqlite3", part), path.join("dist", sqliteDir, part), { recursive: true });
+}
+
 const ctx = await esbuild.context({
 	entryPoints: ["src/extension.ts"],
 	bundle: true,
@@ -60,7 +67,13 @@ const ctx = await esbuild.context({
 	platform: "node",
 	target: "node22",
 	outfile: "dist/extension.js",
-	external: ["vscode", "better-sqlite3", "playwright-core", "@huggingface/transformers", "onnxruntime-node"],
+	plugins: [{
+		name: "sqlite-runtime",
+		setup(build) {
+			build.onResolve({ filter: /^better-sqlite3$/ }, () => ({ path: sqliteDir, external: true }));
+		},
+	}],
+	external: ["vscode", "playwright-core", "@huggingface/transformers", "onnxruntime-node"],
 	// A build stamp the webview compares against — a panel kept open across a
 	// dev rebuild self-reloads instead of painting with a stale webview.js.
 	define: { __BUILD_ID__: JSON.stringify(String(Date.now())) },

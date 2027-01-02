@@ -308,7 +308,7 @@ export class SessionController {
 	private runTask = "";
 	private lastUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0, totalCost: 0 };
 	private lastUsageAt = 0;
-	private runProvider: { providerId: string; baseUrl: string; modelId: string; profile?: string } | undefined;
+	private runProvider: { providerId: string; baseUrl: string; modelId: string; profile?: string; contextWindow?: number } | undefined;
 	/** Durable status of the last completed runOnHarness (undefined until one finishes). */
 	private lastRunStatus: string | undefined;
 	private lastRunReason: string | undefined;
@@ -783,6 +783,12 @@ export class SessionController {
 		// persisted copy carries it into replays.
 		(event as { ts?: number }).ts ??= Date.now();
 		this.stallWatch?.touch();
+		if (event.type === "run-started" && this.runProvider) {
+			const { modelId, profile, providerId, contextWindow } = this.runProvider;
+			event.modelId = modelId;
+			event.modelProfile = profile || providerId;
+			event.contextWindow = contextWindow;
+		}
 		// run-finished carries the run's identity so result cards are rateable
 		// per run — the webview posts feedback back keyed by runId, and the
 		// provider/model here is the run's own, not whatever is configured when
@@ -1011,6 +1017,7 @@ export class SessionController {
 				baseUrl: settings.baseUrl,
 				modelId: settings.modelId,
 				profile: settings.profile,
+				contextWindow: settings.contextWindow,
 			};
 			this.deps.output.appendLine(
 				`[${this.name}] Run with ${settings.providerId} ${settings.modelId} at ${settings.baseUrl} (mode: ${this.deps.modeRef.current})`,

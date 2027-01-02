@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { AgentMode } from "./agent/types";
 import type { PriorTranscript } from "./agent/recall";
-import { activeProfile, clearApiKey, configuredModels, currentSelection, fetchModelCatalog, pickModel, planDir, profileCatalogs, profiles, promptForApiKey, readProviderSettings } from "./config";
+import { CATALOG_VERSION, activeProfile, clearApiKey, configuredModels, currentSelection, fetchModelCatalog, pickModel, planDir, profileCatalogs, profiles, promptForApiKey, readProviderSettings } from "./config";
 import type { ModelSelection } from "./providerSelection";
 import { RunViewProvider } from "./ui/runViewProvider";
 import { renderPage } from "./ui/pageHtml";
@@ -302,6 +302,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (profile) {
 				profile.models = remote;
 				profile.modelsFetchedAt = Date.now();
+				profile.catalogVersion = CATALOG_VERSION;
 				const list = profiles();
 				const i = list.findIndex((p) => p.name === profile.name);
 				if (i >= 0) {

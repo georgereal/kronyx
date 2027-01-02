@@ -1,16 +1,41 @@
-# Kronyx
+# Kronyx · VS Code coding agent for open-weight models
 
-> **One agent system, two ways to run it** — inside your editor, or in the cloud.
+Kronyx is an open-source AI coding assistant for VS Code. Give it a task and a way to check the result. It can inspect your repository, edit files, run tests and show you the diff alongside the commands it ran.
 
-Kronyx is an open-source agentic coding platform: a **VS Code extension** for interactive, run-oriented agent sessions, and a **cloud agent** that picks up tasks, works in isolated sandboxes, and comes back with a pull request. Both run the same agent core — the difference is where the machine is.
+Use **Qwen3 Coder Next**, **NVIDIA Nemotron** or another tool-calling model through OpenRouter, Vercel AI Gateway or an OpenAI-compatible endpoint. You can also connect to a local model through Ollama. Model availability and tool support depend on your provider.
 
-Bring your own keys (any OpenAI-compatible provider — OpenAI, Anthropic, OpenRouter, Vercel AI Gateway, Ollama) and self-host the backend if you want cloud runs on your own infrastructure.
+[Install in VS Code](#local-vs-code-extension) · [See evaluation results](eval/README.md#selected-vs-code-runs) · [Run in the cloud](#cloud-self-hosted)
+
+## Try a task in VS Code
+
+1. Open **Kronyx: Open settings page (custom UI)** from the Command Palette. Add a provider profile, enter its API key and load its model catalog.
+2. Open **Kronyx: New task**. Select **Coding** and **Tools** in the model picker. Add **Vision** for screenshots. Coding matches model names, tags and descriptions. The other filters use provider metadata.
+3. Compare input and output prices in USD per million tokens. For example, search `tools in<=1 out<5` to find models with input at $1 or less and output below $5. Missing rates appear as unavailable.
+4. Choose **Code** and give the agent a concrete check. For a Node.js project, try this prompt.
+
+> Reproduce the failing pagination test with `node --test`. Fix the smallest piece of production code that explains the failure. Keep the existing tests intact, rerun them and show me the diff and test results.
+
+## Why use Kronyx with open-weight models?
+
+A cheaper token can still mean an expensive fix if the agent keeps reading the same files or retrying the same command. Kronyx tracks the work behind a passing check.
+
+- **Keep the relevant evidence in view.** The agent gets current compiler errors and test failures. Older tool output shrinks as the conversation grows.
+- **Choose how much guidance to give.** Four autonomy levels range from supervised planning to model-led execution. File and command permissions apply at every level.
+- **Check what actually passed.** A successful compile cannot close a step that requires tests. If a later test run fails, Kronyx reopens the affected verification step.
+
+In [selected IDE evaluations](eval/README.md#selected-vs-code-runs), Qwen3 Coder Next passed all 23 checks on a CSV import task and Nemotron passed all 23 on a Node.js pagination task. A harder Excel refactor exposed a missed edge case in two completed runs. Start with a task you can verify in your own project.
+
+## Where does the agent run?
+
+**Local runs** use the agent loop bundled with the extension. Files and commands stay under workspace controls. The configured model endpoint receives prompts and relevant workspace context, which can include code and command output. A hosted model therefore still involves a network request. Local runs work without the Kronyx backend.
+
+**Cloud runs** use a backend worker and an isolated sandbox. The worker shares the same agent core as the extension. Provider catalogs and optional synced rules can change between extension releases.
 
 ## Features
 
 ### Both modes
 
-- **Agent loop** on the [Cline SDK](https://github.com/cline/cline) (`@cline/agents`) with native function calling — `read_file`, `write_file`, `edit_file`, `search_files`, `run_command`, `browser_use`, `memory_write`, `save_plan`, `switch_environment`, `recall_context`.
+- **Tool calling** for file search, edits, terminal commands, planning and context recall.
 - **Context engine** — real BPE token counting, multi-tier compaction (tool-result stubbing, reasoning pruning, argument elision, LLM summarization), and embedding-based semantic `recall_context` over the elided transcript. The agent manages its own context window instead of blowing through it.
 - **Layered permission rules** — Claude Code-style `allow`/`ask`/`deny` globs (`run_command(npm run test:*)`, `write_file(src/**)`) across global → repo → local layers. Global `deny` is never overridable.
 - **Five modes** — `ask` (chat only), `plan` (read-only → saved plan), `code` (writes with approval), `smart`/`agent` (writes auto-approved), `bypass`.
@@ -45,13 +70,13 @@ Bring your own keys (any OpenAI-compatible provider — OpenAI, Anthropic, OpenR
 │  local runs      │        │   ├─ REST API (sessions,    │
 │                  │        │   │   runs, usage, github)  │
 │  shared core ────┼────────┤   └─ worker: claims jobs,   │
-│  src/agent,      │        │      E2B/Docker/k8s sandbox,│
+│  src/harness,    │        │      E2B/Docker/k8s sandbox,│
 │  src/tools,      │        │      clone → run → commit → │
 │  src/sandbox     │        │      push → PR              │
 └──────────────────┘        └─────────────────────────────┘
 ```
 
-The agent core (`src/agent`, `src/tools`, `src/sandbox/sandboxCore.ts`) is deliberately **vscode-free** — the extension imports it, and the backend worker bundles the same files via esbuild. One implementation of compaction, recall, permissions and the tool surface drives both run modes.
+The agent core (`src/harness`, `src/agent`, `src/tools`, `src/sandbox/sandboxCore.ts`) is deliberately **vscode-free** — the extension imports it, and the backend worker bundles the same files via esbuild. One implementation of compaction, recall, permissions and the tool surface drives both run modes.
 
 Design docs, ADRs and the plan tracker live in [docs/](docs/README.md); contributor-facing architecture rules in [AGENTS.md](AGENTS.md).
 
@@ -59,16 +84,19 @@ Design docs, ADRs and the plan tracker live in [docs/](docs/README.md); contribu
 
 ### Local (VS Code extension)
 
-Requires Node 22+ and VS Code 1.85+.
+To build from source, install Node.js 22 or newer and VS Code 1.105 or newer. The build uses the web workspace for the embedded session UI.
 
 ```sh
-npm install
-npm run build        # dev bundle -> dist/extension.js
-npm run vsix         # production bundle + packaged .vsix
-code --install-extension kronyx-<version>.vsix
+git clone https://github.com/georgereal/kronyx.git
+cd kronyx
+npm ci
+npm ci --prefix web
+npm run vsix
+version=$(node -p 'require("./package.json").version')
+code --install-extension "kronyx-$version.vsix"
 ```
 
-Then **Kronyx: Set API key** (stored in SecretStorage — never in settings or the repo) and **Kronyx: New task**. Or press F5 for an Extension Development Host.
+You can also choose **Extensions → Install from VSIX…** in VS Code. Reload the window after upgrading, then [configure a provider and try a task](#try-a-task-in-vs-code).
 
 ### Cloud (self-hosted)
 
@@ -111,7 +139,7 @@ Settings live under `kronyx.*` (VS Code) or the settings page. The ones that mat
 | --- | --- |
 | `provider.id` / `provider.baseUrl` / `provider.modelId` | `openai-compatible` / Vercel AI Gateway / claude-sonnet |
 | `agent.defaultMode` | `code` |
-| `agent.maxIterations` | `40` |
+| `agent.maxIterations` | `300` |
 | `approval.autoApproveWrites` | `false` |
 | `sandbox.enabled` / `sandbox.backend` | `false` / `local` |
 | `cloud.autoPr` / `cloud.defaultBase` | `true` / `main` |

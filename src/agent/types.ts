@@ -68,7 +68,7 @@ export interface RunnerAttachment {
 }
 
 export type RunViewEvent =
-	| { type: "run-started"; task: string }
+	| { type: "run-started"; task: string; modelId?: string; modelProfile?: string; contextWindow?: number }
 	| { type: "assistant-text"; iteration: number; text: string }
 	| { type: "reasoning"; iteration: number; text: string; redacted?: boolean }
 	| { type: "tool-started"; id: string; name: string; input: unknown; iteration?: number }

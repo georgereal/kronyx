@@ -19,6 +19,7 @@ export interface ProviderProfile {
 	/** Last fetched model catalog, persisted so the Models page renders without re-fetching. */
 	models?: ModelOption[];
 	modelsFetchedAt?: number;
+	catalogVersion?: number;
 	/** Wire shape override for this provider — absent/"auto" resolves through the API-shape matrix. */
 	apiShape?: "cline" | "responses" | "conversations" | "chat" | "auto";
 	/** Autonomy default for runs through this provider profile; absent/"auto" uses measured resolution. */
@@ -67,6 +68,7 @@ export async function pickModel(modelId: string, profile: string): Promise<void>
 }
 
 /** Catalog for every enabled profile: cached per profile, fetched when missing, stale, or forced. */
+export const CATALOG_VERSION = 2; // v2 retains zero-dollar rates
 const CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 export async function profileCatalogs(secrets: vscode.SecretStorage, force: boolean): Promise<ProfileCatalog[]> {
 	const list = profiles();
@@ -75,7 +77,7 @@ export async function profileCatalogs(secrets: vscode.SecretStorage, force: bool
 		list
 			.filter((p) => p.enabled !== false && p.baseUrl)
 			.map(async (p) => {
-				const stale = !p.modelsFetchedAt || Date.now() - p.modelsFetchedAt > CATALOG_TTL_MS;
+				const stale = p.catalogVersion !== CATALOG_VERSION || !p.modelsFetchedAt || Date.now() - p.modelsFetchedAt > CATALOG_TTL_MS;
 				if (!force && p.models?.length && !stale) return { name: p.name, models: p.models, fetched: false };
 				const { models, error } = await fetchModelCatalog({ baseUrl: p.baseUrl!, apiKey: await profileApiKey(secrets, p.name) });
 				if (error) log("models", `${p.name}: ${error}`);
@@ -84,7 +86,7 @@ export async function profileCatalogs(secrets: vscode.SecretStorage, force: bool
 	);
 	const fresh = new Map(results.filter((r) => r.fetched).map((r) => [r.name, r.models]));
 	if (fresh.size) {
-		await saveUserConfig({ profiles: list.map((p) => (fresh.has(p.name) ? { ...p, models: fresh.get(p.name), modelsFetchedAt: Date.now() } : p)) });
+		await saveUserConfig({ profiles: list.map((p) => (fresh.has(p.name) ? { ...p, models: fresh.get(p.name), modelsFetchedAt: Date.now(), catalogVersion: CATALOG_VERSION } : p)) });
 	}
 	return results.map((r) => ({ profile: r.name, active: r.name === active, models: r.models }));
 }
@@ -241,6 +243,8 @@ const num = (v: unknown): number | undefined => {
 	const n = typeof v === "string" ? Number(v) : v;
 	return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
 };
+const rate = (v: unknown): number | undefined =>
+	v === 0 || (typeof v === "string" && v.trim() !== "" && Number(v) === 0) ? 0 : num(v);
 const strArr = (v: unknown): string[] | undefined =>
 	Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : undefined;
 
@@ -260,10 +264,10 @@ function toModelOption(m: Record<string, unknown>): ModelOption | undefined {
 	const input = strArr(modalities?.input) ?? strArr(arch?.input_modalities);
 	const output = strArr(modalities?.output) ?? strArr(arch?.output_modalities);
 	opt.modalities = input || output ? { input, output } : undefined;
-	const inPrice = num(pricing?.input) ?? num(pricing?.prompt);
-	const outPrice = num(pricing?.output) ?? num(pricing?.completion);
-	const cacheRead = num(pricing?.cache_read) ?? num(pricing?.input_cache_read) ?? num(pricing?.cached_input);
-	const cacheWrite = num(pricing?.cache_write) ?? num(pricing?.input_cache_write);
+	const inPrice = rate(pricing?.input) ?? rate(pricing?.prompt);
+	const outPrice = rate(pricing?.output) ?? rate(pricing?.completion);
+	const cacheRead = rate(pricing?.cache_read) ?? rate(pricing?.input_cache_read) ?? rate(pricing?.cached_input);
+	const cacheWrite = rate(pricing?.cache_write) ?? rate(pricing?.input_cache_write);
 	opt.pricing =
 		inPrice !== undefined || outPrice !== undefined || cacheRead !== undefined || cacheWrite !== undefined
 			? { input: inPrice, output: outPrice, cacheRead, cacheWrite }

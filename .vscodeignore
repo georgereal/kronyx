@@ -14,3 +14,15 @@ plans/**
 scratch/**
 *.vsix
 eval/results/**
+
+.env*
+**/.env*
+results/**
+.claude/**
+.github/**
+.gitignore
+AGENTS.md
+vitest.config.ts
+scripts/**
+**/*.map
+**/.DS_Store

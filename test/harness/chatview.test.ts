@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 
-const IDS = "activity activity-fill attach attachment-previews auth-dismiss auth-signin authbanner cloudstatus composer context-popover engine harness-toggle mention menu mode mode-icon mode-label model model-label phase phase-text send status stop tab-list tab-new tab-prev tab-right task timeline tokchip".split(" ");
+const IDS = "activity activity-fill attach attachment-previews auth-dismiss auth-signin authbanner cloudstatus composer context-popover engine harness-toggle mention menu mode mode-icon mode-label model model-provider model-rate model-label phase phase-text send status stop tab-list tab-new tab-prev tab-right task timeline tokchip".split(" ");
 
 function bootChat() {
 	const skeleton = IDS.map((id) => {
@@ -168,5 +168,45 @@ describe("chat webview smoke", () => {
 		expect(rows[1]!.querySelector(".plan-after")!.textContent).toBe("t1");
 		expect(rows[1]!.textContent).toContain("acceptance: mvn -q test");
 		expect(cards[1]!.textContent).not.toContain("{");
+	});
+});
+
+describe("composer model selection", () => {
+	it("shows the resolved eval model through state refreshes and retains it in history", async () => {
+		const { win, post, timeline } = bootChat();
+		const saved = { type: "state", modelId: "manual", modelProfile: "local" };
+		post(saved);
+		post({ type: "run-started", task: "Check", modelId: "override", modelProfile: "eval" });
+		post(saved);
+		await flush();
+		const label = win.document.getElementById("model-label")!;
+		expect(label.textContent).toBe("override");
+		post({ type: "run-finished", status: "done" });
+		await flush();
+		expect(label.textContent).toBe("manual");
+		expect(timeline.querySelector(".run-model")?.textContent).toBe("eval · override");
+	});
+
+	it("pins the selected profile and searches capabilities and both price bounds together", async () => {
+		const { win, post } = bootChat();
+		const model = { id: "same", description: "Designed for software engineering", modalities: { input: ["image"] }, supportedParameters: ["tools"] };
+		post({ type: "state", modelId: "same", modelProfile: "B", groups: [
+			{ profile: "A", models: [model] },
+			{ profile: "B", models: [{ ...model, pricing: { input: 1e-6, output: 4e-6 } }] },
+		] });
+		await flush();
+		const doc = win.document;
+		doc.getElementById("model")!.click();
+		expect(doc.querySelector(".menu-item.selected .menu-label")?.textContent).toBe("B / same");
+		const input = doc.querySelector<HTMLInputElement>(".menu-search")!;
+		const search = (value: string) => {
+			input.value = value;
+			input.dispatchEvent(new doc.defaultView!.Event("input"));
+			return [...doc.querySelectorAll(".menu-item:not(.filtered-out) .menu-label")].map((e) => e.textContent);
+		};
+		expect(doc.getElementById("model-rate")?.textContent).toBe("$1/$4 /1M");
+		expect(search("coding vision tools in<=1 out<5")).toEqual(["B / same"]);
+		expect(search("out<4")).toEqual([]);
+		expect(search("audio")).toEqual([]);
 	});
 });
